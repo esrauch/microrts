@@ -66,7 +66,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       </button>
       <button id="btn-rally-all" class="cmd-btn rally-all" type="button">
         <span class="title">Rally All →</span>
-        <span class="sub">Hold = Retreat</span>
+        <span class="sub">To Banner</span>
       </button>
       <button id="btn-strike" class="cmd-btn strike" type="button">
         <span class="title">Strike</span>
@@ -109,43 +109,14 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
   const endDetails = req<HTMLElement>('#end-details');
   const btnRestart = req<HTMLButtonElement>('#btn-restart');
 
-  const bindRallyButton = (btn: HTMLButtonElement, fire: (retreat: boolean) => void): void => {
-    let holdTimer: number | null = null;
-    let firedHold = false;
-    const clear = (): void => {
-      if (holdTimer !== null) {
-        window.clearTimeout(holdTimer);
-        holdTimer = null;
-      }
-    };
-    btn.addEventListener('pointerdown', () => {
-      if (btn.disabled) return;
-      firedHold = false;
-      clear();
-      holdTimer = window.setTimeout(() => {
-        holdTimer = null;
-        firedHold = true;
-        fire(true);
-      }, 220);
-    });
-    btn.addEventListener('pointerup', () => {
-      if (holdTimer !== null) {
-        clear();
-        if (!firedHold && !btn.disabled) fire(false);
-      }
-    });
-    btn.addEventListener('pointercancel', clear);
-    btn.addEventListener('pointerleave', clear);
-  };
-
   btnPause.addEventListener('click', () => cb.dispatch({ type: 'togglePause' }));
-  bindRallyButton(btnRallyTrooper, (retreat) =>
-    cb.dispatch({ type: 'rallyUnit', kind: 'trooper', retreat }),
+  btnRallyTrooper.addEventListener('click', () =>
+    cb.dispatch({ type: 'rallyUnit', kind: 'trooper' }),
   );
-  bindRallyButton(btnRallyWalker, (retreat) =>
-    cb.dispatch({ type: 'rallyUnit', kind: 'walker', retreat }),
+  btnRallyWalker.addEventListener('click', () =>
+    cb.dispatch({ type: 'rallyUnit', kind: 'walker' }),
   );
-  bindRallyButton(btnRallyAll, (retreat) => cb.dispatch({ type: 'rallyAll', retreat }));
+  btnRallyAll.addEventListener('click', () => cb.dispatch({ type: 'rallyAll' }));
   btnStrike.addEventListener('click', () => cb.dispatch({ type: 'castStrike' }));
   btnRestart.addEventListener('click', () => cb.restart());
 

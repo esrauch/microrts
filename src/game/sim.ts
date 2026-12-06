@@ -112,7 +112,6 @@ function spawnWorkerFor(state: GameState, b: Building, offsetIndex: number): voi
     kind: 'worker',
     homeBuildingId: b.id,
     rally: null,
-    retreating: false,
     x: pos.x,
     y: pos.y,
     hp: wDef.hp,
@@ -240,11 +239,9 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
     case 'rallyUnit': {
       if (!SIDE_COMBAT_UNITS[side].includes(cmd.kind)) return false;
       const b = state.sides[side].banner;
-      const retreat = cmd.retreat === true;
       for (const u of state.units) {
         if (u.side === side && u.kind === cmd.kind && u.hp > 0) {
           u.rally = { x: b.x, y: b.y };
-          u.retreating = retreat;
         }
       }
       if (side === 'player') {
@@ -252,7 +249,7 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
           id: state.nextId++,
           x: b.x,
           y: b.y,
-          color: retreat ? '#ff9f43' : '#7be0ff',
+          color: '#7be0ff',
           ttl: 0.45,
           maxTtl: 0.45,
         });
@@ -262,11 +259,9 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
 
     case 'rallyAll': {
       const b = state.sides[side].banner;
-      const retreat = cmd.retreat === true;
       for (const u of state.units) {
         if (u.side === side && u.kind !== 'worker' && u.hp > 0) {
           u.rally = { x: b.x, y: b.y };
-          u.retreating = retreat;
         }
       }
       if (side === 'player') {
@@ -274,7 +269,7 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
           id: state.nextId++,
           x: b.x,
           y: b.y,
-          color: retreat ? '#ff9f43' : '#ffe066',
+          color: '#ffe066',
           ttl: 0.5,
           maxTtl: 0.5,
         });
@@ -455,7 +450,6 @@ function updateBuildings(state: GameState, dt: number): void {
             kind: spawned,
             homeBuildingId: null,
             rally: null,
-            retreating: false,
             x: pos.x,
             y: pos.y,
             hp: def.hp,
@@ -581,30 +575,27 @@ function updateCombatUnits(state: GameState, dt: number): void {
     const enemy = otherSide(u.side);
     const rally = u.rally;
 
-    // Retreating units ignore enemies and sprint straight to their rally point.
     let targetUnit: Unit | null = null;
     let targetBuilding: Building | null = null;
-    if (!u.retreating) {
-      let bestScore = Math.max(AGGRO_RADIUS, def.range + 0.5);
+    let bestScore = Math.max(AGGRO_RADIUS, def.range + 0.5);
 
-      for (const eu of state.units) {
-        if (eu.side !== enemy || eu.hp <= 0) continue;
-        const d = Math.hypot(eu.x - u.x, eu.y - u.y) - UNIT_DEFS[eu.kind].radius;
-        if (d < bestScore) {
-          bestScore = d;
-          targetUnit = eu;
-          targetBuilding = null;
-        }
+    for (const eu of state.units) {
+      if (eu.side !== enemy || eu.hp <= 0) continue;
+      const d = Math.hypot(eu.x - u.x, eu.y - u.y) - UNIT_DEFS[eu.kind].radius;
+      if (d < bestScore) {
+        bestScore = d;
+        targetUnit = eu;
+        targetBuilding = null;
       }
-      for (const eb of state.buildings) {
-        if (eb.side !== enemy || eb.hp <= 0) continue;
-        const d = Math.hypot(eb.x - u.x, eb.y - u.y) - BUILDING_DEFS[eb.kind].radius;
-        const weighted = d + (targetUnit ? 0.8 : 0);
-        if (weighted < bestScore) {
-          bestScore = d;
-          targetUnit = null;
-          targetBuilding = eb;
-        }
+    }
+    for (const eb of state.buildings) {
+      if (eb.side !== enemy || eb.hp <= 0) continue;
+      const d = Math.hypot(eb.x - u.x, eb.y - u.y) - BUILDING_DEFS[eb.kind].radius;
+      const weighted = d + (targetUnit ? 0.8 : 0);
+      if (weighted < bestScore) {
+        bestScore = d;
+        targetUnit = null;
+        targetBuilding = eb;
       }
     }
 
@@ -662,7 +653,6 @@ function updateCombatUnits(state: GameState, dt: number): void {
     }
     const distToDest = Math.hypot(dest.x - u.x, dest.y - u.y);
     if (!targetPos && distToDest <= 0.75) {
-      u.retreating = false;
       u.anim = 'idle';
       u.animTime += dt;
       continue;
@@ -820,7 +810,6 @@ function spawnNightWave(state: GameState): void {
       kind,
       homeBuildingId: null,
       rally: playerTarget ? { x: playerTarget.x, y: playerTarget.y } : null,
-      retreating: false,
       x: pos.x,
       y: pos.y,
       hp: def.hp,

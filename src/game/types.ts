@@ -84,8 +84,6 @@ export interface Unit {
   readonly homeBuildingId: number | null;
   /** Per-unit rally destination (`null` on spawn: new units hold at base until rallied). */
   rally: Vec2 | null;
-  /** True when ordered to hard-retreat (sprint to `rally` without stopping to shoot). */
-  retreating: boolean;
   x: number;
   y: number;
   hp: number;
@@ -182,7 +180,7 @@ export type Command =
   | { readonly type: 'build'; readonly padId: number; readonly kind: BuildingKind }
   | { readonly type: 'sell'; readonly padId: number }
   | { readonly type: 'moveBanner'; readonly x: number; readonly y: number }
-  | { readonly type: 'rallyUnit'; readonly kind: CombatUnitKind; readonly retreat?: boolean }
-  | { readonly type: 'rallyAll'; readonly retreat?: boolean }
+  | { readonly type: 'rallyUnit'; readonly kind: CombatUnitKind }
+  | { readonly type: 'rallyAll' }
   | { readonly type: 'castStrike' }
   | { readonly type: 'togglePause' };
