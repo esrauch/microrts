@@ -1,14 +1,15 @@
 # microrts: Game Design
 
-A roguelike micro-RTS for the phone, and a homage to StarCraft's three-faction
-sci-fi warfare, shrunk to fit one hand. You command a colossal **HQ Walker**
-advancing relentlessly through enemy territory: a continuous upward crawl of
-forks in the road, capture spots, gimmick halts, shops, and boss fights, in the
-spirit of FTL, Slay the Spire, Balatro, and Dungeon Clawler. You don't
-micromanage soldiers: you outfit the HQ Walker's inline Weapon and General pads,
-release marching squads from its prow, drop turrets and orbital strikes from the
-bottom bar, and build Ore Collectors on captured ground as the battlefield
-scrolls past. It's affectionate, not a parody.
+A roguelike action-RTS for the phone, and a homage to StarCraft's three-faction
+sci-fi warfare, shrunk to fit one hand. You command a colossal **HQ Walker** on
+an endless climb through enemy territory. Its mounted weapons aim themselves
+and you choose when to fire; its unit pads release squads that push ahead, and
+you can take one in hand to flank or chase a priority target. Ore is both your
+fuel and your money: it burns every second, comes in mostly by moving forward,
+and every stall costs you. The climb never ends, it only gets harder; how far
+you get depends on the build you assemble at checkpoints along the way, in the
+spirit of FTL, Slay the Spire, Balatro, and Dungeon Clawler. It's affectionate,
+not a parody.
 
 ## Decided
 
@@ -21,121 +22,115 @@ scrolls past. It's affectionate, not a parody.
 - **A clear homage, not a parody** (2026-11-21). It takes a StarCraft-style
   sci-fi war seriously: three asymmetric factions, distinct unit roles, varied
   encounters. Nothing is lampooned.
-- **Always advancing HQ Walker: continuous scrolling crawl with special halts**
-  (2026-12-06, replacing the fleeing/fuel/Leave-button design). Your base _is_ a
-  colossal half-screen-wide **HQ Walker** with Weapon and General pads mounted
-  inline on its chassis. Normally it crawls continuously upward as terrain,
-  capture spots, built Ore Collectors, and static defenses scroll downward and
-  eventually get left behind. Reaching the end of a stretch clears the sector
-  automatically into a reward and physical fork in the road; special setpieces
-  (**Last Stand**, **Act Bosses**) halt the crawler until survived or defeated.
+- **An endless climb** (2026-12-06, replacing acts, Act Bosses, the route map
+  and the fuel-to-leave arenas decided earlier the same day). Your base _is_ a
+  colossal **HQ Walker** crawling upward through enemy territory, with no end:
+  difficulty ramps until the hull gives out, and altitude is your score.
+- **Action, with a light hand on the units** (2026-12-06, replacing "commander,
+  not pilot — zero unit micro"). You fire the HQ Walker's weapons yourself and
+  can give one squad a command at a time; everything else runs on its own.
 
-### The run (2026-12-06)
+### The climb (2026-12-06)
 
-- **FTL-style persistence.** The HQ Walker's **hull HP** and its mounted
-  **Weapon pads** and **General pads** carry over continuously across the whole
-  run. Reaching 0 hull HP ends the run. Hull damage persists between arenas,
-  making Repair Pods, Drones, and repair stops meaningful.
-- **Physical forks in the road (in-universe overworld).** Instead of an
-  abstract menu between arenas, route choices happen on the map: after leaving
-  an arena, the HQ Walker approaches a fork with left/right lane signposts
-  (combat arena, elite ambush, supply shop, salvage event, repair bay, boss) and
-  you tap the lane to steer down. An optional top-bar **Map** button lets you
-  peek ahead at the full act's branching road and the Act Boss.
-- **About 35 minutes a run:** 3 acts of ~5 arenas and stops each, with an Act
-  Boss closing each act. The Act Boss is shown in advance on the route map so
-  you can build toward it.
-- **Gimmick arenas & Act Bosses.** Normal and elite arenas use the Fuel-to-Leave
-  loop, often with a setpiece twist (such as a two-front Last Stand, Magma Surge
-  basin, Armored Convoy crossing, or Day/Night Siege). **Act Bosses** block the
-  exit instead: you must defeat the Boss to advance to the next act.
-- **Builds emerge from what you're offered.** You start with 1 Weapon pad
-  (**Autocannon**) and 2 General pads (**Trooper** and **Orbital Strike**) so
-  rotation and timing decisions work from Arena 1. New Weapon pads, General pad
-  modules, Refits, and Edicts arrive from upgrade stops, shops, and salvage
-  events. A lucky run can produce an overpowered build that stomps the game, and
-  that's intended.
-- **Upgrade layers** (detailed in `UPGRADES.md`):
-  - **Weapon pads:** mounted turrets/cannons on the HQ Walker that travel with
-    you and fire automatically.
-  - **General pads:** modules mounted on the HQ Walker; each puts an active
-    ability on the bottom bar (unit/squad drop, static defense, orbital strike,
-    repair pod, shield).
-  - **Refits:** stackable upgrades to a specific pad module (about 3 slots per
-    module).
-  - **Edicts:** unique run-wide rules that define build archetypes.
-  - **Mandates:** event-only trade-offs pairing a strong bonus with a real cost.
-- **Meta-progression: unlocks and difficulty tiers.** Wins and milestones add
-  new modules, Refits, and Edicts to the pool and unlock a stacking difficulty
-  ladder, like Ascension or Stakes. No permanent power boosts between runs: a
-  winning run is earned.
+- **Always advancing, except when blocked.** The HQ Walker crawls continuously
+  upward, and stops while its path is blocked. Clearing the road ahead is the
+  pressure, because every second stalled burns Ore (see Economy).
+- **Threats come mostly from ahead.** Main waves arrive from the top of the
+  screen, ambushes hit the flanks, and occasionally something comes from
+  behind, so weapon coverage and where you send a squad both matter.
+- **Checkpoints every ~90 seconds.** The climb is broken up by checkpoints,
+  where:
+  - you get a guaranteed **Ore payout**, so a slow run is poorer but never
+    starved;
+  - surviving squads **board the HQ Walker and rank up**, and come back out at
+    their new rank; losses are replaced by cooldown;
+  - you take a **free pick of 3** (a weapon, unit pad, Refit or Edict);
+  - a small **shop** sells more for Ore. Every Ore spent is fuel you won't have
+    during the next stall, so the shop shows what's left as seconds of burn
+    ("after this: 22s of fuel").
+- **Hull is your life.** The HQ Walker's hull HP carries through the whole climb;
+  reaching 0 ends the run. Free hull healing is capped between checkpoints, so
+  repairs stay a build choice rather than something you can wait out.
+- **Run length.** Difficulty ramps so an average run ends around 5 minutes and
+  a strong build around **10–15 minutes**; a broken build lasting 25+ minutes
+  should be rare.
 
-### Advancing, capture spots and Ore collection (2026-12-06)
+### Weapons (2026-12-06)
 
-- **Continuous upward advance.** On normal and elite stretches, the HQ Walker
-  steadily crawls upward toward the next fork (`distance / targetDistance`),
-  with no fuel gate and no Leave button. Clearing the stretch distance advances
-  you directly to your upgrade offer and the next physical fork in the road.
-- **Sequential capture & buildable Ore Collectors.** Standard ground squads
-  (`Trooper`, `Shotgun`, `Tank`, `Medic`, `Spotter`) release directly from the
-  HQ Walker's prow on tap and march upward, claiming capture spots in sequence
-  from bottom to top and holding at the topmost spot. Tapping a captured spot
-  builds an **Ore Extractor** directly on it, mining Ore straight into your bank
-  until the crawler rolls past and leaves it behind (or enemies destroy it).
-- **Special halt encounters.** **Last Stand** halts the crawler in the center
-  of the screen for a timed multi-front hold; **Act Bosses** halt the crawler
-  until the Boss is defeated.
+- **Mounted weapons aim themselves; you decide when they fire.**
+  - **Auto-turrets** fire continuously at short range, with no button.
+  - **Artillery** reaches further, with longer cooldowns, and fires when you
+    press its button.
+  - **Missile pads** work like the Orbital Strike: you aim them at a spot.
+- **Tap an enemy to make it the priority target.** Weapons switch to it (and so
+  does a squad you've just ordered to attack it), so you can kill the shielded
+  elite instead of the nearest runner.
+- **A rotation, with timing as the skill.** Fire buttons recharge on cooldowns
+  and store **1–2 charges**; letting one stack to 2 and releasing both is part
+  of the skill. Enemies make timing pay off: Swarm waves clump at chokes,
+  elites telegraph big attacks, and Psionic Elite shields drop on a rhythm, so
+  heavy hitters must land in the gap (like FTL's laser-then-missile).
+- **Up to 4 fire buttons.** Continuous turrets need no button, so builds trade
+  manual weapons rather than stacking them.
+- **Mounts.** Some weapons have firing arcs set by where they're mounted (front,
+  sides, rear); others fire in any direction. The arc is shown when you install
+  a weapon.
 
-### The commander's loop (2026-12-06)
+### Units (2026-12-06)
 
-- **Commander, not pilot — zero unit micro.** Once a unit, squad, or static
-  defense is dropped onto the battlefield, it is 100% AI-driven. There are no
-  rally flags or unit selection.
-- **Where you drop is what they do.** Units dropped on a salvage objective hold
-  and salvage it; once a derelict is emptied, the squad automatically falls back
-  to guard the HQ Walker (so finished salvage squads reinforce your defense
-  instead of idling on empty wrecks). Units dropped near the HQ Walker guard it
-  immediately. Drop placement is the main tactical decision in an arena.
-- **HQ Walker chassis.** The HQ Walker has a fixed number of slots (for
-  example, **2 Weapon pads** and **4 General pads**, mostly empty at run start).
-  You mount, replace, or upgrade modules at upgrade stops, shops, and salvage
-  forks.
-- **Bottom bar = your General pads.** Each mounted General pad gives you one
-  ability button on the bottom bar.
-- **Targeting:** positional abilities (unit drops, static defenses, orbital
-  strikes) are **drag-from-bar** or **tap-icon-then-tap-map**. Self-abilities
-  (Repair Pod, Shield) fire immediately on tap.
-- **A rotation, with timing as the skill.** Bar abilities recharge on free
-  cooldowns and store **1–2 charges**. By default you're running a rotation;
-  the skill is in when to fire, and when to let an ability stack to 2 and
-  release both. Enemies make timing pay off: Swarm waves clump at chokes,
-  bosses and elites telegraph big attacks, and Psionic Elite shields drop on a
-  rhythm, so heavy hitters must land in the gap (like FTL's laser-then-missile).
-- **Tactical pause.** You can pause anytime to read the battlefield, aim drops,
-  or pick a fork in the road.
+- **Unit pads release squads that push ahead.** Each pad fields one unit or
+  small squad, on simple AI: march up the screen and fight whatever is in front.
+- **One command at a time.** Tap a squad's portrait, then tap the screen to
+  give it a single command (move there, or attack what you tapped). The squad
+  then goes back to its own AI. A controlled squad's value is flanking and
+  priorities: going around a wall, or killing the spitter nest the others walk
+  past.
+- **Squad portraits sit above the fire buttons.**
+- **Veterans.** Squads that survive to a checkpoint board the HQ Walker, gain a
+  rank, and carry over; keeping a squad alive is worth a command.
+- **Static defenses are stationary units.** Turrets and bunkers dropped from a
+  pad stay where they're dropped and are left behind as the HQ Walker moves on.
 
-### Economy (2026-12-06)
+### Economy: Ore is fuel and money (2026-12-06)
 
-- **One resource: Ore.** It's salvaged from objectives in arenas (and earned
-  from elites and events). It refuels the HQ Walker first, then goes into the
-  bank, which is spent at shops on modules, Refits, and repairs.
-- **Free cooldowns, charges and active caps (with per-arena hull heal caps).**
-  Unit drops, static defenses, repair pods, and strikes cost nothing to use;
-  cooldowns, stored charges, and each module's active cap pace them. Free hull
-  healing (from **Repair Pods** or **Drones**) is capped per arena (e.g., 1–2
-  uses or a fixed HP cap per arena) so players cannot stall at low threat to
-  heal back to 100% hull, preserving FTL-style hull attrition and Repair Bays.
-- **No Harvesters and no Overcharge** (2026-12-06, both cut). Ore already
-  carries the tension (fuel, bank, or shop), and a second Ore sink mid-fight
-  would muddy it. Harvesters made mining a chore rather than a choice.
-- **Static defenses are stationary units.** Turrets and bunkers are a kind of
-  drop from a General pad that cannot move: ideal for guarding a derelict or
-  covering a flank. They're left behind when the HQ Walker leaves.
+- **One resource: Ore, burned as fuel.** Ore drains continuously as the HQ
+  Walker's fuel, and comes in **automatically** as you advance, with no tap to
+  collect it. You mostly only earn more by moving forward, so every stall is
+  counting down.
+- **Running dry burns the hull.** At 0 Ore the HQ Walker burns hull instead, so
+  a stall is survivable but costly, and hull stays the only way to lose.
+- **Everything else is free.** Weapons and unit pads run on cooldowns, charges
+  and active caps; Ore is only fuel and shop money.
+- **Cut** (2026-12-06): Harvesters, Overcharge, and tap-to-build Ore Extractors
+  on captured spots. Collection is automatic, and Ore's only tension is fuel now
+  versus power at the next shop.
 - **No fog of war by default.** Everything on screen is visible so you can read
-  objectives, threats, and attacks that warn you at a glance.
+  threats, ambushes and telegraphed attacks at a glance.
 - **Counters come from a few tags and bonus damage.** Units carry tags such as
   bio, mech, light, armoured or air, and some attacks deal bonus damage to some
   tags. Numbers stay small.
+
+### Upgrades and meta-progression (2026-12-06)
+
+- **Builds emerge from what you're offered.** You start with a small kit (for
+  example an Autocannon turret, a Trooper pad and a Missile pad); everything
+  else comes from checkpoint picks and shops. A lucky run can produce an
+  overpowered build that stomps the climb, and that's intended.
+- **Upgrade layers** (detailed in `UPGRADES.md`):
+  - **Weapon pads:** auto-turrets, artillery and missile pads on the HQ
+    Walker's mounts.
+  - **Unit pads:** each fields one squad.
+  - **Refits:** stackable upgrades to a specific pad (about 3 per pad).
+  - **Edicts:** unique run-wide rules that define build archetypes.
+  - **Mandates:** trade-offs pairing a strong bonus with a real cost.
+- **Meta-progression.**
+  - **Altitude unlocks:** reaching altitude milestones adds weapons, unit pads,
+    Refits and Edicts to the pool for future runs.
+  - **Crawler chassis:** unlockable HQ Walkers with different mount layouts and
+    starting kits, like characters in a roguelike.
+  - **Difficulty tiers:** reaching an altitude target unlocks a harder tier with
+    new modifiers, like Ascension or Stakes.
+  - No permanent power boosts between runs: a long climb is earned.
 
 ### Factions (2026-12-06)
 
@@ -152,9 +147,9 @@ A player who knows StarCraft should recognise the inspiration in what the game
 does, not see its contents copied:
 
 - **Echo freely:** the genre and its feel. A tough, adaptable human faction; a
-  fast-growing swarm; an elite, psionic, high-tech one; mission setpieces like
-  holding out against waves, magma surges, day/night sieges, armored convoys,
-  and boss encounters.
+  fast-growing swarm; an elite, psionic, high-tech one; setpieces like holding
+  out against waves, magma surges, day/night sieges, armored convoys, and boss
+  encounters.
 - **Make our own:** every name, faction, unit, character, story beat, level
   layout, piece of art and sound. No trademarked or recognisable names, and no
   missions or units that are StarCraft's renamed.
@@ -166,21 +161,25 @@ runs, upgrade pools and builds work.
 
 ## Still to decide
 
-- What escape stretches are for, once the arena loop works: route choice and
-  ambushes on the road, the pursuit gap (a clean escape lowers the next arena's
-  starting threat), or replacing them with a fork screen between arenas.
-- Fuel N per arena, salvage rates, and the threat curve: how fast it climbs and
-  what "red" means. About 15 arenas in 35 minutes suggests roughly 2 minutes
-  each, stretches included.
-- What happens to units still on the field when the HQ Walker leaves: carried
-  along, lost, or refunded to their active cap.
-- What makes each setpiece ours. Magma surges, day/night sieges, and armored
-  convoys each echo one specific StarCraft II mission's gimmick; each needs its
-  own twist, or one should be replaced.
-- Exact HQ Walker chassis slot counts (e.g. 2 Weapon + 4 General vs. 3 Weapon +
-  4 General). Mandates such as Stripped Bulkheads already add a slot; still
-  open is whether regular upgrades can too.
-- Exact Shop inventory, reroll rules, and whether you can salvage/sell mounted
-  modules.
+- What counts as **blocked**: enemies in front of the HQ Walker, destructible
+  walls and obstacles, or both.
+- Whether there's still a **pursuer** behind, or the Ore burn replaces it.
+- **Squad caps** per pad and squad sizes.
+- How the timing hooks (Swarm clumping, telegraphs, Psionic shields) map onto
+  each weapon type, and which of them appear in the first minutes of a climb.
+- **Tap load.** One command per portrait tap, while also firing up to 4 weapons
+  and tapping priority targets, may overload one thumb during an ambush. If
+  playtests show it, sticky squad selection is the fallback.
+- **Setpieces in an endless climb.** Whether occasional halts (a Last Stand, a
+  boss-like elite, a magma surge) survive as events between checkpoints, and
+  what makes each one ours: magma surges, day/night sieges and armored convoys
+  each echo one specific StarCraft II mission's gimmick.
+- **Positioning.** The game has moved from a StarCraft-style micro-RTS toward
+  an action roguelite crawler; decide which the store page and the homage line
+  should lead with.
+- Where **Mandates** come from now that there are no events (checkpoint offers,
+  rare pickups on the climb, or cut).
+- Exact chassis mount layouts and slot counts, per crawler chassis.
+- Exact shop inventory, reroll rules, and whether you can sell mounted pads.
 - Our three factions' final names and visual themes; each enemy faction's full
-  unit roster and Act Bosses.
+  unit roster.
