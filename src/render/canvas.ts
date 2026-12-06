@@ -336,29 +336,45 @@ export function renderGame(
 
   // Day/Night Siege atmospheric tint + warm outpost light pools during dusk/night.
   const dn = state.dayNight;
-  const darkness =
-    dn.phase === 'night'
-      ? dn.phaseTimeLeft < 2
-        ? (dn.phaseTimeLeft / 2) * 0.42
-        : 0.42
-      : dn.phaseTimeLeft < 3
-        ? (1 - dn.phaseTimeLeft / 3) * 0.24
-        : 0;
-  if (darkness > 0.01) {
-    ctx.fillStyle = `rgba(10, 18, 46, ${darkness.toFixed(3)})`;
-    ctx.fillRect(
-      vp.originX,
-      vp.originY,
-      state.map.width * vp.tileSize,
-      state.map.height * vp.tileSize,
-    );
-    for (const b of state.buildings) {
-      if (b.side !== 'player') continue;
-      const bp = vp.worldToScreen(b.x, b.y);
-      pixelDisc(ctx, bp.x, bp.y, vp.tileSize * 1.45, 'rgba(255, 224, 130, 0.14)', true);
+  if (dn) {
+    const darkness =
+      dn.phase === 'night'
+        ? dn.phaseTimeLeft < 2
+          ? (dn.phaseTimeLeft / 2) * 0.42
+          : 0.42
+        : dn.phaseTimeLeft < 3
+          ? (1 - dn.phaseTimeLeft / 3) * 0.24
+          : 0;
+    if (darkness > 0.01) {
+      ctx.fillStyle = `rgba(10, 18, 46, ${darkness.toFixed(3)})`;
+      ctx.fillRect(
+        vp.originX,
+        vp.originY,
+        state.map.width * vp.tileSize,
+        state.map.height * vp.tileSize,
+      );
+      for (const b of state.buildings) {
+        if (b.side !== 'player') continue;
+        const bp = vp.worldToScreen(b.x, b.y);
+        pixelDisc(ctx, bp.x, bp.y, vp.tileSize * 1.45, 'rgba(255, 224, 130, 0.14)', true);
+      }
+      const ban = vp.worldToScreen(state.sides.player.banner.x, state.sides.player.banner.y);
+      pixelDisc(ctx, ban.x, ban.y, vp.tileSize * 1.15, 'rgba(140, 220, 255, 0.14)', true);
     }
-    const ban = vp.worldToScreen(state.sides.player.banner.x, state.sides.player.banner.y);
-    pixelDisc(ctx, ban.x, ban.y, vp.tileSize * 1.15, 'rgba(140, 220, 255, 0.14)', true);
+  }
+
+  // Last Stand: pulsing crimson warning bar on the incoming wave edge(s).
+  if (state.wave?.warning && Math.floor(state.time * 6) % 2 === 0) {
+    const mapW = state.map.width * vp.tileSize;
+    const mapH = state.map.height * vp.tileSize;
+    const f = state.wave.nextFront;
+    ctx.fillStyle = '#ff4d4d';
+    if (f === 'north' || f === 'both') {
+      ctx.fillRect(vp.originX + vp.tileSize * 2, vp.originY, mapW - vp.tileSize * 4, 4);
+    }
+    if (f === 'south' || f === 'both') {
+      ctx.fillRect(vp.originX + vp.tileSize * 2, vp.originY + mapH - 4, mapW - vp.tileSize * 4, 4);
+    }
   }
 
   // Tactical pause: a yellow frame around the battlefield.

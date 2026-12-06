@@ -5,7 +5,7 @@
  */
 import buildInfo from 'virtual:build-info';
 import { applyCommand, createMission, stepMission } from './game/sim';
-import type { Command } from './game/types';
+import type { Command, MissionId } from './game/types';
 import { type RenderUiState, renderGame, renderOverlay } from './render/canvas';
 import { attachCanvasInput } from './render/input';
 import { type SpriteBank, loadSprites } from './render/sprites';
@@ -31,7 +31,8 @@ const worldCtx: CanvasRenderingContext2D = rawWorldCtx;
 
 buildStamp.textContent = `microrts · ${buildInfo.commit}${buildInfo.dirty ? '+' : ''}`;
 
-let state = createMission();
+let currentMission: MissionId = 'last-stand';
+let state = createMission(currentMission);
 let sprites: SpriteBank | null = null;
 let ui: RenderUiState = {
   selectedPadId: null,
@@ -65,7 +66,7 @@ const setUi = (patch: Partial<RenderUiState>): void => {
 };
 
 const restart = (): void => {
-  state = createMission();
+  state = createMission(currentMission);
   ui = {
     selectedPadId: null,
     draggingBanner: false,
@@ -73,11 +74,17 @@ const restart = (): void => {
   };
 };
 
+const switchMission = (): void => {
+  currentMission = currentMission === 'day-night' ? 'last-stand' : 'day-night';
+  restart();
+};
+
 const hud = createHud(hudRoot, {
   dispatch,
   getUi: () => ui,
   setUi,
   restart,
+  switchMission,
 });
 
 attachCanvasInput(canvas, {

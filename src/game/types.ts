@@ -13,13 +13,26 @@ export type BuildingKind = 'barracks' | 'factory' | 'tower' | 'refinery' | 'extr
 
 export type UnitTag = 'bio' | 'mech' | 'light' | 'armoured';
 export type UnitAnimState = 'idle' | 'walk' | 'attack' | 'mine';
+export type MissionId = 'day-night' | 'last-stand';
 export type DayNightPhase = 'day' | 'night';
+export type WaveFront = 'north' | 'south' | 'both';
 
 export interface DayNightState {
   phase: DayNightPhase;
   phaseTimeLeft: number;
   cycle: number;
   /** True during the final warning seconds before Night falls. */
+  warning: boolean;
+}
+
+export interface WaveState {
+  /** Next wave number (1-indexed). */
+  nextWave: number;
+  /** Seconds until the next wave spawns. */
+  timeUntilNext: number;
+  /** Which front(s) the incoming wave will attack from. */
+  nextFront: WaveFront;
+  /** True during the final warning seconds before the wave hits. */
   warning: boolean;
 }
 
@@ -155,12 +168,14 @@ export interface MissionRating {
 }
 
 export interface GameState {
+  readonly missionId: MissionId;
   readonly map: GameMap;
   time: number;
   readonly timeLimit: number;
   /** Fixed combat unit cap for this level (upgraded only between levels). */
   readonly unitCap: number;
-  readonly dayNight: DayNightState;
+  readonly dayNight: DayNightState | null;
+  readonly wave: WaveState | null;
   paused: boolean;
   outcome: MissionOutcome;
   rating: MissionRating | null;

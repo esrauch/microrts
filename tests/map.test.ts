@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { allowedBuildingsForPad } from '../src/game/defs';
-import { levelOneMap, terrainAt, testMap, walkable } from '../src/game/map';
+import { lastStandMap, levelOneMap, terrainAt, testMap, walkable } from '../src/game/map';
 
 describe('the test map', () => {
   it('is the same for the same seed', () => {
@@ -50,6 +50,17 @@ describe('Level 1 layout', () => {
         expect(allowed).not.toContain('factory');
         expect(allowed).toContain('tower');
       }
+    }
+    for (const node of layout.nodes) {
+      expect(walkable(layout.map, node.x, node.y)).toBe(true);
+    }
+  });
+
+  it('Last Stand map places all center-base & forward pads on walkable grass', () => {
+    const layout = lastStandMap();
+    expect(layout.pads.filter((p) => p.kind === 'defense').length).toBe(4);
+    for (const pad of layout.pads) {
+      expect(walkable(layout.map, pad.x, pad.y)).toBe(true);
     }
     for (const node of layout.nodes) {
       expect(walkable(layout.map, node.x, node.y)).toBe(true);

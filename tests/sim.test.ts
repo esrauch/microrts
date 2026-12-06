@@ -99,25 +99,46 @@ describe('Level 1 headless simulation', () => {
   });
 
   it('cycles Day -> Night Siege with warning, and spawns a night Swarm wave', () => {
-    const state = createMission();
-    expect(state.dayNight.phase).toBe('day');
-    expect(state.dayNight.warning).toBe(false);
+    const state = createMission('day-night');
+    expect(state.dayNight!.phase).toBe('day');
+    expect(state.dayNight!.warning).toBe(false);
 
     // Advance 22 seconds -> dusk warning before Night 1 (25s day).
     for (let i = 0; i < 440; i++) stepMission(state, 0.05, false);
-    expect(state.dayNight.phase).toBe('day');
-    expect(state.dayNight.warning).toBe(true);
+    expect(state.dayNight!.phase).toBe('day');
+    expect(state.dayNight!.warning).toBe(true);
 
     // Advance past 25s -> Night 1 triggers and spawns Swarm night wave.
     const enemiesBefore = state.units.filter(
       (u) => u.side === 'enemy' && u.kind !== 'worker',
     ).length;
     for (let i = 0; i < 80; i++) stepMission(state, 0.05, false);
-    expect(state.dayNight.phase).toBe('night');
+    expect(state.dayNight!.phase).toBe('night');
     const enemiesAfter = state.units.filter(
       (u) => u.side === 'enemy' && u.kind !== 'worker',
     ).length;
     expect(enemiesAfter).toBeGreaterThan(enemiesBefore);
+  });
+
+  it('Last Stand spawns telegraphed North/South waves and wins by surviving the timer', () => {
+    const state = createMission('last-stand');
+    expect(state.wave).not.toBeNull();
+    expect(state.wave!.nextFront).toBe('north');
+
+    // Advance 8s -> within 6s warning window before Wave 1 (12s).
+    for (let i = 0; i < 160; i++) stepMission(state, 0.05, false);
+    expect(state.wave!.warning).toBe(true);
+
+    // Advance past 12s -> Wave 1 spawns from North, next wave targets South.
+    for (let i = 0; i < 100; i++) stepMission(state, 0.05, false);
+    expect(state.units.some((u) => u.side === 'enemy' && u.kind === 'runner')).toBe(true);
+    expect(state.wave!.nextFront).toBe('south');
+
+    // Surviving to timeLimit yields Victory in Last Stand.
+    state.time = state.timeLimit - 0.01;
+    stepMission(state, 0.05, false);
+    expect(state.outcome).toBe('victory');
+    expect(state.rating!.stars).toBeGreaterThanOrEqual(1);
   });
 
   it('wins when all enemy buildings are destroyed and loses on timeout or losing all buildings', () => {

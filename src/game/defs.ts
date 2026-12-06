@@ -64,6 +64,14 @@ export const DAY_NIGHT = {
   enemyNightSpeedMul: 1.25,
 } as const;
 
+/** Two-Front Last Stand survival defense tuning (2:30 survive against North/South waves). */
+export const LAST_STAND = {
+  timeLimitSec: 150,
+  firstWaveDelaySec: 12,
+  waveIntervalSec: 22,
+  warningSec: 6,
+} as const;
+
 export const ORBITAL_STRIKE = {
   name: 'Orbital Strike',
   damage: 90,

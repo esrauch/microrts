@@ -202,3 +202,84 @@ export function levelOneMap(): LevelLayout {
     nodes,
   };
 }
+
+/**
+ * Two-Front Last Stand: center-base survival defense map (12x20 portrait).
+ * - Player base sits in the center with North and South chokepoints guarded by
+ *   4 dedicated defense pads.
+ * - Rock/water canyon walls on the east and west flanks funnel Swarm waves into
+ *   the North and South approaches.
+ * - Two risky forward neutral resource pads sit outside the chokepoints.
+ */
+export function lastStandMap(): LevelLayout {
+  const width = 12;
+  const height = 20;
+  const tiles: Terrain[] = new Array<Terrain>(width * height).fill('grass');
+  const set = (x: number, y: number, t: Terrain): void => {
+    if (x >= 0 && y >= 0 && x < width && y < height) tiles[y * width + x] = t;
+  };
+
+  // West and East flank canyon walls framing the center fortress (y = 6..13).
+  for (let y = 6; y <= 13; y++) {
+    set(0, y, y >= 7 && y <= 12 ? 'water' : 'rock');
+    set(1, y, 'rock');
+    set(10, y, 'rock');
+    set(11, y, y >= 7 && y <= 12 ? 'water' : 'rock');
+  }
+  // Funnel cheeks narrowing the North (y=5) and South (y=14) entrances to a 6-tile choke.
+  for (const [rx, ry] of [
+    [2, 6],
+    [9, 6],
+    [2, 13],
+    [9, 13],
+  ] as const) {
+    set(rx, ry, 'rock');
+  }
+
+  const pads: PadSeed[] = [
+    // Center player base
+    {
+      kind: 'production',
+      owner: 'player',
+      x: 3.8,
+      y: 9.8,
+      resourceKind: null,
+      initialBuilding: 'barracks',
+    }, // 0: starting Barracks
+    { kind: 'production', owner: 'player', x: 8.2, y: 9.8, resourceKind: null }, // 1: open prod pad
+    {
+      kind: 'resource',
+      owner: 'player',
+      x: 6.0,
+      y: 10.6,
+      resourceKind: 'ore',
+      initialBuilding: 'refinery',
+    }, // 2: starting Ore Depot
+    { kind: 'resource', owner: 'player', x: 6.0, y: 8.2, resourceKind: 'core' }, // 3: unbuilt Core pad
+
+    // 4 defense pads guarding the North & South chokepoints
+    { kind: 'defense', owner: 'player', x: 4.0, y: 6.4, resourceKind: null }, // 4: NW defense
+    { kind: 'defense', owner: 'player', x: 8.0, y: 6.4, resourceKind: null }, // 5: NE defense
+    { kind: 'defense', owner: 'player', x: 4.0, y: 13.6, resourceKind: null }, // 6: SW defense
+    { kind: 'defense', owner: 'player', x: 8.0, y: 13.6, resourceKind: null }, // 7: SE defense
+
+    // 2 risky forward neutral resource pads outside the chokepoints
+    { kind: 'neutral', owner: 'neutral', x: 2.4, y: 3.2, resourceKind: 'ore' }, // 8: North Ore
+    { kind: 'neutral', owner: 'neutral', x: 9.6, y: 16.8, resourceKind: 'core' }, // 9: South Core
+  ];
+
+  const nodes: NodeSeed[] = [
+    // Center base Ore & Core
+    { kind: 'ore', x: 6.0, y: 12.1, padIndex: 2 },
+    { kind: 'core', x: 6.0, y: 8.2, padIndex: 3 },
+    // Forward neutral nodes
+    { kind: 'ore', x: 1.5, y: 2.0, padIndex: 8 },
+    { kind: 'core', x: 9.6, y: 16.8, padIndex: 9 },
+  ];
+
+  return {
+    map: { width, height, tiles },
+    pads,
+    nodes,
+  };
+}

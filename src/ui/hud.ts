@@ -18,6 +18,7 @@ export interface HudCallbacks {
   getUi(): RenderUiState;
   setUi(patch: Partial<RenderUiState>): void;
   restart(): void;
+  switchMission(): void;
 }
 
 export interface HudController {
@@ -52,6 +53,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       <div class="stat"><span class="lbl">CAP</span><span id="hud-cap">0/12</span></div>
       <div id="hud-phase" class="phase-pill day">☀ D1 · 25s</div>
       <div class="stat timer" id="hud-timer">3:30</div>
+      <button id="btn-mission" class="pill-btn" type="button">DEFEND</button>
       <button id="btn-pause" class="pill-btn" type="button">PAUSE</button>
     </div>
     <div id="radial-layer"></div>
@@ -94,6 +96,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
   const elCap = req<HTMLElement>('#hud-cap');
   const elPhase = req<HTMLElement>('#hud-phase');
   const elTimer = req<HTMLElement>('#hud-timer');
+  const btnMission = req<HTMLButtonElement>('#btn-mission');
   const btnPause = req<HTMLButtonElement>('#btn-pause');
   const radialLayer = req<HTMLElement>('#radial-layer');
   const btnRallyTrooper = req<HTMLButtonElement>('#btn-rally-trooper');
@@ -109,6 +112,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
   const endDetails = req<HTMLElement>('#end-details');
   const btnRestart = req<HTMLButtonElement>('#btn-restart');
 
+  btnMission.addEventListener('click', () => cb.switchMission());
   btnPause.addEventListener('click', () => cb.dispatch({ type: 'togglePause' }));
   btnRallyTrooper.addEventListener('click', () =>
     cb.dispatch({ type: 'rallyUnit', kind: 'trooper' }),
@@ -214,17 +218,33 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       elOre.textContent = String(Math.floor(p.ore));
       elCores.textContent = String(Math.floor(p.cores));
       elCap.textContent = `${used}/${cap}`;
-      const dn = state.dayNight;
-      const dnSec = Math.max(1, Math.ceil(dn.phaseTimeLeft));
-      if (dn.phase === 'night') {
-        elPhase.textContent = `☾ N${dn.cycle} · ${dnSec}s`;
-        elPhase.className = 'phase-pill night';
-      } else if (dn.warning) {
-        elPhase.textContent = `⚠ NIGHT ${dnSec}s`;
-        elPhase.className = 'phase-pill warn';
-      } else {
-        elPhase.textContent = `☀ D${dn.cycle} · ${dnSec}s`;
-        elPhase.className = 'phase-pill day';
+      btnMission.textContent = state.missionId === 'day-night' ? 'DEFEND' : 'SIEGE';
+
+      if (state.dayNight) {
+        const dn = state.dayNight;
+        const dnSec = Math.max(1, Math.ceil(dn.phaseTimeLeft));
+        if (dn.phase === 'night') {
+          elPhase.textContent = `☾ N${dn.cycle} · ${dnSec}s`;
+          elPhase.className = 'phase-pill night';
+        } else if (dn.warning) {
+          elPhase.textContent = `⚠ NIGHT ${dnSec}s`;
+          elPhase.className = 'phase-pill warn';
+        } else {
+          elPhase.textContent = `☀ D${dn.cycle} · ${dnSec}s`;
+          elPhase.className = 'phase-pill day';
+        }
+      } else if (state.wave) {
+        const w = state.wave;
+        const wSec = Math.max(1, Math.ceil(w.timeUntilNext));
+        const frontLabel =
+          w.nextFront === 'north' ? 'NORTH' : w.nextFront === 'south' ? 'SOUTH' : 'BOTH';
+        if (w.warning) {
+          elPhase.textContent = `⚠ ${frontLabel} ${wSec}s`;
+          elPhase.className = 'phase-pill warn';
+        } else {
+          elPhase.textContent = `W${w.nextWave} ${frontLabel} · ${wSec}s`;
+          elPhase.className = 'phase-pill night';
+        }
       }
       elTimer.textContent = fmtTime(timeLeft);
       elTimer.classList.toggle('low', timeLeft <= 45);

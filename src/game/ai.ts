@@ -13,6 +13,17 @@ export function stepEnemyAI(state: GameState, dt: number): void {
   if (currTick <= prevTick) return;
 
   const side = 'enemy' as const;
+  const playerTarget = state.buildings.find((b) => b.side === 'player');
+
+  // In Last Stand defense mode, wave units keep pushing the nearest surviving player building.
+  if (state.missionId === 'last-stand') {
+    if (playerTarget) {
+      applyCommand(state, side, { type: 'moveBanner', x: playerTarget.x, y: playerTarget.y });
+      applyCommand(state, side, { type: 'rallyAll' });
+    }
+    return;
+  }
+
   const openPads = state.pads.filter((p) => p.owner === side && p.buildingId === null);
 
   // 1. Rebuild Barracks/Ore Depot if lost, then expand to rear Core Extractor, Tower, Factory, and claimed forward pads.
@@ -47,8 +58,7 @@ export function stepEnemyAI(state: GameState, dt: number): void {
   // 2. Day/Night Siege pacing:
   //    - During NIGHT, the Swarm surges aggressively down the S-curve onto player buildings!
   //    - During DAY, surviving Swarm units pull back to guard their own base / natural expansion.
-  const playerTarget = state.buildings.find((b) => b.side === 'player');
-  if (state.dayNight.phase === 'night' && playerTarget) {
+  if (state.dayNight?.phase === 'night' && playerTarget) {
     applyCommand(state, side, {
       type: 'moveBanner',
       x: playerTarget.x,

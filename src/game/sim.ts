@@ -14,6 +14,7 @@ import {
   BUILDING_DEFS,
   DAY_NIGHT,
   DEFAULT_UNIT_CAP,
+  LAST_STAND,
   MINE_CYCLE_CORE_SEC,
   MINE_CYCLE_ORE_SEC,
   MINE_YIELD_CORE,
@@ -29,13 +30,14 @@ import {
   allowedBuildingsForPad,
   autoUnitForBuilding,
 } from './defs';
-import { levelOneMap, walkable } from './map';
+import { lastStandMap, levelOneMap, walkable } from './map';
 import { findNextWaypoint, stepToward } from './path';
 import type {
   Building,
   BuildingKind,
   Command,
   GameState,
+  MissionId,
   MissionRating,
   Pad,
   ResourceCost,
@@ -43,6 +45,7 @@ import type {
   Side,
   Unit,
   Vec2,
+  WaveFront,
 } from './types';
 
 const AGGRO_RADIUS = 4.2;
@@ -124,9 +127,20 @@ function spawnWorkerFor(state: GameState, b: Building, offsetIndex: number): voi
   });
 }
 
-/** Initialize Level 1 with pre-built Barracks + Ore Depot per side, no HQ, and a single Banner. */
-export function createMission(unitCap = DEFAULT_UNIT_CAP): GameState {
-  const layout = levelOneMap();
+function waveFrontFor(waveNum: number): WaveFront {
+  const mod = (waveNum - 1) % 3;
+  if (mod === 0) return 'north';
+  if (mod === 1) return 'south';
+  return 'both';
+}
+
+/** Initialize a mission (`'day-night'` S-curve siege or `'last-stand'` two-front defense). */
+export function createMission(
+  missionId: MissionId = 'day-night',
+  unitCap = DEFAULT_UNIT_CAP,
+): GameState {
+  const isDefense = missionId === 'last-stand';
+  const layout = isDefense ? lastStandMap() : levelOneMap();
   let nextId = 1;
   const alloc = (): number => nextId++;
 
@@ -150,16 +164,27 @@ export function createMission(unitCap = DEFAULT_UNIT_CAP): GameState {
   }));
 
   const state: GameState = {
+    missionId,
     map: layout.map,
     time: 0,
-    timeLimit: MISSION_TIME_LIMIT_SEC,
+    timeLimit: isDefense ? LAST_STAND.timeLimitSec : MISSION_TIME_LIMIT_SEC,
     unitCap,
-    dayNight: {
-      phase: 'day',
-      phaseTimeLeft: DAY_NIGHT.dayDuration,
-      cycle: 1,
-      warning: false,
-    },
+    dayNight: isDefense
+      ? null
+      : {
+          phase: 'day',
+          phaseTimeLeft: DAY_NIGHT.dayDuration,
+          cycle: 1,
+          warning: false,
+        },
+    wave: isDefense
+      ? {
+          nextWave: 1,
+          timeUntilNext: LAST_STAND.firstWaveDelaySec,
+          nextFront: waveFrontFor(1),
+          warning: false,
+        }
+      : null,
     paused: false,
     outcome: 'playing',
     rating: null,
@@ -169,7 +194,7 @@ export function createMission(unitCap = DEFAULT_UNIT_CAP): GameState {
         ore: STARTING_ORE,
         cores: STARTING_CORES,
         strikeCd: 0,
-        banner: { x: 6.8, y: 16.0 },
+        banner: isDefense ? { x: 6.0, y: 7.2 } : { x: 6.8, y: 16.0 },
       },
       enemy: {
         ore: STARTING_ORE,
@@ -428,7 +453,7 @@ function updateBuildings(state: GameState, dt: number): void {
       }
       if (b.producing !== null) {
         const prodRate =
-          b.side === 'enemy'
+          b.side === 'enemy' && state.dayNight
             ? state.dayNight.phase === 'night'
               ? DAY_NIGHT.enemyNightProdRate
               : DAY_NIGHT.enemyDayProdRate
@@ -656,7 +681,7 @@ function updateCombatUnits(state: GameState, dt: number): void {
     const wp = findNextWaypoint(state.map, u, dest);
     if (wp) {
       const speedMul =
-        u.side === 'enemy' && state.dayNight.phase === 'night' ? DAY_NIGHT.enemyNightSpeedMul : 1;
+        u.side === 'enemy' && state.dayNight?.phase === 'night' ? DAY_NIGHT.enemyNightSpeedMul : 1;
       u.heading = Math.atan2(wp.y - u.y, wp.x - u.x);
       stepToward(state.map, u, wp, def.speed * speedMul * dt);
       u.anim = 'walk';
@@ -749,12 +774,26 @@ function cleanupDestroyed(state: GameState, dt: number): void {
 
 function evaluateOutcome(state: GameState): void {
   const playerBuildings = state.buildings.filter((b) => b.side === 'player').length;
-  const enemyBuildings = state.buildings.filter((b) => b.side === 'enemy').length;
   const neutralPadsHeld = state.pads.filter(
     (p) => p.kind === 'neutral' && p.owner === 'player',
   ).length;
   const timeLeftSec = Math.max(0, state.timeLimit - state.time);
 
+  if (state.missionId === 'last-stand') {
+    if (playerBuildings === 0) {
+      state.outcome = 'defeat';
+      state.rating = { stars: 1, timeLeftSec, buildingsLeft: 0, neutralPadsHeld };
+    } else if (state.time >= state.timeLimit) {
+      state.outcome = 'victory';
+      let stars: 1 | 2 | 3 = 1;
+      if (playerBuildings >= 3) stars = 2;
+      if (stars === 2 && (playerBuildings >= 4 || neutralPadsHeld >= 1)) stars = 3;
+      state.rating = { stars, timeLeftSec: 0, buildingsLeft: playerBuildings, neutralPadsHeld };
+    }
+    return;
+  }
+
+  const enemyBuildings = state.buildings.filter((b) => b.side === 'enemy').length;
   if (enemyBuildings === 0) {
     state.outcome = 'victory';
     let stars: 1 | 2 | 3 = 1;
@@ -781,6 +820,7 @@ function evaluateOutcome(state: GameState): void {
 }
 
 function spawnNightWave(state: GameState): void {
+  if (!state.dayNight) return;
   const spawner = state.buildings.find((b) => b.side === 'enemy' && b.progress >= 1);
   if (!spawner) return;
   const playerTarget = state.buildings.find((b) => b.side === 'player');
@@ -813,6 +853,7 @@ function spawnNightWave(state: GameState): void {
 
 function updateDayNight(state: GameState, dt: number): void {
   const dn = state.dayNight;
+  if (!dn) return;
   dn.phaseTimeLeft -= dt;
   if (dn.phaseTimeLeft <= 0) {
     if (dn.phase === 'day') {
@@ -831,12 +872,65 @@ function updateDayNight(state: GameState, dt: number): void {
   }
 }
 
+function spawnLastStandWave(state: GameState, waveNum: number, front: WaveFront): void {
+  const target = state.buildings.find((b) => b.side === 'player') ?? { x: 6, y: 10 };
+  const spawnAtEdge = (edge: 'north' | 'south'): void => {
+    const y = edge === 'north' ? 1.1 : state.map.height - 1.1;
+    const heading = edge === 'north' ? Math.PI / 2 : -Math.PI / 2;
+    const runners = Math.min(6, 3 + Math.floor(waveNum * 0.7));
+    const spitters = waveNum >= 3 ? Math.min(2, Math.floor((waveNum - 1) / 2)) : 0;
+
+    const add = (kind: 'runner' | 'spitter', idx: number, total: number): void => {
+      const def = UNIT_DEFS[kind];
+      const spreadX = 3.5 + ((idx + 0.5) / Math.max(1, total)) * 5.0;
+      const pos = clampWalkable(state, spreadX, y);
+      state.units.push({
+        id: state.nextId++,
+        side: 'enemy',
+        kind,
+        homeBuildingId: null,
+        rally: { x: target.x, y: target.y },
+        x: pos.x,
+        y: pos.y,
+        hp: def.hp,
+        maxHp: def.hp,
+        heading,
+        anim: 'walk',
+        animTime: 0,
+        attackCd: 0,
+        mineTimer: 0,
+      });
+    };
+    for (let i = 0; i < runners; i++) add('runner', i, runners);
+    for (let i = 0; i < spitters; i++) add('spitter', i, spitters);
+  };
+
+  if (front === 'north' || front === 'both') spawnAtEdge('north');
+  if (front === 'south' || front === 'both') spawnAtEdge('south');
+}
+
+function updateWaves(state: GameState, dt: number): void {
+  const w = state.wave;
+  if (!w) return;
+  w.timeUntilNext -= dt;
+  if (w.timeUntilNext <= 0) {
+    spawnLastStandWave(state, w.nextWave, w.nextFront);
+    w.nextWave += 1;
+    w.nextFront = waveFrontFor(w.nextWave);
+    w.timeUntilNext = LAST_STAND.waveIntervalSec;
+    w.warning = false;
+  } else {
+    w.warning = w.timeUntilNext <= LAST_STAND.warningSec;
+  }
+}
+
 /** Advance the mission simulation by `dt` seconds (fixed-timestep safe). */
 export function stepMission(state: GameState, dt: number, runAi = true): void {
   if (state.paused || state.outcome !== 'playing') return;
 
   state.time += dt;
   updateDayNight(state, dt);
+  updateWaves(state, dt);
   if (runAi) stepEnemyAI(state, dt);
 
   updateStrikes(state, dt);
