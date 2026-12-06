@@ -1,14 +1,14 @@
 # microrts: Game Design
 
 A roguelike micro-RTS for the phone, and a homage to StarCraft's three-faction
-sci-fi warfare, shrunk to fit one hand. You command a colossal **HQ Walker** on
-the run through enemy territory, an escalating pursuit always behind you. It
-halts in arenas to salvage the Ore it needs as fuel, then moves on: a journey
-of forks in the road, gimmick arenas, shops, and boss fights, in the spirit of
-FTL, Slay the Spire, Balatro, and Dungeon Clawler. You don't micromanage
-soldiers: you outfit the HQ Walker's pads, drop AI squads, static defenses, and
-orbital strikes from the bottom bar, and decide how long to push your luck
-before leaving. It's affectionate, not a parody.
+sci-fi warfare, shrunk to fit one hand. You command a colossal **HQ Walker**
+advancing relentlessly through enemy territory: a continuous upward crawl of
+forks in the road, capture spots, gimmick halts, shops, and boss fights, in the
+spirit of FTL, Slay the Spire, Balatro, and Dungeon Clawler. You don't
+micromanage soldiers: you outfit the HQ Walker's inline Weapon and General pads,
+release marching squads from its prow, drop turrets and orbital strikes from the
+bottom bar, and build Ore Collectors on captured ground as the battlefield
+scrolls past. It's affectionate, not a parody.
 
 ## Decided
 
@@ -21,14 +21,14 @@ before leaving. It's affectionate, not a parody.
 - **A clear homage, not a parody** (2026-11-21). It takes a StarCraft-style
   sci-fi war seriously: three asymmetric factions, distinct unit roles, varied
   encounters. Nothing is lampooned.
-- **A fleeing HQ Walker: arenas linked by escape stretches** (2026-12-06,
-  replacing the continuous scrolling march decided earlier the same day, and
-  the static one-screen base-building loop of 2026-12-05). Your base _is_ a
-  giant HQ Walker on the run from an escalating pursuit, like the fleet in
-  Battlestar Galactica. A run alternates **arenas**, one-screen stops where the
-  HQ Walker halts to fight and salvage fuel, with **escape stretches** where it
-  moves on to the next stop. Arenas come first: stretches are added once they
-  have a job of their own (see Still to decide).
+- **Always advancing HQ Walker: continuous scrolling crawl with special halts**
+  (2026-12-06, replacing the fleeing/fuel/Leave-button design). Your base _is_ a
+  colossal half-screen-wide **HQ Walker** with Weapon and General pads mounted
+  inline on its chassis. Normally it crawls continuously upward as terrain,
+  capture spots, built Ore Collectors, and static defenses scroll downward and
+  eventually get left behind. Reaching the end of a stretch clears the sector
+  automatically into a reward and physical fork in the road; special setpieces
+  (**Last Stand**, **Act Bosses**) halt the crawler until survived or defeated.
 
 ### The run (2026-12-06)
 
@@ -70,28 +70,21 @@ before leaving. It's affectionate, not a parody.
   ladder, like Ascension or Stakes. No permanent power boosts between runs: a
   winning run is earned.
 
-### Arenas, fuel and the pursuit (2026-12-06)
+### Advancing, capture spots and Ore collection (2026-12-06)
 
-- **Fuel to leave.** The HQ Walker can only leave an arena once it has **N Ore
-  of fuel**. The first N Ore salvaged in each arena refuels it; everything
-  salvaged after that goes into the **bank** for shops, modules, upgrades, and
-  repairs.
-- **Salvage objectives.** Each arena has derelicts, depots, or wrecks; units
-  holding one for a while salvage its Ore.
-- **Push your luck (instant escape once fueled).** Threat escalates the longer
-  you stay, with no cap: past red, waves outscale any build. Once you reach N
-  Ore of fuel, tapping **Leave** exits the arena immediately — keeping the pace
-  snappy while red-threat damage spikes punish staying too long for one more
-  derelict.
-- **No fuel, no leaving (hard fail).** If you can't salvage N Ore, the HQ
-  Walker can't leave, and the escalating waves will end the run. So that this
-  punishes greed or a weak build rather than bad luck:
-  - Fuel is always reachable: at least N Ore of salvage sits near the HQ
-    Walker. The riskier objectives further out are where bank Ore comes from.
-  - A fuel bar and a threat meter show early when you're falling behind, so you
-    can commit everything to salvage.
-  - A competent build should reach N before the threat turns red. Deaths at
-    full hull for lack of fuel are a tuning bug, not a skill check.
+- **Continuous upward advance.** On normal and elite stretches, the HQ Walker
+  steadily crawls upward toward the next fork (`distance / targetDistance`),
+  with no fuel gate and no Leave button. Clearing the stretch distance advances
+  you directly to your upgrade offer and the next physical fork in the road.
+- **Sequential capture & buildable Ore Collectors.** Standard ground squads
+  (`Trooper`, `Shotgun`, `Tank`, `Medic`, `Spotter`) release directly from the
+  HQ Walker's prow on tap and march upward, claiming capture spots in sequence
+  from bottom to top and holding at the topmost spot. Tapping a captured spot
+  builds an **Ore Extractor** directly on it, mining Ore straight into your bank
+  until the crawler rolls past and leaves it behind (or enemies destroy it).
+- **Special halt encounters.** **Last Stand** halts the crawler in the center
+  of the screen for a timed multi-front hold; **Act Bosses** halt the crawler
+  until the Boss is defeated.
 
 ### The commander's loop (2026-12-06)
 

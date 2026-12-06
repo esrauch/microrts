@@ -43,21 +43,14 @@ describe('the test map', () => {
 describe('HQ Walker arena layouts', () => {
   const gimmicks: ArenaGimmick[] = ['standard', 'last-stand', 'day-night', 'magma-surge', 'boss'];
 
-  it.each(gimmicks)('places HQ, derelicts, and spawns on walkable grass for %s', (gimmick) => {
-    const fuelReq = 70;
-    const layout = buildArenaLayout(gimmick, fuelReq, 3);
+  it.each(gimmicks)('places HQ, capture spots, and spawns on walkable grass for %s', (gimmick) => {
+    const layout = buildArenaLayout(gimmick, 3);
     expect(walkable(layout.map, layout.hqPos.x, layout.hqPos.y)).toBe(true);
     for (const d of layout.derelicts) {
       expect(walkable(layout.map, d.x, d.y)).toBe(true);
     }
     for (const sp of layout.spawnPoints) {
       expect(walkable(layout.map, sp.x, sp.y)).toBe(true);
-    }
-    if (gimmick !== 'boss') {
-      const nearOre = layout.derelicts
-        .filter((d) => d.nearHq)
-        .reduce((acc, d) => acc + d.oreTotal, 0);
-      expect(nearOre).toBeGreaterThanOrEqual(fuelReq);
     }
   });
 

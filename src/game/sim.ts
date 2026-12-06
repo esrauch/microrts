@@ -14,7 +14,7 @@ import {
 } from './modules';
 import { findNextWaypoint, stepToward } from './path';
 import { createRng } from './rng';
-import { currentNode, effectiveFuelRequired, getModContext, type RunState } from './run';
+import { crawlSpeedMultiplier, currentNode, getModContext, type RunState } from './run';
 import type {
   AbilitySlotState,
   ArenaCommand,
@@ -34,6 +34,7 @@ const COLLECTOR_BUILD_SEC = 2.0;
 const COLLECTOR_MAX_HP = 180;
 const BASE_SALVAGE_ORE_PER_SEC = 6.0;
 const DEFAULT_CRAWL_SPEED = 1.05;
+const LAST_STAND_SURVIVE_SEC = 55;
 const HQ_HALF_W = 6.8;
 const HQ_HALF_H = 3.1;
 const HQ_RADIUS = 4.2;
@@ -103,8 +104,7 @@ function guardPosNearHq(arena: ArenaState, idx: number): Vec2 {
 
 export function createArenaState(run: RunState): ArenaState {
   const node = currentNode(run);
-  const fuelRequired = effectiveFuelRequired(run, node);
-  const layout = buildArenaLayout(node.gimmick, fuelRequired, run.seed + run.arenasCleared * 31);
+  const layout = buildArenaLayout(node.gimmick, run.seed + run.arenasCleared * 31);
   const ctx = getModContext(run);
 
   const turrets: WeaponTurretState[] = [];
@@ -221,13 +221,17 @@ export function createArenaState(run: RunState): ArenaState {
             tickTimer: 0,
           }
         : null,
-    fuel: 0,
-    fuelRequired,
+    distanceTarget:
+      node.gimmick === 'last-stand' || node.gimmick === 'boss' ? 0 : node.distanceTarget,
+    surviveTargetSec: node.gimmick === 'last-stand' ? LAST_STAND_SURVIVE_SEC : 0,
     bankOreEarned: 0,
     totalOreSalvaged: 0,
     threat: node.kind === 'elite' ? 30 : 0,
     threatTier: 'green',
-    crawlSpeed: node.gimmick === 'last-stand' || node.gimmick === 'boss' ? 0 : DEFAULT_CRAWL_SPEED,
+    crawlSpeed:
+      node.gimmick === 'last-stand' || node.gimmick === 'boss'
+        ? 0
+        : DEFAULT_CRAWL_SPEED * crawlSpeedMultiplier(run),
     scrollY: 0,
     scrollTileAccum: 0,
     scrollRow: 0,
@@ -285,12 +289,6 @@ export function createArenaState(run: RunState): ArenaState {
   }
 
   return arena;
-}
-
-export function canLeaveArena(arena: ArenaState): boolean {
-  if (arena.outcome !== 'playing') return false;
-  if (arena.node.kind === 'boss') return false;
-  return arena.fuel >= arena.fuelRequired;
 }
 
 function recordPadKill(arena: ArenaState, key: string | null): void {
@@ -444,20 +442,6 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
     d.state = 'building';
     d.buildProgress = 0;
     d.collectorHp = Math.round(d.collectorMaxHp * 0.4);
-    return true;
-  }
-
-  if (cmd.type === 'leaveArena') {
-    if (!canLeaveArena(arena)) return false;
-    // Salvage Scuttling: static turrets detonate when left behind.
-    if (run.edicts.includes('salvage_scuttling')) {
-      for (const u of arena.units) {
-        if (u.side === 'player' && u.isStatic && u.hp > 0) {
-          applySplashDamage(arena, run, 'player', u.x, u.y, 3.4, 85, u.sourcePadKey, null);
-        }
-      }
-    }
-    arena.outcome = 'escaped';
     return true;
   }
 
@@ -791,7 +775,7 @@ function stepAbilityRecharges(arena: ArenaState, run: RunState, dt: number): voi
 
 function stepDerelicts(arena: ArenaState, run: RunState, dt: number): void {
   const speedMul = run.edicts.includes('salvage_rigs') ? 1.5 : 1.0;
-  const oreMul = run.mandates.includes('leaking_tanks') ? 1.5 : 1.0;
+  const oreMul = run.mandates.includes('forced_march') ? 1.5 : 1.0;
 
   for (const d of arena.derelicts) {
     if (d.state === 'emptied') continue;
@@ -840,13 +824,7 @@ function stepDerelicts(arena: ArenaState, run: RunState, dt: number): void {
 
       const gained = mined * oreMul;
       arena.totalOreSalvaged += gained;
-      if (arena.fuel < arena.fuelRequired) {
-        const toFuel = Math.min(gained, arena.fuelRequired - arena.fuel);
-        arena.fuel += toFuel;
-        arena.bankOreEarned += gained - toFuel;
-      } else {
-        arena.bankOreEarned += gained;
-      }
+      arena.bankOreEarned += gained;
 
       if (d.oreRemaining <= 0.01) {
         d.oreRemaining = 0;
@@ -945,7 +923,11 @@ function stepThreatAndSpawner(arena: ArenaState, run: RunState, dt: number): voi
         : arena.threatTier === 'amber'
           ? 1.25
           : 0.85;
-    const count = Math.min(12, Math.max(2, Math.round((2 + run.act * 0.8) * tierScale)));
+    const mandateScale = run.mandates.includes('forced_march') ? 1.25 : 1.0;
+    const count = Math.min(
+      14,
+      Math.max(2, Math.round((2 + run.act * 0.8) * tierScale * mandateScale)),
+    );
     const sp = rng.pick(arena.spawnPoints);
 
     for (let i = 0; i < count; i++) {
@@ -1694,5 +1676,11 @@ export function stepArena(arena: ArenaState, run: RunState, dt: number): void {
   if (arena.hq.hp <= 0 && arena.outcome === 'playing') {
     arena.hq.hp = 0;
     arena.outcome = 'destroyed';
+  } else if (arena.outcome === 'playing') {
+    if (arena.distanceTarget > 0 && arena.scrollY >= arena.distanceTarget) {
+      arena.outcome = 'cleared';
+    } else if (arena.surviveTargetSec > 0 && arena.time >= arena.surviveTargetSec) {
+      arena.outcome = 'cleared';
+    }
   }
 }

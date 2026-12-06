@@ -13,9 +13,9 @@ import {
   chooseEventOption,
   claimRewardOffer,
   completeArena,
+  crawlSpeedMultiplier,
   createRun,
   currentNode,
-  effectiveFuelRequired,
   generateActRoute,
   getModContext,
   pickForkNode,
@@ -57,7 +57,7 @@ describe('RunState & Act Route DAG', () => {
   it('transitions arena -> reward -> fork -> next stop and persists hull & Ore', () => {
     const run = createRun(11);
     completeArena(run, {
-      outcome: 'escaped',
+      outcome: 'cleared',
       hullHp: 310,
       bankOreGained: 45,
       totalOreSalvaged: 105,
@@ -118,11 +118,11 @@ describe('RunState & Act Route DAG', () => {
     expect(wStats.damage).toBeGreaterThan(14);
   });
 
-  it('applies Mandates, Fuel Recycler, Shop purchases, and Repair Bay', () => {
+  it('applies Mandates, Overdrive Servos, Shop purchases, and Repair Bay', () => {
     const run = createRun(99);
-    const baseFuel = effectiveFuelRequired(run, currentNode(run));
-    applyUpgradeOffer(run, { kind: 'edict', id: 'fuel_recycler' });
-    expect(effectiveFuelRequired(run, currentNode(run))).toBeLessThan(baseFuel);
+    const baseSpeed = crawlSpeedMultiplier(run);
+    applyUpgradeOffer(run, { kind: 'edict', id: 'overdrive_servos' });
+    expect(crawlSpeedMultiplier(run)).toBeGreaterThan(baseSpeed);
 
     // Test Repair Bay free patch
     run.hullHp = 200;

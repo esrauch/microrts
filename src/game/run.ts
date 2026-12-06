@@ -74,8 +74,8 @@ export interface ActNode {
   readonly gimmick: ArenaGimmick;
   readonly label: string;
   readonly nextIds: readonly string[];
-  /** Base fuel Ore required (only relevant for combat/elite). */
-  readonly fuelRequired: number;
+  /** Distance in tiles the HQ Walker advances to clear this sector (0 for non-march stops). */
+  readonly distanceTarget: number;
   /** Enemy faction focus for combat/elite/boss. */
   readonly faction: 'swarm' | 'psionic' | 'mixed';
 }
@@ -155,13 +155,9 @@ export function getModContext(run: RunState): ModContext {
   };
 }
 
-/** Compute effective fuel requirement for a node after Edicts & Mandates. */
-export function effectiveFuelRequired(run: RunState, node: ActNode): number {
-  if (node.kind === 'boss') return 0;
-  let fuel = node.fuelRequired;
-  if (run.edicts.includes('fuel_recycler')) fuel *= 0.8;
-  if (run.mandates.includes('leaking_tanks')) fuel *= 1.25;
-  return Math.max(20, Math.round(fuel / 5) * 5);
+/** Compute effective crawl speed multiplier for the HQ Walker. */
+export function crawlSpeedMultiplier(run: RunState): number {
+  return run.edicts.includes('overdrive_servos') ? 1.25 : 1.0;
 }
 
 export function nodeById(route: ActRoute, id: string): ActNode {
@@ -192,10 +188,10 @@ function labelForNode(kind: ActNodeKind, gimmick: ArenaGimmick): string {
     if (gimmick === 'last-stand') return 'Elite · Stand';
     return 'Elite Ambush';
   }
-  if (gimmick === 'day-night') return 'Day/Night Siege';
-  if (gimmick === 'magma-surge') return 'Magma Surge';
+  if (gimmick === 'day-night') return 'Day/Night March';
+  if (gimmick === 'magma-surge') return 'Magma Basin';
   if (gimmick === 'last-stand') return 'Last Stand';
-  return 'Salvage Sector';
+  return 'Frontier March';
 }
 
 /**
@@ -211,7 +207,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
   const fallbackBoss = ACT_BOSSES[0];
   if (!fallbackBoss) throw new Error('ACT_BOSSES is empty');
   const boss = ACT_BOSSES[Math.min(ACT_BOSSES.length - 1, Math.max(0, act - 1))] ?? fallbackBoss;
-  const baseFuel = 60 + (act - 1) * 20;
+  const baseDist = 55 + (act - 1) * 15;
   const factionFor = (row: number): 'swarm' | 'psionic' | 'mixed' => {
     if (act === 1) return row >= 2 ? 'mixed' : 'swarm';
     if (act === 2) return row >= 2 ? 'psionic' : 'mixed';
@@ -238,7 +234,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
     gimmick: act === 1 ? 'standard' : g1,
     label: labelForNode('combat', act === 1 ? 'standard' : g1),
     nextIds: [`a${act}-r1-c0`, `a${act}-r1-c1`],
-    fuelRequired: baseFuel,
+    distanceTarget: baseDist,
     faction: factionFor(0),
   };
 
@@ -250,7 +246,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
     gimmick: g1,
     label: labelForNode(row1LeftKind, g1),
     nextIds: [`a${act}-r2-c0`, `a${act}-r2-c1`],
-    fuelRequired: baseFuel + 15,
+    distanceTarget: g1 === 'last-stand' ? 0 : baseDist + 10,
     faction: factionFor(1),
   };
 
@@ -262,7 +258,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
     gimmick: 'standard',
     label: labelForNode(row1RightKind, 'standard'),
     nextIds: [`a${act}-r2-c0`, `a${act}-r2-c1`],
-    fuelRequired: 0,
+    distanceTarget: 0,
     faction: factionFor(1),
   };
 
@@ -274,7 +270,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
     gimmick: g2,
     label: labelForNode(row2LeftKind, g2),
     nextIds: [`a${act}-r3-c0`, `a${act}-r3-c1`],
-    fuelRequired: baseFuel + 20,
+    distanceTarget: g2 === 'last-stand' ? 0 : baseDist + 15,
     faction: factionFor(2),
   };
 
@@ -286,7 +282,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
     gimmick: g2,
     label: labelForNode(row2RightKind, g2),
     nextIds: [`a${act}-r3-c0`, `a${act}-r3-c1`],
-    fuelRequired: baseFuel + 30,
+    distanceTarget: g2 === 'last-stand' ? 0 : baseDist + 20,
     faction: factionFor(2),
   };
 
@@ -298,7 +294,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
     gimmick: 'standard',
     label: labelForNode(row3LeftKind, 'standard'),
     nextIds: [`a${act}-r4-c0`],
-    fuelRequired: 0,
+    distanceTarget: 0,
     faction: factionFor(3),
   };
 
@@ -310,7 +306,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
     gimmick: 'standard',
     label: labelForNode(row3RightKind, 'standard'),
     nextIds: [`a${act}-r4-c0`],
-    fuelRequired: 0,
+    distanceTarget: 0,
     faction: factionFor(3),
   };
 
@@ -322,7 +318,7 @@ export function generateActRoute(act: number, seed: number): ActRoute {
     gimmick: 'boss',
     label: boss.name,
     nextIds: [],
-    fuelRequired: 0,
+    distanceTarget: 0,
     faction: act === 2 ? 'psionic' : act === 1 ? 'swarm' : 'mixed',
   };
 
@@ -386,7 +382,7 @@ function nextRunRng(run: RunState): ReturnType<typeof createRng> {
 export function completeArena(
   run: RunState,
   result: {
-    readonly outcome: 'escaped' | 'boss_killed' | 'destroyed';
+    readonly outcome: 'cleared' | 'boss_killed' | 'destroyed';
     readonly hullHp: number;
     readonly bankOreGained: number;
     readonly totalOreSalvaged: number;

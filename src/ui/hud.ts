@@ -22,7 +22,6 @@ import {
   type ApplyOfferTarget,
   type RunState,
 } from '../game/run';
-import { canLeaveArena } from '../game/sim';
 import type { ArenaCommand, ArenaState, Vec2 } from '../game/types';
 import type { RenderUiState } from '../render/canvas';
 
@@ -146,7 +145,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       <div class="top-group">
         <span class="stat-pill"><span class="dot hull"></span><span id="hud-hull">400</span></span>
         <span class="stat-pill"><span class="dot ore"></span><span id="hud-ore">35</span></span>
-        <span class="stat-pill" id="hud-fuel-wrap"><span class="dot fuel"></span><span id="hud-fuel">0/60</span></span>
+        <span class="stat-pill" id="hud-prog-wrap"><span class="dot fuel"></span><span id="hud-prog">0/55m</span></span>
       </div>
       <div class="top-group">
         <span class="threat-pill green" id="hud-threat">GREEN</span>
@@ -154,7 +153,6 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
         <button class="pill-btn" id="hud-pause-btn">II</button>
       </div>
     </div>
-    <button id="leave-btn" class="hidden">LEAVE ARENA →</button>
     <div id="bottom-bar"></div>
     <div id="phase-modal" class="modal-backdrop hidden"></div>
     <div id="map-modal" class="modal-backdrop hidden"></div>
@@ -162,12 +160,11 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
 
   const hullEl = req<HTMLSpanElement>(root, '#hud-hull');
   const oreEl = req<HTMLSpanElement>(root, '#hud-ore');
-  const fuelWrap = req<HTMLSpanElement>(root, '#hud-fuel-wrap');
-  const fuelEl = req<HTMLSpanElement>(root, '#hud-fuel');
+  const progWrap = req<HTMLSpanElement>(root, '#hud-prog-wrap');
+  const progEl = req<HTMLSpanElement>(root, '#hud-prog');
   const threatEl = req<HTMLSpanElement>(root, '#hud-threat');
   const mapBtn = req<HTMLButtonElement>(root, '#hud-map-btn');
   const pauseBtn = req<HTMLButtonElement>(root, '#hud-pause-btn');
-  const leaveBtn = req<HTMLButtonElement>(root, '#leave-btn');
   const bottomBar = req<HTMLDivElement>(root, '#bottom-bar');
   const phaseModal = req<HTMLDivElement>(root, '#phase-modal');
   const mapModal = req<HTMLDivElement>(root, '#map-modal');
@@ -215,10 +212,6 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
 
   pauseBtn.addEventListener('click', () => {
     cb.dispatchArena({ type: 'togglePause' });
-  });
-
-  leaveBtn.addEventListener('click', () => {
-    cb.dispatchArena({ type: 'leaveArena' });
   });
 
   const renderMapModal = (): void => {
@@ -512,7 +505,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       const won = run.phase === 'victory';
       const h = document.createElement('h2');
       h.style.color = won ? '#56ff9a' : '#ff6b5e';
-      h.textContent = won ? 'PURSUIT OUTRUN — VICTORY' : 'HQ WALKER DESTROYED';
+      h.textContent = won ? 'CAMPAIGN VICTORY' : 'HQ WALKER DESTROYED';
       card.appendChild(h);
 
       const sub = document.createElement('p');
@@ -595,12 +588,15 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
     oreEl.textContent = `${curOre}`;
 
     if (run.phase === 'arena' && arena) {
-      fuelWrap.style.display = 'flex';
+      progWrap.style.display = 'flex';
       if (arena.node.kind === 'boss') {
         const boss = arena.units.find((u) => u.id === arena.bossId);
-        fuelEl.textContent = boss ? `BOSS ${Math.ceil(boss.hp)}` : 'BOSS DOWN';
+        progEl.textContent = boss ? `BOSS ${Math.ceil(boss.hp)}` : 'BOSS DOWN';
+      } else if (arena.surviveTargetSec > 0) {
+        const left = Math.max(0, Math.ceil(arena.surviveTargetSec - arena.time));
+        progEl.textContent = `HOLD ${left}s`;
       } else {
-        fuelEl.textContent = `${Math.floor(arena.fuel)}/${arena.fuelRequired}`;
+        progEl.textContent = `${Math.floor(arena.scrollY)}/${arena.distanceTarget}m`;
       }
       threatEl.textContent = `${arena.threatTier.toUpperCase()} ${Math.floor(arena.threat)}`;
       threatEl.className = `threat-pill ${arena.threatTier}`;
@@ -608,19 +604,10 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       pauseBtn.textContent = arena.paused ? '▶' : 'II';
       pauseBtn.style.display = '';
     } else {
-      fuelWrap.style.display = 'none';
+      progWrap.style.display = 'none';
       threatEl.textContent = `ACT ${run.act}`;
       threatEl.className = 'threat-pill green';
       pauseBtn.style.display = 'none';
-    }
-
-    // Leave button
-    if (run.phase === 'arena' && arena && canLeaveArena(arena)) {
-      const bankBonus = Math.floor(arena.bankOreEarned);
-      leaveBtn.textContent = bankBonus > 0 ? `LEAVE ARENA (+${bankBonus} ORE) →` : 'LEAVE ARENA →';
-      leaveBtn.classList.remove('hidden');
-    } else {
-      leaveBtn.classList.add('hidden');
     }
 
     // Bottom bar

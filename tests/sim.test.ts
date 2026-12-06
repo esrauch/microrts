@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyUpgradeOffer, createRun } from '../src/game/run';
-import { canLeaveArena, createArenaState, issueArenaCommand, stepArena } from '../src/game/sim';
+import { createArenaState, issueArenaCommand, stepArena } from '../src/game/sim';
 
 describe('HQ Walker arena simulation', () => {
   it('marches units upward to capture nodes in sequence and builds Ore Extractors on captured nodes', () => {
@@ -40,12 +40,12 @@ describe('HQ Walker arena simulation', () => {
     ).toBe(true);
     expect(firstNode.state).toBe('building');
 
-    // Step forward: collector finishes building and pumps fuel, while surviving Troopers march upward to node 2!
+    // Step forward: collector finishes building and mines straight into bank Ore, while surviving Troopers march upward!
     for (let i = 0; i < 160; i++) {
       stepArena(arena, run, 0.05);
     }
     expect(['collecting', 'emptied']).toContain(firstNode.state);
-    expect(arena.fuel).toBeGreaterThan(0);
+    expect(arena.bankOreEarned).toBeGreaterThan(0);
 
     // Surviving Troopers automatically march upward toward the next uncaptured node
     const survivors = arena.units.filter((u) => u.side === 'player' && u.kind === 'trooper');
@@ -61,25 +61,24 @@ describe('HQ Walker arena simulation', () => {
     expect(arena.hq.deckBays[2]!.padId).toBeNull();
   });
 
-  it('unlocks instant Leave once fuel >= fuelRequired, and blocks Leave on Boss arenas', () => {
+  it('clears marching sectors automatically on reaching target distance and halts on Boss arenas', () => {
     const run = createRun(3);
     const arena = createArenaState(run);
-    expect(canLeaveArena(arena)).toBe(false);
-    expect(issueArenaCommand(arena, run, { type: 'leaveArena' })).toBe(false);
+    expect(arena.distanceTarget).toBeGreaterThan(0);
+    expect(arena.outcome).toBe('playing');
 
-    arena.fuel = arena.fuelRequired;
-    expect(canLeaveArena(arena)).toBe(true);
-    expect(issueArenaCommand(arena, run, { type: 'leaveArena' })).toBe(true);
-    expect(arena.outcome).toBe('escaped');
+    arena.scrollY = arena.distanceTarget - 0.02;
+    stepArena(arena, run, 0.05);
+    expect(arena.outcome).toBe('cleared');
 
-    // Boss arena locks Leave even if fuel >= fuelRequired
+    // Boss arena halts the crawler and only clears when Boss is defeated
     const bossRun = createRun(3);
     const bossNode = bossRun.route.nodes.find((n) => n.kind === 'boss')!;
     bossRun.route.currentNodeId = bossNode.id;
     const bossArena = createArenaState(bossRun);
     expect(bossArena.bossId).not.toBeNull();
-    expect(canLeaveArena(bossArena)).toBe(false);
-    expect(issueArenaCommand(bossArena, bossRun, { type: 'leaveArena' })).toBe(false);
+    expect(bossArena.crawlSpeed).toBe(0);
+    expect(bossArena.distanceTarget).toBe(0);
   });
 
   it('enforces per-arena hull heal cap on Repair Pod so players cannot stall to 100%', () => {

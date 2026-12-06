@@ -19,7 +19,7 @@ export type UnitAnimState = 'idle' | 'walk' | 'attack';
 
 export type ThreatTier = 'green' | 'amber' | 'red';
 
-export type ArenaOutcome = 'playing' | 'escaped' | 'boss_killed' | 'destroyed';
+export type ArenaOutcome = 'playing' | 'cleared' | 'boss_killed' | 'destroyed';
 
 export interface Vec2 {
   readonly x: number;
@@ -231,10 +231,11 @@ export interface ArenaState {
   readonly hazards: HazardZone[];
   readonly dayNight: DayNightState | null;
   readonly magma: MagmaState | null;
-  /** Fuel salvaged so far (0..fuelRequired). */
-  fuel: number;
-  readonly fuelRequired: number;
-  /** Overflow Ore earned into the run bank during this arena. */
+  /** Distance in tiles required to clear this marching sector (`0` for Last Stand / Boss). */
+  readonly distanceTarget: number;
+  /** Seconds to survive on a halted Last Stand sector (`0` otherwise). */
+  readonly surviveTargetSec: number;
+  /** Ore earned into the run bank during this sector. */
   bankOreEarned: number;
   totalOreSalvaged: number;
   /** Uncapped threat meter (0..100 green, 100..180 amber, 180+ red). */
@@ -273,5 +274,4 @@ export type ArenaCommand =
       readonly y?: number;
     }
   | { readonly type: 'buildCollector'; readonly derelictId: number }
-  | { readonly type: 'leaveArena' }
   | { readonly type: 'togglePause' };

@@ -104,9 +104,9 @@ lucky run lines everything up.
 
 ### Salvage Baron (greed engine)
 
-- **Salvage Rigs** (Edict: objectives salvage 50% faster), **Fuel Recycler**
-  (Edict: each arena needs 20% less fuel) and **War Profiteer** (Edict: +1%
-  damage per 10 Ore in the bank).
+- **Salvage Rigs** (Edict: Ore Extractors mine 50% faster), **Overdrive Servos**
+  (Edict: HQ Walker marches 25% faster through every sector) and **War
+  Profiteer** (Edict: +1% damage per 10 Ore in the bank).
 - Broken: fuel fills in seconds, every extra derelict goes straight to the
   bank, and the bank itself becomes firepower, so you stay for every derelict
   and the waves can't keep up.
@@ -136,8 +136,8 @@ lucky run lines everything up.
   hull HP.
 - **Emergency Requisition:** gain a rare Edict now, but the next Shop fork is
   closed.
-- **Leaking Tanks:** every arena needs 25% more fuel, but all salvage pays 50%
-  more Ore.
+- **Forced March:** all Ore Extractors pay 50% more Ore, but enemy waves are
+  25% larger.
 
 ## Guardrails
 

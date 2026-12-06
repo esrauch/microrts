@@ -48,23 +48,16 @@ function setRect(
 }
 
 /**
- * Generate a 32x50 arena layout for the given gimmick and fuel requirement.
- * Guarantees all derelicts, HQ Walker, and spawn points sit on walkable grass,
- * and near-HQ derelicts always supply >= `fuelRequired` Ore.
+ * Generate a 32x50 sector layout for the given gimmick.
+ * Guarantees all capture nodes, HQ Walker, and spawn points sit on walkable grass.
  */
-export function buildArenaLayout(
-  gimmick: ArenaGimmick,
-  fuelRequired: number,
-  seed: number,
-): ArenaLayout {
+export function buildArenaLayout(gimmick: ArenaGimmick, seed: number): ArenaLayout {
   const w = MAP_WIDTH; // 32
   const h = MAP_HEIGHT; // 50
   const tiles: Terrain[] = new Array<Terrain>(w * h).fill('grass');
 
-  // Ensure near-HQ fuel is always comfortably >= fuelRequired (e.g. +10 margin).
-  const safeBudget = Math.max(40, fuelRequired + 10);
-  const nearEach = Math.ceil(safeBudget / 2 / 5) * 5;
-  const outerEach = 35;
+  const nearEach = 35;
+  const outerEach = 45;
 
   if (gimmick === 'last-stand') {
     // Center fortress with wide clearance for the half-screen HQ Walker (x = 16, y = 25).

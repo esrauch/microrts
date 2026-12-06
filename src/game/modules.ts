@@ -40,13 +40,13 @@ export type EdictId =
   | 'ace_crews'
   | 'battlefield_promotion'
   | 'salvage_rigs'
-  | 'fuel_recycler'
+  | 'overdrive_servos'
   | 'war_profiteer'
   | 'victory_broadcast'
   | 'commendation_medals';
 
 export type MandateId =
-  'penal_battalion' | 'stripped_bulkheads' | 'emergency_requisition' | 'leaking_tanks';
+  'penal_battalion' | 'stripped_bulkheads' | 'emergency_requisition' | 'forced_march';
 
 export type GeneralCategory = 'unit' | 'defense' | 'utility' | 'strike';
 
@@ -506,13 +506,13 @@ export const EDICT_DEFS: Record<EdictId, EdictDef> = {
   salvage_rigs: {
     id: 'salvage_rigs',
     name: 'Salvage Rigs',
-    summary: 'Derelicts salvage 50% faster.',
+    summary: 'Ore Extractors mine 50% faster.',
     shopCost: 70,
   },
-  fuel_recycler: {
-    id: 'fuel_recycler',
-    name: 'Fuel Recycler',
-    summary: 'Every arena requires 20% less fuel to leave.',
+  overdrive_servos: {
+    id: 'overdrive_servos',
+    name: 'Overdrive Servos',
+    summary: 'HQ Walker marches 25% faster through every sector.',
     shopCost: 75,
   },
   war_profiteer: {
@@ -555,11 +555,11 @@ export const MANDATE_DEFS: Record<MandateId, MandateDef> = {
     bonusText: 'Gain a free Edict immediately.',
     costText: 'Next Shop stop is closed.',
   },
-  leaking_tanks: {
-    id: 'leaking_tanks',
-    name: 'Leaking Tanks',
-    bonusText: 'All derelict salvage pays +50% Ore.',
-    costText: 'Every arena needs +25% fuel to leave.',
+  forced_march: {
+    id: 'forced_march',
+    name: 'Forced March',
+    bonusText: 'All Ore Extractors pay +50% Ore.',
+    costText: 'Enemy waves are 25% larger.',
   },
 };
 
