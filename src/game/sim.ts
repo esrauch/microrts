@@ -528,7 +528,7 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
       return true;
     }
 
-    // Unit drop or Static Defense drop
+    // Unit release (from HQ Walker bay) or targeted Drop Pod (air / static defense)
     syncActiveCounts(arena);
     const room = stats.activeCap - ab.activeCount;
     if (room <= 0) return false;
@@ -536,30 +536,44 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
     const toSpawn = Math.min(stats.squadSize, room);
     ab.charges -= 1;
     if (bay) bay.fireFlash = 0.55;
-    const dropPos = def.tags.includes('air')
-      ? { x: tx, y: ty }
-      : nearestWalkable(arena.map, tx, ty);
-    arena.dropPods.push({
-      id: arena.nextId++,
-      fromX: bayX,
-      fromY: bayY,
-      x: dropPos.x,
-      y: dropPos.y,
-      elapsed: 0,
-      duration: 0.55,
-    });
+
+    let spawnCenter: Vec2;
+    if (def.targeted) {
+      spawnCenter = def.tags.includes('air')
+        ? { x: tx, y: ty }
+        : nearestWalkable(arena.map, tx, ty);
+      arena.dropPods.push({
+        id: arena.nextId++,
+        fromX: bayX,
+        fromY: bayY,
+        x: spawnCenter.x,
+        y: spawnCenter.y,
+        elapsed: 0,
+        duration: 0.55,
+      });
+    } else {
+      // Standard ground units deploy directly out of the HQ Walker's prow & march upward!
+      spawnCenter = nearestWalkable(arena.map, bayX, arena.hq.y - arena.hq.halfH - 0.9);
+    }
 
     for (let i = 0; i < toSpawn; i++) {
       const ox = toSpawn === 1 ? 0 : i === 0 ? -0.55 : 0.55;
       const oy = toSpawn === 1 ? 0 : i % 2 === 0 ? -0.25 : 0.25;
-      spawnPlayerUnit(arena, run, pad.id as PlayerUnitKind, dropPos.x + ox, dropPos.y + oy, {
-        slotIndex: ab.slotIndex,
-        padKey: `g:${pad.id}`,
-        hpMul: stats.hpMul,
-        dmgMul: stats.dmgMul,
-        tags: stats.tags,
-        penal: false,
-      });
+      spawnPlayerUnit(
+        arena,
+        run,
+        pad.id as PlayerUnitKind,
+        spawnCenter.x + ox,
+        spawnCenter.y + oy,
+        {
+          slotIndex: ab.slotIndex,
+          padKey: `g:${pad.id}`,
+          hpMul: stats.hpMul,
+          dmgMul: stats.dmgMul,
+          tags: stats.tags,
+          penal: false,
+        },
+      );
     }
     syncActiveCounts(arena);
     return true;

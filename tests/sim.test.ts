@@ -11,18 +11,22 @@ describe('HQ Walker arena simulation', () => {
     const secondNode = arena.derelicts[1]!;
     expect(firstNode.y).toBeGreaterThan(secondNode.y);
 
-    // Drop Troopers near the first capture spot
+    // Release Troopers directly from the HQ Walker (no target coordinates needed!)
     expect(
       issueArenaCommand(arena, run, {
         type: 'useAbility',
         slotIndex: 0,
-        x: firstNode.x,
-        y: firstNode.y,
       }),
     ).toBe(true);
 
-    // Step until the first node is captured (even with no further commands)
-    for (let i = 0; i < 160 && firstNode.state !== 'captured'; i++) {
+    // Troopers spawn at the HQ Walker's prow (no drop pod) and march upward to capture node 1!
+    expect(arena.dropPods.length).toBe(0);
+    const spawned = arena.units.filter((u) => u.side === 'player' && u.kind === 'trooper');
+    expect(spawned.length).toBe(2);
+    expect(spawned[0]!.y).toBeGreaterThan(firstNode.y);
+
+    // Step until they run up from the crawler and capture the first node
+    for (let i = 0; i < 320 && firstNode.state !== 'captured'; i++) {
       stepArena(arena, run, 0.05);
     }
     expect(firstNode.state).toBe('captured');
