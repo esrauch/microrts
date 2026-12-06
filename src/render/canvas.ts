@@ -11,7 +11,7 @@ import { HQ_GENERAL_OFFSETS, HQ_WEAPON_OFFSETS } from '../game/sim';
 import type { ArenaState, Derelict, Unit, Vec2 } from '../game/types';
 import { pixelBar, pixelDisc, pixelLine, pixelRing } from './pixel';
 import { drawSprite, type SpriteBank } from './sprites';
-import { drawWaterGlints, paintTerrain } from './terrain';
+import { drawWaterGlints, paintTerrain, paintTerrainRows } from './terrain';
 import type { Viewport } from './viewport';
 
 export interface RenderUiState {
@@ -39,14 +39,33 @@ interface CachedTerrain {
 const terrainCache = new WeakMap<GameMap, CachedTerrain>();
 
 function terrainLayer(map: GameMap, tilePx: number, scrollRow = 0): HTMLCanvasElement {
+  const w = map.width * tilePx;
+  const h = map.height * tilePx;
   const cached = terrainCache.get(map);
-  if (cached && cached.scrollRow === scrollRow) return cached.canvas;
+  if (cached && cached.scrollRow === scrollRow && cached.canvas.width === w) {
+    return cached.canvas;
+  }
+
   const canvas = cached?.canvas ?? document.createElement('canvas');
-  canvas.width = map.width * tilePx;
-  canvas.height = map.height * tilePx;
   const tctx = canvas.getContext('2d');
+  const delta = cached ? scrollRow - cached.scrollRow : 0;
+
+  // Incremental shift: copy existing pixels downward and paint ONLY the newly scrolled top rows!
+  if (cached && tctx && canvas.width === w && canvas.height === h && delta > 0 && delta < 8) {
+    const shiftPx = delta * tilePx;
+    tctx.drawImage(canvas, 0, 0, w, h - shiftPx, 0, shiftPx, w, h - shiftPx);
+    // Repaint `delta + 1` rows at the top so shore/boulder edges blend seamlessly.
+    const paintRows = Math.min(map.height, delta + 1);
+    const strip = paintTerrainRows(map, tilePx, 0, paintRows, scrollRow);
+    tctx.putImageData(new ImageData(strip, w, paintRows * tilePx), 0, 0);
+    cached.scrollRow = scrollRow;
+    return canvas;
+  }
+
+  canvas.width = w;
+  canvas.height = h;
   if (tctx) {
-    tctx.putImageData(new ImageData(paintTerrain(map, tilePx), canvas.width, canvas.height), 0, 0);
+    tctx.putImageData(new ImageData(paintTerrain(map, tilePx, scrollRow), w, h), 0, 0);
   }
   terrainCache.set(map, { canvas, scrollRow });
   return canvas;
@@ -73,14 +92,14 @@ function drawTerrainBase(
   ctx.beginPath();
   ctx.rect(vp.originX, vp.originY, mapW, mapH);
   ctx.clip();
-  // Repeat the top row seamlessly into the 0..ts pixel gap while scrolling
+  // Seamlessly paint the 0..ts pixel strip above row 0 from row 0 while scrolling
   if (subPx > 0) {
     ctx.drawImage(layer, 0, 0, mapW, ts, vp.originX, vp.originY + subPx - ts, mapW, ts);
   }
   ctx.drawImage(layer, vp.originX, vp.originY + subPx);
   ctx.restore();
 
-  drawWaterGlints(ctx, vp, map, time);
+  drawWaterGlints(ctx, vp, map, time, scrollRow, subPx);
 }
 
 function drawMagmaBasin(ctx: CanvasRenderingContext2D, vp: Viewport, arena: ArenaState): void {
