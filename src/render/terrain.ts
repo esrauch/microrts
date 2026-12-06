@@ -43,9 +43,9 @@ const CLIFF_CAP_DARK = hex(0x5b5040);
 const CLIFF_CAP_MID = hex(0x7c6f5a);
 const CLIFF_CAP_LIT = hex(0xb09f82);
 
-const CLIFF_WALL_DARK = hex(0x241e18);
-const CLIFF_WALL_MID = hex(0x4a3f32);
-const CLIFF_WALL_LIT = hex(0x766651);
+const CLIFF_WALL_DARK = hex(0x2a231c);
+const CLIFF_WALL_MID = hex(0x5c4f3e);
+const CLIFF_WALL_LIT = hex(0x8c7b62);
 
 const WATER_DEEP = hex(0x13324b);
 const WATER_MID = hex(0x1e4c6e);
@@ -326,10 +326,10 @@ export function paintTerrainRows(
     }
   }
 
-  // --- 4. Sculpted SC:R Stratified Cliff Mesas (`rock`) + Talus Rubble + Soft AO ---
-  const tyMin = Math.max(0, rowStart - 1);
-  const tyMax = Math.min(map.height - 1, rowStart + rowCount);
-  const faceH = Math.max(7, Math.round(tilePx * 0.46)); // Tall dramatic SC:R south rock face
+  // --- 4. Sculpted SC:R Towering Cliff Mesas (`rock`) (~2x Trooper height on south faces) ---
+  // Include 2-tile vertical margin so tall 2-tile cliff faces & deep base shadows stay seamless.
+  const tyMin = Math.max(0, rowStart - 2);
+  const tyMax = Math.min(map.height - 1, rowStart + rowCount + 1);
 
   const inCliff = (x: number, y: number): boolean => {
     const tx = Math.floor(x / tilePx);
@@ -343,9 +343,9 @@ export function paintTerrainRows(
     const wRock = isRock(tx - 1, ty);
     const eRock = isRock(tx + 1, ty);
 
-    const jag = Math.floor(fbm(x, wy, 5.5, 61) * 3.4);
+    const jag = Math.floor(fbm(x, wy, 5.5, 61) * 3.2);
     if (!nRock && ly < jag) return false;
-    if (!sRock && tilePx - 1 - ly < Math.floor(jag * 0.6)) return false;
+    if (!sRock && tilePx - 1 - ly < Math.floor(jag * 0.55)) return false;
     if (!wRock && lx < jag) return false;
     if (!eRock && tilePx - 1 - lx < jag) return false;
     if (!nRock && !wRock && lx + ly < 4 + jag) return false;
@@ -359,20 +359,25 @@ export function paintTerrainRows(
     const wty = ty - worldRowOffset;
     for (let tx = 0; tx < map.width; tx++) {
       if (!isRock(tx, ty)) continue;
+      const nRock = isRock(tx, ty - 1);
       const sRock = isRock(tx, ty + 1);
+      // True if the rock tile directly below us is the south-most cliff face (2-tile tall SC1 wall!)
+      const aboveSouthFace = sRock && !isRock(tx, ty + 2);
       const x0 = tx * tilePx;
       const y0 = ty * tilePx;
 
-      // Soft multi-step AO cast shadow onto adjacent ground + scattered base talus rubble
-      for (let py = 0; py < tilePx + 5; py++) {
-        for (let px0 = 0; px0 < tilePx + 4; px0++) {
+      // Deep grounded cast shadow from towering cliff onto lower ground (south & east)
+      for (let py = 0; py < tilePx + 8; py++) {
+        for (let px0 = 0; px0 < tilePx + 6; px0++) {
           const x = x0 + px0;
           const y = y0 + py;
           if (inCliff(x, y) || tileOf(x, y) === 'water') continue;
-          if (inCliff(x - 1, y - 1) || inCliff(x - 2, y - 2)) {
-            put(x, y, SHADOW, 0.42);
-          } else if (inCliff(x - 3, y - 3) || inCliff(x - 2, y - 4)) {
-            put(x, y, SHADOW, 0.22);
+          if (inCliff(x - 1, y - 1) || inCliff(x - 2, y - 2) || inCliff(x - 2, y - 3)) {
+            put(x, y, SHADOW, 0.46);
+          } else if (inCliff(x - 3, y - 4) || inCliff(x - 4, y - 5)) {
+            put(x, y, SHADOW, 0.28);
+          } else if (inCliff(x - 4, y - 6) || inCliff(x - 5, y - 7)) {
+            put(x, y, SHADOW, 0.14);
           }
         }
       }
@@ -381,15 +386,16 @@ export function paintTerrainRows(
       if (!sRock) {
         for (let k = 0; k < 3; k++) {
           const rx = x0 + 2 + Math.floor(hash(tx * 7 + k, wty, 71) * (tilePx - 4));
-          const ry = y0 + tilePx + Math.floor(hash(tx * 7 + k, wty, 72) * 3);
+          const ry = y0 + tilePx + Math.floor(hash(tx * 7 + k, wty, 72) * 4);
           if (tileOf(rx, ry) === 'water') continue;
           put(rx, ry, CLIFF_WALL_LIT);
           put(rx + 1, ry, CLIFF_WALL_MID);
           put(rx, ry + 1, CLIFF_WALL_DARK);
+          put(rx + 1, ry + 1, CLIFF_WALL_DARK);
         }
       }
 
-      // Paint normal-mapped cliff plateau & stratified vertical cliff wall
+      // Paint normal-mapped cliff plateau & towering ~28-32px stratified vertical cliff wall
       for (let py = 0; py < tilePx; py++) {
         const y = y0 + py;
         const wy = y - wyOffset;
@@ -407,26 +413,51 @@ export function paintTerrainRows(
             continue;
           }
 
-          // Stratified SC:R south-facing cliff wall with horizontal sedimentary ledges & diagonal fissures
-          const ridgeJag = Math.floor(fbm(x, wy, 5, 62) * 2.5);
-          if (!sRock && py >= tilePx - faceH - ridgeJag) {
-            const wallY = py - (tilePx - faceH - ridgeJag);
-            const strata = Math.sin(wallY * 1.45 + fbm(x, wy, 7, 63) * 2.4);
-            const fissure = Math.abs(valueNoise(x + wallY * 0.7, wy * 0.6, 5.5, 64) - 0.5);
-            if (wallY === 0) {
-              // Crisp sunlit sandstone overhang rim
-              put(x, y, CLIFF_CAP_LIT);
-            } else if (fissure < 0.055) {
+          // Determine if this pixel belongs to the towering south-facing SC1 cliff wall:
+          // - On a 2+ tile deep cliff, the wall starts halfway down the row above (`aboveSouthFace`)
+          //   and continues all the way through the bottom row (`!sRock`), totaling ~26-28px tall!
+          // - On a 1-tile thin ridge (`!nRock && !sRock`), the wall takes the lower ~11px.
+          const ridgeJag = Math.floor(fbm(x, wy, 6, 62) * 3.0);
+          let wallY = -1;
+          let totalWallH = 26;
+          if (aboveSouthFace) {
+            const wallStartPy = Math.round(tilePx * 0.35) + ridgeJag;
+            if (py >= wallStartPy) {
+              wallY = py - wallStartPy;
+              totalWallH = tilePx - wallStartPy + tilePx;
+            }
+          } else if (!sRock) {
+            if (nRock) {
+              // Lower half of the towering 2-tile SC1 cliff face
+              const upperStart = Math.round(tilePx * 0.35) + ridgeJag;
+              wallY = tilePx - upperStart + py;
+              totalWallH = tilePx - upperStart + tilePx;
+            } else {
+              // Single-tile thin cliff ridge: still tall (~11px) with a narrow sunlit cap
+              const wallStartPy = 4 + Math.min(2, ridgeJag);
+              if (py >= wallStartPy) {
+                wallY = py - wallStartPy;
+                totalWallH = tilePx - wallStartPy;
+              }
+            }
+          }
+
+          if (wallY >= 0) {
+            const strata = Math.sin(wallY * 0.72 + fbm(x, wy, 8, 63) * 2.6);
+            const fissure = Math.abs(valueNoise(x + wallY * 0.55, wy * 0.45, 7, 64) - 0.5);
+            if (wallY === 0 || wallY === 1) {
+              // Thick sunlit sandstone cliff lip overhanging the sheer drop
+              put(x, y, wallY === 0 ? CLIFF_CAP_LIT : CLIFF_CAP_MID);
+            } else if (fissure < 0.05) {
               put(x, y, CLIFF_WALL_DARK);
             } else {
-              // Normal tilts downward & slightly faceted along sedimentary strata
-              const nx = (valueNoise(x + 1, wy, 4, 65) - valueNoise(x - 1, wy, 4, 65)) * 2.2;
-              const ny = 0.65 - strata * 0.38;
-              const nz = 0.55;
+              const nx = (valueNoise(x + 1, wy, 5, 65) - valueNoise(x - 1, wy, 5, 65)) * 2.6;
+              const ny = 0.62 - strata * 0.42;
+              const nz = 0.52;
               let col = shadeSurface(CLIFF_WALL_DARK, CLIFF_WALL_MID, CLIFF_WALL_LIT, nx, ny, nz);
-              // Darken toward the bottom base (ambient occlusion)
-              const ao = Math.min(1, wallY / Math.max(1, faceH));
-              col = mix(col, CLIFF_WALL_DARK, ao * 0.35);
+              // Strong ambient occlusion darkening toward the canyon floor
+              const ao = Math.min(1, wallY / Math.max(1, totalWallH));
+              col = mix(col, CLIFF_WALL_DARK, ao * 0.48);
               put(x, y, col);
             }
             continue;
@@ -453,7 +484,6 @@ export function paintTerrainRows(
             (pc - py1) * 5.0,
             0.9,
           );
-          // Occasional hairline fracture across the mesa cap
           if (Math.abs(valueNoise(x, wy, 8, 66) - 0.5) < 0.025) {
             col = mix(col, CLIFF_WALL_DARK, 0.5);
           }

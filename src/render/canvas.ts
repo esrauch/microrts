@@ -48,8 +48,8 @@ function terrainLayer(map: GameMap, tilePx: number, scrollRow = 0): HTMLCanvasEl
   if (cached && tctx && canvas.width === w && canvas.height === h && delta > 0 && delta < 8) {
     const shiftPx = delta * tilePx;
     tctx.drawImage(canvas, 0, 0, w, h - shiftPx, 0, shiftPx, w, h - shiftPx);
-    // Repaint `delta + 1` rows at the top so shore/boulder edges blend seamlessly.
-    const paintRows = Math.min(map.height, delta + 1);
+    // Repaint `delta + 2` rows at the top so 2-tile cliff faces & shore edges blend seamlessly.
+    const paintRows = Math.min(map.height, delta + 2);
     const strip = paintTerrainRows(map, tilePx, 0, paintRows, scrollRow);
     tctx.putImageData(new ImageData(strip, w, paintRows * tilePx), 0, 0);
     cached.scrollRow = scrollRow;
