@@ -97,6 +97,8 @@ describe('PNG encoder and baked manifest', () => {
       'spitter',
       'blade',
       'prism',
+      'barricade',
+      'nest',
       'brood_tyrant',
       'derelict',
       'drop_pod',

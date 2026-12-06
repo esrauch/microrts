@@ -602,6 +602,7 @@ export interface ComputedWeaponStats {
   readonly cooldown: number;
   readonly range: number;
   readonly splashRadius: number;
+  readonly maxCharges: number;
 }
 
 export interface ComputedGeneralStats {
@@ -619,6 +620,9 @@ export interface ComputedGeneralStats {
 export function canApplyRefitToWeapon(refit: RefitId, pad: MountedWeaponPad): boolean {
   if (pad.refits.length >= MAX_REFITS_PER_PAD) return false;
   const def = REFIT_DEFS[refit];
+  if (refit === 'extended_capacitors') {
+    return WEAPON_PAD_DEFS[pad.id].manual;
+  }
   return def.appliesTo === 'weapon' || def.appliesTo === 'any';
 }
 
@@ -652,13 +656,18 @@ export function computeWeaponStats(pad: MountedWeaponPad, ctx: ModContext): Comp
   let dmgMul = 1;
   let cdMul = 1;
   let splashMul = 1;
+  let maxCharges = def.maxCharges;
 
   for (const r of pad.refits) {
     if (r === 'rapid_loader') cdMul *= 0.8;
+    if (r === 'extended_capacitors' && def.manual) maxCharges += 1;
     if (r === 'heavy_ordnance') {
       dmgMul *= 1.25;
       splashMul *= 1.15;
     }
+  }
+  if (def.manual && ctx.edicts.includes('fire_mission_priority')) {
+    cdMul *= 0.75;
   }
   if (ctx.edicts.includes('war_profiteer')) {
     dmgMul *= 1 + Math.floor(ctx.bankOre / 10) * 0.01;
@@ -676,6 +685,7 @@ export function computeWeaponStats(pad: MountedWeaponPad, ctx: ModContext): Comp
     cooldown: Math.max(0.18, def.cooldown * cdMul),
     range: def.range,
     splashRadius: def.splashRadius * splashMul,
+    maxCharges: def.manual ? Math.min(4, maxCharges) : 0,
   };
 }
 
@@ -753,7 +763,16 @@ export interface OfferRollState {
  * Roll `count` distinct upgrade offers weighted slightly toward currently mounted
  * pads and tags while keeping wildcards so the player can pivot.
  */
-export function rollUpgradeOffers(state: OfferRollState, rng: Rng, count = 3): UpgradeOffer[] {
+export function offerKey(offer: UpgradeOffer): string {
+  return `${offer.kind}:${offer.id}`;
+}
+
+export function rollUpgradeOffers(
+  state: OfferRollState,
+  rng: Rng,
+  count = 3,
+  excludeKeys?: ReadonlySet<string>,
+): UpgradeOffer[] {
   const mountedWeapons = new Set<WeaponPadId>();
   for (const w of state.weaponPads) {
     if (w) mountedWeapons.add(w.id);
@@ -831,8 +850,8 @@ export function rollUpgradeOffers(state: OfferRollState, rng: Rng, count = 3): U
   }
 
   const picked: UpgradeOffer[] = [];
-  const usedKeys = new Set<string>();
-  const maxDraws = Math.min(count, pool.length);
+  const usedKeys = new Set<string>(excludeKeys);
+  const maxDraws = Math.min(count, pool.filter((p) => !usedKeys.has(p.key)).length);
 
   for (let i = 0; i < maxDraws; i++) {
     let totalWeight = 0;

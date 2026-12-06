@@ -170,8 +170,8 @@ function buildTurrets(run: RunState, prev: readonly WeaponTurretState[]): Weapon
       heading: old?.heading ?? -Math.PI / 2,
       attackCd: old?.attackCd ?? (def.manual ? stats.cooldown : 0.25),
       maxCd: stats.cooldown,
-      charges: old ? Math.min(old.charges, def.maxCharges) : def.manual ? 1 : 0,
-      maxCharges: def.maxCharges,
+      charges: old ? Math.min(old.charges, stats.maxCharges) : def.manual ? 1 : 0,
+      maxCharges: stats.maxCharges,
       animTime: old?.animTime ?? 0,
     });
   }
@@ -320,10 +320,11 @@ export function createArenaState(run: RunState): ArenaState {
  * checkpoint. Units from a pad that was replaced or removed leave the field.
  */
 export function applyLoadout(arena: ArenaState, run: RunState): void {
+  const prevSquads = arena.squads;
   arena.hq.turrets = buildTurrets(run, arena.hq.turrets);
   arena.hq.deckBays = buildDeckBays(run);
   arena.abilities = buildAbilities(run, arena.abilities);
-  arena.squads = buildSquads(run, arena.squads);
+  arena.squads = buildSquads(run, prevSquads);
   arena.hq.maxHp = run.maxHullHp;
   arena.hq.hp = run.hullHp;
   arena.crawlSpeed = CLIMB.crawlSpeed * crawlSpeedMultiplier(run);
@@ -333,6 +334,19 @@ export function applyLoadout(arena: ArenaState, run: RunState): void {
     if (!u || u.side !== 'player' || u.sourcePadSlot === null) continue;
     const pad = run.generalPads[u.sourcePadSlot];
     if (!pad || pad.id !== u.kind) arena.units.splice(i, 1);
+  }
+
+  // Spawn opening members immediately for any newly mounted Unit Pad so the player gets their new squad right away.
+  const ctx = getModContext(run);
+  for (const squad of arena.squads) {
+    const existed = prevSquads.some(
+      (p) => p.slotIndex === squad.slotIndex && p.padId === squad.padId,
+    );
+    if (existed) continue;
+    const pad = run.generalPads[squad.slotIndex];
+    if (!pad) continue;
+    const opening = Math.min(squad.size, computeGeneralStats(pad, ctx).squadSize);
+    for (let i = 0; i < opening; i++) spawnSquadUnit(arena, run, squad);
   }
 
   arena.nextCheckpointAt = arena.scrollY + CLIMB.checkpointDistance;
@@ -553,6 +567,15 @@ function aimArtillery(arena: ArenaState, turret: WeaponTurretState, run: RunStat
   return best;
 }
 
+/** Whether a manual artillery turret currently has any enemy inside its range and arc. */
+export function hasArtilleryTarget(
+  arena: ArenaState,
+  turret: WeaponTurretState,
+  run: RunState,
+): boolean {
+  return aimArtillery(arena, turret, run) !== null;
+}
+
 export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCommand): boolean {
   if (cmd.type === 'togglePause') {
     arena.paused = !arena.paused;
@@ -563,10 +586,14 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
   if (cmd.type === 'orderSquad') {
     const members = squadMembers(arena, cmd.slotIndex);
     if (members.length === 0) return false;
+    const clampedX = Math.max(0.5, Math.min(arena.map.width - 0.5, cmd.x));
+    const clampedY = Math.max(0.5, Math.min(arena.map.height - 0.5, cmd.y));
+    const groundGoal = nearestWalkable(arena.map, clampedX, clampedY);
     for (const u of members) {
+      const dest = u.isAir ? { x: clampedX, y: clampedY } : groundGoal;
       u.order = {
-        x: Math.max(0.5, Math.min(arena.map.width - 0.5, cmd.x)),
-        y: Math.max(0.5, Math.min(arena.map.height - 0.5, cmd.y)),
+        x: dest.x,
+        y: dest.y,
         holdLeft: CLIMB.orderHoldSec,
       };
     }
@@ -1436,15 +1463,29 @@ function stepPlayerCombatUnit(
     }
   }
 
-  // 1. A move order: walk there and hold, shooting whatever comes in range.
+  // 1. A move order: walk there (firing on the move if an enemy is in range) and hold.
   if (u.order) {
-    if (inRange) {
-      attackUnit(arena, run, u, inRange, trooperCount, turretCount, bMul);
-      if (dist(u.x, u.y, u.order.x, u.order.y) <= 1.0) u.order.holdLeft -= dt;
-      if (u.order.holdLeft <= 0) u.order = null;
-      return;
+    const moving = dist(u.x, u.y, u.order.x, u.order.y) > 1.0;
+    if (moving) {
+      if (inRange && u.attackCd <= 0) {
+        attackUnit(arena, run, u, inRange, trooperCount, turretCount, bMul);
+      }
+      if (followMoveOrder(arena, u, dt)) return;
+    } else {
+      if (inRange) {
+        attackUnit(arena, run, u, inRange, trooperCount, turretCount, bMul);
+        u.order.holdLeft -= dt;
+        const claimedHere = arena.derelicts.some(
+          (d) =>
+            d.state === 'collecting' &&
+            u.order !== null &&
+            dist(d.x, d.y, u.order.x, u.order.y) <= DERELICT_CAPTURE_RADIUS,
+        );
+        if (u.order.holdLeft <= 0 || claimedHere) u.order = null;
+        return;
+      }
+      if (followMoveOrder(arena, u, dt)) return;
     }
-    if (followMoveOrder(arena, u, dt)) return;
   }
 
   if (u.isStatic) {

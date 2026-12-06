@@ -13,6 +13,7 @@ import {
   WEAPON_PAD_DEFS,
   canApplyRefitToGeneral,
   canApplyRefitToWeapon,
+  offerKey,
   rollUpgradeOffers,
   type EdictId,
   type MandateId,
@@ -238,7 +239,8 @@ export function claimRewardOffer(
 
 function buildShopInventory(run: RunState): ShopItem[] {
   const rng = nextRunRng(run);
-  const offers = rollUpgradeOffers(run, rng, 3);
+  const exclude = new Set(run.pendingOffers.map(offerKey));
+  const offers = rollUpgradeOffers(run, rng, 3, exclude);
   const items: ShopItem[] = offers.map((offer, i) => {
     const cost =
       offer.kind === 'weapon'

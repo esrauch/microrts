@@ -131,4 +131,29 @@ describe('RunState and checkpoints', () => {
     expect(offers.length).toBe(3);
     expect(new Set(offers.map((o) => `${o.kind}:${o.id}`)).size).toBe(3);
   });
+
+  it('never duplicates checkpoint free picks inside the checkpoint shop and applies artillery Refits/Edicts', () => {
+    const run = createRun(77);
+    reachCheckpoint(run, { hullHp: 350, altitude: 95 });
+    const pickKeys = new Set(run.pendingOffers.map((o) => `${o.kind}:${o.id}`));
+    for (const item of run.pendingShop) {
+      if (item.offer) {
+        expect(pickKeys.has(`${item.offer.kind}:${item.offer.id}`)).toBe(false);
+      }
+    }
+
+    // Extended Capacitors + Fire Mission Priority apply to manual artillery Weapon Pads
+    applyUpgradeOffer(run, { kind: 'weapon', id: 'mortar' }, { replaceSlot: 1 });
+    expect(
+      applyUpgradeOffer(
+        run,
+        { kind: 'refit', id: 'extended_capacitors' },
+        { refitTargetKind: 'weapon', refitTargetSlot: 1 },
+      ),
+    ).toBe(true);
+    applyUpgradeOffer(run, { kind: 'edict', id: 'fire_mission_priority' });
+    const mortarStats = computeWeaponStats(run.weaponPads[1]!, getModContext(run));
+    expect(mortarStats.maxCharges).toBe(3);
+    expect(mortarStats.cooldown).toBeLessThan(1.75);
+  });
 });

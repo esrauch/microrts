@@ -16,7 +16,13 @@ import {
   type UpgradeOffer,
 } from '../game/modules';
 import { buyShopItem, claimRewardOffer, type ApplyOfferTarget, type RunState } from '../game/run';
-import { HQ_WEAPON_FACINGS, altitudeMeters, fuelSecondsLeft, squadMembers } from '../game/sim';
+import {
+  HQ_WEAPON_FACINGS,
+  altitudeMeters,
+  fuelSecondsLeft,
+  hasArtilleryTarget,
+  squadMembers,
+} from '../game/sim';
 import type { ArenaCommand, ArenaState, Vec2 } from '../game/types';
 import type { RenderUiState } from '../render/canvas';
 
@@ -343,12 +349,13 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
           </div>
           <div class="offer-desc">${meta.badge}: ${meta.desc}</div>
         `;
+        const ownedEdict = item.offer.kind === 'edict' && run.edicts.includes(item.offer.id);
         box.appendChild(
           renderOfferButtons(
             run,
             item.offer,
-            item.sold ? 'Purchased' : `Buy (${item.cost} Ore)`,
-            item.sold || run.bankOre < item.cost,
+            item.sold ? 'Purchased' : ownedEdict ? 'Owned' : `Buy (${item.cost} Ore)`,
+            item.sold || ownedEdict || run.bankOre < item.cost,
             (target) => {
               buyShopItem(run, idx, target);
               rerender();
@@ -545,10 +552,17 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
           );
           if (!turret) return;
           if (pipsEl) pipsEl.textContent = pips(turret.charges, turret.maxCharges);
-          btn.disabled = turret.charges < 1;
+          const hasTarget = hasArtilleryTarget(arena, turret, run);
+          btn.disabled = turret.charges < 1 || !hasTarget;
           if (subEl) {
-            subEl.textContent =
-              turret.charges < turret.maxCharges ? `${Math.ceil(turret.attackCd)}s` : 'READY';
+            if (turret.charges < 1) {
+              subEl.textContent = `${Math.ceil(turret.attackCd)}s`;
+            } else if (!hasTarget) {
+              subEl.textContent = 'NO TARGET';
+            } else {
+              subEl.textContent =
+                turret.charges < turret.maxCharges ? `${Math.ceil(turret.attackCd)}s` : 'READY';
+            }
           }
           return;
         }

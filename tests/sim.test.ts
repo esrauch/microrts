@@ -320,4 +320,27 @@ describe('a whole climb (headless)', () => {
     const run = climb(2, true);
     expect(run.checkpointsReached).toBeGreaterThanOrEqual(1);
   });
+
+  it('spawns opening units for newly mounted unit pads on applyLoadout and moves ordered squads while firing', () => {
+    const run = createRun(42);
+    const arena = createArenaState(run);
+    applyUpgradeOffer(run, { kind: 'general', id: 'tank' }, { replaceSlot: 2 });
+    applyLoadout(arena, run);
+    expect(squadMembers(arena, 2).length).toBe(1);
+
+    // Order Troopers to a flank point while an enemy is in range -> squad still advances toward order!
+    const troopers = squadMembers(arena, 0);
+    const startX = troopers[0]!.x;
+    spawnEnemyUnit(arena, 'runner', { x: startX, y: troopers[0]!.y - 2.5 });
+    expect(
+      issueArenaCommand(arena, run, {
+        type: 'orderSquad',
+        slotIndex: 0,
+        x: startX + 7,
+        y: troopers[0]!.y,
+      }),
+    ).toBe(true);
+    for (let i = 0; i < 12; i++) stepArena(arena, run, 0.05);
+    expect(troopers[0]!.x).toBeGreaterThan(startX + 0.5);
+  });
 });
