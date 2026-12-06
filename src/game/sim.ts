@@ -29,9 +29,10 @@ import type {
   WeaponTurretState,
 } from './types';
 
-const DERELICT_BIND_RADIUS = 4.2;
-const DERELICT_SALVAGE_RADIUS = 4.5;
-const BASE_SALVAGE_ORE_PER_SEC = 5.5;
+const DERELICT_CAPTURE_RADIUS = 4.4;
+const COLLECTOR_BUILD_SEC = 2.0;
+const COLLECTOR_MAX_HP = 180;
+const BASE_SALVAGE_ORE_PER_SEC = 6.0;
 const HQ_HALF_W = 6.8;
 const HQ_HALF_H = 3.1;
 const HQ_RADIUS = 4.2;
@@ -155,14 +156,20 @@ export function createArenaState(run: RunState): ArenaState {
   }
 
   let nextId = 1;
-  const derelicts: Derelict[] = layout.derelicts.map((d) => ({
+  // Sort capture spots bottom-to-top (descending y) so advancing units claim them in sequence.
+  const sortedSeeds = [...layout.derelicts].sort((a, b) => b.y - a.y);
+  const derelicts: Derelict[] = sortedSeeds.map((d) => ({
     id: nextId++,
     x: d.x,
     y: d.y,
     oreTotal: d.oreTotal,
     oreRemaining: d.oreTotal,
     nearHq: d.nearHq,
-    state: 'intact',
+    state: 'neutral',
+    captureProgress: 0,
+    buildProgress: 0,
+    collectorHp: 0,
+    collectorMaxHp: COLLECTOR_MAX_HP,
     animTime: 0,
   }));
 
@@ -290,6 +297,22 @@ function broadcastDamageMul(arena: ArenaState): number {
   return 1 + arena.victoryBroadcastStacks * 0.2;
 }
 
+/**
+ * Sequential upward march goal for player combat squads:
+ * 1. First uncaptured node in bottom-to-top order (`neutral` or `capturing`).
+ * 2. Once all nodes are captured, hold at the topmost node (`min y`).
+ */
+export function upwardMarchGoal(arena: ArenaState): Vec2 {
+  for (const d of arena.derelicts) {
+    if (d.state === 'neutral' || d.state === 'capturing') {
+      return { x: d.x, y: d.y };
+    }
+  }
+  const topmost = arena.derelicts[arena.derelicts.length - 1];
+  if (topmost) return { x: topmost.x, y: topmost.y };
+  return { x: arena.hq.x, y: Math.max(6, arena.hq.y - 12) };
+}
+
 function spawnPlayerUnit(
   arena: ArenaState,
   run: RunState,
@@ -307,20 +330,6 @@ function spawnPlayerUnit(
 ): Unit {
   const def = UNIT_DEFS[kind];
   const pos = def.isAir ? { x, y } : nearestWalkable(arena.map, x, y);
-
-  // Bind to nearest unsalvaged derelict if dropped within DERELICT_BIND_RADIUS.
-  let boundDerelict: Derelict | null = null;
-  let bestD = DERELICT_BIND_RADIUS;
-  if (!def.isStatic && !def.isHealer) {
-    for (const d of arena.derelicts) {
-      if (d.state === 'emptied') continue;
-      const dd = dist(pos.x, pos.y, d.x, d.y);
-      if (dd <= bestD) {
-        bestD = dd;
-        boundDerelict = d;
-      }
-    }
-  }
 
   // Ace Crews: +40% HP & damage while this pad has <= 2 active units (including this spawn).
   let aceMul = 1;
@@ -354,8 +363,8 @@ function spawnPlayerUnit(
     anim: 'idle',
     animTime: 0,
     attackCd: 0.2,
-    anchor: boundDerelict ? { x: boundDerelict.x, y: boundDerelict.y } : { x: pos.x, y: pos.y },
-    boundDerelictId: boundDerelict ? boundDerelict.id : null,
+    anchor: def.isStatic ? { x: pos.x, y: pos.y } : upwardMarchGoal(arena),
+    boundDerelictId: null,
     kills: 0,
     rank: 0,
     baseDmgMul: opts.dmgMul * aceMul,
@@ -423,6 +432,15 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
     return true;
   }
   if (arena.outcome !== 'playing') return false;
+
+  if (cmd.type === 'buildCollector') {
+    const d = arena.derelicts.find((n) => n.id === cmd.derelictId);
+    if (!d || d.state !== 'captured') return false;
+    d.state = 'building';
+    d.buildProgress = 0;
+    d.collectorHp = Math.round(d.collectorMaxHp * 0.4);
+    return true;
+  }
 
   if (cmd.type === 'leaveArena') {
     if (!canLeaveArena(arena)) return false;
@@ -758,19 +776,46 @@ function stepDerelicts(arena: ArenaState, run: RunState, dt: number): void {
 
   for (const d of arena.derelicts) {
     if (d.state === 'emptied') continue;
+    d.animTime += dt;
 
-    let salvagers = 0;
-    for (const u of arena.units) {
-      if (u.side !== 'player' || u.hp <= 0 || u.isStatic) continue;
-      if (dist(u.x, u.y, d.x, d.y) <= DERELICT_SALVAGE_RADIUS) {
-        salvagers++;
+    if (d.state === 'neutral' || d.state === 'capturing') {
+      let friendly = 0;
+      let enemies = 0;
+      for (const u of arena.units) {
+        if (u.hp <= 0 || u.isStatic) continue;
+        if (dist(u.x, u.y, d.x, d.y) <= DERELICT_CAPTURE_RADIUS) {
+          if (u.side === 'player') friendly++;
+          else enemies++;
+        }
       }
+      if (friendly > enemies) {
+        d.state = 'capturing';
+        const capRate = 0.36 * (1 + Math.min(4, friendly - 1) * 0.25);
+        d.captureProgress = Math.min(1, d.captureProgress + capRate * dt);
+        if (d.captureProgress >= 1) {
+          d.state = 'captured';
+        }
+      } else {
+        d.state = d.captureProgress > 0.01 ? 'capturing' : 'neutral';
+      }
+      continue;
     }
 
-    if (salvagers > 0) {
-      d.state = 'salvaging';
-      d.animTime += dt;
-      const rate = BASE_SALVAGE_ORE_PER_SEC * (1 + (salvagers - 1) * 0.35) * speedMul;
+    if (d.state === 'building') {
+      d.buildProgress = Math.min(1, d.buildProgress + dt / COLLECTOR_BUILD_SEC);
+      d.collectorHp = Math.min(
+        d.collectorMaxHp,
+        d.collectorHp + (d.collectorMaxHp * 0.6 * dt) / COLLECTOR_BUILD_SEC,
+      );
+      if (d.buildProgress >= 1) {
+        d.state = 'collecting';
+        d.collectorHp = d.collectorMaxHp;
+      }
+      continue;
+    }
+
+    if (d.state === 'collecting') {
+      const rate = BASE_SALVAGE_ORE_PER_SEC * speedMul;
       const mined = Math.min(d.oreRemaining, rate * dt);
       d.oreRemaining -= mined;
 
@@ -787,17 +832,7 @@ function stepDerelicts(arena: ArenaState, run: RunState, dt: number): void {
       if (d.oreRemaining <= 0.01) {
         d.oreRemaining = 0;
         d.state = 'emptied';
-        // Automatic post-salvage fallback: all units bound to this derelict return to guard HQ!
-        let idx = 0;
-        for (const u of arena.units) {
-          if (u.side === 'player' && u.boundDerelictId === d.id) {
-            u.boundDerelictId = null;
-            u.anchor = guardPosNearHq(arena, idx++);
-          }
-        }
       }
-    } else {
-      d.state = 'intact';
     }
   }
 }
@@ -1269,13 +1304,12 @@ function stepPlayerCombatUnit(
     return;
   }
 
-  // If holding a derelict, stay within salvage radius while engaging nearby threats.
-  const goal =
-    target && dist(u.anchor.x, u.anchor.y, target.x, target.y) <= (u.boundDerelictId ? 3.5 : 7.5)
-      ? target
-      : u.anchor;
+  // Continuously march upwards to claim capture spots in sequence, stopping at the topmost.
+  const marchGoal = upwardMarchGoal(arena);
+  u.anchor = marchGoal;
+  const goal = target && bestDist <= 6.8 ? target : marchGoal;
 
-  if (dist(u.x, u.y, goal.x, goal.y) > 0.9) {
+  if (dist(u.x, u.y, goal.x, goal.y) > 1.2) {
     moveUnitToward(arena.map, u, goal, def.speed * dt);
   } else {
     u.anim = 'idle';
@@ -1303,9 +1337,22 @@ function stepEnemyUnit(
     }
   }
 
+  // Also check for nearby player Resource Collectors (Extractors) on captured nodes.
+  let targetCollector: Derelict | null = null;
+  let bestCollectorDist = 6.5;
+  for (const d of arena.derelicts) {
+    if ((d.state !== 'building' && d.state !== 'collecting') || d.collectorHp <= 0) continue;
+    const dd = dist(u.x, u.y, d.x, d.y);
+    if (dd < bestCollectorDist) {
+      bestCollectorDist = dd;
+      targetCollector = d;
+    }
+  }
+
   const hullPt = nearestHqHullPoint(arena.hq, u.x, u.y);
   const hqDist = dist(u.x, u.y, hullPt.x, hullPt.y);
   const hitUnit = targetUnit && bestDist <= def.range + UNIT_DEFS[targetUnit.kind].radius;
+  const hitCollector = targetCollector && bestCollectorDist <= def.range + 0.9;
   const hitHq = hqDist <= def.range;
 
   if (hitUnit && targetUnit) {
@@ -1350,6 +1397,42 @@ function stepEnemyUnit(
     return;
   }
 
+  if (hitCollector && targetCollector) {
+    u.anim = 'attack';
+    u.heading = Math.atan2(targetCollector.y - u.y, targetCollector.x - u.x);
+    if (u.attackCd <= 0) {
+      u.attackCd = def.attackCooldown;
+      const dmg = def.damage * u.baseDmgMul;
+      targetCollector.collectorHp = Math.max(0, targetCollector.collectorHp - dmg);
+      arena.tracers.push({
+        id: arena.nextId++,
+        x1: u.x,
+        y1: u.y,
+        x2: targetCollector.x,
+        y2: targetCollector.y,
+        color: def.tracerColor,
+        ttl: 0.16,
+        maxTtl: 0.16,
+        splashRadius: 0,
+      });
+      if (targetCollector.collectorHp <= 0) {
+        arena.deaths.push({
+          id: arena.nextId++,
+          spriteId: 'extractor',
+          side: 'player',
+          x: targetCollector.x,
+          y: targetCollector.y,
+          elapsed: 0,
+          duration: 0.65,
+        });
+        targetCollector.state = 'neutral';
+        targetCollector.captureProgress = 0;
+        targetCollector.buildProgress = 0;
+      }
+    }
+    return;
+  }
+
   if (hitHq) {
     u.anim = 'attack';
     u.heading = Math.atan2(hullPt.y - u.y, hullPt.x - u.x);
@@ -1372,7 +1455,7 @@ function stepEnemyUnit(
     return;
   }
 
-  const goal = targetUnit ?? hullPt;
+  const goal = targetUnit ?? targetCollector ?? hullPt;
   moveUnitToward(arena.map, u, goal, def.speed * nightSpeed * dt);
 }
 

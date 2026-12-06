@@ -83,15 +83,24 @@ export interface AbilitySlotState {
   readonly arenaHealCap: number;
 }
 
+export type DerelictState =
+  'neutral' | 'capturing' | 'captured' | 'building' | 'collecting' | 'emptied';
+
 export interface Derelict {
   readonly id: number;
   readonly x: number;
   readonly y: number;
   readonly oreTotal: number;
   oreRemaining: number;
-  /** Whether this derelict is part of the guaranteed near-HQ fuel budget. */
+  /** Whether this node is part of the guaranteed near-HQ fuel budget. */
   readonly nearHq: boolean;
-  state: 'intact' | 'salvaging' | 'emptied';
+  state: DerelictState;
+  /** `0..1` capture progress by advancing player units. */
+  captureProgress: number;
+  /** `0..1` Extractor construction progress once player taps a captured node. */
+  buildProgress: number;
+  collectorHp: number;
+  readonly collectorMaxHp: number;
   animTime: number;
 }
 
@@ -255,5 +264,6 @@ export type ArenaCommand =
       readonly x?: number;
       readonly y?: number;
     }
+  | { readonly type: 'buildCollector'; readonly derelictId: number }
   | { readonly type: 'leaveArena' }
   | { readonly type: 'togglePause' };

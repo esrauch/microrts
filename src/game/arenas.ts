@@ -82,9 +82,8 @@ export function buildArenaLayout(
       hqPos: { x: 16, y: 25 },
       derelicts: [
         { x: 10.5, y: 18.5, oreTotal: nearEach, nearHq: true },
-        { x: 21.5, y: 31.5, oreTotal: nearEach, nearHq: true },
-        { x: 16, y: 8.5, oreTotal: outerEach, nearHq: false },
-        { x: 16, y: 41.5, oreTotal: outerEach, nearHq: false },
+        { x: 21.5, y: 15.5, oreTotal: nearEach, nearHq: true },
+        { x: 16, y: 8.5, oreTotal: outerEach + 15, nearHq: false },
       ],
       spawnPoints: [
         { x: 8, y: 2.5 },
@@ -106,11 +105,11 @@ export function buildArenaLayout(
       map: { width: w, height: h, tiles },
       hqPos: { x: 16, y: 42.2 },
       derelicts: [
-        { x: 8.0, y: 32.5, oreTotal: nearEach, nearHq: true },
-        { x: 24.0, y: 32.5, oreTotal: nearEach, nearHq: true },
-        // Risky basin derelicts (big Ore payout, but magma floods the basin!)
+        { x: 9.0, y: 33.0, oreTotal: nearEach, nearHq: true },
+        { x: 23.0, y: 29.5, oreTotal: nearEach, nearHq: true },
+        // Risky basin nodes (big Ore payout, but magma floods the basin!)
         { x: 11.5, y: 21.5, oreTotal: outerEach + 15, nearHq: false },
-        { x: 20.5, y: 21.5, oreTotal: outerEach + 15, nearHq: false },
+        { x: 20.5, y: 12.5, oreTotal: outerEach + 20, nearHq: false },
       ],
       spawnPoints: [
         { x: 6, y: 3 },
@@ -165,10 +164,10 @@ export function buildArenaLayout(
     map: { width: w, height: h, tiles },
     hqPos: { x: 16, y: 42.2 },
     derelicts: [
-      { x: 8.0, y: 32.5, oreTotal: nearEach, nearHq: true },
-      { x: 24.0, y: 32.5, oreTotal: nearEach, nearHq: true },
-      { x: 9.5, y: 12.5, oreTotal: outerEach, nearHq: false },
-      { x: 23.5, y: 23.5, oreTotal: outerEach, nearHq: false },
+      { x: 9.0, y: 33.5, oreTotal: nearEach, nearHq: true },
+      { x: 23.0, y: 28.0, oreTotal: nearEach, nearHq: true },
+      { x: 10.5, y: 19.5, oreTotal: outerEach + 10, nearHq: false },
+      { x: 22.0, y: 10.5, oreTotal: outerEach + 15, nearHq: false },
     ],
     spawnPoints: [
       { x: 6, y: 3 },

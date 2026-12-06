@@ -3,39 +3,50 @@ import { applyUpgradeOffer, createRun } from '../src/game/run';
 import { canLeaveArena, createArenaState, issueArenaCommand, stepArena } from '../src/game/sim';
 
 describe('HQ Walker arena simulation', () => {
-  it('drops Troopers onto a derelict, salvages fuel -> bank Ore, and auto-falls back to HQ', () => {
+  it('marches units upward to capture nodes in sequence and builds Ore Extractors on captured nodes', () => {
     const run = createRun(7);
     const arena = createArenaState(run);
-    const nearDerelict = arena.derelicts.find((d) => d.nearHq)!;
-    expect(nearDerelict).toBeDefined();
+    // Derelicts are ordered bottom-to-top (descending y)
+    const firstNode = arena.derelicts[0]!;
+    const secondNode = arena.derelicts[1]!;
+    expect(firstNode.y).toBeGreaterThan(secondNode.y);
 
-    // Drop Troopers directly on the near derelict
+    // Drop Troopers near the first capture spot
     expect(
       issueArenaCommand(arena, run, {
         type: 'useAbility',
         slotIndex: 0,
-        x: nearDerelict.x,
-        y: nearDerelict.y,
+        x: firstNode.x,
+        y: firstNode.y,
       }),
     ).toBe(true);
 
-    const troopers = arena.units.filter((u) => u.side === 'player' && u.kind === 'trooper');
-    expect(troopers.length).toBe(2);
-    expect(troopers[0]!.boundDerelictId).toBe(nearDerelict.id);
-
-    // Step until the derelict is emptied
-    for (let i = 0; i < 400 && nearDerelict.state !== 'emptied'; i++) {
+    // Step until the first node is captured (even with no further commands)
+    for (let i = 0; i < 160 && firstNode.state !== 'captured'; i++) {
       stepArena(arena, run, 0.05);
     }
+    expect(firstNode.state).toBe('captured');
 
-    expect(nearDerelict.state).toBe('emptied');
+    // Player taps the captured node to build an Ore Collector (Extractor)
+    expect(
+      issueArenaCommand(arena, run, {
+        type: 'buildCollector',
+        derelictId: firstNode.id,
+      }),
+    ).toBe(true);
+    expect(firstNode.state).toBe('building');
+
+    // Step forward: collector finishes building and pumps fuel, while surviving Troopers march upward to node 2!
+    for (let i = 0; i < 160; i++) {
+      stepArena(arena, run, 0.05);
+    }
+    expect(['collecting', 'emptied']).toContain(firstNode.state);
     expect(arena.fuel).toBeGreaterThan(0);
 
-    // Surviving Troopers must automatically unbind and fall back toward HQ Walker!
+    // Surviving Troopers automatically march upward toward the next uncaptured node
     const survivors = arena.units.filter((u) => u.side === 'player' && u.kind === 'trooper');
     for (const u of survivors) {
-      expect(u.boundDerelictId).toBeNull();
-      expect(Math.hypot(u.anchor.x - arena.hq.x, u.anchor.y - arena.hq.y)).toBeLessThan(9.5);
+      expect(u.anchor.y).toBeLessThanOrEqual(secondNode.y);
     }
 
     // Colossal HQ Walker has inline Weapon & General deck bays and completes walk-in!

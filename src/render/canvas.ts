@@ -103,37 +103,99 @@ function drawDerelicts(
   arena: ArenaState,
 ): void {
   const ts = vp.tileSize * WORLD_SCALE.entity;
+
+  // Subtle sequence line showing the upward capture path
+  for (let i = 0; i < arena.derelicts.length - 1; i++) {
+    const a = arena.derelicts[i];
+    const b = arena.derelicts[i + 1];
+    if (!a || !b) continue;
+    const pa = vp.worldToScreen(a.x, a.y);
+    const pb = vp.worldToScreen(b.x, b.y);
+    pixelLine(ctx, pa.x, pa.y, pb.x, pb.y, 'rgba(255, 210, 77, 0.22)');
+  }
+
   for (const d of arena.derelicts) {
     const pos = vp.worldToScreen(d.x, d.y);
-    const r = Math.round(ts * 0.92);
+    const r = Math.round(ts * 0.96);
 
-    // Salvage zone ring
-    if (d.state !== 'emptied') {
-      const ringColor = d.state === 'salvaging' ? '#56ff9a' : d.nearHq ? '#ffd24d' : '#ff9944';
-      pixelRing(
-        ctx,
-        pos.x,
-        pos.y,
-        r,
-        ringColor,
-        d.state === 'salvaging' ? undefined : { dash: [3, 3] },
-      );
-      const progress = 1 - d.oreRemaining / Math.max(1, d.oreTotal);
-      if (progress > 0.01) {
-        pixelRing(ctx, pos.x, pos.y, r + 2, '#56ff9a', { sweep: progress });
-        pixelRing(ctx, pos.x, pos.y, r + 3, '#56ff9a', { sweep: progress });
+    if (d.state === 'neutral' || d.state === 'capturing') {
+      const ringColor = d.state === 'capturing' ? '#66f0ff' : d.nearHq ? '#ffd24d' : '#ff9944';
+      pixelRing(ctx, pos.x, pos.y, r, ringColor, { dash: [3, 3] });
+      if (d.captureProgress > 0.01) {
+        pixelRing(ctx, pos.x, pos.y, r + 2, '#66f0ff', { sweep: d.captureProgress });
+        pixelRing(ctx, pos.x, pos.y, r + 3, '#66f0ff', { sweep: d.captureProgress });
       }
+      drawSprite(ctx, sprites, {
+        id: 'derelict',
+        anim: 'intact',
+        elapsedSeconds: d.animTime,
+        team: 'neutral',
+        x: pos.x,
+        y: pos.y,
+        tileSize: ts,
+      });
+    } else if (d.state === 'captured') {
+      const pulse = Math.sin(arena.time * 6) > 0;
+      pixelRing(ctx, pos.x, pos.y, r, pulse ? '#56ff9a' : '#66f0ff');
+      pixelRing(ctx, pos.x, pos.y, r + 2, '#ffffff', { dash: [3, 3] });
+      drawSprite(ctx, sprites, {
+        id: 'derelict',
+        anim: 'salvaging',
+        elapsedSeconds: d.animTime,
+        team: 'player',
+        x: pos.x,
+        y: pos.y,
+        tileSize: ts,
+      });
+    } else if (d.state === 'building') {
+      pixelRing(ctx, pos.x, pos.y, r, '#ffd24d');
+      const stage = Math.min(2, Math.floor(d.buildProgress * 3));
+      drawSprite(ctx, sprites, {
+        id: 'extractor',
+        anim: 'build',
+        elapsedSeconds: stage,
+        team: 'player',
+        x: pos.x,
+        y: pos.y,
+        tileSize: ts * 1.15,
+      });
+      pixelBar(ctx, pos.x, pos.y - ts * 0.85, ts * 1.2, d.buildProgress, '#ffd24d');
+    } else if (d.state === 'collecting') {
+      const progress = 1 - d.oreRemaining / Math.max(1, d.oreTotal);
+      pixelRing(ctx, pos.x, pos.y, r, '#56ff9a');
+      if (progress > 0.01) {
+        pixelRing(ctx, pos.x, pos.y, r + 2, '#ffd24d', { sweep: progress });
+      }
+      drawSprite(ctx, sprites, {
+        id: 'extractor',
+        anim: 'idle',
+        elapsedSeconds: d.animTime,
+        team: 'player',
+        x: pos.x,
+        y: pos.y,
+        tileSize: ts * 1.15,
+      });
+      if (d.collectorHp < d.collectorMaxHp) {
+        pixelBar(
+          ctx,
+          pos.x,
+          pos.y - ts * 0.85,
+          ts * 1.2,
+          d.collectorHp / d.collectorMaxHp,
+          '#56ff9a',
+        );
+      }
+    } else {
+      drawSprite(ctx, sprites, {
+        id: 'derelict',
+        anim: 'emptied',
+        elapsedSeconds: 0,
+        team: 'neutral',
+        x: pos.x,
+        y: pos.y,
+        tileSize: ts,
+      });
     }
-
-    drawSprite(ctx, sprites, {
-      id: 'derelict',
-      anim: d.state,
-      elapsedSeconds: d.animTime,
-      team: 'neutral',
-      x: pos.x,
-      y: pos.y,
-      tileSize: ts,
-    });
   }
 }
 
@@ -511,11 +573,26 @@ export function renderArenaOverlay(
 
 function drawDerelictLabel(ctx: CanvasRenderingContext2D, vp: Viewport, d: Derelict): void {
   if (d.state === 'emptied') return;
-  const p = vp.worldToScreen(d.x, d.y + 1.4);
+  const p = vp.worldToScreen(d.x, d.y + 1.55);
   const ore = Math.ceil(d.oreRemaining);
-  const text = d.state === 'salvaging' ? `SALVAGING ${ore}` : `${ore} ORE`;
-  const color = d.state === 'salvaging' ? '#56ff9a' : d.nearHq ? '#ffd24d' : '#ffaa55';
-  drawBadge(ctx, p.x, p.y, text, color);
+  if (d.state === 'captured') {
+    drawBadge(ctx, p.x, p.y, `TAP: BUILD RIG (${ore})`, '#0b1810', '#56ff9a');
+    return;
+  }
+  if (d.state === 'building') {
+    drawBadge(ctx, p.x, p.y, `BUILDING ${Math.round(d.buildProgress * 100)}%`, '#ffd24d');
+    return;
+  }
+  if (d.state === 'collecting') {
+    drawBadge(ctx, p.x, p.y, `MINING ${ore} ORE`, '#56ff9a');
+    return;
+  }
+  if (d.state === 'capturing') {
+    drawBadge(ctx, p.x, p.y, `CAPTURING ${Math.round(d.captureProgress * 100)}%`, '#66f0ff');
+    return;
+  }
+  const color = d.nearHq ? '#ffd24d' : '#ffaa55';
+  drawBadge(ctx, p.x, p.y, `CAPTURE · ${ore} ORE`, color);
 }
 
 /**

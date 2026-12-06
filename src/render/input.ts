@@ -58,6 +58,17 @@ export function attachCanvasInput(canvas: HTMLCanvasElement, cb: InputCallbacks)
       const ui = cb.getUi();
       const arena = cb.getArena();
 
+      // Tapping a captured node builds a Resource Collector (Extractor) directly on it!
+      if (ui.armedSlot === null && arena) {
+        for (const d of arena.derelicts) {
+          if (d.state !== 'captured') continue;
+          if (Math.hypot(d.x - world.x, d.y - world.y) <= 2.6) {
+            cb.dispatchArena({ type: 'buildCollector', derelictId: d.id });
+            return;
+          }
+        }
+      }
+
       // Tapping an inline General Pad bay directly on the HQ Walker's deck arms or casts it!
       if (ui.armedSlot === null && arena) {
         const walkOffsetY = (1 - arena.hq.walkInProgress) * 6.5;
