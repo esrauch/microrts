@@ -18,6 +18,21 @@ export default tseslint.config(
     },
   },
   {
+    // Game logic must stay free of Canvas/DOM and rendering/UI layers.
+    files: ['src/game/**'],
+    languageOptions: {
+      globals: {},
+    },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: ['../render/*', '../ui/*', 'three', 'three/*'],
+        },
+      ],
+    },
+  },
+  {
     // Tests build exact situations, so asserting "this exists" is fine there.
     files: ['tests/**'],
     rules: { '@typescript-eslint/no-non-null-assertion': 'off' },

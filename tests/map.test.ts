@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { terrainAt, testMap, walkable } from '../src/game/map';
+import { levelOneMap, terrainAt, testMap, walkable } from '../src/game/map';
 
 describe('the test map', () => {
   it('is the same for the same seed', () => {
     expect(testMap(32, 24, 7).tiles).toEqual(testMap(32, 24, 7).tiles);
   });
 
-  it('has a river with fords, so the two corners are connected on foot', () => {
-    const map = testMap();
+  it.each([1, 2, 7, 42])('seed %i keeps fords connected on foot', (seed) => {
+    const map = testMap(12, 20, seed);
     expect(map.tiles.filter((t) => t === 'water').length).toBeGreaterThan(0);
-    // Flood-fill the walkable tiles from one corner's open ground to the other's.
     const start = map.tiles.findIndex((t) => t === 'grass');
     const seen = new Set([start]);
     const queue = [start];
@@ -36,5 +35,19 @@ describe('the test map', () => {
 
   it('reads off the map as nothing', () => {
     expect(terrainAt(testMap(), -1, 0)).toBeUndefined();
+  });
+});
+
+describe('Level 1 layout', () => {
+  it('places all HQs, pads, and nodes on walkable grass', () => {
+    const layout = levelOneMap();
+    expect(walkable(layout.map, layout.playerHq.x, layout.playerHq.y)).toBe(true);
+    expect(walkable(layout.map, layout.enemyHq.x, layout.enemyHq.y)).toBe(true);
+    for (const pad of layout.pads) {
+      expect(walkable(layout.map, pad.x, pad.y)).toBe(true);
+    }
+    for (const node of layout.nodes) {
+      expect(walkable(layout.map, node.x, node.y)).toBe(true);
+    }
   });
 });

@@ -13,15 +13,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
+    "bake:sprites": "tsx tools/sprites/bake.ts",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test"
-  },
-  "dependencies": {
-    "three": "^0.186.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
-    "@types/three": "^0.186.0",
     "eslint": "^10.13.0",
     "globals": "^17.13.0",
     "prettier": "^3.9.10",

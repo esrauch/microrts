@@ -5,8 +5,8 @@ three-faction real-time strategy, shrunk to fit a phone. You command the
 advance force of an expanding empire: a run is a branching path of short
 missions and upgrade stops, in the spirit of Slay the Spire, Balatro, FTL and
 Dungeon Clawler. In each mission you play the commander, not the soldiers: you
-build the base, steer the army by unit type and call down god powers, and the
-army fights on its own. Between missions you grow a roster, and builds emerge
+build the base, steer the army by unit type and call down fleet assets (god
+powers), and the army fights on its own. Between missions you grow a roster, and builds emerge
 from what the run offers you. It's affectionate, not a parody.
 
 ## Decided
@@ -16,8 +16,9 @@ from what the run offers you. It's affectionate, not a parody.
   in view: no scrolling, panning or zooming. Maps are portrait-shaped to match.
 - **Single-player roguelike runs** (2026-12-05, replacing the hand-made
   campaign of 2026-11-20). No multiplayer, skirmish or map editor.
-- **Top-down 2.5D** (2026-11-20). A steep, fixed camera over a tile map, in
-  three.js.
+- **Top-down 2D** (2026-12-05, replacing the 2.5D three.js view of 2026-11-20).
+  A clean, fixed top-down Canvas 2D view over a tile map — lightweight and crisp
+  on a phone screen.
 - **A clear homage, not a parody** (2026-11-21). It takes the shape of a
   StarCraft II-style game seriously: three asymmetric factions, an economy and
   base building, varied mission types. Nothing is lampooned.
@@ -42,15 +43,17 @@ from what the run offers you. It's affectionate, not a parody.
 - **Bosses are enemy commanders with a twist.** Each boss mission bends the
   rules with a power you must play around, a special unit or a terrain gimmick.
   The act's boss is shown in advance, so you can build toward it.
-- **The run's currency comes from mission performance:** time left on the
-  clock, HQ health, neutral pads held. Clean wins make you richer, which gives
-  the timer meaning beyond pass or fail. You spend it in shops.
+- **The run's currency comes from a 1–3 star mission rating:** scored on time
+  left on the clock, HQ health and neutral pads held. Clean wins earn more stars
+  and make you richer, which gives the timer meaning beyond pass or fail. You
+  spend currency in shops.
 - **New unit types arrive as offers** on upgrade screens and in shops, competing
   with upgrades. Taking a new type or deepening one you already have is a core
   build decision.
 - **Upgrade screens offer 3 options, and you must take one.** Unlike a
-  deckbuilder there's no deck to dilute: an extra upgrade rarely hurts, so
-  skipping would add little.
+  deckbuilder there's no deck to dilute: offer weighting tracks the types and
+  tags you field (or recently fielded) rather than unused units on your bench,
+  so taking an extra upgrade rarely hurts and skipping would add little.
 - **You always start with only a basic unit type.** Everything else is earned
   during the run.
 - **Builds emerge from what you're offered.** There are natural builds, but you
@@ -58,19 +61,24 @@ from what the run offers you. It's affectionate, not a parody.
   lucky run can produce an overpowered build that stomps the game, and that's
   intended.
 - **The roster carries over, not the army.** Between missions you keep your
-  unit types, their upgrades, your run-wide perks and your god powers. Every
-  mission starts with a fresh base. Some upgrades improve your starting position,
-  for example starting a mission with a few units already trained.
-- **What upgrades can be:**
-  - Unit upgrades: improvements to one unit type.
-  - New unit types joining the roster.
-  - Run-wide perks that create build archetypes, such as "swarm": a bonus when
-    you field more than N units of the same type.
-  - God powers, picked up during the run like relics or potions.
+  unit types, their Refits, your Edicts, your Fleet assets and your Deployment
+  orders. Every mission starts with a fresh base, shaped by any Deployment
+  orders you've picked up (for example starting a mission with pre-built towers
+  or units already trained).
+- **Upgrade layers** (detailed in `UPGRADES.md`):
+  - **Unit types:** new entries joining the roster.
+  - **Refits:** stackable upgrades to one unit type (about 3 slots per type).
+  - **Edicts:** unique run-wide rules that define build archetypes, such as
+    rewarding a swarm or orbital-heavy playstyle.
+  - **Fleet assets:** god powers, picked up during the run like relics or
+    potions.
+  - **Deployment orders:** change how each mission starts; offered in shops and
+    events.
+  - **Mandates:** event-only trade-offs pairing a strong bonus with a real cost.
 - **Meta-progression: unlocks and difficulty tiers.** Wins and milestones add
-  new content (unit types, upgrades, perks, powers) to the pool and unlock a
-  stacking difficulty ladder, like Ascension or Stakes. No permanent power
-  boosts between runs: a winning run is earned.
+  new content (unit types, Refits, Edicts, Fleet assets, Deployment orders) to
+  the pool and unlock a stacking difficulty ladder, like Ascension or Stakes.
+  No permanent power boosts between runs: a winning run is earned.
 
 ### The commander's loop (2026-12-05)
 
@@ -84,18 +92,18 @@ from what the run offers you. It's affectionate, not a parody.
   mission is revealed, right before it starts: once you can see its type,
   enemy faction and map. Owning more than 3 types is how you adapt to what the
   icon-only run map hides.
-- **Bottom bar:** trains units and holds the god powers. Tap a unit type to
+- **Bottom bar:** trains units and holds your Fleet assets. Tap a unit type to
   queue one at its building; a badge shows the queue.
 - **Building:** tap a pad, and the buildings it allows fan out around it in a
   radial menu with their costs. Tap one to build.
-- **God powers** each have their own rules: free, cooldown, charges, max
-  stacks or cost, whatever suits the power. The powers you've collected in the
-  run are all on the bar from the start of each mission; their cooldowns and
-  costs pace them.
-- **Four kinds of god power:** strikes (area damage), call-ins (drop units
+- **Fleet assets** (god powers) each have their own rules: free, cooldown,
+  charges, max stacks or cost, whatever suits the power. The Fleet assets you've
+  collected in the run are all on the bar from the start of each mission; their
+  cooldowns and costs pace them.
+- **Four kinds of Fleet asset:** strikes (area damage), call-ins (drop units
   anywhere), buffs and shields over an area, and economy or utility powers
   (mining bursts, faster builds, repairs).
-- **Casting:** a targeted power is tap its icon, then tap the map. Some powers
+- **Casting:** a targeted Fleet asset is tap its icon, then tap the map. Some
   are untargeted and fire on tap.
 - **Tactical pause.** You can pause and still drag flags, queue builds and aim
   powers. The pressure comes from the enemy's pace, not from tapping speed.
@@ -131,7 +139,7 @@ from what the run offers you. It's affectionate, not a parody.
   far faster than in a full RTS: the build-up takes about a minute, so 3–5
   minute missions still have an opening, a middle and a climax.
 - **Workers mine fixed nodes on their own and never flee.** Raids kill them, so
-  towers on the resource pads and well-placed flags are how you protect the
+  towers on the defense pads and well-placed flags are how you protect the
   economy.
 - **The rare resource needs an extractor** built on its resource pad before
   workers can collect it. The common resource is mined straight from its nodes.
@@ -146,8 +154,8 @@ from what the run offers you. It's affectionate, not a parody.
   Defend missions put your base in the middle, so waves can come from both
   sides.
 - **Counters come from a few tags and bonus damage.** Units carry tags such as
-  light, armoured, air or mechanical, and some attacks deal bonus damage to
-  some tags. Numbers stay small.
+  bio, mech, light, armoured or air, and some attacks deal bonus damage to some
+  tags. Numbers stay small.
 
 ### Factions and roster (2026-12-05)
 
@@ -164,17 +172,17 @@ from what the run offers you. It's affectionate, not a parody.
     armour, artillery or air.
   - **Support** is a force multiplier: it fights little itself but heals, buffs
     or controls the battle.
-- **Heroes are the god powers.** No hero unit on the field: the commander you
+- **Heroes are the Fleet assets.** No hero unit on the field: the commander you
   play is the source of the powers.
 - **Mission types vary,** as in StarCraft II: base against base, where the
   enemy builds under the same rules, as well as waves, escorts and raids. The
   run map randomises which ones you meet.
 - **For now every mission is a timed base-building mission** (2026-12-05). A
   fixed mission timer is the norm, and losing the HQ is always a defeat.
-- **What the timer means depends on the mission.** It is one of three
-  conditions: reach the goal (such as destroying the enemy HQ) before time runs
-  out; survive until the timer ends; or no pass or fail, with a 1–3 star score
-  when time runs out.
+- **What the timer means depends on the mission.** Every mission is pass/fail
+  under one of two conditions: reach the goal (such as destroying the enemy HQ)
+  before time runs out, or survive until the timer ends. On a win, a 1–3 star
+  performance rating scales the run currency payout.
 
 ## The homage line
 
@@ -182,10 +190,10 @@ A player who knows StarCraft II should recognise the inspiration in what the
 game does, not see its contents copied:
 
 - **Echo freely:** the genre and its feel. A tough, adaptable human faction; a
-  fast-growing swarm; an elite, psionic, high-tech one. Gathering, supply and
-  tech trees; mission archetypes like holding out against waves, racing to
-  collect, escorting, raiding a base; difficulty that adds enemy upgrades and
-  numbers.
+  fast-growing swarm; an elite, psionic, high-tech one. Gathering, unit caps
+  and base building; mission archetypes like holding out against waves, racing
+  to collect, escorting, raiding a base; difficulty that adds enemy upgrades
+  and numbers.
 - **Make our own:** every name, faction, unit, hero, character, story beat,
   level layout, piece of art and sound. No trademarked or recognisable names
   (no factions, races, characters, places or units from StarCraft), and no

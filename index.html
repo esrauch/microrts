@@ -6,15 +6,21 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#1b2418" />
+    <meta name="theme-color" content="#141a14" />
     <title>microrts</title>
     <style>
+      * {
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-select: none;
+      }
       html,
       body {
         margin: 0;
         height: 100%;
         overflow: hidden;
-        background: #1b2418;
+        background: #141a14;
+        color: #eef4ec;
         touch-action: none;
         font-family:
           system-ui,
@@ -26,20 +32,250 @@
         width: 100vw;
         height: 100dvh;
       }
-      #hud {
+      #hud-root {
         position: fixed;
-        left: 8px;
-        bottom: 8px;
-        color: #d9e4cf;
-        font-size: 12px;
+        inset: 0;
+        pointer-events: none;
+      }
+      #top-bar {
+        position: fixed;
+        top: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(96vw, 480px);
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 0 10px;
+        background: rgba(20, 24, 32, 0.92);
+        border: 2px solid #0e1117;
+        border-radius: 12px;
+        pointer-events: auto;
+        font-weight: 700;
+        font-size: 13px;
+      }
+      .stat {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .stat .lbl {
+        font-size: 10px;
         opacity: 0.7;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        border: 1.5px solid #0e1117;
+      }
+      .dot.ore {
+        background: #52c8ff;
+      }
+      .dot.core {
+        background: #4effa6;
+      }
+      .timer {
+        font-variant-numeric: tabular-nums;
+        color: #e6f0ff;
+      }
+      .timer.low {
+        color: #ff7a6b;
+      }
+      .pill-btn {
+        background: #2c3442;
+        color: #eef4ec;
+        border: 2px solid #0e1117;
+        border-radius: 8px;
+        padding: 4px 10px;
+        font-weight: 800;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .pill-btn.active {
+        background: #ffd24d;
+        color: #141820;
+      }
+      #bottom-bar {
+        position: fixed;
+        bottom: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(96vw, 480px);
+        height: 72px;
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 8px;
+        pointer-events: auto;
+      }
+      .cmd-btn {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        background: #263142;
+        color: #eef4ec;
+        border: 2.5px solid #0e1117;
+        border-radius: 12px;
+        cursor: pointer;
+        padding: 4px;
+        box-shadow: 0 3px 0 #0e1117;
+      }
+      .cmd-btn:active:not(:disabled) {
+        transform: translateY(2px);
+        box-shadow: 0 1px 0 #0e1117;
+      }
+      .cmd-btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .cmd-btn .title {
+        font-weight: 800;
+        font-size: 13px;
+      }
+      .cmd-btn .sub {
+        font-size: 10px;
+        opacity: 0.85;
+      }
+      .cmd-btn.strike {
+        background: #1f4458;
+        border-color: #0e1117;
+      }
+      .cmd-btn.strike.targeting {
+        background: #2f7fa3;
+        border-color: #7be8ff;
+        color: #fff;
+      }
+      .badge {
+        display: none;
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: #ffd24d;
+        color: #141820;
+        border: 2px solid #0e1117;
+        font-size: 11px;
+        font-weight: 900;
+        align-items: center;
+        justify-content: center;
+      }
+      .badge.show {
+        display: flex;
+      }
+      #radial-layer {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      .radial-btn {
+        position: fixed;
+        transform: translate(-50%, -50%);
+        pointer-events: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        min-width: 96px;
+        padding: 7px 10px;
+        background: #243044;
+        color: #fff;
+        border: 2.5px solid #0e1117;
+        border-radius: 12px;
+        box-shadow: 0 3px 0 #0e1117;
+        cursor: pointer;
+      }
+      .radial-btn.danger {
+        background: #6b2926;
+      }
+      .radial-btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .radial-btn .r-title {
+        font-weight: 800;
+        font-size: 12px;
+      }
+      .radial-btn .r-sub {
+        font-size: 10px;
+        opacity: 0.88;
+      }
+      #end-modal {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(10, 14, 18, 0.76);
+        pointer-events: auto;
+      }
+      #end-modal.hidden {
+        display: none;
+      }
+      .modal-card {
+        width: min(88vw, 340px);
+        background: #1e2633;
+        border: 3px solid #0e1117;
+        border-radius: 16px;
+        padding: 22px 18px;
+        text-align: center;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      }
+      .modal-card h2 {
+        margin: 0 0 8px;
+        font-size: 28px;
+        letter-spacing: 1px;
+      }
+      .modal-card h2.win {
+        color: #63e685;
+      }
+      .modal-card h2.loss {
+        color: #ff6b5e;
+      }
+      .stars {
+        font-size: 32px;
+        color: #ffd24d;
+        margin-bottom: 10px;
+      }
+      .details {
+        font-size: 13px;
+        opacity: 0.88;
+        margin-bottom: 18px;
+      }
+      .restart-btn {
+        width: 100%;
+        padding: 12px;
+        background: #3d78e8;
+        color: #fff;
+        border: 2.5px solid #0e1117;
+        border-radius: 12px;
+        font-weight: 800;
+        font-size: 15px;
+        cursor: pointer;
+        box-shadow: 0 3px 0 #0e1117;
+      }
+      #build-stamp {
+        position: fixed;
+        right: 8px;
+        bottom: 2px;
+        color: #d9e4cf;
+        font-size: 10px;
+        opacity: 0.45;
         pointer-events: none;
       }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
-    <div id="hud"></div>
+    <div id="hud-root"></div>
+    <div id="build-stamp"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
