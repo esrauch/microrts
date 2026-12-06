@@ -30,7 +30,7 @@ import {
   autoUnitForBuilding,
 } from './defs';
 import { levelOneMap, walkable } from './map';
-import { findNextWaypoint } from './path';
+import { findNextWaypoint, stepToward } from './path';
 import type {
   Building,
   BuildingKind,
@@ -552,13 +552,8 @@ function updateWorkers(state: GameState, dt: number): void {
     } else {
       const wp = findNextWaypoint(state.map, w, targetNode);
       if (wp) {
-        const dx = wp.x - w.x;
-        const dy = wp.y - w.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const step = Math.min(len, def.speed * dt);
-        w.x += (dx / len) * step;
-        w.y += (dy / len) * step;
-        w.heading = Math.atan2(dy, dx);
+        w.heading = Math.atan2(wp.y - w.y, wp.x - w.x);
+        stepToward(state.map, w, wp, def.speed * dt);
         w.anim = 'walk';
         w.animTime += dt;
       }
@@ -660,19 +655,10 @@ function updateCombatUnits(state: GameState, dt: number): void {
 
     const wp = findNextWaypoint(state.map, u, dest);
     if (wp) {
-      const dx = wp.x - u.x;
-      const dy = wp.y - u.y;
-      const len = Math.hypot(dx, dy) || 1;
       const speedMul =
         u.side === 'enemy' && state.dayNight.phase === 'night' ? DAY_NIGHT.enemyNightSpeedMul : 1;
-      const step = Math.min(len, def.speed * speedMul * dt);
-      const nx = u.x + (dx / len) * step;
-      const ny = u.y + (dy / len) * step;
-      if (walkable(state.map, nx, ny)) {
-        u.x = nx;
-        u.y = ny;
-      }
-      u.heading = Math.atan2(dy, dx);
+      u.heading = Math.atan2(wp.y - u.y, wp.x - u.x);
+      stepToward(state.map, u, wp, def.speed * speedMul * dt);
       u.anim = 'walk';
       u.animTime += dt;
     } else {
