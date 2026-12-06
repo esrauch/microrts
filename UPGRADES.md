@@ -1,47 +1,64 @@
 # microrts: Upgrade Space
 
-A first pitch for the run's upgrade pool and the builds it should add up to
-(2026-12-05). The run itself is described in `GAME.md`. All names are our own.
+Upgrade pool and build archetypes for the **HQ Walker** roguelike loop
+(updated 2026-12-06). The run itself is described in `GAME.md`. All names are
+our own.
 
-The player is a human empire in space: hard-bitten and militaristic, with drop
-pods, orbital fire, conscript waves, walkers, propaganda and requisition
-paperwork. The tone is played straight, not as satire.
+The player commands a human empire's mobile **HQ Walker**: hard-bitten and
+militaristic, with mounted hull cannons, drop pods, orbital fire, conscript
+waves, tanks, repair pods, and Overcharge requisition. The tone is played
+straight, not as satire.
 
 ## Layers
 
-Builds come from combining layers, not from any single pick.
+Builds come from combining layers across your HQ Walker's pads and run-wide
+rules, not from any single pick.
 
-| Layer                 | What it is                                                                        | Roguelike parallel                         |
-| --------------------- | --------------------------------------------------------------------------------- | ------------------------------------------ |
-| **Unit types**        | Entries in the roster. You own many and field 3 per mission.                      | Cards, characters                          |
-| **Refits**            | Upgrades to one unit type, about 3 slots per type. Refits can stack.              | Card upgrades, Dungeon Clawler materials   |
-| **Edicts**            | Run-wide rules that reward a playstyle; the build-defining layer. Each is unique. | Balatro jokers, Slay the Spire relics      |
-| **Fleet assets**      | God powers, each with its own charges or cooldown.                                | Potions, call-ins                          |
-| **Deployment orders** | Change how each mission starts: pre-built towers, starting units, extra workers. Offered in shops and events. | FTL augments |
-| **Mandates**          | Event-only trade-offs: a strong bonus paired with a real cost.                    | Slay the Spire curses, Balatro stakes      |
+| Layer            | What it is                                                                                | Roguelike parallel                       |
+| ---------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------- |
+| **Weapon pads**  | Auto-firing turrets mounted on the HQ Walker's weapon slots (travel with you).            | FTL ship weapons                         |
+| **General pads** | Modules mounted on the HQ Walker; each grants one active ability on the bottom bar.       | FTL systems, Slay the Spire cards        |
+| **Refits**       | Stackable upgrades to one mounted Weapon or General pad (about 3 slots per module).       | Card upgrades, Dungeon Clawler materials |
+| **Edicts**       | Run-wide rules that reward a playstyle; the build-defining layer. Each is unique.         | Balatro jokers, Slay the Spire relics    |
+| **Mandates**     | Event-only trade-offs: a strong bonus paired with a real cost.                            | Slay the Spire curses, Balatro stakes    |
 
 ### Hooks
 
-Edicts and refits key off shared hooks, which is what lets layers combine:
-unit count per type, unit deaths, kills, powers cast, buildings and towers, time
-left on the clock, and unit tags (bio, mech, light, armoured, air).
+Edicts and Refits key off shared hooks so layers combine cleanly:
+unit count per type, unit deaths, kills, abilities cast, **Overcharges**
+triggered, Ore harvested/spent, HQ Walker hull HP, static defenses left behind,
+and unit tags (`bio`, `mech`, `light`, `armoured`, `air`).
 
-Some refits **convert tags**, for example making a bio unit mech. Like changing
-an item's material in Dungeon Clawler, one pick can make a whole set of Edicts
-apply to a type they didn't before.
+Some Refits **convert tags** (for example turning a `bio` squad `mech`), making
+a whole set of Edicts and Drone repairs apply to a module they didn't before.
 
-## Example roster
+## Example Modules
 
-| Role     | Unit                    | Tags            | Hook                                                                                                 |
-| -------- | ----------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
-| Basic    | **Trooper** (starter)   | bio, light      | Cheap rifle infantry, the base of every build.                                                       |
-| Basic    | **Shotgun**             | bio, armoured   | A short-range shotgun line that holds chokepoints.                                                   |
-| Advanced | **Walker**              | mech, armoured  | A slow artillery walker that sets up to fire long-range splash.                                      |
-| Advanced | **Gunship**             | mech, air       | A fast raider, the answer to enemy economies.                                                        |
-| Advanced | **Dropper**             | bio, armoured   | Arrives by pod at its flag instead of walking from the base.                                         |
-| Support  | **Medic**               | bio             | Heals bio units, and does nothing for mech.                                                          |
-| Support  | **Drone**               | mech            | Repairs mech units and buildings.                                                                    |
-| Support  | **Spotter**             | bio             | Spotting and morale: Fleet assets cast near them recharge faster, and nearby kills boost momentum.   |
+### Weapon Pads (mounted on the HQ Walker)
+
+| Weapon             | Role                                                            |
+| ------------------ | --------------------------------------------------------------- |
+| **Autocannon**     | Starter rapid-fire gun; shreds light enemies approaching close. |
+| **Siege Mortar**   | Slow, long-range splash shell; clears clumped swarms ahead.     |
+| **Rail Lance**     | Piercing beam that melts armoured elites and bosses.            |
+| **Flak Battery**   | Wide burst that dominates air raiders and dense swarms.         |
+
+### General Pads (each adds an ability to the bottom bar)
+
+| Category        | Module                   | Tags           | Bar Ability (Free Cooldown + Cap; Spend Ore to Overcharge)                     |
+| --------------- | ------------------------ | -------------- | ------------------------------------------------------------------------------ |
+| Unit Drop       | **Trooper** (starter)    | bio, light     | Drop a cheap rifle squad that pushes north (or patrols during halts).          |
+| Unit Drop       | **Shotgun**              | bio, armoured  | Drop a short-range armoured squad that holds tight chokepoints.                |
+| Unit Drop       | **Tank**                 | mech, armoured | Deploy a slow heavy artillery tank firing long-range splash.                   |
+| Unit Drop       | **Gunship**              | mech, air      | Launch a fast air raider that sweeps ahead and ignores terrain.                |
+| Unit Drop       | **Medic**                | bio            | Deploy a field medic that heals nearby bio units (not mech).                   |
+| Unit Drop       | **Drone**                | mech           | Deploy a repair drone that fixes mech units, static defenses, and HQ hull.     |
+| Unit Drop       | **Spotter**              | bio            | Deploy a spotter: strikes cast near them recharge faster & kills boost morale. |
+| Static Defense  | **Bunker Turret**        | mech, armoured | Drop a stationary gun turret (stays planted; left behind as you march).        |
+| Economy         | **Harvester**            | mech           | Drop a mining rig on an Ore vein; mines until depleted or left behind.         |
+| Utility         | **Repair Pod**           | mech           | Slowly repairs HQ Walker hull over time; Overcharge with Ore for fast repair.  |
+| Fleet Asset     | **Orbital Strike**       | —              | Call down a focused high-damage orbital beam on the tapped target.             |
+| Fleet Asset     | **Barrage**              | —              | Carpet-bomb a wide lane ahead of the HQ Walker.                                |
 
 ## Builds
 
@@ -50,93 +67,84 @@ lucky run lines everything up.
 
 ### Human Wave (swarm)
 
-- _Trooper_, plus **Mass Conscription** (Refit: Troopers cost half and have
-  −30% health), **Strength in Numbers** (Edict: +2% damage per other Trooper on
-  the field) and **Bureaucratic Surplus** (Edict: +5 unit cap).
+- _Trooper_ pad, plus **Mass Conscription** (Refit: Trooper cooldown −40% and
+  +2 cap, −30% health), **Strength in Numbers** (Edict: +2% damage per other
+  Trooper on screen) and **Overflow Bays** (Edict: +4 active cap to all unit
+  pads).
 - Broken: **Martyr Protocol** (Edict), where each friendly death charges an
-  orbital strike meter. Losses fuel strikes, strikes clear the way, and the wave
-  never stops. It's a build about losing units efficiently.
+  free **Orbital Strike**. Losses fuel strikes, strikes clear the road ahead,
+  and the wave never stops.
 
-### Orbital Supremacy (powers caster)
+### Orbital Supremacy (ability caster)
 
-- Few units, many Fleet assets: **Orbital Strike**, **Barrage**, **Supply
-  Drop**.
-- Edicts: **Fire Mission Priority** (all Fleet asset cooldowns −25%), **Spotters'
-  Bounty** (kills by Fleet assets refund 2 seconds of cooldown), **Overcharged
-  Capacitors** (+1 charge for every Fleet asset).
-- The _Spotter_ is the key support. Broken: when cooldown refunds outpace
-  cooldowns, Fleet assets fire nonstop.
+- _Orbital Strike_, _Barrage_, _Spotter_, plus **Fire Mission Priority**
+  (Edict: all bar cooldowns −25%), **Spotters' Bounty** (Edict: kills by
+  strikes refund 2s of cooldown), and **Overcharged Capacitors** (Refit: +1
+  stored charge).
+- Broken: cooldown refunds outpace cooldowns, firing orbital beams nonstop
+  while the HQ Walker strolls through ash.
 
-### Fortress Doctrine (turtle)
+### Rolling Fortress (HQ hull + static stops)
 
-- _Drone_, plus **Prefab Emplacements** (Deployment order: each mission starts
-  with towers on your defense pads) and **Interlocking Fields of Fire** (Edict:
-  +15% tower damage for each tower in range of another).
-- It wins defend missions easily but struggles in timed base-against-base
-  missions. **Creeping Fortification** (Edict) turns it into a build: Drones can
-  build field towers on neutral pads (even forward or contested ones), so the
-  fortress advances across the map.
+- Dual heavy **Weapon pads** (_Siege Mortar_ + _Rail Lance_), _Bunker Turret_,
+  _Repair Pod_, _Drone_, plus **Interlocking Fire** (Edict: +15% damage per
+  friendly turret or Weapon pad in range) and **Salvage Scuttling** (Edict:
+  static defenses left behind as you scroll off-screen detonate and refund Ore).
+- Turns halted gimmick stops into impenetrable castles and makes leaving
+  turrets behind profitable instead of wasteful.
 
 ### Armoured Spearhead (elite few)
 
-- _Walker_, plus **Ace Crews** (Edict: +40% to all stats while you have 4 or
-  fewer of a type), **Ablative Plating** (Refit) and **Battlefield Promotion**
-  (Edict: units gain a rank for each kill during the mission).
-- The opposite of Human Wave. Both pull on the same offers in opposite
-  directions, which is the "work out what you're building" tension.
+- _Tank_ pad, plus **Ace Crews** (Edict: +40% to all stats while a unit pad has
+  2 or fewer active units), **Ablative Plating** (Refit) and **Battlefield
+  Promotion** (Edict: units gain a permanent rank for each kill).
+- The opposite of Human Wave: a couple of nigh-unkillable Tanks flattening the
+  road ahead of the HQ Walker.
 
-### Drop Assault (everything arrives by pod)
+### Overcharge Baron (Ore engine)
 
-- _Dropper_, plus **Orbital Insertion** (Edict: every type you train arrives by
-  pod at its flag, provided you already have a friendly unit or claimed pad in
-  the drop zone), **Impact Payload** (Edict: pod landings deal splash damage)
-  and **Hot Drop** (Edict: +30% attack speed for 5 seconds after landing).
-- Broken: once every unit arrives by pod, any forward unit or claimed pad turns
-  your flags into a live drop zone, reinforcing straight into the fight instead
-  of marching from home.
+- _Harvester_ pad + **Deep Bore** (Refit: Harvesters mine 50% faster before
+  scrolling off) + **Emergency Funding** (Edict: Overcharging any ability costs
+  35% less Ore) + **Combat Requisition** (Edict: Overcharging a pad grants it
+  +40% damage/fire rate for 8 seconds).
+- Turns Ore from a shop-only savings account into live combat fuel — spamming
+  Overcharged Tanks, Strikes, and rapid Repair Pods on demand.
 
 ### Iron Flesh (tag conversion)
 
-- **Cybernetic Augmentation** (Refit: turns a bio unit into mech) on Troopers,
-  plus _Drones_ (which repair mech) and mech-tag Edicts.
-- The cheap basic unit becomes self-repairing, and a set of bonuses that seemed
-  off-plan suddenly applies to it.
+- **Cybernetic Augmentation** (Refit: turns a `bio` unit pad into `mech`) on
+  _Troopers_, paired with _Drones_ and mech-tag Edicts.
+- Cheap Troopers become self-repairing cyborgs that scale with mech synergies
+  and repair your HQ Walker's frontline.
 
 ### Propaganda Machine (momentum)
 
-- **Victory Broadcast** (Edict: after every 10 kills, all units get +20% damage
-  for 8 seconds, stacking), **Commendation Medals** (Edict: each type's kills
-  over the whole run add +1% damage to it permanently), and _Spotter_ to amplify
-  kill momentum.
-- It scales over the run like Balatro's growing jokers: your veteran Trooper
-  type in act 3 is a different unit from the one you started with.
+- **Victory Broadcast** (Edict: every 10 kills grants all units and HQ weapons
+  +20% damage for 8 seconds, stacking), **Commendation Medals** (Edict: each
+  pad's kills over the whole run add +1% damage permanently), and _Spotter_.
+- Scales across the whole run like Balatro's growing jokers: your veteran
+  Trooper bay in Act 3 shreds elites on its own.
 
-## Mandates
+## Mandates (event-only)
 
-- **Penal Battalion:** free Troopers every 30 seconds, but they explode when
-  they die. It hurts most builds and is a gift to Human Wave.
-- **High Command Oversight:** +50% currency, but you must field your basic type
-  in every mission.
-- **Emergency Requisition:** a rare Edict now, but the next shop is closed.
+- **Penal Battalion:** free Troopers drop every 20 seconds, but they explode on
+  death (hurting nearby allies too). Great for Human Wave, dangerous for
+  tight escorts.
+- **Stripped Bulkheads:** +1 General pad slot on the HQ Walker, but −25% max
+  hull HP.
+- **Emergency Requisition:** gain a rare Edict now, but the next Shop fork is
+  closed.
 
 ## Guardrails
 
-- **Offer weighting:** like Slay the Spire, weight offers slightly toward tags
-  and types you field (or recently fielded) rather than every unused unit on
-  your bench, so builds come together without punishing situational roster picks,
-  while keeping some wildcards so you can pivot.
-- **The 3-type limit** is what makes mono-type and elite-few builds viable.
-  Because you pick your 3 after the mission is revealed, owning more types buys
-  flexibility, which is the counterweight to going deep on one.
-- **Boss twists each strain a different archetype:** one jams fleet assets, one
-  shields against splash, one swarms from both sides. No build is automatically
-  safe, but a truly broken run can still stomp.
-- **Edicts are unique per run; refits stack.** That keeps the Edict layer
+- **Offer weighting:** weight offers slightly toward tags and pad modules you
+  currently have mounted on the HQ Walker, while keeping wildcards so you can
+  pivot.
+- **Fixed chassis slots** create real build tension: mounting a new General or
+  Weapon pad eventually means replacing an older one, keeping the bottom bar
+  clean (at most ~4 buttons) on a phone screen.
+- **Boss twists each strain a different archetype:** one jams orbital strikes,
+  one caps single-hit damage (blunting Tanks & Rail Lances), one surrounds the
+  halted HQ Walker from all 4 sides, one taxes Overcharge.
+- **Edicts are unique per run; Refits stack.** That keeps the Edict layer
   distinctive.
-
-## Not pursued
-
-- **An economy-snowball upgrade archetype** (upgrades for interest on banked
-  currency, strip mining, or boosting time-left bonus pay) was pitched and cut
-  (2026-12-05). Time left on the clock remains a base mission-star performance
-  factor in `GAME.md`.

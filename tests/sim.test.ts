@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORKER_RESPAWN_SEC, WORLD_SCALE } from '../src/game/defs';
+import { MAP_SX, MAP_SY, WORKER_RESPAWN_SEC } from '../src/game/defs';
 import {
   applyCommand,
   createMission,
@@ -65,7 +65,7 @@ describe('Level 1 headless simulation', () => {
     expect(state.paused).toBe(true);
 
     // Move Banner and rally Troopers to Banner while paused.
-    const r1 = { x: 7.5 * WORLD_SCALE.map, y: 11.5 * WORLD_SCALE.map };
+    const r1 = { x: 7.5 * MAP_SX, y: 11.5 * MAP_SY };
     expect(applyCommand(state, 'player', { type: 'moveBanner', x: r1.x, y: r1.y })).toBe(true);
     expect(applyCommand(state, 'player', { type: 'rallyUnit', kind: 'trooper' })).toBe(true);
     expect(firstTrooper.rally).toEqual(r1);
@@ -79,7 +79,7 @@ describe('Level 1 headless simulation', () => {
     expect(secondTrooper.rally).toBeNull();
 
     // Rally All sends both Troopers to the new Banner position.
-    const r2 = { x: 3.5 * WORLD_SCALE.map, y: 8.5 * WORLD_SCALE.map };
+    const r2 = { x: 3.5 * MAP_SX, y: 8.5 * MAP_SY };
     applyCommand(state, 'player', { type: 'moveBanner', x: r2.x, y: r2.y });
     expect(applyCommand(state, 'player', { type: 'rallyAll' })).toBe(true);
     expect(firstTrooper.rally).toEqual(r2);

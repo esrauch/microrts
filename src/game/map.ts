@@ -108,24 +108,25 @@ export function testMap(width = 12, height = 20, seed = 1): GameMap {
   return mapRef;
 }
 
-/** Scale a `12x20` base-grid terrain rect `[x0..x1, y0..y1]` (inclusive) into a scaled map. */
+/** Scale a `12x20` base-grid terrain rect `[x0..x1, y0..y1]` (inclusive) into a `(width, height)` map. */
 function fillScaledRect(
   tiles: Terrain[],
   width: number,
   height: number,
-  scale: number,
   x0: number,
   y0: number,
   x1: number,
   y1: number,
   t: Terrain,
 ): void {
-  const sx0 = Math.max(0, Math.floor(x0 * scale));
-  const sy0 = Math.max(0, Math.floor(y0 * scale));
-  const sx1 = Math.min(width - 1, Math.ceil((x1 + 1) * scale) - 1);
-  const sy1 = Math.min(height - 1, Math.ceil((y1 + 1) * scale) - 1);
-  for (let y = sy0; y <= sy1; y++) {
-    for (let x = sx0; x <= sx1; x++) {
+  const sx = width / 12;
+  const sy = height / 20;
+  const rx0 = Math.max(0, Math.floor(x0 * sx));
+  const ry0 = Math.max(0, Math.floor(y0 * sy));
+  const rx1 = Math.min(width - 1, Math.ceil((x1 + 1) * sx) - 1);
+  const ry1 = Math.min(height - 1, Math.ceil((y1 + 1) * sy) - 1);
+  for (let y = ry0; y <= ry1; y++) {
+    for (let x = rx0; x <= rx1; x++) {
       tiles[y * width + x] = t;
     }
   }
@@ -133,25 +134,27 @@ function fillScaledRect(
 
 /**
  * Level 1: symmetric portrait S-curve battlefield (no HQ), parameterized by
- * `scale` (`WORLD_SCALE.map`, default `2` -> `24x40` tiles).
+ * `scale` (`WORLD_SCALE.map`, default `2` -> `22x40` tiles).
  * - Player base in the bottom-left corner, enemy base in the top-right corner.
  * - Low-ground neutral resource pad right outside each base (bottom-right & top-left).
  * - Two rock/water ridges force an S-shaped path through the middle.
  */
 export function levelOneMap(scale = WORLD_SCALE.map): LevelLayout {
-  const width = Math.round(12 * scale);
-  const height = Math.round(20 * scale);
+  const width = Math.round(WORLD_SCALE.baseWidth * scale);
+  const height = Math.round(WORLD_SCALE.baseHeight * scale);
+  const sx = width / 12;
+  const sy = height / 20;
   const tiles: Terrain[] = new Array<Terrain>(width * height).fill('grass');
 
-  // Upper S-curve barrier (base x = 4..11, y = 6..7): rock rim with water chasm core.
-  fillScaledRect(tiles, width, height, scale, 4, 6, 11, 7, 'rock');
-  fillScaledRect(tiles, width, height, scale, 5, 6, 10, 6, 'water');
+  // Upper S-curve barrier (design x = 4..11, y = 6..7): rock rim with water chasm core.
+  fillScaledRect(tiles, width, height, 4, 6, 11, 7, 'rock');
+  fillScaledRect(tiles, width, height, 5, 6, 10, 6, 'water');
 
-  // Lower S-curve barrier (base x = 0..7, y = 12..13): 180° rotational mirror.
-  fillScaledRect(tiles, width, height, scale, 0, 12, 7, 13, 'rock');
-  fillScaledRect(tiles, width, height, scale, 1, 13, 6, 13, 'water');
+  // Lower S-curve barrier (design x = 0..7, y = 12..13): 180° rotational mirror.
+  fillScaledRect(tiles, width, height, 0, 12, 7, 13, 'rock');
+  fillScaledRect(tiles, width, height, 1, 13, 6, 13, 'water');
 
-  const sp = (x: number, y: number): { x: number; y: number } => ({ x: x * scale, y: y * scale });
+  const sp = (x: number, y: number): { x: number; y: number } => ({ x: x * sx, y: y * sy });
 
   const pads: PadSeed[] = [
     // Player base (bottom-left corner)
@@ -217,26 +220,28 @@ export function levelOneMap(scale = WORLD_SCALE.map): LevelLayout {
 
 /**
  * Two-Front Last Stand: center-base survival defense map, parameterized by
- * `scale` (`WORLD_SCALE.map`, default `2` -> `24x40` tiles).
+ * `scale` (`WORLD_SCALE.map`, default `2` -> `22x40` tiles).
  */
 export function lastStandMap(scale = WORLD_SCALE.map): LevelLayout {
-  const width = Math.round(12 * scale);
-  const height = Math.round(20 * scale);
+  const width = Math.round(WORLD_SCALE.baseWidth * scale);
+  const height = Math.round(WORLD_SCALE.baseHeight * scale);
+  const sx = width / 12;
+  const sy = height / 20;
   const tiles: Terrain[] = new Array<Terrain>(width * height).fill('grass');
 
-  // West and East flank canyon walls framing the center fortress (base y = 6..13).
-  fillScaledRect(tiles, width, height, scale, 0, 6, 1, 13, 'rock');
-  fillScaledRect(tiles, width, height, scale, 0, 7, 0, 12, 'water');
-  fillScaledRect(tiles, width, height, scale, 10, 6, 11, 13, 'rock');
-  fillScaledRect(tiles, width, height, scale, 11, 7, 11, 12, 'water');
+  // West and East flank canyon walls framing the center fortress (design y = 6..13).
+  fillScaledRect(tiles, width, height, 0, 6, 1, 13, 'rock');
+  fillScaledRect(tiles, width, height, 0, 7, 0, 12, 'water');
+  fillScaledRect(tiles, width, height, 10, 6, 11, 13, 'rock');
+  fillScaledRect(tiles, width, height, 11, 7, 11, 12, 'water');
 
   // Funnel cheeks narrowing the North (y=6) and South (y=13) entrances.
-  fillScaledRect(tiles, width, height, scale, 2, 6, 2, 6, 'rock');
-  fillScaledRect(tiles, width, height, scale, 9, 6, 9, 6, 'rock');
-  fillScaledRect(tiles, width, height, scale, 2, 13, 2, 13, 'rock');
-  fillScaledRect(tiles, width, height, scale, 9, 13, 9, 13, 'rock');
+  fillScaledRect(tiles, width, height, 2, 6, 2, 6, 'rock');
+  fillScaledRect(tiles, width, height, 9, 6, 9, 6, 'rock');
+  fillScaledRect(tiles, width, height, 2, 13, 2, 13, 'rock');
+  fillScaledRect(tiles, width, height, 9, 13, 9, 13, 'rock');
 
-  const sp = (x: number, y: number): { x: number; y: number } => ({ x: x * scale, y: y * scale });
+  const sp = (x: number, y: number): { x: number; y: number } => ({ x: x * sx, y: y * sy });
 
   const pads: PadSeed[] = [
     // Center player base

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAP_HEIGHT, MAP_WIDTH } from '../src/game/defs';
 import { PIXEL_MARGIN, makePixelLayout, makeViewport } from '../src/render/viewport';
 
 describe('2D one-screen viewport', () => {
@@ -56,4 +57,20 @@ describe('pixel layout', () => {
     expect(back.x).toBeCloseTo(12, 6);
     expect(back.y).toBeCloseTo(20, 6);
   });
+
+  it.each([
+    [412, 780, 2.625], // Android Chrome 1080p phone
+    [390, 720, 3], // iPhone Safari 3x
+    [360, 680, 3], // Galaxy 1080p 3x
+  ])(
+    'fills at least 85%% of a %ix%i@%fx phone browser viewport with the active map',
+    (w, h, dpr) => {
+      const layout = makePixelLayout(MAP_WIDTH, MAP_HEIGHT, w, h, dpr, 16);
+      const cssW = (MAP_WIDTH * 16 * layout.scale) / dpr;
+      const cssH = (MAP_HEIGHT * 16 * layout.scale) / dpr;
+      expect(layout.scale).toBe(2);
+      expect(cssW / w).toBeGreaterThanOrEqual(0.85);
+      expect(cssH / (h - 140)).toBeGreaterThanOrEqual(0.85);
+    },
+  );
 });

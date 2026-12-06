@@ -57,10 +57,19 @@ export interface BuildingDef {
  *   units cross the screen 2x slower).
  */
 export const WORLD_SCALE = {
+  /** Base portrait grid dimensions (`16x25` * 2 = `32x50` = `512x800` art px at 16px/tile, filling 1080p+ phones at 2x). */
+  baseWidth: 16,
+  baseHeight: 25,
   map: 2,
   entity: 1.4,
   speed: 1.0,
 } as const;
+
+export const MAP_WIDTH = Math.round(WORLD_SCALE.baseWidth * WORLD_SCALE.map);
+export const MAP_HEIGHT = Math.round(WORLD_SCALE.baseHeight * WORLD_SCALE.map);
+/** Horizontal and vertical scale factors from the 12x20 design coordinate system. */
+export const MAP_SX = MAP_WIDTH / 12;
+export const MAP_SY = MAP_HEIGHT / 20;
 
 const E = WORLD_SCALE.entity;
 const S = WORLD_SCALE.speed;

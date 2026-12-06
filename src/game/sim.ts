@@ -15,6 +15,8 @@ import {
   DAY_NIGHT,
   DEFAULT_UNIT_CAP,
   LAST_STAND,
+  MAP_SX,
+  MAP_SY,
   MINE_CYCLE_CORE_SEC,
   MINE_CYCLE_ORE_SEC,
   MINE_YIELD_CORE,
@@ -200,14 +202,14 @@ export function createMission(
         cores: STARTING_CORES,
         strikeCd: 0,
         banner: isDefense
-          ? { x: 6.0 * WORLD_SCALE.map, y: 7.2 * WORLD_SCALE.map }
-          : { x: 6.8 * WORLD_SCALE.map, y: 16.0 * WORLD_SCALE.map },
+          ? { x: 6.0 * MAP_SX, y: 7.2 * MAP_SY }
+          : { x: 6.8 * MAP_SX, y: 16.0 * MAP_SY },
       },
       enemy: {
         ore: STARTING_ORE,
         cores: STARTING_CORES,
         strikeCd: 0,
-        banner: { x: 5.2 * WORLD_SCALE.map, y: 4.0 * WORLD_SCALE.map },
+        banner: { x: 5.2 * MAP_SX, y: 4.0 * MAP_SY },
       },
     },
     pads,
@@ -889,7 +891,7 @@ function spawnLastStandWave(state: GameState, waveNum: number, front: WaveFront)
     y: state.map.height / 2,
   };
   const spawnAtEdge = (edge: 'north' | 'south'): void => {
-    const margin = 1.1 * WORLD_SCALE.map;
+    const margin = 1.1 * MAP_SY;
     const y = edge === 'north' ? margin : state.map.height - margin;
     const heading = edge === 'north' ? Math.PI / 2 : -Math.PI / 2;
     const runners = Math.min(6, 3 + Math.floor(waveNum * 0.7));
@@ -897,7 +899,7 @@ function spawnLastStandWave(state: GameState, waveNum: number, front: WaveFront)
 
     const add = (kind: 'runner' | 'spitter', idx: number, total: number): void => {
       const def = UNIT_DEFS[kind];
-      const spreadX = (3.5 + ((idx + 0.5) / Math.max(1, total)) * 5.0) * WORLD_SCALE.map;
+      const spreadX = (3.5 + ((idx + 0.5) / Math.max(1, total)) * 5.0) * MAP_SX;
       const pos = clampWalkable(state, spreadX, y);
       state.units.push({
         id: state.nextId++,
