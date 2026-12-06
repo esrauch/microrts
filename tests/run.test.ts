@@ -23,10 +23,10 @@ import {
 } from '../src/game/run';
 
 describe('RunState & Act Route DAG', () => {
-  it('initializes with FTL-style starter chassis (Autocannon + Trooper + Orbital Strike)', () => {
+  it('initializes with starter chassis (Manual Siege Cannon + Trooper + Orbital Strike)', () => {
     const run = createRun(42);
     expect(run.phase).toBe('arena');
-    expect(run.weaponPads[0]?.id).toBe('autocannon');
+    expect(run.weaponPads[0]?.id).toBe('mortar');
     expect(run.weaponPads[1]).toBeNull();
     expect(run.generalPads[0]?.id).toBe('trooper');
     expect(run.generalPads[1]?.id).toBe('orbital_strike');
@@ -114,8 +114,8 @@ describe('RunState & Act Route DAG', () => {
       { refitTargetKind: 'weapon', refitTargetSlot: 0 },
     );
     const wStats = computeWeaponStats(run.weaponPads[0]!, getModContext(run));
-    expect(wStats.cooldown).toBeLessThan(0.45);
-    expect(wStats.damage).toBeGreaterThan(14);
+    expect(wStats.cooldown).toBeLessThan(1.75);
+    expect(wStats.damage).toBeGreaterThan(58);
   });
 
   it('applies Mandates, Overdrive Servos, Shop purchases, and Repair Bay', () => {

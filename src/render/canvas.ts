@@ -277,7 +277,7 @@ function drawHqWalker(
     const def = WEAPON_PAD_DEFS[pad.id];
     drawSprite(ctx, sprites, {
       id: def.spriteId,
-      anim: turret && turret.attackCd > 0.12 ? 'attack' : 'idle',
+      anim: turret && turret.attackCd > Math.max(0.12, turret.maxCd - 0.25) ? 'attack' : 'idle',
       elapsedSeconds: turret ? turret.animTime : hq.animTime,
       heading: turret ? turret.heading : -Math.PI / 2,
       team: 'player',
@@ -285,6 +285,16 @@ function drawHqWalker(
       y: tpos.y,
       tileSize: ts,
     });
+    // Ready / reload ring on manual-fire Weapon Pads
+    if (def.manual && turret) {
+      const r = Math.round(ts * 0.92);
+      if (turret.attackCd <= 0) {
+        pixelRing(ctx, tpos.x, tpos.y, r, '#ffd24d');
+      } else {
+        const frac = 1 - turret.attackCd / Math.max(0.05, turret.maxCd);
+        pixelRing(ctx, tpos.x, tpos.y, r, '#ff9a3c', { sweep: frac });
+      }
+    }
   }
 
   // Inline General Pad deck bays across the mid-deck (synced with bottom bar)

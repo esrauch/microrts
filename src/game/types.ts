@@ -41,6 +41,7 @@ export interface WeaponTurretState {
   readonly offsetY: number;
   heading: number;
   attackCd: number;
+  maxCd: number;
   animTime: number;
 }
 
@@ -273,5 +274,6 @@ export type ArenaCommand =
       readonly x?: number;
       readonly y?: number;
     }
+  | { readonly type: 'fireManualWeapon'; readonly x: number; readonly y: number }
   | { readonly type: 'buildCollector'; readonly derelictId: number }
   | { readonly type: 'togglePause' };

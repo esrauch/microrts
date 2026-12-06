@@ -185,4 +185,90 @@ describe('HQ Walker arena simulation', () => {
     const bossArena = createArenaState(bossRun);
     expect(bossArena.crawlSpeed).toBe(0);
   });
+
+  it('fires manual Weapon Pads only on player tap while Auto-Turrets fire independently', () => {
+    const run = createRun(33);
+    const arena = createArenaState(run);
+    // Starter slot 0 is manual-fire Siege Cannon (`mortar`).
+    arena.units.push({
+      id: arena.nextId++,
+      side: 'enemy',
+      kind: 'runner',
+      isBoss: false,
+      isStatic: false,
+      isAir: false,
+      sourcePadSlot: null,
+      sourcePadKey: null,
+      penal: false,
+      tags: ['bio', 'light'],
+      x: 16,
+      y: 25,
+      hp: 46,
+      maxHp: 46,
+      shield: 0,
+      maxShield: 0,
+      shieldCycle: 0,
+      heading: Math.PI / 2,
+      anim: 'walk',
+      animTime: 0,
+      attackCd: 1,
+      anchor: { x: 16, y: 42 },
+      boundDerelictId: null,
+      kills: 0,
+      rank: 0,
+      baseDmgMul: 1,
+    });
+
+    // Stepping without tapping does NOT auto-fire the manual weapon
+    stepArena(arena, run, 0.2);
+    expect(arena.hq.turrets[0]!.attackCd).toBe(0);
+    const target = arena.units.find((u) => u.kind === 'runner')!;
+    expect(target.hp).toBe(46);
+
+    // Tapping the enemy fires the manual Siege Cannon and kills the runner
+    expect(
+      issueArenaCommand(arena, run, {
+        type: 'fireManualWeapon',
+        x: target.x,
+        y: target.y,
+      }),
+    ).toBe(true);
+    expect(arena.hq.turrets[0]!.attackCd).toBeGreaterThan(0);
+    expect(target.hp).toBe(0);
+
+    // Mounting an Auto-Turret (`autocannon`) in slot 1 fires automatically without manual input
+    applyUpgradeOffer(run, { kind: 'weapon', id: 'autocannon' }, { replaceSlot: 1 });
+    const autoArena = createArenaState(run);
+    autoArena.units.push({
+      id: autoArena.nextId++,
+      side: 'enemy',
+      kind: 'runner',
+      isBoss: false,
+      isStatic: false,
+      isAir: false,
+      sourcePadSlot: null,
+      sourcePadKey: null,
+      penal: false,
+      tags: ['bio', 'light'],
+      x: autoArena.hq.x,
+      y: autoArena.hq.y - 6,
+      hp: 46,
+      maxHp: 46,
+      shield: 0,
+      maxShield: 0,
+      shieldCycle: 0,
+      heading: Math.PI / 2,
+      anim: 'walk',
+      animTime: 0,
+      attackCd: 1,
+      anchor: { x: autoArena.hq.x, y: autoArena.hq.y },
+      boundDerelictId: null,
+      kills: 0,
+      rank: 0,
+      baseDmgMul: 1,
+    });
+    for (let i = 0; i < 10; i++) stepArena(autoArena, run, 0.05);
+    const autoRunner = autoArena.units.find((u) => u.kind === 'runner');
+    expect(!autoRunner || autoRunner.hp < 46).toBe(true);
+  });
 });

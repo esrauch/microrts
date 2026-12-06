@@ -111,6 +111,7 @@ export function createArenaState(run: RunState): ArenaState {
   for (let i = 0; i < run.weaponPads.length; i++) {
     const pad = run.weaponPads[i];
     if (!pad) continue;
+    const stats = computeWeaponStats(pad, ctx);
     const offset = HQ_WEAPON_OFFSETS[i % HQ_WEAPON_OFFSETS.length] ?? [0, -2.35];
     turrets.push({
       slotIndex: i,
@@ -118,7 +119,8 @@ export function createArenaState(run: RunState): ArenaState {
       offsetX: offset[0],
       offsetY: offset[1],
       heading: -Math.PI / 2,
-      attackCd: 0.25,
+      attackCd: WEAPON_PAD_DEFS[pad.id].manual ? 0 : 0.25,
+      maxCd: stats.cooldown,
       animTime: 0,
     });
   }
@@ -435,6 +437,57 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
     return true;
   }
   if (arena.outcome !== 'playing') return false;
+
+  if (cmd.type === 'fireManualWeapon') {
+    const ctx = getModContext(run);
+    const bMul = broadcastDamageMul(arena);
+    const tx = Math.max(0.5, Math.min(arena.map.width - 0.5, cmd.x));
+    const ty = Math.max(0.5, Math.min(arena.map.height - 0.5, cmd.y));
+
+    for (const turret of arena.hq.turrets) {
+      const pad = run.weaponPads[turret.slotIndex];
+      if (!pad) continue;
+      const def = WEAPON_PAD_DEFS[pad.id];
+      if (!def.manual || turret.attackCd > 0) continue;
+
+      const stats = computeWeaponStats(pad, ctx);
+      const sx = arena.hq.x + turret.offsetX;
+      const sy = arena.hq.y + turret.offsetY;
+      turret.heading = Math.atan2(ty - sy, tx - sx);
+      turret.attackCd = stats.cooldown;
+      turret.maxCd = stats.cooldown;
+
+      const dmg = stats.damage * bMul;
+      const padKey = `w:${pad.id}`;
+      applySplashDamage(
+        arena,
+        run,
+        'player',
+        tx,
+        ty,
+        Math.max(1.2, stats.splashRadius),
+        dmg,
+        padKey,
+        null,
+        def.bonusTag,
+        def.bonusDamage,
+      );
+
+      arena.tracers.push({
+        id: arena.nextId++,
+        x1: sx,
+        y1: sy,
+        x2: tx,
+        y2: ty,
+        color: def.tracerColor,
+        ttl: 0.22,
+        maxTtl: 0.22,
+        splashRadius: Math.max(1.2, stats.splashRadius),
+      });
+      return true;
+    }
+    return false;
+  }
 
   if (cmd.type === 'buildCollector') {
     const d = arena.derelicts.find((n) => n.id === cmd.derelictId);
@@ -845,7 +898,10 @@ function stepHqWeapons(arena: ArenaState, run: RunState, dt: number): void {
     if (!pad) continue;
 
     const def = WEAPON_PAD_DEFS[pad.id];
+    // Manual-fire weapons are fired by tapping the battlefield, not automatically.
+    if (def.manual) continue;
     const stats = computeWeaponStats(pad, ctx);
+    turret.maxCd = stats.cooldown;
     const tx = arena.hq.x + turret.offsetX;
     const ty = arena.hq.y + turret.offsetY;
 

@@ -337,7 +337,7 @@ export function createRun(seed = 1): RunState {
   const weaponPads: (MountedWeaponPad | null)[] = new Array<MountedWeaponPad | null>(
     BASE_WEAPON_SLOTS,
   ).fill(null);
-  weaponPads[0] = { id: 'autocannon', refits: [] };
+  weaponPads[0] = { id: 'mortar', refits: [] };
 
   const generalPads: (MountedGeneralPad | null)[] = new Array<MountedGeneralPad | null>(
     BASE_GENERAL_SLOTS,

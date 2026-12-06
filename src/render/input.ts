@@ -96,6 +96,13 @@ export function attachCanvasInput(canvas: HTMLCanvasElement, cb: InputCallbacks)
           y: world.y,
         });
         cb.setUi({ armedSlot: null, draggingAbility: false });
+      } else {
+        // Direct battlefield tap fires the HQ Walker's ready manual-fire Weapon Pad!
+        cb.dispatchArena({
+          type: 'fireManualWeapon',
+          x: world.x,
+          y: world.y,
+        });
       }
     }
   };

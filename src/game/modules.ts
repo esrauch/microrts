@@ -55,6 +55,8 @@ export interface WeaponPadDef {
   readonly name: string;
   readonly summary: string;
   readonly spriteId: string;
+  /** True = fired manually by tapping the battlefield; false = independent auto-turret. */
+  readonly manual: boolean;
   readonly range: number;
   readonly damage: number;
   readonly cooldown: number;
@@ -134,60 +136,64 @@ export const BASE_WEAPON_SLOTS = 2;
 export const BASE_GENERAL_SLOTS = 4;
 
 export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
+  mortar: {
+    id: 'mortar',
+    name: 'Siege Cannon',
+    summary: 'Manual-fire splash cannon. Tap anywhere on the battlefield to shell targets.',
+    spriteId: 'wpn_mortar',
+    manual: true,
+    range: 46.0,
+    damage: 58,
+    cooldown: 1.75,
+    splashRadius: 2.8,
+    tracerColor: '#ff9a3c',
+    shopCost: 70,
+  },
+  rail_lance: {
+    id: 'rail_lance',
+    name: 'Rail Lance',
+    summary: 'Manual-fire hyper-velocity beam. Tap to snipe armoured elites & bosses.',
+    spriteId: 'wpn_rail_lance',
+    manual: true,
+    range: 48.0,
+    damage: 95,
+    cooldown: 2.1,
+    splashRadius: 1.1,
+    bonusTag: 'armoured',
+    bonusDamage: 35,
+    piercing: true,
+    tracerColor: '#66f0ff',
+    shopCost: 85,
+  },
   autocannon: {
     id: 'autocannon',
-    name: 'Autocannon',
-    summary: 'Rapid-fire twin gun; shreds light enemies approaching close.',
+    name: 'Auto-Turret',
+    summary: 'Automated rapid-fire turret; independently shreds nearby light enemies.',
     spriteId: 'wpn_autocannon',
-    range: 10.5,
+    manual: false,
+    range: 12.5,
     damage: 14,
     cooldown: 0.45,
     splashRadius: 0,
     bonusTag: 'light',
     bonusDamage: 6,
     tracerColor: '#ffe066',
-    shopCost: 55,
-  },
-  mortar: {
-    id: 'mortar',
-    name: 'Siege Mortar',
-    summary: 'Long-range splash shell that clears clumped swarms.',
-    spriteId: 'wpn_mortar',
-    range: 18.0,
-    damage: 36,
-    cooldown: 2.3,
-    splashRadius: 2.4,
-    tracerColor: '#ff9a3c',
-    shopCost: 75,
-  },
-  rail_lance: {
-    id: 'rail_lance',
-    name: 'Rail Lance',
-    summary: 'Piercing hyper-velocity beam; melts armoured elites & bosses.',
-    spriteId: 'wpn_rail_lance',
-    range: 17.0,
-    damage: 54,
-    cooldown: 2.1,
-    splashRadius: 0,
-    bonusTag: 'armoured',
-    bonusDamage: 24,
-    piercing: true,
-    tracerColor: '#66f0ff',
-    shopCost: 85,
+    shopCost: 65,
   },
   flak: {
     id: 'flak',
-    name: 'Flak Battery',
-    summary: 'Wide shrapnel burst that shreds air raiders and dense swarms.',
+    name: 'Flak Auto-Turret',
+    summary: 'Automated wide shrapnel battery; independently clears air & dense swarms.',
     spriteId: 'wpn_flak',
-    range: 13.5,
+    manual: false,
+    range: 14.5,
     damage: 20,
     cooldown: 0.95,
     splashRadius: 1.9,
     bonusTag: 'air',
     bonusDamage: 16,
     tracerColor: '#ffd27d',
-    shopCost: 70,
+    shopCost: 75,
   },
 };
 
