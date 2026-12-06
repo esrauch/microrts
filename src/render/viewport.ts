@@ -27,7 +27,7 @@ export interface Viewport {
   screenToWorld(px: number, py: number): Vec2;
 }
 
-const DEFAULT_INSETS: ViewportInsets = { top: 52, bottom: 92, padding: 8 };
+const DEFAULT_INSETS: ViewportInsets = { top: 50, bottom: 88, padding: 8 };
 
 export function makeViewport(
   mapWidth: number,

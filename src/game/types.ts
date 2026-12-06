@@ -9,8 +9,7 @@ export type PadKind = 'production' | 'defense' | 'resource' | 'neutral';
 
 export type CombatUnitKind = 'trooper' | 'walker' | 'runner' | 'spitter';
 export type UnitKind = 'worker' | CombatUnitKind;
-export type BuildingKind = 'hq' | 'barracks' | 'factory' | 'tower' | 'extractor';
-export type BuildableKind = Exclude<BuildingKind, 'hq'>;
+export type BuildingKind = 'barracks' | 'factory' | 'tower' | 'refinery' | 'extractor';
 
 export type UnitTag = 'bio' | 'mech' | 'light' | 'armoured';
 export type UnitAnimState = 'idle' | 'walk' | 'attack' | 'mine';
@@ -31,6 +30,8 @@ export interface Pad {
   owner: PadOwner;
   readonly x: number;
   readonly y: number;
+  /** Resource type available on this pad, if any (`ore` -> Refinery, `core` -> Extractor). */
+  readonly resourceKind: 'ore' | 'core' | null;
   buildingId: number | null;
   /** `-1` = enemy, `0` = neutral, `+1` = player (used to claim neutral pads). */
   claimProgress: number;
@@ -48,7 +49,7 @@ export interface Building {
   readonly id: number;
   readonly side: Side;
   readonly kind: BuildingKind;
-  readonly padId: number | null;
+  readonly padId: number;
   readonly x: number;
   readonly y: number;
   hp: number;
@@ -56,8 +57,11 @@ export interface Building {
   /** `0..1`, where `1` means construction is complete. */
   progress: number;
   readonly buildTime: number;
-  readonly trainQueue: UnitKind[];
+  /** Currently auto-producing unit kind (null when waiting for resources/cap). */
+  producing: CombatUnitKind | null;
   trainTimer: number;
+  /** GLA-style worker auto-rebuild timer for resource buildings (`refinery` / `extractor`). */
+  workerRespawnTimer: number;
   attackCd: number;
   turretHeading: number;
   animTime: number;
@@ -67,6 +71,8 @@ export interface Unit {
   readonly id: number;
   readonly side: Side;
   readonly kind: UnitKind;
+  /** For workers, the resource building (`refinery` / `extractor`) that owns & rebuilds them. */
+  readonly homeBuildingId: number | null;
   x: number;
   y: number;
   hp: number;
@@ -79,7 +85,7 @@ export interface Unit {
   mineTimer: number;
 }
 
-export interface RallyFlag {
+export interface RallyTarget {
   readonly side: Side;
   readonly kind: CombatUnitKind;
   x: number;
@@ -122,7 +128,8 @@ export interface SideState {
   ore: number;
   cores: number;
   strikeCd: number;
-  hqTier: number;
+  /** Single commander Banner / cursor position on the map. */
+  banner: Vec2;
 }
 
 export type MissionOutcome = 'playing' | 'victory' | 'defeat';
@@ -130,7 +137,7 @@ export type MissionOutcome = 'playing' | 'victory' | 'defeat';
 export interface MissionRating {
   readonly stars: 1 | 2 | 3;
   readonly timeLeftSec: number;
-  readonly hqHpFrac: number;
+  readonly buildingsLeft: number;
   readonly neutralPadsHeld: number;
 }
 
@@ -138,6 +145,8 @@ export interface GameState {
   readonly map: GameMap;
   time: number;
   readonly timeLimit: number;
+  /** Fixed combat unit cap for this level (upgraded only between levels). */
+  readonly unitCap: number;
   paused: boolean;
   outcome: MissionOutcome;
   rating: MissionRating | null;
@@ -147,22 +156,17 @@ export interface GameState {
   readonly nodes: ResourceNode[];
   readonly buildings: Building[];
   readonly units: Unit[];
-  readonly flags: RallyFlag[];
+  readonly rallyTargets: RallyTarget[];
   readonly tracers: Tracer[];
   readonly strikes: StrikeEffect[];
   readonly deaths: DeathEffect[];
 }
 
 export type Command =
-  | { readonly type: 'build'; readonly padId: number; readonly kind: BuildableKind }
+  | { readonly type: 'build'; readonly padId: number; readonly kind: BuildingKind }
   | { readonly type: 'sell'; readonly padId: number }
-  | { readonly type: 'train'; readonly kind: UnitKind }
-  | { readonly type: 'upgradeHq' }
-  | {
-      readonly type: 'moveFlag';
-      readonly kind: CombatUnitKind;
-      readonly x: number;
-      readonly y: number;
-    }
-  | { readonly type: 'castStrike'; readonly x: number; readonly y: number }
+  | { readonly type: 'moveBanner'; readonly x: number; readonly y: number }
+  | { readonly type: 'rallyUnit'; readonly kind: CombatUnitKind }
+  | { readonly type: 'rallyAll' }
+  | { readonly type: 'castStrike' }
   | { readonly type: 'togglePause' };

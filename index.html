@@ -104,10 +104,10 @@
         left: 50%;
         transform: translateX(-50%);
         width: min(96vw, 480px);
-        height: 72px;
+        height: 68px;
         display: grid;
-        grid-template-columns: 1fr 1fr 1fr;
-        gap: 8px;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
         pointer-events: auto;
       }
       .cmd-btn {
@@ -116,13 +116,13 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 3px;
+        gap: 1px;
         background: #263142;
         color: #eef4ec;
         border: 2.5px solid #0e1117;
-        border-radius: 12px;
+        border-radius: 10px;
         cursor: pointer;
-        padding: 4px;
+        padding: 2px 4px;
         box-shadow: 0 3px 0 #0e1117;
       }
       .cmd-btn:active:not(:disabled) {
@@ -135,7 +135,7 @@
       }
       .cmd-btn .title {
         font-weight: 800;
-        font-size: 13px;
+        font-size: 12px;
       }
       .cmd-btn .sub {
         font-size: 10px;
@@ -145,10 +145,12 @@
         background: #1f4458;
         border-color: #0e1117;
       }
-      .cmd-btn.strike.targeting {
-        background: #2f7fa3;
-        border-color: #7be8ff;
-        color: #fff;
+      .cmd-btn.rally {
+        background: #2a3c2f;
+      }
+      .cmd-btn.rally-all {
+        background: #3d5228;
+        color: #fff6c2;
       }
       .badge {
         display: none;

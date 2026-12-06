@@ -1,11 +1,10 @@
 /**
- * Static balance tables for units, buildings, HQ tiers, and Fleet assets.
+ * Static balance tables for units, buildings, GLA-style auto-workers, and Fleet assets.
  */
 import type {
-  BuildableKind,
   BuildingKind,
   CombatUnitKind,
-  PadKind,
+  Pad,
   ResourceCost,
   Side,
   UnitKind,
@@ -42,21 +41,18 @@ export interface BuildingDef {
   readonly attackCooldown: number;
   readonly radius: number;
   readonly tracerColor: string;
+  /** Sprite sheet ID in `public/sprites/manifest.json`. */
+  readonly spriteId: string;
+  /** Number of GLA-style workers automatically maintained by this building (0 for non-resource). */
+  readonly workersMaintained: number;
 }
 
 export const MISSION_TIME_LIMIT_SEC = 210; // 3:30
-export const STARTING_ORE = 120;
+export const DEFAULT_UNIT_CAP = 12;
+export const STARTING_ORE = 100;
 export const STARTING_CORES = 0;
 export const SELL_REFUND_RATE = 0.5;
-
-export const HQ_TIERS: readonly {
-  readonly cap: number;
-  readonly upgradeCost: ResourceCost | null;
-}[] = [
-  { cap: 10, upgradeCost: { ore: 95, cores: 0 } },
-  { cap: 16, upgradeCost: { ore: 135, cores: 35 } },
-  { cap: 22, upgradeCost: null },
-];
+export const WORKER_RESPAWN_SEC = 5.0;
 
 export const ORBITAL_STRIKE = {
   name: 'Orbital Strike',
@@ -72,15 +68,15 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
   worker: {
     kind: 'worker',
     name: 'Worker',
-    cost: { ore: 40, cores: 0 },
+    cost: { ore: 0, cores: 0 },
     hp: 45,
     speed: 2.1,
     range: 0,
     damage: 0,
     splashRadius: 0,
     attackCooldown: 1,
-    trainTime: 3.5,
-    producer: 'hq',
+    trainTime: WORKER_RESPAWN_SEC,
+    producer: 'refinery',
     tags: ['mech', 'light'],
     radius: 0.32,
     tracerColor: '#9ef0ff',
@@ -88,14 +84,14 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
   trooper: {
     kind: 'trooper',
     name: 'Trooper',
-    cost: { ore: 35, cores: 0 },
+    cost: { ore: 30, cores: 0 },
     hp: 65,
     speed: 2.2,
     range: 2.7,
     damage: 11,
     splashRadius: 0,
     attackCooldown: 0.65,
-    trainTime: 3.0,
+    trainTime: 4.5,
     producer: 'barracks',
     tags: ['bio', 'light'],
     radius: 0.34,
@@ -104,7 +100,7 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
   walker: {
     kind: 'walker',
     name: 'Walker',
-    cost: { ore: 85, cores: 30 },
+    cost: { ore: 60, cores: 20 },
     hp: 200,
     speed: 1.3,
     range: 3.9,
@@ -113,7 +109,7 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
     bonusDamage: 10,
     splashRadius: 0.95,
     attackCooldown: 1.45,
-    trainTime: 5.5,
+    trainTime: 7.0,
     producer: 'factory',
     tags: ['mech', 'armoured'],
     radius: 0.48,
@@ -122,14 +118,14 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
   runner: {
     kind: 'runner',
     name: 'Runner',
-    cost: { ore: 28, cores: 0 },
+    cost: { ore: 25, cores: 0 },
     hp: 48,
     speed: 2.8,
     range: 0.85,
     damage: 9,
     splashRadius: 0,
     attackCooldown: 0.55,
-    trainTime: 2.5,
+    trainTime: 4.0,
     producer: 'barracks',
     tags: ['bio', 'light'],
     radius: 0.3,
@@ -138,7 +134,7 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
   spitter: {
     kind: 'spitter',
     name: 'Spitter',
-    cost: { ore: 60, cores: 20 },
+    cost: { ore: 50, cores: 18 },
     hp: 85,
     speed: 1.9,
     range: 3.1,
@@ -147,7 +143,7 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
     bonusDamage: 6,
     splashRadius: 0,
     attackCooldown: 1.0,
-    trainTime: 4.2,
+    trainTime: 6.0,
     producer: 'factory',
     tags: ['bio', 'light'],
     radius: 0.36,
@@ -156,65 +152,75 @@ export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
 };
 
 export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
-  hq: {
-    kind: 'hq',
-    name: 'HQ',
-    cost: { ore: 0, cores: 0 },
-    hp: 650,
-    buildTime: 0,
-    range: 3.4,
-    damage: 13,
-    attackCooldown: 0.85,
-    radius: 0.85,
-    tracerColor: '#7be0ff',
-  },
   barracks: {
     kind: 'barracks',
     name: 'Barracks',
     cost: { ore: 65, cores: 0 },
-    hp: 230,
+    hp: 280,
     buildTime: 4.0,
     range: 0,
     damage: 0,
     attackCooldown: 1,
     radius: 0.62,
     tracerColor: '#ffe066',
+    spriteId: 'barracks',
+    workersMaintained: 0,
   },
   factory: {
     kind: 'factory',
     name: 'Factory',
     cost: { ore: 90, cores: 25 },
-    hp: 290,
+    hp: 320,
     buildTime: 5.5,
     range: 0,
     damage: 0,
     attackCooldown: 1,
     radius: 0.65,
     tracerColor: '#ffaa33',
+    spriteId: 'factory',
+    workersMaintained: 0,
   },
   tower: {
     kind: 'tower',
     name: 'Tower',
     cost: { ore: 60, cores: 0 },
-    hp: 250,
+    hp: 260,
     buildTime: 3.5,
-    range: 3.6,
+    range: 3.7,
     damage: 15,
     attackCooldown: 0.72,
     radius: 0.52,
     tracerColor: '#ffe066',
+    spriteId: 'tower',
+    workersMaintained: 0,
+  },
+  refinery: {
+    kind: 'refinery',
+    name: 'Ore Depot',
+    cost: { ore: 75, cores: 0 },
+    hp: 320,
+    buildTime: 4.0,
+    range: 0,
+    damage: 0,
+    attackCooldown: 1,
+    radius: 0.68,
+    tracerColor: '#52c8ff',
+    spriteId: 'hq',
+    workersMaintained: 2,
   },
   extractor: {
     kind: 'extractor',
     name: 'Extractor',
-    cost: { ore: 55, cores: 0 },
-    hp: 200,
+    cost: { ore: 60, cores: 0 },
+    hp: 240,
     buildTime: 3.5,
     range: 0,
     damage: 0,
     attackCooldown: 1,
     radius: 0.55,
     tracerColor: '#52e0ff',
+    spriteId: 'extractor',
+    workersMaintained: 2,
   },
 };
 
@@ -223,21 +229,37 @@ export const SIDE_COMBAT_UNITS: Record<Side, readonly CombatUnitKind[]> = {
   enemy: ['runner', 'spitter'],
 };
 
-/** Which buildings are allowed on each pad type (strict pad roles per GAME.md). */
-export function allowedBuildingsForPad(padKind: PadKind): readonly BuildableKind[] {
-  switch (padKind) {
+/**
+ * Which buildings are allowed on each pad:
+ * - `production`: Barracks or Factory (base only).
+ * - `defense`: Tower.
+ * - `resource`: Ore Depot (on Ore pad) or Extractor (on Core pad).
+ * - `neutral` (forward pads): ONLY Resource or Tower — never production!
+ */
+export function allowedBuildingsForPad(
+  pad: Pick<Pad, 'kind' | 'resourceKind'>,
+): readonly BuildingKind[] {
+  const resBuilding: BuildingKind = pad.resourceKind === 'ore' ? 'refinery' : 'extractor';
+  switch (pad.kind) {
     case 'production':
       return ['barracks', 'factory'];
     case 'defense':
       return ['tower'];
     case 'resource':
-      return ['extractor'];
+      return [resBuilding];
     case 'neutral':
-      return ['barracks', 'factory', 'tower'];
+      return pad.resourceKind ? [resBuilding, 'tower'] : ['tower'];
   }
 }
 
 export const MINE_CYCLE_ORE_SEC = 1.4;
-export const MINE_YIELD_ORE = 9;
-export const MINE_CYCLE_CORE_SEC = 1.6;
-export const MINE_YIELD_CORE = 6;
+export const MINE_YIELD_ORE = 11;
+export const MINE_CYCLE_CORE_SEC = 1.5;
+export const MINE_YIELD_CORE = 7;
+
+/** Which combat unit a production building automatically pumps for `side`. */
+export function autoUnitForBuilding(side: Side, kind: BuildingKind): CombatUnitKind | null {
+  if (kind === 'barracks') return side === 'player' ? 'trooper' : 'runner';
+  if (kind === 'factory') return side === 'player' ? 'walker' : 'spitter';
+  return null;
+}

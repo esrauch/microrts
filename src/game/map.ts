@@ -2,7 +2,7 @@
  * The battlefield: a grid of tiles plus structured Level 1 pad/node layouts.
  * Pure data (no Canvas or DOM), so the simulation and its tests run headless.
  */
-import type { PadKind, PadOwner, Vec2 } from './types';
+import type { BuildingKind, PadKind, PadOwner } from './types';
 
 export type Terrain = 'grass' | 'water' | 'rock';
 
@@ -18,20 +18,21 @@ export interface PadSeed {
   readonly owner: PadOwner;
   readonly x: number;
   readonly y: number;
+  readonly resourceKind: 'ore' | 'core' | null;
+  /** Pre-built starting building on this pad, if any. */
+  readonly initialBuilding?: BuildingKind;
 }
 
 export interface NodeSeed {
   readonly kind: 'ore' | 'core';
   readonly x: number;
   readonly y: number;
-  /** Index into `pads` if this node sits on a resource pad. */
+  /** Index into `pads` if this node is tied to a resource/neutral pad. */
   readonly padIndex: number | null;
 }
 
 export interface LevelLayout {
   readonly map: GameMap;
-  readonly playerHq: Vec2;
-  readonly enemyHq: Vec2;
   readonly pads: readonly PadSeed[];
   readonly nodes: readonly NodeSeed[];
 }
@@ -107,9 +108,10 @@ export function testMap(width = 12, height = 20, seed = 1): GameMap {
 }
 
 /**
- * Level 1: a clean, symmetric 12x20 portrait base-against-base battlefield.
- * Player base sits at the bottom (near thumbs & bottom bar), enemy at the top,
- * separated by a river with two wide fords and two contested neutral pads.
+ * Level 1: symmetric 12x20 portrait base-against-base battlefield (no HQ).
+ * Each side starts with a built Barracks and a built Ore Depot, an unbuilt
+ * production pad, an unbuilt Core pad behind the base, and two defense pads.
+ * Two contested forward neutral pads sit near the river (Resource or Tower only).
  */
 export function levelOneMap(): LevelLayout {
   const width = 12;
@@ -141,40 +143,69 @@ export function levelOneMap(): LevelLayout {
   }
 
   const pads: PadSeed[] = [
-    // Player pads (bottom)
-    { kind: 'production', owner: 'player', x: 2.5, y: 15.5 },
-    { kind: 'production', owner: 'player', x: 5.5, y: 15.0 },
-    { kind: 'defense', owner: 'player', x: 3.5, y: 13.0 },
-    { kind: 'defense', owner: 'player', x: 8.5, y: 13.0 },
-    { kind: 'resource', owner: 'player', x: 10.5, y: 15.5 }, // index 4
+    // Player base (bottom)
+    {
+      kind: 'production',
+      owner: 'player',
+      x: 2.5,
+      y: 15.5,
+      resourceKind: null,
+      initialBuilding: 'barracks',
+    }, // 0: starting Barracks
+    { kind: 'production', owner: 'player', x: 8.5, y: 15.5, resourceKind: null }, // 1: open prod pad
+    {
+      kind: 'resource',
+      owner: 'player',
+      x: 5.5,
+      y: 16.5,
+      resourceKind: 'ore',
+      initialBuilding: 'refinery',
+    }, // 2: starting Ore Depot
+    { kind: 'resource', owner: 'player', x: 9.5, y: 18.2, resourceKind: 'core' }, // 3: unbuilt Core pad behind base
+    { kind: 'defense', owner: 'player', x: 3.5, y: 13.0, resourceKind: null }, // 4
+    { kind: 'defense', owner: 'player', x: 8.5, y: 13.0, resourceKind: null }, // 5
 
-    // Enemy pads (top, mirrored)
-    { kind: 'production', owner: 'enemy', x: 9.5, y: 4.5 },
-    { kind: 'production', owner: 'enemy', x: 6.5, y: 5.0 },
-    { kind: 'defense', owner: 'enemy', x: 8.5, y: 7.0 },
-    { kind: 'defense', owner: 'enemy', x: 3.5, y: 7.0 },
-    { kind: 'resource', owner: 'enemy', x: 1.5, y: 4.5 }, // index 9
+    // Enemy base (top, mirrored)
+    {
+      kind: 'production',
+      owner: 'enemy',
+      x: 9.5,
+      y: 4.5,
+      resourceKind: null,
+      initialBuilding: 'barracks',
+    }, // 6: starting Barracks
+    { kind: 'production', owner: 'enemy', x: 3.5, y: 4.5, resourceKind: null }, // 7: open prod pad
+    {
+      kind: 'resource',
+      owner: 'enemy',
+      x: 6.5,
+      y: 3.5,
+      resourceKind: 'ore',
+      initialBuilding: 'refinery',
+    }, // 8: starting Ore Depot
+    { kind: 'resource', owner: 'enemy', x: 2.5, y: 1.8, resourceKind: 'core' }, // 9: unbuilt Core pad behind base
+    { kind: 'defense', owner: 'enemy', x: 8.5, y: 7.0, resourceKind: null }, // 10
+    { kind: 'defense', owner: 'enemy', x: 3.5, y: 7.0, resourceKind: null }, // 11
 
-    // Two contested neutral pads flanking the river crossings
-    { kind: 'neutral', owner: 'neutral', x: 1.5, y: 8.0 },
-    { kind: 'neutral', owner: 'neutral', x: 10.5, y: 12.0 },
+    // Forward neutral pads (capture to build Resource or Tower — never production)
+    { kind: 'neutral', owner: 'neutral', x: 1.5, y: 8.0, resourceKind: 'ore' }, // 12
+    { kind: 'neutral', owner: 'neutral', x: 10.5, y: 12.0, resourceKind: 'core' }, // 13
   ];
 
   const nodes: NodeSeed[] = [
-    // Player Ore + Core
-    { kind: 'ore', x: 2.5, y: 18.0, padIndex: null },
-    { kind: 'ore', x: 8.5, y: 18.0, padIndex: null },
-    { kind: 'core', x: 10.5, y: 15.5, padIndex: 4 },
-    // Enemy Ore + Core
-    { kind: 'ore', x: 9.5, y: 2.0, padIndex: null },
-    { kind: 'ore', x: 3.5, y: 2.0, padIndex: null },
-    { kind: 'core', x: 1.5, y: 4.5, padIndex: 9 },
+    // Player Ore (next to Ore Depot) + Core (on rear Core pad)
+    { kind: 'ore', x: 5.5, y: 18.3, padIndex: 2 },
+    { kind: 'core', x: 9.5, y: 18.2, padIndex: 3 },
+    // Enemy Ore (next to Ore Depot) + Core (on rear Core pad)
+    { kind: 'ore', x: 6.5, y: 1.7, padIndex: 8 },
+    { kind: 'core', x: 2.5, y: 1.8, padIndex: 9 },
+    // Forward neutral resource nodes
+    { kind: 'ore', x: 1.5, y: 6.8, padIndex: 12 },
+    { kind: 'core', x: 10.5, y: 12.0, padIndex: 13 },
   ];
 
   return {
     map: { width, height, tiles },
-    playerHq: { x: 5.5, y: 17.5 },
-    enemyHq: { x: 6.5, y: 2.5 },
     pads,
     nodes,
   };

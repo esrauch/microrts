@@ -1,24 +1,14 @@
 /**
  * Phone-first HTML/CSS HUD overlay:
- * - Top bar: Ore, Cores, Unit Cap, Mission Timer, Pause button.
- * - Bottom bar: Trooper & Walker train buttons (with queue badges) + Orbital Strike.
- * - Radial menu: fans out around tapped pads (build/sell) or HQ (worker/cap upgrade).
+ * - Top bar: Ore, Cores, Fixed Combat Cap, Mission Timer, Pause button.
+ * - Bottom control bar (1 sleek row x 4 buttons):
+ *     Troopers -> Banner | Walkers -> Banner | Rally All -> Banner | Orbital Strike (at Banner).
+ *   (Production buildings pump units automatically as fast as resources & cap allow.)
+ * - Radial menu: fans out around tapped player-owned pads (build / sell).
  * - End screen: Victory/Defeat modal with 1-3 star performance breakdown + Play Again.
  */
-import {
-  BUILDING_DEFS,
-  HQ_TIERS,
-  SELL_REFUND_RATE,
-  UNIT_DEFS,
-  allowedBuildingsForPad,
-} from '../game/defs';
-import {
-  canAfford,
-  getQueuedCount,
-  getUnitCap,
-  getUnitCount,
-  hasCompletedBuilding,
-} from '../game/sim';
+import { BUILDING_DEFS, SELL_REFUND_RATE, allowedBuildingsForPad } from '../game/defs';
+import { canAfford, getUnitCap, getUnitCount } from '../game/sim';
 import type { Command, GameState, ResourceCost } from '../game/types';
 import type { RenderUiState } from '../render/canvas';
 import type { Viewport } from '../render/viewport';
@@ -59,25 +49,27 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
     <div id="top-bar">
       <div class="stat"><span class="dot ore"></span><span id="hud-ore">0</span></div>
       <div class="stat"><span class="dot core"></span><span id="hud-cores">0</span></div>
-      <div class="stat"><span class="lbl">CAP</span><span id="hud-cap">0/10</span></div>
+      <div class="stat"><span class="lbl">CAP</span><span id="hud-cap">0/12</span></div>
       <div class="stat timer" id="hud-timer">3:30</div>
       <button id="btn-pause" class="pill-btn" type="button">PAUSE</button>
     </div>
     <div id="radial-layer"></div>
     <div id="bottom-bar">
-      <button id="btn-trooper" class="cmd-btn" type="button">
-        <span class="badge" id="badge-trooper"></span>
-        <span class="title">Trooper</span>
-        <span class="sub" id="sub-trooper">35 Ore</span>
+      <button id="btn-rally-trooper" class="cmd-btn rally" type="button">
+        <span class="title">Troopers →</span>
+        <span class="sub" id="cnt-trooper">0 active</span>
       </button>
-      <button id="btn-walker" class="cmd-btn" type="button">
-        <span class="badge" id="badge-walker"></span>
-        <span class="title">Walker</span>
-        <span class="sub" id="sub-walker">85 Ore · 30 Core</span>
+      <button id="btn-rally-walker" class="cmd-btn rally" type="button">
+        <span class="title">Walkers →</span>
+        <span class="sub" id="cnt-walker">0 active</span>
+      </button>
+      <button id="btn-rally-all" class="cmd-btn rally-all" type="button">
+        <span class="title">Rally All →</span>
+        <span class="sub">To Banner</span>
       </button>
       <button id="btn-strike" class="cmd-btn strike" type="button">
-        <span class="title">Orbital Strike</span>
-        <span class="sub" id="sub-strike">READY</span>
+        <span class="title">Strike</span>
+        <span class="sub" id="sub-strike">AT BANNER</span>
       </button>
     </div>
     <div id="end-modal" class="hidden">
@@ -102,12 +94,11 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
   const elTimer = req<HTMLElement>('#hud-timer');
   const btnPause = req<HTMLButtonElement>('#btn-pause');
   const radialLayer = req<HTMLElement>('#radial-layer');
-  const btnTrooper = req<HTMLButtonElement>('#btn-trooper');
-  const badgeTrooper = req<HTMLElement>('#badge-trooper');
-  const subTrooper = req<HTMLElement>('#sub-trooper');
-  const btnWalker = req<HTMLButtonElement>('#btn-walker');
-  const badgeWalker = req<HTMLElement>('#badge-walker');
-  const subWalker = req<HTMLElement>('#sub-walker');
+  const btnRallyTrooper = req<HTMLButtonElement>('#btn-rally-trooper');
+  const cntTrooper = req<HTMLElement>('#cnt-trooper');
+  const btnRallyWalker = req<HTMLButtonElement>('#btn-rally-walker');
+  const cntWalker = req<HTMLElement>('#cnt-walker');
+  const btnRallyAll = req<HTMLButtonElement>('#btn-rally-all');
   const btnStrike = req<HTMLButtonElement>('#btn-strike');
   const subStrike = req<HTMLElement>('#sub-strike');
   const endModal = req<HTMLElement>('#end-modal');
@@ -117,16 +108,14 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
   const btnRestart = req<HTMLButtonElement>('#btn-restart');
 
   btnPause.addEventListener('click', () => cb.dispatch({ type: 'togglePause' }));
-  btnTrooper.addEventListener('click', () => cb.dispatch({ type: 'train', kind: 'trooper' }));
-  btnWalker.addEventListener('click', () => cb.dispatch({ type: 'train', kind: 'walker' }));
-  btnStrike.addEventListener('click', () => {
-    const ui = cb.getUi();
-    cb.setUi({
-      targetingStrike: !ui.targetingStrike,
-      selectedPadId: null,
-      selectedHq: false,
-    });
-  });
+  btnRallyTrooper.addEventListener('click', () =>
+    cb.dispatch({ type: 'rallyUnit', kind: 'trooper' }),
+  );
+  btnRallyWalker.addEventListener('click', () =>
+    cb.dispatch({ type: 'rallyUnit', kind: 'walker' }),
+  );
+  btnRallyAll.addEventListener('click', () => cb.dispatch({ type: 'rallyAll' }));
+  btnStrike.addEventListener('click', () => cb.dispatch({ type: 'castStrike' }));
   btnRestart.addEventListener('click', () => cb.restart());
 
   let lastRadialKey = '';
@@ -140,7 +129,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       if (pad) {
         anchor = vp.worldToScreen(pad.x, pad.y);
         if (pad.buildingId === null) {
-          for (const kind of allowedBuildingsForPad(pad.kind)) {
+          for (const kind of allowedBuildingsForPad(pad)) {
             const def = BUILDING_DEFS[kind];
             options.push({
               label: def.name,
@@ -154,7 +143,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
           }
         } else {
           const b = state.buildings.find((bld) => bld.id === pad.buildingId);
-          if (b && b.kind !== 'hq') {
+          if (b) {
             const def = BUILDING_DEFS[b.kind];
             const refundOre = Math.floor(def.cost.ore * SELL_REFUND_RATE);
             const refundCore = Math.floor(def.cost.cores * SELL_REFUND_RATE);
@@ -169,41 +158,6 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
               },
             });
           }
-        }
-      }
-    } else if (ui.selectedHq) {
-      const hq = state.buildings.find((b) => b.side === 'player' && b.kind === 'hq');
-      if (hq) {
-        anchor = vp.worldToScreen(hq.x, hq.y);
-        const wDef = UNIT_DEFS.worker;
-        const wq = getQueuedCount(state, 'player', 'worker');
-        const capRoom = getUnitCount(state, 'player') < getUnitCap(state, 'player');
-        options.push({
-          label: wq > 0 ? `Worker (×${wq})` : 'Worker',
-          sub: fmtCost(wDef.cost),
-          enabled: capRoom && canAfford(state, 'player', wDef.cost),
-          action: () => cb.dispatch({ type: 'train', kind: 'worker' }),
-        });
-
-        const tierInfo = HQ_TIERS[state.sides.player.hqTier];
-        const nextTier = HQ_TIERS[state.sides.player.hqTier + 1];
-        if (tierInfo?.upgradeCost && nextTier) {
-          options.push({
-            label: `Cap → ${nextTier.cap}`,
-            sub: fmtCost(tierInfo.upgradeCost),
-            enabled: canAfford(state, 'player', tierInfo.upgradeCost),
-            action: () => {
-              cb.dispatch({ type: 'upgradeHq' });
-              cb.setUi({ selectedHq: false });
-            },
-          });
-        } else {
-          options.push({
-            label: 'Cap MAX',
-            sub: `${getUnitCap(state, 'player')}`,
-            enabled: false,
-            action: () => {},
-          });
         }
       }
     }
@@ -231,7 +185,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       const angle =
         count === 1 ? -Math.PI / 2 : -Math.PI / 2 + ((i - (count - 1) / 2) * Math.PI) / 1.8;
       const bx = Math.max(58, Math.min(vp.screenWidth - 58, anchor.x + Math.cos(angle) * radius));
-      const by = Math.max(76, Math.min(vp.screenHeight - 116, anchor.y + Math.sin(angle) * radius));
+      const by = Math.max(76, Math.min(vp.screenHeight - 108, anchor.y + Math.sin(angle) * radius));
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `radial-btn${opt.danger ? ' danger' : ''}`;
@@ -251,8 +205,9 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
     sync(state, vp, ui) {
       const p = state.sides.player;
       const used = getUnitCount(state, 'player');
-      const cap = getUnitCap(state, 'player');
+      const cap = getUnitCap(state);
       const timeLeft = Math.max(0, state.timeLimit - state.time);
+      const playing = state.outcome === 'playing';
 
       elOre.textContent = String(Math.floor(p.ore));
       elCores.textContent = String(Math.floor(p.cores));
@@ -262,41 +217,21 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       btnPause.textContent = state.paused ? 'RESUME' : 'PAUSE';
       btnPause.classList.toggle('active', state.paused);
 
-      // Trooper train button
-      const hasBarracks = hasCompletedBuilding(state, 'player', 'barracks');
-      const tDef = UNIT_DEFS.trooper;
-      const tq = getQueuedCount(state, 'player', 'trooper');
-      btnTrooper.disabled =
-        state.outcome !== 'playing' ||
-        !hasBarracks ||
-        used >= cap ||
-        !canAfford(state, 'player', tDef.cost);
-      subTrooper.textContent = hasBarracks ? fmtCost(tDef.cost) : 'Need Barracks';
-      badgeTrooper.textContent = tq > 0 ? String(tq) : '';
-      badgeTrooper.classList.toggle('show', tq > 0);
-
-      // Walker train button
-      const hasFactory = hasCompletedBuilding(state, 'player', 'factory');
-      const wDef = UNIT_DEFS.walker;
-      const wq = getQueuedCount(state, 'player', 'walker');
-      btnWalker.disabled =
-        state.outcome !== 'playing' ||
-        !hasFactory ||
-        used >= cap ||
-        !canAfford(state, 'player', wDef.cost);
-      subWalker.textContent = hasFactory ? fmtCost(wDef.cost) : 'Need Factory';
-      badgeWalker.textContent = wq > 0 ? String(wq) : '';
-      badgeWalker.classList.toggle('show', wq > 0);
-
-      // Orbital Strike button
+      // Orbital Strike (fires directly at Banner)
       const strikeReady = p.strikeCd <= 0;
-      btnStrike.disabled = state.outcome !== 'playing' || !strikeReady;
-      btnStrike.classList.toggle('targeting', ui.targetingStrike);
-      subStrike.textContent = ui.targetingStrike
-        ? 'TAP MAP'
-        : strikeReady
-          ? 'READY'
-          : `${Math.ceil(p.strikeCd)}s`;
+      btnStrike.disabled = !playing || !strikeReady;
+      subStrike.textContent = strikeReady ? 'AT BANNER' : `${Math.ceil(p.strikeCd)}s`;
+
+      // Rally buttons
+      const troopers = state.units.filter(
+        (u) => u.side === 'player' && u.kind === 'trooper',
+      ).length;
+      const walkers = state.units.filter((u) => u.side === 'player' && u.kind === 'walker').length;
+      cntTrooper.textContent = `${troopers} active`;
+      cntWalker.textContent = `${walkers} active`;
+      btnRallyTrooper.disabled = !playing;
+      btnRallyWalker.disabled = !playing;
+      btnRallyAll.disabled = !playing;
 
       syncRadial(state, vp, ui);
 
@@ -309,9 +244,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
         endStars.textContent = win
           ? '★'.repeat(state.rating.stars) + '☆'.repeat(3 - state.rating.stars)
           : '☆☆☆';
-        endDetails.textContent = `Time left: ${fmtTime(state.rating.timeLeftSec)} · HQ HP: ${Math.round(
-          state.rating.hqHpFrac * 100,
-        )}% · Neutral pads: ${state.rating.neutralPadsHeld}/2`;
+        endDetails.textContent = `Time left: ${fmtTime(state.rating.timeLeftSec)} · Base intact: ${state.rating.buildingsLeft} · Neutral pads: ${state.rating.neutralPadsHeld}/2`;
       } else {
         endModal.classList.add('hidden');
       }

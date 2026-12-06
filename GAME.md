@@ -83,69 +83,57 @@ from what the run offers you. It's affectionate, not a parody.
 ### The commander's loop (2026-12-05)
 
 - **Commander, not pilot.** No selecting or moving individual units. You touch
-  three things: build pads, the bottom bar, and rally flags.
-- **Army control is attack-move by unit type.** Each unit type has one rally
-  flag on the map. Drag it, and every unit of that type attack-moves there; new
-  units of that type join it.
+  three things: build pads, the bottom bar, and a single Banner cursor on the
+  map.
+- **Single Banner + rally buttons.** Tap or drag anywhere on the battlefield to
+  place your single Banner cursor. The bottom bar lets you rally any individual
+  unit type to the Banner, rally your whole army to the Banner, or fire an
+  orbital Fleet asset straight onto the Banner.
 - **At most 3 active unit types per mission.** You can own more, but you pick
-  which 3 to field, so there are never more than 3 flags. You pick after the
-  mission is revealed, right before it starts: once you can see its type,
-  enemy faction and map. Owning more than 3 types is how you adapt to what the
-  icon-only run map hides.
-- **Bottom bar:** trains units and holds your Fleet assets. Tap a unit type to
-  queue one at its building; a badge shows the queue.
+  which 3 to field, keeping the bottom bar clean and thumb-friendly. You pick
+  after the mission is revealed, right before it starts: once you can see its
+  type, enemy faction and map.
+- **Bottom bar:** rallies each unit type or the whole army to the Banner, and
+  fires your Fleet assets at the Banner. Production buildings pump units
+  automatically as fast as resources and pop cap allow — no manual training
+  queues.
 - **Building:** tap a pad, and the buildings it allows fan out around it in a
   radial menu with their costs. Tap one to build.
 - **Fleet assets** (god powers) each have their own rules: free, cooldown,
   charges, max stacks or cost, whatever suits the power. The Fleet assets you've
   collected in the run are all on the bar from the start of each mission; their
   cooldowns and costs pace them.
-- **Four kinds of Fleet asset:** strikes (area damage), call-ins (drop units
-  anywhere), buffs and shields over an area, and economy or utility powers
-  (mining bursts, faster builds, repairs).
-- **Casting:** a targeted Fleet asset is tap its icon, then tap the map. Some
-  are untargeted and fire on tap.
-- **Tactical pause.** You can pause and still drag flags, queue builds and aim
-  powers. The pressure comes from the enemy's pace, not from tapping speed.
+- **Four kinds of Fleet asset:** strikes (area damage), call-ins (drop units),
+  buffs and shields over an area, and economy or utility powers (mining bursts,
+  faster builds, repairs).
+- **Casting:** targeted Fleet assets fire directly at your current Banner cursor
+  on tap; untargeted powers fire immediately.
+- **Tactical pause.** You can pause and still move the Banner, issue rallies,
+  queue builds and fire powers. The pressure comes from the enemy's pace, not
+  from tapping speed.
 - **3–5 minute missions.**
-- **Every flag starts just in front of the base.** New units gather there and
-  defend until you send their type out.
 
 ### Economy and base (2026-12-05)
 
-- **Mini base building on fixed pads.** Buildings go only on build pads set
-  into the map; there is no free placement. There are no tech or supply
-  buildings.
-- **The HQ is not on a pad.** It trains workers, has a modest weapon of its own
-  so an early raid isn't instantly fatal, and its upgrades raise the unit cap.
-- **A tight base.** About 3 general production pads, dedicated defense pads for
-  towers, resource pads for extractors, and 1–2 neutral pads to claim. Most
-  builds trade one building for another, so the base plays almost like a
-  puzzle.
-- **Each fielded unit type has its own production building.** Any of them can
-  go on any production pad, and building one is what lets you train that type.
-  Three production pads for up to three types makes every pad count.
-- **Buildings can be sold** to free their pad and refund part of the cost, so
-  the adaptable humans can change course mid-mission.
-- **The pad layout is the map designer's main tool** for shaping a mission:
-  where the defense pads guard, how far the resource pads are from home, and
-  what the neutral pads are worth.
-- **Neutral pads to claim.** Some pads, often by rich nodes, start neutral.
-  Clear them and either side can build there. This gives the army a reason to
-  move out.
-- **Two resources.** A common one for everything and a rarer one for advanced
-  and support buildings and units, mined from separate nodes.
-- **Fast economy.** Missions start from just the HQ, but mining and building run
-  far faster than in a full RTS: the build-up takes about a minute, so 3–5
-  minute missions still have an opening, a middle and a climax.
-- **Workers mine fixed nodes on their own and never flee.** Raids kill them, so
-  towers on the defense pads and well-placed flags are how you protect the
-  economy.
-- **The rare resource needs an extractor** built on its resource pad before
-  workers can collect it. The common resource is mined straight from its nodes.
-- **Army size is capped by the HQ.** The cap starts small (about 10) and each
-  HQ upgrade raises it, up to about 25. Raising the cap competes with
-  buildings and units for resources.
+- **Mini base building on fixed pads — no HQ.** Buildings go only on build pads
+  set into the map; there is no HQ, tech tree, or supply building. Losing all
+  your buildings is a defeat.
+- **Starting base:** each mission starts with a basic Barracks and basic Ore
+  resource building already built, an open production pad, an unbuilt advanced
+  Core resource pad behind the base, and dedicated defense pads for towers.
+- **Forward neutral pads** sit out on the map and are unlocked by capturing them
+  with units. Forward pads only allow **Resource** or **Tower** buildings —
+  never production.
+- **Each fielded unit type has its own production building** on a base
+  production pad. Buildings can be sold to free their pad and refund part of the
+  cost.
+- **GLA-style auto-workers:** building an Ore Depot or Core Extractor on a
+  resource pad automatically spawns and maintains its own workers. Workers can
+  be killed by raids (they never flee), and their resource building
+  automatically rebuilds replacements for free after a short delay.
+- **Fixed pop cap per level:** combat army size has a fixed cap during a mission
+  (upgraded only between missions via run upgrades). Workers do not consume
+  combat pop cap.
 - **About 20–30 units per side** at most, so every unit stays readable on the
   one-screen map.
 - **No fog of war.** The whole map is always visible.

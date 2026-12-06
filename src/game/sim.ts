@@ -1,11 +1,18 @@
 /**
  * Pure deterministic mission simulation (`createMission`, `applyCommand`,
  * `stepMission`). Zero Canvas or DOM dependencies.
+ *
+ * Core loop:
+ * - No HQ; fixed combat unit cap per level (upgraded between levels).
+ * - Resource buildings (Ore Depot / Extractor) automatically spawn and rebuild
+ *   their own workers (GLA Supply Stash style).
+ * - Single Banner cursor per side; bottom bar trains units, rallies one unit
+ *   type or the whole army to the Banner, and fires Orbital Strike at the Banner.
  */
 import { stepEnemyAI } from './ai';
 import {
   BUILDING_DEFS,
-  HQ_TIERS,
+  DEFAULT_UNIT_CAP,
   MINE_CYCLE_CORE_SEC,
   MINE_CYCLE_ORE_SEC,
   MINE_YIELD_CORE,
@@ -17,12 +24,15 @@ import {
   STARTING_CORES,
   STARTING_ORE,
   UNIT_DEFS,
+  WORKER_RESPAWN_SEC,
   allowedBuildingsForPad,
+  autoUnitForBuilding,
 } from './defs';
 import { levelOneMap, walkable } from './map';
 import { findNextWaypoint } from './path';
 import type {
   Building,
+  BuildingKind,
   Command,
   GameState,
   MissionRating,
@@ -31,7 +41,6 @@ import type {
   ResourceNode,
   Side,
   Unit,
-  UnitKind,
   Vec2,
 } from './types';
 
@@ -41,39 +50,23 @@ const CLAIM_RATE = 0.35; // ~2.9s to claim a neutral pad
 
 export const otherSide = (side: Side): Side => (side === 'player' ? 'enemy' : 'player');
 
-export function getUnitCap(state: GameState, side: Side): number {
-  const tier = state.sides[side].hqTier;
-  return HQ_TIERS[tier]?.cap ?? 10;
+export function getUnitCap(state: GameState): number {
+  return state.unitCap;
 }
 
-/** Alive units + units currently queued for training. */
+/** Alive combat units + combat units currently mid-production. */
 export function getUnitCount(state: GameState, side: Side): number {
   let count = 0;
   for (const u of state.units) {
-    if (u.side === side) count++;
+    if (u.side === side && u.kind !== 'worker') count++;
   }
   for (const b of state.buildings) {
-    if (b.side === side) count += b.trainQueue.length;
+    if (b.side === side && b.producing !== null) count++;
   }
   return count;
 }
 
-export function getQueuedCount(state: GameState, side: Side, kind: UnitKind): number {
-  let count = 0;
-  for (const b of state.buildings) {
-    if (b.side !== side) continue;
-    for (const q of b.trainQueue) {
-      if (q === kind) count++;
-    }
-  }
-  return count;
-}
-
-export function hasCompletedBuilding(
-  state: GameState,
-  side: Side,
-  kind: Building['kind'],
-): boolean {
+export function hasCompletedBuilding(state: GameState, side: Side, kind: BuildingKind): boolean {
   return state.buildings.some((b) => b.side === side && b.kind === kind && b.progress >= 1);
 }
 
@@ -93,7 +86,6 @@ function clampWalkable(state: GameState, x: number, y: number): Vec2 {
   const cy = Math.max(0.5, Math.min(state.map.height - 0.5, y));
   if (walkable(state.map, cx, cy)) return { x: cx, y: cy };
 
-  // Search expanding ring for nearest walkable tile center.
   const ix = Math.floor(cx);
   const iy = Math.floor(cy);
   for (let r = 1; r <= 6; r++) {
@@ -109,8 +101,29 @@ function clampWalkable(state: GameState, x: number, y: number): Vec2 {
   return { x: cx, y: cy };
 }
 
-/** Initialize Level 1 with symmetric HQs, starting workers, pads, nodes, and rally flags. */
-export function createMission(): GameState {
+function spawnWorkerFor(state: GameState, b: Building, offsetIndex: number): void {
+  const wDef = UNIT_DEFS.worker;
+  const spread = offsetIndex % 2 === 0 ? -0.55 : 0.55;
+  const pos = clampWalkable(state, b.x + spread, b.y + (b.side === 'player' ? 0.7 : -0.7));
+  state.units.push({
+    id: state.nextId++,
+    side: b.side,
+    kind: 'worker',
+    homeBuildingId: b.id,
+    x: pos.x,
+    y: pos.y,
+    hp: wDef.hp,
+    maxHp: wDef.hp,
+    heading: b.side === 'player' ? -Math.PI / 2 : Math.PI / 2,
+    anim: 'idle',
+    animTime: 0,
+    attackCd: 0,
+    mineTimer: 0,
+  });
+}
+
+/** Initialize Level 1 with pre-built Barracks + Ore Depot per side, no HQ, and a single Banner. */
+export function createMission(unitCap = DEFAULT_UNIT_CAP): GameState {
   const layout = levelOneMap();
   let nextId = 1;
   const alloc = (): number => nextId++;
@@ -121,6 +134,7 @@ export function createMission(): GameState {
     owner: p.owner,
     x: p.x,
     y: p.y,
+    resourceKind: p.resourceKind,
     buildingId: null,
     claimProgress: p.owner === 'player' ? 1 : p.owner === 'enemy' ? -1 : 0,
   }));
@@ -133,95 +147,75 @@ export function createMission(): GameState {
     padId: n.padIndex !== null ? (pads[n.padIndex]?.id ?? null) : null,
   }));
 
-  const hqDef = BUILDING_DEFS.hq;
-  const buildings: Building[] = [
-    {
-      id: alloc(),
-      side: 'player',
-      kind: 'hq',
-      padId: null,
-      x: layout.playerHq.x,
-      y: layout.playerHq.y,
-      hp: hqDef.hp,
-      maxHp: hqDef.hp,
-      progress: 1,
-      buildTime: 0,
-      trainQueue: [],
-      trainTimer: 0,
-      attackCd: 0,
-      turretHeading: -Math.PI / 2,
-      animTime: 0,
-    },
-    {
-      id: alloc(),
-      side: 'enemy',
-      kind: 'hq',
-      padId: null,
-      x: layout.enemyHq.x,
-      y: layout.enemyHq.y,
-      hp: hqDef.hp,
-      maxHp: hqDef.hp,
-      progress: 1,
-      buildTime: 0,
-      trainQueue: [],
-      trainTimer: 0,
-      attackCd: 0,
-      turretHeading: Math.PI / 2,
-      animTime: 0,
-    },
-  ];
-
-  const workerDef = UNIT_DEFS.worker;
-  const makeWorker = (side: Side, x: number, y: number): Unit => ({
-    id: alloc(),
-    side,
-    kind: 'worker',
-    x,
-    y,
-    hp: workerDef.hp,
-    maxHp: workerDef.hp,
-    heading: side === 'player' ? -Math.PI / 2 : Math.PI / 2,
-    anim: 'idle',
-    animTime: 0,
-    attackCd: 0,
-    mineTimer: 0,
-  });
-
-  const units: Unit[] = [
-    makeWorker('player', 3.5, 17.6),
-    makeWorker('player', 7.5, 17.6),
-    makeWorker('enemy', 8.5, 2.4),
-    makeWorker('enemy', 4.5, 2.4),
-  ];
-
-  const flags = [
-    { side: 'player' as const, kind: 'trooper' as const, x: 4.5, y: 13.8 },
-    { side: 'player' as const, kind: 'walker' as const, x: 6.8, y: 13.8 },
-    { side: 'enemy' as const, kind: 'runner' as const, x: 7.5, y: 6.2 },
-    { side: 'enemy' as const, kind: 'spitter' as const, x: 5.2, y: 6.2 },
-  ];
-
-  return {
+  const state: GameState = {
     map: layout.map,
     time: 0,
     timeLimit: MISSION_TIME_LIMIT_SEC,
+    unitCap,
     paused: false,
     outcome: 'playing',
     rating: null,
     nextId,
     sides: {
-      player: { ore: STARTING_ORE, cores: STARTING_CORES, strikeCd: 0, hqTier: 0 },
-      enemy: { ore: STARTING_ORE, cores: STARTING_CORES, strikeCd: 0, hqTier: 0 },
+      player: {
+        ore: STARTING_ORE,
+        cores: STARTING_CORES,
+        strikeCd: 0,
+        banner: { x: 5.5, y: 12.5 },
+      },
+      enemy: {
+        ore: STARTING_ORE,
+        cores: STARTING_CORES,
+        strikeCd: 0,
+        banner: { x: 6.5, y: 7.5 },
+      },
     },
     pads,
     nodes,
-    buildings,
-    units,
-    flags,
+    buildings: [],
+    units: [],
+    rallyTargets: [
+      { side: 'player', kind: 'trooper', x: 4.5, y: 13.5 },
+      { side: 'player', kind: 'walker', x: 6.5, y: 13.5 },
+      { side: 'enemy', kind: 'runner', x: 7.5, y: 6.5 },
+      { side: 'enemy', kind: 'spitter', x: 5.5, y: 6.5 },
+    ],
     tracers: [],
     strikes: [],
     deaths: [],
   };
+
+  // Spawn pre-built starting buildings (Barracks + Ore Depot per side) and their GLA workers.
+  layout.pads.forEach((seed, idx) => {
+    const pad = pads[idx];
+    if (!pad || !seed.initialBuilding || pad.owner === 'neutral') return;
+    const def = BUILDING_DEFS[seed.initialBuilding];
+    const b: Building = {
+      id: state.nextId++,
+      side: pad.owner,
+      kind: seed.initialBuilding,
+      padId: pad.id,
+      x: pad.x,
+      y: pad.y,
+      hp: def.hp,
+      maxHp: def.hp,
+      progress: 1,
+      buildTime: def.buildTime,
+      producing: null,
+      trainTimer: 0,
+      workerRespawnTimer: 0,
+      attackCd: 0,
+      turretHeading: pad.owner === 'player' ? -Math.PI / 2 : Math.PI / 2,
+      animTime: 0,
+    };
+    pad.buildingId = b.id;
+    state.buildings.push(b);
+    for (let w = 0; w < def.workersMaintained; w++) {
+      spawnWorkerFor(state, b, w);
+    }
+  });
+
+  return state;
 }
 
 /** Validate and apply a player or AI command (works while tactically paused). */
@@ -234,20 +228,36 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
       return true;
     }
 
-    case 'moveFlag': {
+    case 'moveBanner': {
+      state.sides[side].banner = clampWalkable(state, cmd.x, cmd.y);
+      return true;
+    }
+
+    case 'rallyUnit': {
       if (!SIDE_COMBAT_UNITS[side].includes(cmd.kind)) return false;
-      const flag = state.flags.find((f) => f.side === side && f.kind === cmd.kind);
-      if (!flag) return false;
-      const pos = clampWalkable(state, cmd.x, cmd.y);
-      flag.x = pos.x;
-      flag.y = pos.y;
+      const target = state.rallyTargets.find((r) => r.side === side && r.kind === cmd.kind);
+      if (!target) return false;
+      const b = state.sides[side].banner;
+      target.x = b.x;
+      target.y = b.y;
+      return true;
+    }
+
+    case 'rallyAll': {
+      const b = state.sides[side].banner;
+      for (const target of state.rallyTargets) {
+        if (target.side === side) {
+          target.x = b.x;
+          target.y = b.y;
+        }
+      }
       return true;
     }
 
     case 'build': {
       const pad = state.pads.find((p) => p.id === cmd.padId);
       if (!pad || pad.owner !== side || pad.buildingId !== null) return false;
-      if (!allowedBuildingsForPad(pad.kind).includes(cmd.kind)) return false;
+      if (!allowedBuildingsForPad(pad).includes(cmd.kind)) return false;
       const def = BUILDING_DEFS[cmd.kind];
       if (!canAfford(state, side, def.cost)) return false;
       spend(state, side, def.cost);
@@ -264,8 +274,9 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
         maxHp: def.hp,
         progress: def.buildTime > 0 ? 0.05 : 1,
         buildTime: def.buildTime,
-        trainQueue: [],
+        producing: null,
         trainTimer: 0,
+        workerRespawnTimer: 0,
         attackCd: 0,
         turretHeading: side === 'player' ? -Math.PI / 2 : Math.PI / 2,
         animTime: 0,
@@ -281,43 +292,13 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
       const idx = state.buildings.findIndex((b) => b.id === pad.buildingId);
       if (idx === -1) return false;
       const b = state.buildings[idx];
-      if (!b || b.kind === 'hq') return false;
+      if (!b) return false;
 
       const def = BUILDING_DEFS[b.kind];
       state.sides[side].ore += Math.floor(def.cost.ore * SELL_REFUND_RATE);
       state.sides[side].cores += Math.floor(def.cost.cores * SELL_REFUND_RATE);
       state.buildings.splice(idx, 1);
       pad.buildingId = null;
-      return true;
-    }
-
-    case 'train': {
-      if (cmd.kind !== 'worker' && !SIDE_COMBAT_UNITS[side].includes(cmd.kind)) return false;
-      if (getUnitCount(state, side) >= getUnitCap(state, side)) return false;
-      const def = UNIT_DEFS[cmd.kind];
-      if (!canAfford(state, side, def.cost)) return false;
-
-      // Pick the completed producer with the shortest queue.
-      let producer: Building | null = null;
-      for (const b of state.buildings) {
-        if (b.side !== side || b.kind !== def.producer || b.progress < 1) continue;
-        if (!producer || b.trainQueue.length < producer.trainQueue.length) {
-          producer = b;
-        }
-      }
-      if (!producer) return false;
-      spend(state, side, def.cost);
-      producer.trainQueue.push(cmd.kind);
-      return true;
-    }
-
-    case 'upgradeHq': {
-      const s = state.sides[side];
-      const tierInfo = HQ_TIERS[s.hqTier];
-      if (!tierInfo || !tierInfo.upgradeCost) return false;
-      if (!canAfford(state, side, tierInfo.upgradeCost)) return false;
-      spend(state, side, tierInfo.upgradeCost);
-      s.hqTier += 1;
       return true;
     }
 
@@ -328,8 +309,8 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
       state.strikes.push({
         id: state.nextId++,
         side,
-        x: Math.max(0.5, Math.min(state.map.width - 0.5, cmd.x)),
-        y: Math.max(0.5, Math.min(state.map.height - 0.5, cmd.y)),
+        x: s.banner.x,
+        y: s.banner.y,
         elapsed: 0,
         duration: ORBITAL_STRIKE.duration,
         applied: false,
@@ -381,44 +362,79 @@ function updateStrikes(state: GameState, dt: number): void {
 function updateBuildings(state: GameState, dt: number): void {
   for (const b of state.buildings) {
     b.animTime += dt;
+    const bDef = BUILDING_DEFS[b.kind];
+
     if (b.progress < 1) {
       b.progress = Math.min(1, b.progress + dt / Math.max(0.1, b.buildTime));
+      // Immediately spawn initial GLA workers when a resource building finishes construction.
+      if (b.progress >= 1 && bDef.workersMaintained > 0) {
+        for (let w = 0; w < bDef.workersMaintained; w++) {
+          spawnWorkerFor(state, b, w);
+        }
+      }
       continue;
     }
 
-    // Unit training queue.
-    const nextKind = b.trainQueue[0];
-    if (nextKind) {
-      const def = UNIT_DEFS[nextKind];
-      b.trainTimer += dt;
-      if (b.trainTimer >= def.trainTime) {
-        b.trainTimer = 0;
-        b.trainQueue.shift();
-        const spawnDir = b.side === 'player' ? -1 : 1;
-        const pos = clampWalkable(
-          state,
-          b.x + Math.sin(b.id * 3 + state.time) * 0.4,
-          b.y + spawnDir * 0.9,
-        );
-        state.units.push({
-          id: state.nextId++,
-          side: b.side,
-          kind: nextKind,
-          x: pos.x,
-          y: pos.y,
-          hp: def.hp,
-          maxHp: def.hp,
-          heading: b.side === 'player' ? -Math.PI / 2 : Math.PI / 2,
-          anim: 'idle',
-          animTime: 0,
-          attackCd: 0,
-          mineTimer: 0,
-        });
+    // GLA-style automatic worker maintenance: rebuild killed workers for free.
+    if (bDef.workersMaintained > 0) {
+      let alive = 0;
+      for (const u of state.units) {
+        if (u.kind === 'worker' && u.homeBuildingId === b.id && u.hp > 0) alive++;
+      }
+      if (alive < bDef.workersMaintained) {
+        b.workerRespawnTimer += dt;
+        if (b.workerRespawnTimer >= WORKER_RESPAWN_SEC) {
+          b.workerRespawnTimer = 0;
+          spawnWorkerFor(state, b, alive);
+        }
+      } else {
+        b.workerRespawnTimer = 0;
       }
     }
 
-    // Tower & HQ defensive weapons.
-    const bDef = BUILDING_DEFS[b.kind];
+    // Automatic combat unit production: pump as fast as resources & unit cap allow.
+    const autoKind = autoUnitForBuilding(b.side, b.kind);
+    if (autoKind) {
+      const def = UNIT_DEFS[autoKind];
+      if (b.producing === null) {
+        if (getUnitCount(state, b.side) < state.unitCap && canAfford(state, b.side, def.cost)) {
+          spend(state, b.side, def.cost);
+          b.producing = autoKind;
+          b.trainTimer = 0;
+        }
+      }
+      if (b.producing !== null) {
+        b.trainTimer += dt;
+        if (b.trainTimer >= def.trainTime) {
+          const spawned = b.producing;
+          b.producing = null;
+          b.trainTimer = 0;
+          const spawnDir = b.side === 'player' ? -1 : 1;
+          const pos = clampWalkable(
+            state,
+            b.x + Math.sin(b.id * 3 + state.time) * 0.4,
+            b.y + spawnDir * 0.9,
+          );
+          state.units.push({
+            id: state.nextId++,
+            side: b.side,
+            kind: spawned,
+            homeBuildingId: null,
+            x: pos.x,
+            y: pos.y,
+            hp: def.hp,
+            maxHp: def.hp,
+            heading: b.side === 'player' ? -Math.PI / 2 : Math.PI / 2,
+            anim: 'idle',
+            animTime: 0,
+            attackCd: 0,
+            mineTimer: 0,
+          });
+        }
+      }
+    }
+
+    // Tower defensive weapons.
     if (bDef.damage <= 0) continue;
     if (b.attackCd > 0) b.attackCd = Math.max(0, b.attackCd - dt);
 
@@ -477,59 +493,46 @@ function updateNeutralPads(state: GameState, dt: number): void {
 }
 
 function updateWorkers(state: GameState, dt: number): void {
-  for (const side of ['player', 'enemy'] as const) {
-    const sideWorkers = state.units.filter(
-      (u) => u.side === side && u.kind === 'worker' && u.hp > 0,
-    );
-    const oreNodes = state.nodes.filter(
-      (n) =>
-        n.kind === 'ore' &&
-        (side === 'player' ? n.y > state.map.height / 2 : n.y < state.map.height / 2),
-    );
-    const activeCoreNodes = state.nodes.filter((n) => {
-      if (n.kind !== 'core' || n.padId === null) return false;
-      const pad = state.pads.find((p) => p.id === n.padId);
-      if (!pad || pad.owner !== side || pad.buildingId === null) return false;
-      const b = state.buildings.find((bld) => bld.id === pad.buildingId);
-      return b !== undefined && b.kind === 'extractor' && b.progress >= 1;
-    });
+  const def = UNIT_DEFS.worker;
+  for (const w of state.units) {
+    if (w.kind !== 'worker' || w.hp <= 0) continue;
+    const home = state.buildings.find((b) => b.id === w.homeBuildingId && b.hp > 0);
+    if (!home) {
+      // Orphaned worker (resource building destroyed or sold) idles in place.
+      w.anim = 'idle';
+      w.animTime += dt;
+      continue;
+    }
+    const targetNode = state.nodes.find((n) => n.padId === home.padId);
+    if (!targetNode) continue;
 
-    sideWorkers.forEach((w, idx) => {
-      const def = UNIT_DEFS.worker;
-      // Assign every 3rd worker (or the 2nd worker if only 2 exist) to Cores once an Extractor is ready.
-      const mineCore = activeCoreNodes.length > 0 && idx % 2 === 1;
-      const targetNode = mineCore
-        ? activeCoreNodes[idx % activeCoreNodes.length]
-        : oreNodes[idx % Math.max(1, oreNodes.length)];
-      if (!targetNode) return;
-
-      const dist = Math.hypot(targetNode.x - w.x, targetNode.y - w.y);
-      if (dist <= 1.05) {
-        w.heading = Math.atan2(targetNode.y - w.y, targetNode.x - w.x);
-        w.anim = 'mine';
-        w.animTime += dt;
-        w.mineTimer += dt;
-        const cycle = mineCore ? MINE_CYCLE_CORE_SEC : MINE_CYCLE_ORE_SEC;
-        if (w.mineTimer >= cycle) {
-          w.mineTimer -= cycle;
-          if (mineCore) state.sides[side].cores += MINE_YIELD_CORE;
-          else state.sides[side].ore += MINE_YIELD_ORE;
-        }
-      } else {
-        const wp = findNextWaypoint(state.map, w, targetNode);
-        if (wp) {
-          const dx = wp.x - w.x;
-          const dy = wp.y - w.y;
-          const len = Math.hypot(dx, dy) || 1;
-          const step = Math.min(len, def.speed * dt);
-          w.x += (dx / len) * step;
-          w.y += (dy / len) * step;
-          w.heading = Math.atan2(dy, dx);
-          w.anim = 'walk';
-          w.animTime += dt;
-        }
+    const isCore = targetNode.kind === 'core';
+    const dist = Math.hypot(targetNode.x - w.x, targetNode.y - w.y);
+    if (dist <= 1.15) {
+      w.heading = Math.atan2(targetNode.y - w.y, targetNode.x - w.x);
+      w.anim = 'mine';
+      w.animTime += dt;
+      w.mineTimer += dt;
+      const cycle = isCore ? MINE_CYCLE_CORE_SEC : MINE_CYCLE_ORE_SEC;
+      if (w.mineTimer >= cycle) {
+        w.mineTimer -= cycle;
+        if (isCore) state.sides[w.side].cores += MINE_YIELD_CORE;
+        else state.sides[w.side].ore += MINE_YIELD_ORE;
       }
-    });
+    } else {
+      const wp = findNextWaypoint(state.map, w, targetNode);
+      if (wp) {
+        const dx = wp.x - w.x;
+        const dy = wp.y - w.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const step = Math.min(len, def.speed * dt);
+        w.x += (dx / len) * step;
+        w.y += (dy / len) * step;
+        w.heading = Math.atan2(dy, dx);
+        w.anim = 'walk';
+        w.animTime += dt;
+      }
+    }
   }
 }
 
@@ -540,9 +543,8 @@ function updateCombatUnits(state: GameState, dt: number): void {
     if (u.attackCd > 0) u.attackCd = Math.max(0, u.attackCd - dt);
 
     const enemy = otherSide(u.side);
-    const flag = state.flags.find((f) => f.side === u.side && f.kind === u.kind);
+    const rally = state.rallyTargets.find((r) => r.side === u.side && r.kind === u.kind);
 
-    // Find nearest enemy unit or building within aggro/weapon range.
     let targetUnit: Unit | null = null;
     let targetBuilding: Building | null = null;
     let bestScore = Math.max(AGGRO_RADIUS, def.range + 0.5);
@@ -559,7 +561,6 @@ function updateCombatUnits(state: GameState, dt: number): void {
     for (const eb of state.buildings) {
       if (eb.side !== enemy || eb.hp <= 0) continue;
       const d = Math.hypot(eb.x - u.x, eb.y - u.y) - BUILDING_DEFS[eb.kind].radius;
-      // Slightly prefer enemy combat units over buildings unless the building is much closer.
       const weighted = d + (targetUnit ? 0.8 : 0);
       if (weighted < bestScore) {
         bestScore = d;
@@ -614,8 +615,7 @@ function updateCombatUnits(state: GameState, dt: number): void {
       }
     }
 
-    // Move toward aggro target or rally flag.
-    const dest = targetPos ?? flag;
+    const dest = targetPos ?? rally;
     if (!dest) {
       u.anim = 'idle';
       u.animTime += dt;
@@ -649,7 +649,7 @@ function updateCombatUnits(state: GameState, dt: number): void {
     }
   }
 
-  // Soft unit separation so squads fan out naturally around flags and chokepoints.
+  // Soft unit separation
   for (let i = 0; i < state.units.length; i++) {
     const a = state.units[i];
     if (!a || a.hp <= 0) continue;
@@ -698,17 +698,15 @@ function cleanupDestroyed(state: GameState, dt: number): void {
     if (!b || b.hp > 0) continue;
     state.deaths.push({
       id: state.nextId++,
-      spriteId: b.kind,
+      spriteId: BUILDING_DEFS[b.kind].spriteId,
       side: b.side,
       x: b.x,
       y: b.y,
       elapsed: 0,
       duration: 0.45,
     });
-    if (b.padId !== null) {
-      const pad = state.pads.find((p) => p.id === b.padId);
-      if (pad) pad.buildingId = null;
-    }
+    const pad = state.pads.find((p) => p.id === b.padId);
+    if (pad) pad.buildingId = null;
     state.buildings.splice(i, 1);
   }
   for (let i = state.tracers.length - 1; i >= 0; i--) {
@@ -726,30 +724,34 @@ function cleanupDestroyed(state: GameState, dt: number): void {
 }
 
 function evaluateOutcome(state: GameState): void {
-  const playerHq = state.buildings.find((b) => b.side === 'player' && b.kind === 'hq');
-  const enemyHq = state.buildings.find((b) => b.side === 'enemy' && b.kind === 'hq');
+  const playerBuildings = state.buildings.filter((b) => b.side === 'player').length;
+  const enemyBuildings = state.buildings.filter((b) => b.side === 'enemy').length;
+  const neutralPadsHeld = state.pads.filter(
+    (p) => p.kind === 'neutral' && p.owner === 'player',
+  ).length;
+  const timeLeftSec = Math.max(0, state.timeLimit - state.time);
 
-  if (!enemyHq) {
+  if (enemyBuildings === 0) {
     state.outcome = 'victory';
-    const timeLeftSec = Math.max(0, state.timeLimit - state.time);
-    const hqHpFrac = playerHq ? Math.max(0, playerHq.hp / playerHq.maxHp) : 0;
-    const neutralPadsHeld = state.pads.filter(
-      (p) => p.kind === 'neutral' && p.owner === 'player',
-    ).length;
-
     let stars: 1 | 2 | 3 = 1;
-    if (hqHpFrac >= 0.65) stars = 2;
-    if (stars === 2 && (timeLeftSec >= 45 || neutralPadsHeld >= 1)) stars = 3;
-    const rating: MissionRating = { stars, timeLeftSec, hqHpFrac, neutralPadsHeld };
+    if (timeLeftSec >= 45 || playerBuildings >= 3) stars = 2;
+    if (stars === 2 && (neutralPadsHeld >= 1 || (timeLeftSec >= 60 && playerBuildings >= 3))) {
+      stars = 3;
+    }
+    const rating: MissionRating = {
+      stars,
+      timeLeftSec,
+      buildingsLeft: playerBuildings,
+      neutralPadsHeld,
+    };
     state.rating = rating;
-  } else if (!playerHq || state.time >= state.timeLimit) {
+  } else if (playerBuildings === 0 || state.time >= state.timeLimit) {
     state.outcome = 'defeat';
     state.rating = {
       stars: 1,
-      timeLeftSec: Math.max(0, state.timeLimit - state.time),
-      hqHpFrac: playerHq ? Math.max(0, playerHq.hp / playerHq.maxHp) : 0,
-      neutralPadsHeld: state.pads.filter((p) => p.kind === 'neutral' && p.owner === 'player')
-        .length,
+      timeLeftSec,
+      buildingsLeft: playerBuildings,
+      neutralPadsHeld,
     };
   }
 }

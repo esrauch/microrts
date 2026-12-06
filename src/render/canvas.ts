@@ -7,8 +7,8 @@
  * on top, so they stay readable.
  */
 import type { GameMap } from '../game/map';
-import { ORBITAL_STRIKE, UNIT_DEFS } from '../game/defs';
-import type { Building, CombatUnitKind, GameState, Pad, Unit, Vec2 } from '../game/types';
+import { BUILDING_DEFS, UNIT_DEFS } from '../game/defs';
+import type { Building, GameState, Pad, Unit, Vec2 } from '../game/types';
 import { pixelBar, pixelDisc, pixelLine, pixelRing } from './pixel';
 import { type SpriteBank, drawSprite } from './sprites';
 import { drawWaterGlints, paintTerrain } from './terrain';
@@ -16,9 +16,7 @@ import type { Viewport } from './viewport';
 
 export interface RenderUiState {
   readonly selectedPadId: number | null;
-  readonly selectedHq: boolean;
-  readonly draggingFlag: CombatUnitKind | null;
-  readonly targetingStrike: boolean;
+  readonly draggingBanner: boolean;
   readonly pointerWorld: Vec2 | null;
 }
 
@@ -28,12 +26,18 @@ const PAD_COLORS: Record<Pad['owner'], string> = {
   neutral: '#e2b14a',
 };
 
-const PAD_BADGE: Record<Pad['kind'], string> = {
-  production: 'PROD',
-  defense: 'DEF',
-  resource: 'CORE',
-  neutral: 'CLAIM',
-};
+function padBadge(pad: Pad): string {
+  switch (pad.kind) {
+    case 'production':
+      return 'PROD';
+    case 'defense':
+      return 'DEF';
+    case 'resource':
+      return pad.resourceKind === 'ore' ? 'ORE' : 'CORE';
+    case 'neutral':
+      return pad.owner === 'neutral' ? 'CLAIM' : pad.resourceKind === 'ore' ? 'ORE/D' : 'CORE/D';
+  }
+}
 
 /** The still terrain for each map, painted once. */
 const terrainCache = new WeakMap<GameMap, HTMLCanvasElement>();
@@ -95,20 +99,15 @@ function drawBuildingEntity(
   vp: Viewport,
   sprites: SpriteBank,
   b: Building,
-  selectedHq: boolean,
 ): void {
   const pos = vp.worldToScreen(b.x, b.y);
   const ts = vp.tileSize;
-
-  if (selectedHq && b.kind === 'hq' && b.side === 'player') {
-    pixelRing(ctx, pos.x, pos.y, ts * 0.92, '#ffffff', { dash: [3, 2] });
-  }
+  const spriteId = BUILDING_DEFS[b.kind].spriteId;
 
   if (b.progress < 1) {
-    // Construction stage 0..2 mapped via elapsedSeconds at 1fps
     const stage = Math.min(2, Math.floor(b.progress * 3));
     drawSprite(ctx, sprites, {
-      id: b.kind,
+      id: spriteId,
       anim: 'build',
       elapsedSeconds: stage,
       team: b.side,
@@ -120,9 +119,9 @@ function drawBuildingEntity(
     return;
   }
 
-  const isActive = b.trainQueue.length > 0 || b.kind === 'extractor' || b.kind === 'hq';
+  const isActive = b.producing !== null || b.kind === 'extractor' || b.kind === 'refinery';
   drawSprite(ctx, sprites, {
-    id: b.kind,
+    id: spriteId,
     anim: isActive ? 'active' : 'idle',
     elapsedSeconds: b.animTime,
     team: b.side,
@@ -131,7 +130,11 @@ function drawBuildingEntity(
     tileSize: ts,
   });
 
-  // Tower rotating 17-direction turret overlay
+  if (b.producing !== null) {
+    const trainFrac = b.trainTimer / Math.max(0.1, UNIT_DEFS[b.producing].trainTime);
+    pixelBar(ctx, pos.x, pos.y + ts * 0.52, ts * 0.9, trainFrac, '#ffd24d');
+  }
+
   if (b.kind === 'tower') {
     const firing = b.attackCd > 0.45;
     drawSprite(ctx, sprites, {
@@ -146,12 +149,12 @@ function drawBuildingEntity(
     });
   }
 
-  if (b.hp < b.maxHp || b.kind === 'hq') {
+  if (b.hp < b.maxHp) {
     pixelBar(
       ctx,
       pos.x,
-      pos.y - (b.kind === 'hq' ? ts * 0.95 : ts * 0.75),
-      b.kind === 'hq' ? ts * 1.5 : ts * 1.05,
+      pos.y - ts * 0.78,
+      ts * 1.1,
       b.hp / b.maxHp,
       b.side === 'player' ? '#5fa0ff' : '#ff6659',
     );
@@ -189,7 +192,7 @@ function drawUnitEntity(
   }
 }
 
-function drawFlags(
+function drawBanner(
   ctx: CanvasRenderingContext2D,
   vp: Viewport,
   sprites: SpriteBank,
@@ -197,30 +200,34 @@ function drawFlags(
   ui: RenderUiState,
 ): void {
   const ts = vp.tileSize;
-  for (const flag of state.flags) {
-    if (flag.side !== 'player') continue;
-    const pos = vp.worldToScreen(flag.x, flag.y);
-    const isDragging = ui.draggingFlag === flag.kind;
-    pixelRing(
-      ctx,
-      pos.x,
-      pos.y,
-      ts * (isDragging ? 0.62 : 0.48),
-      isDragging ? '#ffffff' : '#5fa0ff',
-      {
-        dash: [3, 2],
-      },
-    );
-    drawSprite(ctx, sprites, {
-      id: 'flag',
-      anim: 'idle',
-      elapsedSeconds: state.time,
-      team: 'player',
-      x: pos.x,
-      y: pos.y,
-      tileSize: ts,
-    });
+
+  // Subtle rally point dots for each player combat unit type
+  for (const r of state.rallyTargets) {
+    if (r.side !== 'player') continue;
+    const rp = vp.worldToScreen(r.x, r.y);
+    pixelRing(ctx, rp.x, rp.y, ts * 0.34, 'rgba(95, 160, 255, 0.55)', { dash: [2, 2] });
   }
+
+  // Single commander Banner cursor
+  const banner = state.sides.player.banner;
+  const pos = vp.worldToScreen(banner.x, banner.y);
+  pixelRing(
+    ctx,
+    pos.x,
+    pos.y,
+    ts * (ui.draggingBanner ? 0.68 : 0.54),
+    ui.draggingBanner ? '#ffffff' : '#ffe066',
+    { dash: [3, 2] },
+  );
+  drawSprite(ctx, sprites, {
+    id: 'flag',
+    anim: 'idle',
+    elapsedSeconds: state.time,
+    team: 'player',
+    x: pos.x,
+    y: pos.y,
+    tileSize: ts,
+  });
 }
 
 export function renderGame(
@@ -243,8 +250,8 @@ export function renderGame(
     const items: DrawItem[] = [];
 
     for (const node of state.nodes) {
-      // Hide Core vent sprite once an Extractor is placed on its pad.
-      if (node.padId !== null) {
+      // Hide Core vent sprite once an Extractor is placed on its pad (Ore crystals stay beside Ore Depot).
+      if (node.kind === 'core' && node.padId !== null) {
         const pad = state.pads.find((p) => p.id === node.padId);
         if (pad && pad.buildingId !== null) continue;
       }
@@ -266,7 +273,7 @@ export function renderGame(
     for (const b of state.buildings) {
       items.push({
         y: b.y,
-        draw: () => drawBuildingEntity(ctx, vp, sprites, b, ui.selectedHq),
+        draw: () => drawBuildingEntity(ctx, vp, sprites, b),
       });
     }
 
@@ -297,7 +304,7 @@ export function renderGame(
     items.sort((a, b) => a.y - b.y);
     for (const it of items) it.draw();
 
-    drawFlags(ctx, vp, sprites, state, ui);
+    drawBanner(ctx, vp, sprites, state, ui);
 
     // Orbital Strike bursts
     for (const st of state.strikes) {
@@ -325,15 +332,6 @@ export function renderGame(
     if (tr.splashRadius > 0) {
       pixelRing(ctx, b.x, b.y, tr.splashRadius * vp.tileSize * (1 - life * 0.4), tr.color);
     }
-  }
-
-  // Orbital Strike aiming reticle: a dithered disc with a dashed rim.
-  if (ui.targetingStrike) {
-    const target = ui.pointerWorld ?? { x: state.map.width / 2, y: state.map.height / 2 };
-    const pos = vp.worldToScreen(target.x, target.y);
-    const r = ORBITAL_STRIKE.radius * vp.tileSize;
-    pixelDisc(ctx, pos.x, pos.y, r, 'rgba(110, 224, 255, 0.35)', true);
-    pixelRing(ctx, pos.x, pos.y, r, '#7be8ff', { dash: [4, 3] });
   }
 
   // Tactical pause: a yellow frame around the battlefield.
@@ -366,21 +364,29 @@ export function renderOverlay(
     if (pad.buildingId !== null) continue;
     const pos = vp.worldToScreen(pad.x, pad.y);
     ctx.fillStyle = 'rgba(235, 242, 250, 0.85)';
-    ctx.fillText(PAD_BADGE[pad.kind], pos.x, pos.y + 0.5);
+    ctx.fillText(padBadge(pad), pos.x, pos.y + 0.5);
   }
 
-  // Unit-type badge under each rally flag
-  ctx.font = `800 ${Math.max(8, Math.round(ts * 0.25))}px system-ui, sans-serif`;
-  for (const flag of state.flags) {
-    if (flag.side !== 'player') continue;
-    const pos = vp.worldToScreen(flag.x, flag.y);
-    const label = UNIT_DEFS[flag.kind].name.toUpperCase();
-    const tw = ctx.measureText(label).width + 8;
-    const bh = Math.max(12, Math.round(ts * 0.34));
-    ctx.fillStyle = '#141820';
-    ctx.fillRect(Math.round(pos.x - tw / 2), Math.round(pos.y + ts * 0.16), Math.round(tw), bh);
-    ctx.fillStyle = ui.draggingFlag === flag.kind ? '#ffe066' : '#dbeeff';
-    ctx.fillText(label, pos.x, pos.y + ts * 0.16 + bh / 2 + 0.5);
+  // Subtle rally labels when a unit type is rallied away from the Banner
+  ctx.font = `700 ${Math.max(7, Math.round(ts * 0.2))}px system-ui, sans-serif`;
+  const banner = state.sides.player.banner;
+  for (const r of state.rallyTargets) {
+    if (r.side !== 'player') continue;
+    if (Math.hypot(r.x - banner.x, r.y - banner.y) < 0.7) continue;
+    const rp = vp.worldToScreen(r.x, r.y);
+    ctx.fillStyle = 'rgba(210, 232, 255, 0.75)';
+    ctx.fillText(UNIT_DEFS[r.kind].name[0] ?? '', rp.x, rp.y + 0.5);
   }
+
+  // Single Banner badge
+  const bPos = vp.worldToScreen(banner.x, banner.y);
+  ctx.font = `800 ${Math.max(8, Math.round(ts * 0.24))}px system-ui, sans-serif`;
+  const label = 'BANNER';
+  const tw = ctx.measureText(label).width + 8;
+  const bh = Math.max(12, Math.round(ts * 0.34));
+  ctx.fillStyle = '#141820';
+  ctx.fillRect(Math.round(bPos.x - tw / 2), Math.round(bPos.y + ts * 0.16), Math.round(tw), bh);
+  ctx.fillStyle = ui.draggingBanner ? '#ffffff' : '#ffe066';
+  ctx.fillText(label, bPos.x, bPos.y + ts * 0.16 + bh / 2 + 0.5);
   ctx.restore();
 }

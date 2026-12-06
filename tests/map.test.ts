@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { allowedBuildingsForPad } from '../src/game/defs';
 import { levelOneMap, terrainAt, testMap, walkable } from '../src/game/map';
 
 describe('the test map', () => {
@@ -39,12 +40,16 @@ describe('the test map', () => {
 });
 
 describe('Level 1 layout', () => {
-  it('places all HQs, pads, and nodes on walkable grass', () => {
+  it('places all pads and resource nodes on walkable grass and restricts forward pads', () => {
     const layout = levelOneMap();
-    expect(walkable(layout.map, layout.playerHq.x, layout.playerHq.y)).toBe(true);
-    expect(walkable(layout.map, layout.enemyHq.x, layout.enemyHq.y)).toBe(true);
     for (const pad of layout.pads) {
       expect(walkable(layout.map, pad.x, pad.y)).toBe(true);
+      if (pad.kind === 'neutral') {
+        const allowed = allowedBuildingsForPad(pad);
+        expect(allowed).not.toContain('barracks');
+        expect(allowed).not.toContain('factory');
+        expect(allowed).toContain('tower');
+      }
     }
     for (const node of layout.nodes) {
       expect(walkable(layout.map, node.x, node.y)).toBe(true);

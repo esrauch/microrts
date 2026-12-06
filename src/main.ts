@@ -35,9 +35,7 @@ let state = createMission();
 let sprites: SpriteBank | null = null;
 let ui: RenderUiState = {
   selectedPadId: null,
-  selectedHq: false,
-  draggingFlag: null,
-  targetingStrike: false,
+  draggingBanner: false,
   pointerWorld: null,
 };
 
@@ -70,9 +68,7 @@ const restart = (): void => {
   state = createMission();
   ui = {
     selectedPadId: null,
-    selectedHq: false,
-    draggingFlag: null,
-    targetingStrike: false,
+    draggingBanner: false,
     pointerWorld: null,
   };
 };
@@ -97,7 +93,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     dispatch({ type: 'togglePause' });
   } else if (e.code === 'Escape') {
-    setUi({ selectedPadId: null, selectedHq: false, targetingStrike: false });
+    setUi({ selectedPadId: null });
   }
 });
 

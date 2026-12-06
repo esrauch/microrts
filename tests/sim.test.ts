@@ -1,86 +1,108 @@
 import { describe, expect, it } from 'vitest';
-import { applyCommand, createMission, getUnitCap, stepMission } from '../src/game/sim';
+import { WORKER_RESPAWN_SEC } from '../src/game/defs';
+import {
+  applyCommand,
+  createMission,
+  getUnitCap,
+  getUnitCount,
+  stepMission,
+} from '../src/game/sim';
 
 describe('Level 1 headless simulation', () => {
-  it('mines Ore automatically and builds, sells, and trains under pad rules', () => {
+  it('starts with Barracks + Ore Depot, auto-spawns GLA workers, and rebuilds killed workers', () => {
     const state = createMission();
-    const startOre = state.sides.player.ore;
+    expect(state.buildings.some((b) => b.side === 'player' && b.kind === 'barracks')).toBe(true);
+    expect(state.buildings.some((b) => b.side === 'player' && b.kind === 'refinery')).toBe(true);
 
-    // Step 5 seconds: workers mine Ore.
-    for (let i = 0; i < 100; i++) stepMission(state, 0.05, false);
-    expect(state.sides.player.ore).toBeGreaterThan(startOre);
+    // 2 GLA workers start alive and do NOT consume combat unit cap.
+    const workers = state.units.filter((u) => u.side === 'player' && u.kind === 'worker');
+    expect(workers.length).toBe(2);
+    expect(getUnitCount(state, 'player')).toBe(0);
+    expect(getUnitCap(state)).toBe(12);
 
-    // Build Barracks on a player production pad.
-    const prodPad = state.pads.find((p) => p.owner === 'player' && p.kind === 'production')!;
-    expect(applyCommand(state, 'player', { type: 'build', padId: prodPad.id, kind: 'tower' })).toBe(
-      false,
-    );
-    expect(
-      applyCommand(state, 'player', { type: 'build', padId: prodPad.id, kind: 'barracks' }),
-    ).toBe(true);
-
-    // Step until construction finishes (4s).
-    for (let i = 0; i < 90; i++) stepMission(state, 0.05, false);
-
-    // Train a Trooper and verify it spawns.
-    expect(applyCommand(state, 'player', { type: 'train', kind: 'trooper' })).toBe(true);
-    for (let i = 0; i < 80; i++) stepMission(state, 0.05, false);
+    // Barracks automatically pumps Troopers without any manual train command, while Ore still grows.
+    for (let i = 0; i < 120; i++) stepMission(state, 0.05, false); // 6s
     expect(state.units.some((u) => u.side === 'player' && u.kind === 'trooper')).toBe(true);
+    expect(state.sides.player.ore).toBeGreaterThan(50);
 
-    // Sell Barracks for 50% refund and free the pad.
-    const oreBeforeSell = state.sides.player.ore;
-    expect(applyCommand(state, 'player', { type: 'sell', padId: prodPad.id })).toBe(true);
-    expect(prodPad.buildingId).toBeNull();
-    expect(state.sides.player.ore).toBeGreaterThan(oreBeforeSell);
+    // Kill one worker and verify the Ore Depot automatically rebuilds it.
+    workers[0]!.hp = 0;
+    stepMission(state, 0.05, false);
+    expect(state.units.filter((u) => u.side === 'player' && u.kind === 'worker').length).toBe(1);
+
+    const steps = Math.ceil((WORKER_RESPAWN_SEC + 0.5) / 0.05);
+    for (let i = 0; i < steps; i++) stepMission(state, 0.05, false);
+    expect(state.units.filter((u) => u.side === 'player' && u.kind === 'worker').length).toBe(2);
   });
 
-  it('supports tactical pause while still allowing flag moves and HQ upgrades', () => {
+  it('enforces pad rules: forward neutral pads allow Resource/Tower only, never Barracks/Factory', () => {
+    const state = createMission();
+    state.sides.player.ore = 500;
+    state.sides.player.cores = 200;
+
+    const fwdPad = state.pads.find((p) => p.kind === 'neutral')!;
+    fwdPad.owner = 'player';
+
+    expect(
+      applyCommand(state, 'player', { type: 'build', padId: fwdPad.id, kind: 'barracks' }),
+    ).toBe(false);
+    expect(
+      applyCommand(state, 'player', { type: 'build', padId: fwdPad.id, kind: 'factory' }),
+    ).toBe(false);
+    expect(applyCommand(state, 'player', { type: 'build', padId: fwdPad.id, kind: 'tower' })).toBe(
+      true,
+    );
+  });
+
+  it('controls single Banner, per-unit/all rallies, and fires Orbital Strike at Banner (even while paused)', () => {
     const state = createMission();
     applyCommand(state, 'player', { type: 'togglePause' });
     expect(state.paused).toBe(true);
 
-    const tBefore = state.time;
-    stepMission(state, 0.05);
-    expect(state.time).toBe(tBefore);
+    // Move Banner and rally Troopers / All to Banner while paused.
+    expect(applyCommand(state, 'player', { type: 'moveBanner', x: 7.5, y: 11.5 })).toBe(true);
+    expect(applyCommand(state, 'player', { type: 'rallyUnit', kind: 'trooper' })).toBe(true);
+    const trooperRally = state.rallyTargets.find(
+      (r) => r.side === 'player' && r.kind === 'trooper',
+    )!;
+    expect(trooperRally.x).toBeCloseTo(7.5);
+    expect(trooperRally.y).toBeCloseTo(11.5);
 
-    // Flag move & HQ upgrade still work while paused.
-    expect(
-      applyCommand(state, 'player', { type: 'moveFlag', kind: 'trooper', x: 4.5, y: 11.5 }),
-    ).toBe(true);
-    expect(applyCommand(state, 'player', { type: 'upgradeHq' })).toBe(true);
-    expect(getUnitCap(state, 'player')).toBe(16);
-  });
+    expect(applyCommand(state, 'player', { type: 'moveBanner', x: 3.5, y: 8.5 })).toBe(true);
+    expect(applyCommand(state, 'player', { type: 'rallyAll' })).toBe(true);
+    for (const r of state.rallyTargets.filter((t) => t.side === 'player')) {
+      expect(r.x).toBeCloseTo(3.5);
+      expect(r.y).toBeCloseTo(8.5);
+    }
 
-  it('applies Orbital Strike damage, claims neutral pads, and evaluates 1-3 star victory', () => {
-    const state = createMission();
-    const enemyHq = state.buildings.find((b) => b.side === 'enemy' && b.kind === 'hq')!;
-    const hpBefore = enemyHq.hp;
-
-    expect(applyCommand(state, 'player', { type: 'castStrike', x: enemyHq.x, y: enemyHq.y })).toBe(
-      true,
-    );
+    // Unpause, place Banner on enemy Barracks, and fire Orbital Strike directly at Banner.
+    applyCommand(state, 'player', { type: 'togglePause' });
+    const enemyBarracks = state.buildings.find((b) => b.side === 'enemy' && b.kind === 'barracks')!;
+    const hpBefore = enemyBarracks.hp;
+    applyCommand(state, 'player', { type: 'moveBanner', x: enemyBarracks.x, y: enemyBarracks.y });
+    expect(applyCommand(state, 'player', { type: 'castStrike' })).toBe(true);
     for (let i = 0; i < 20; i++) stepMission(state, 0.05, false);
-    expect(enemyHq.hp).toBeLessThan(hpBefore);
-
-    // Enemy HQ destruction yields victory with 1-3 star rating.
-    enemyHq.hp = 0;
-    stepMission(state, 0.05, false);
-    expect(state.outcome).toBe('victory');
-    expect(state.rating).not.toBeNull();
-    expect(state.rating!.stars).toBeGreaterThanOrEqual(2);
+    expect(enemyBarracks.hp).toBeLessThan(hpBefore);
   });
 
-  it('enemy AI plays by the same rules and builds an army', () => {
+  it('enemy AI plays by the same rules and trains an army', () => {
     const state = createMission();
-    for (let i = 0; i < 400; i++) stepMission(state, 0.05, true); // 20s simulated
-    expect(state.buildings.some((b) => b.side === 'enemy' && b.kind === 'barracks')).toBe(true);
+    for (let i = 0; i < 300; i++) stepMission(state, 0.05, true); // 15s simulated
     expect(state.units.some((u) => u.side === 'enemy' && u.kind === 'runner')).toBe(true);
   });
 
-  it('triggers defeat when mission timer runs out', () => {
-    const state = createMission();
-    state.time = state.timeLimit - 0.01;
-    stepMission(state, 0.05, false);
-    expect(state.outcome).toBe('defeat');
+  it('wins when all enemy buildings are destroyed and loses on timeout or losing all buildings', () => {
+    const winState = createMission();
+    for (const b of winState.buildings) {
+      if (b.side === 'enemy') b.hp = 0;
+    }
+    stepMission(winState, 0.05, false);
+    expect(winState.outcome).toBe('victory');
+    expect(winState.rating!.stars).toBeGreaterThanOrEqual(2);
+
+    const loseState = createMission();
+    loseState.time = loseState.timeLimit - 0.01;
+    stepMission(loseState, 0.05, false);
+    expect(loseState.outcome).toBe('defeat');
   });
 });
