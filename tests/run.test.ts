@@ -157,4 +157,24 @@ describe('RunState and checkpoints', () => {
     expect(mortarStats.maxCharges).toBe(3);
     expect(mortarStats.cooldown).toBeLessThan(1.75);
   });
+
+  it('computes effective DPS for every weapon and makes Rail Lance a clear upgrade', () => {
+    const run = createRun(55);
+    const ctx = getModContext(run);
+    const pd = computeWeaponStats({ id: 'pd_turret', refits: [] }, ctx);
+    const auto = computeWeaponStats({ id: 'autocannon', refits: [] }, ctx);
+    const flak = computeWeaponStats({ id: 'flak', refits: [] }, ctx);
+    const mortar = computeWeaponStats({ id: 'mortar', refits: [] }, ctx);
+    const rail = computeWeaponStats({ id: 'rail_lance', refits: [] }, ctx);
+
+    for (const s of [pd, auto, flak, mortar, rail]) {
+      expect(s.effectiveDps).toBeCloseTo(s.damage / s.cooldown, 1);
+      expect(s.bonusDps).toBeGreaterThanOrEqual(s.effectiveDps);
+    }
+    expect(auto.effectiveDps).toBeGreaterThan(pd.effectiveDps);
+    expect(flak.effectiveDps).toBeGreaterThan(pd.effectiveDps);
+    expect(mortar.effectiveDps).toBeGreaterThan(pd.effectiveDps);
+    expect(rail.effectiveDps).toBeGreaterThan(mortar.effectiveDps);
+    expect(rail.bonusDps).toBeGreaterThan(rail.effectiveDps);
+  });
 });

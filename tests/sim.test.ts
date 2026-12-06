@@ -272,16 +272,23 @@ describe('HQ Walker weapons', () => {
     expect(issueArenaCommand(arena, run, { type: 'fireWeapon', slotIndex: 0 })).toBe(false);
   });
 
-  it('aims the Rail Lance by itself at the toughest enemy', () => {
+  it('aims the Rail Lance by itself at the toughest enemy and pierces enemies along the beam', () => {
     const run = createRun(16);
     applyUpgradeOffer(run, { kind: 'weapon', id: 'rail_lance' }, { replaceSlot: 0 });
     const arena = quiet(createArenaState(run));
     arena.crawlSpeed = 0;
     const weak = spawnEnemyUnit(arena, 'runner', { x: 10, y: 20 });
     weak.hp = 10;
-    const tough = spawnEnemyUnit(arena, 'barricade', { x: 22, y: 14 });
+    const turret = arena.hq.turrets[0]!;
+    const sx = arena.hq.x + turret.offsetX;
+    const sy = arena.hq.y + turret.offsetY;
+    const tough = spawnEnemyUnit(arena, 'barricade', { x: sx + 12, y: sy - 20 });
+    // Place a second enemy directly along the beam midpoint between the turret and `tough`.
+    const inLine = spawnEnemyUnit(arena, 'barricade', { x: sx + 6, y: sy - 10 });
+    inLine.hp = 40;
     expect(issueArenaCommand(arena, run, { type: 'fireWeapon', slotIndex: 0 })).toBe(true);
     expect(tough.hp).toBeLessThan(tough.maxHp);
+    expect(inLine.hp).toBe(0);
     expect(weak.hp).toBe(10);
   });
 

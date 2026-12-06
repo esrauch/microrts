@@ -166,7 +166,7 @@ export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
     arc: 'mount',
     maxCharges: 2,
     range: 46.0,
-    damage: 58,
+    damage: 62,
     cooldown: 1.75,
     splashRadius: 2.8,
     tracerColor: '#ff9a3c',
@@ -175,17 +175,17 @@ export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
   rail_lance: {
     id: 'rail_lance',
     name: 'Rail Lance',
-    summary: 'Artillery: a piercing beam that aims itself at the toughest or shielded enemy.',
+    summary: 'Artillery: a piercing beam that slices through enemies and melts armoured targets.',
     spriteId: 'wpn_rail_lance',
     manual: true,
     arc: 'mount',
-    maxCharges: 1,
+    maxCharges: 2,
     range: 48.0,
-    damage: 95,
-    cooldown: 2.1,
-    splashRadius: 1.1,
+    damage: 145,
+    cooldown: 1.85,
+    splashRadius: 1.2,
     bonusTag: 'armoured',
-    bonusDamage: 35,
+    bonusDamage: 65,
     piercing: true,
     tracerColor: '#66f0ff',
     shopCost: 85,
@@ -193,14 +193,14 @@ export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
   autocannon: {
     id: 'autocannon',
     name: 'Auto-Turret',
-    summary: 'Auto-turret: continuous short-range fire that shreds light enemies closing in.',
+    summary: 'Auto-turret: continuous rapid fire that shreds light enemies closing in.',
     spriteId: 'wpn_autocannon',
     manual: false,
     arc: 'mount',
     maxCharges: 0,
-    range: 12.5,
+    range: 16.5,
     damage: 14,
-    cooldown: 0.45,
+    cooldown: 0.42,
     splashRadius: 0,
     bonusTag: 'light',
     bonusDamage: 6,
@@ -215,10 +215,10 @@ export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
     manual: false,
     arc: 'any',
     maxCharges: 0,
-    range: 14.5,
-    damage: 20,
-    cooldown: 0.95,
-    splashRadius: 1.9,
+    range: 16.0,
+    damage: 22,
+    cooldown: 0.9,
+    splashRadius: 2.0,
     bonusTag: 'air',
     bonusDamage: 16,
     tracerColor: '#ffd27d',
@@ -616,10 +616,15 @@ export interface ModContext {
 
 export interface ComputedWeaponStats {
   readonly damage: number;
+  readonly bonusDamage: number;
   readonly cooldown: number;
   readonly range: number;
   readonly splashRadius: number;
   readonly maxCharges: number;
+  /** Sustained single-target effective DPS (`damage / cooldown`). */
+  readonly effectiveDps: number;
+  /** Sustained DPS against `bonusTag` targets (`(damage + bonusDamage) / cooldown`). */
+  readonly bonusDps: number;
 }
 
 export interface ComputedGeneralStats {
@@ -697,12 +702,24 @@ export function computeWeaponStats(pad: MountedWeaponPad, ctx: ModContext): Comp
     dmgMul *= 1 + kills * 0.01;
   }
 
+  const damage = Math.round(def.damage * dmgMul);
+  const bonusDamage = def.bonusDamage ? Math.round(def.bonusDamage * dmgMul) : 0;
+  const cooldown = Math.max(0.18, def.cooldown * cdMul);
+  const effectiveDps = Number((damage / cooldown).toFixed(1));
+  const bonusDps =
+    def.bonusTag && bonusDamage > 0
+      ? Number(((damage + bonusDamage) / cooldown).toFixed(1))
+      : effectiveDps;
+
   return {
-    damage: Math.round(def.damage * dmgMul),
-    cooldown: Math.max(0.18, def.cooldown * cdMul),
+    damage,
+    bonusDamage,
+    cooldown,
     range: def.range,
     splashRadius: def.splashRadius * splashMul,
     maxCharges: def.manual ? Math.min(4, maxCharges) : 0,
+    effectiveDps,
+    bonusDps,
   };
 }
 

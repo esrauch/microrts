@@ -118,7 +118,7 @@ export function nearestWalkable(map: GameMap, x: number, y: number): Vec2 {
 
 function guardPosNearHq(arena: ArenaState, idx: number): Vec2 {
   const spreadX = -8.0 + (idx % 5) * 4.0;
-  const frontY = arena.hq.y - arena.hq.halfH - 3.2 - (idx % 2) * 1.2;
+  const frontY = arena.hq.y - arena.hq.halfH - 6.2 - (idx % 2) * 1.4;
   return nearestWalkable(arena.map, arena.hq.x + spreadX, frontY);
 }
 
@@ -410,9 +410,9 @@ function escortFormationSpot(arena: ArenaState, u: Unit): Vec2 {
   const offsetX = rowCount <= 1 ? 0 : -span / 2 + (col / (rowCount - 1)) * span;
 
   const front = arena.hq.y - arena.hq.halfH;
-  const baseY = isHealer ? front - 2.3 : front - 4.0;
+  const baseY = isHealer ? front - 5.2 : front - 7.5;
   const normX = span > 0 ? offsetX / (span / 2) : 0;
-  const arcForward = isHealer ? 0 : (1 - normX * normX) * 1.1;
+  const arcForward = isHealer ? 0 : (1 - normX * normX) * 1.5;
 
   const x = arena.hq.x + offsetX;
   const y = baseY - row * 2.2 - arcForward;
@@ -670,29 +670,59 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
     turret.maxCd = stats.cooldown;
 
     const radius = Math.max(1.2, stats.splashRadius);
-    applySplashDamage(
-      arena,
-      run,
-      'player',
-      target.x,
-      target.y,
-      radius,
-      stats.damage * broadcastDamageMul(arena),
-      `w:${pad.id}`,
-      null,
-      def.bonusTag,
-      def.bonusDamage,
-    );
+    const bMul = broadcastDamageMul(arena);
+    const dmg = stats.damage * bMul;
+    const bonusDmg = stats.bonusDamage * bMul;
+    let tracerEndX = target.x;
+    let tracerEndY = target.y;
+
+    if (def.piercing) {
+      const dx = target.x - sx;
+      const dy = target.y - sy;
+      const len = Math.max(1e-4, Math.hypot(dx, dy));
+      const ux = dx / len;
+      const uy = dy / len;
+      const beamLen = Math.max(len + 4, Math.min(stats.range, 44));
+      tracerEndX = Math.max(0.5, Math.min(arena.map.width - 0.5, sx + ux * beamLen));
+      tracerEndY = Math.max(0.5, Math.min(arena.map.height - 0.5, sy + uy * beamLen));
+      applyBeamDamage(
+        arena,
+        run,
+        sx,
+        sy,
+        tracerEndX,
+        tracerEndY,
+        radius,
+        dmg,
+        `w:${pad.id}`,
+        def.bonusTag,
+        bonusDmg,
+      );
+    } else {
+      applySplashDamage(
+        arena,
+        run,
+        'player',
+        target.x,
+        target.y,
+        radius,
+        dmg,
+        `w:${pad.id}`,
+        null,
+        def.bonusTag,
+        bonusDmg,
+      );
+    }
     arena.tracers.push({
       id: arena.nextId++,
       x1: sx,
       y1: sy,
-      x2: target.x,
-      y2: target.y,
+      x2: tracerEndX,
+      y2: tracerEndY,
       color: def.tracerColor,
-      ttl: 0.22,
-      maxTtl: 0.22,
-      splashRadius: radius,
+      ttl: def.piercing ? 0.28 : 0.22,
+      maxTtl: def.piercing ? 0.28 : 0.22,
+      splashRadius: def.piercing ? 0 : radius,
     });
     return true;
   }
@@ -915,6 +945,38 @@ function applyPenalExplosion(arena: ArenaState, run: RunState, x: number, y: num
       dealDamageToUnit(arena, run, u, u.side === 'enemy' ? 42 : 24, 'g:trooper', null);
     }
   }
+}
+
+function applyBeamDamage(
+  arena: ArenaState,
+  run: RunState,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  halfWidth: number,
+  damage: number,
+  sourcePadKey: string | null,
+  bonusTag?: UnitTag,
+  bonusDamage?: number,
+): number {
+  const vx = x2 - x1;
+  const vy = y2 - y1;
+  const lenSq = Math.max(1e-6, vx * vx + vy * vy);
+  let kills = 0;
+  for (const u of arena.units) {
+    if (u.hp <= 0 || u.side !== 'enemy') continue;
+    const t = Math.max(0, Math.min(1, ((u.x - x1) * vx + (u.y - y1) * vy) / lenSq));
+    const px = x1 + t * vx;
+    const py = y1 + t * vy;
+    if (dist(u.x, u.y, px, py) <= halfWidth + UNIT_DEFS[u.kind].radius) {
+      const extra = bonusTag && bonusDamage && u.tags.includes(bonusTag) ? bonusDamage : 0;
+      if (dealDamageToUnit(arena, run, u, damage + extra, sourcePadKey, null)) {
+        kills++;
+      }
+    }
+  }
+  return kills;
 }
 
 function applySplashDamage(

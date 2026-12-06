@@ -13,11 +13,18 @@ import {
   WEAPON_PAD_DEFS,
   canApplyRefitToGeneral,
   canApplyRefitToWeapon,
+  computeWeaponStats,
   type GeneralPadId,
   type UpgradeOffer,
   type WeaponPadId,
 } from '../game/modules';
-import { buyShopItem, claimRewardOffer, type ApplyOfferTarget, type RunState } from '../game/run';
+import {
+  buyShopItem,
+  claimRewardOffer,
+  getModContext,
+  type ApplyOfferTarget,
+  type RunState,
+} from '../game/run';
 import {
   HQ_GENERAL_OFFSETS,
   HQ_WEAPON_FACINGS,
@@ -101,14 +108,33 @@ const GENERAL_BADGE = {
   utility: 'Support Pad',
 } as const;
 
-function offerMeta(offer: UpgradeOffer): { badge: string; title: string; desc: string } {
+function formatWeaponDpsLine(id: WeaponPadId, run: RunState): string {
+  const d = WEAPON_PAD_DEFS[id];
+  const stats = computeWeaponStats({ id, refits: [] }, getModContext(run));
+  const bonus =
+    d.bonusTag && stats.bonusDps > stats.effectiveDps
+      ? ` (${stats.bonusDps} vs ${d.bonusTag})`
+      : '';
+  const mode = d.manual
+    ? `${stats.maxCharges} ${stats.maxCharges === 1 ? 'shot' : 'shots'}${d.piercing ? ' · pierce' : d.splashRadius >= 2 ? ` · AoE ${stats.splashRadius.toFixed(1)}` : ''}`
+    : d.splashRadius > 0
+      ? `auto · AoE ${stats.splashRadius.toFixed(1)}`
+      : 'auto';
+  return `${stats.effectiveDps} DPS${bonus} · ${stats.damage} dmg / ${stats.cooldown.toFixed(2)}s · ${mode}`;
+}
+
+function offerMeta(
+  offer: UpgradeOffer,
+  run: RunState,
+): { badge: string; title: string; desc: string } {
   if (offer.kind === 'weapon') {
     const d = WEAPON_PAD_DEFS[offer.id];
-    const arc = d.arc === 'any' ? 'fires in any direction' : "fires within its mount's arc";
+    const arc = d.arc === 'any' ? '360°' : 'shoulder arc';
+    const dpsLine = formatWeaponDpsLine(offer.id, run);
     return {
       badge: d.manual ? 'Artillery' : 'Auto-Turret',
       title: d.name,
-      desc: `${d.summary} (${arc})`,
+      desc: `${dpsLine} · ${arc}. ${d.summary}`,
     };
   }
   if (offer.kind === 'general') {
@@ -154,18 +180,29 @@ function renderOfferButtons(
   }
 
   if (offer.kind === 'weapon') {
+    const ctx = getModContext(run);
+    const newStats = computeWeaponStats({ id: offer.id, refits: [] }, ctx);
     const arcMatters = WEAPON_PAD_DEFS[offer.id].arc === 'mount';
     const empty = run.weaponPads.findIndex((w) => w === null);
     if (empty !== -1) {
-      makeBtn(`${labelPrefix} (${weaponSlotLabel(empty, arcMatters)})`, 'good', {
-        replaceSlot: empty,
-      });
+      makeBtn(
+        `${labelPrefix} (${weaponSlotLabel(empty, arcMatters)} · ${newStats.effectiveDps} DPS)`,
+        'good',
+        { replaceSlot: empty },
+      );
     } else {
       for (let i = 0; i < run.weaponPads.length; i++) {
         const existing = run.weaponPads[i];
         const name = existing ? WEAPON_PAD_DEFS[existing.id].name : `Slot ${i + 1}`;
-        const where = arcMatters ? ` (${weaponSlotLabel(i, true)})` : '';
-        makeBtn(`Replace ${name}${where}`, 'warn', { replaceSlot: i });
+        const curDps = existing ? computeWeaponStats(existing, ctx).effectiveDps : 0;
+        const diff = Number((newStats.effectiveDps - curDps).toFixed(1));
+        const sign = diff >= 0 ? '+' : '';
+        const side = i === 0 ? 'L' : i === 1 ? 'R' : `S${i + 1}`;
+        makeBtn(
+          `Replace ${side} ${name} (${curDps}→${newStats.effectiveDps} DPS, ${sign}${diff})`,
+          diff >= 0 ? 'good' : 'warn',
+          { replaceSlot: i },
+        );
       }
     }
     return row;
@@ -185,11 +222,18 @@ function renderOfferButtons(
     return row;
   }
 
-  // Refit: show compatible mounted pads
+  // Refit: show compatible mounted pads (with effective DPS delta for weapons)
+  const ctx = getModContext(run);
   for (let i = 0; i < run.weaponPads.length; i++) {
     const pad = run.weaponPads[i];
     if (pad && canApplyRefitToWeapon(offer.id, pad)) {
-      makeBtn(`Mount on ${WEAPON_PAD_DEFS[pad.id].name}`, '', {
+      const before = computeWeaponStats(pad, ctx).effectiveDps;
+      const after = computeWeaponStats(
+        { id: pad.id, refits: [...pad.refits, offer.id] },
+        ctx,
+      ).effectiveDps;
+      const dpsNote = after !== before ? ` (${before}→${after} DPS)` : '';
+      makeBtn(`Mount on ${WEAPON_PAD_DEFS[pad.id].name}${dpsNote}`, '', {
         refitTargetKind: 'weapon',
         refitTargetSlot: i,
       });
@@ -307,7 +351,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       const list = document.createElement('div');
       list.className = 'card-list';
       run.pendingOffers.forEach((offer, idx) => {
-        const meta = offerMeta(offer);
+        const meta = offerMeta(offer, run);
         const box = document.createElement('div');
         box.className = 'offer-card';
         box.innerHTML = `
@@ -367,7 +411,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
         });
         box.appendChild(btn);
       } else if (item.offer) {
-        const meta = offerMeta(item.offer);
+        const meta = offerMeta(item.offer, run);
         box.innerHTML = `
           <div class="offer-head">
             <span class="offer-title">${meta.title}</span>
