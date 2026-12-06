@@ -201,11 +201,11 @@ function drawBanner(
 ): void {
   const ts = vp.tileSize;
 
-  // Subtle rally point dots for each player combat unit type
-  for (const r of state.rallyTargets) {
-    if (r.side !== 'player') continue;
-    const rp = vp.worldToScreen(r.x, r.y);
-    pixelRing(ctx, rp.x, rp.y, ts * 0.34, 'rgba(95, 160, 255, 0.55)', { dash: [2, 2] });
+  // Brief expanding rally ping rings (Tooth and Tail style, no permanent planted flags)
+  for (const ping of state.pings) {
+    const pp = vp.worldToScreen(ping.x, ping.y);
+    const frac = 1 - Math.max(0, ping.ttl / ping.maxTtl);
+    pixelRing(ctx, pp.x, pp.y, ts * (0.45 + frac * 0.95), ping.color);
   }
 
   // Single commander Banner cursor
@@ -367,18 +367,8 @@ export function renderOverlay(
     ctx.fillText(padBadge(pad), pos.x, pos.y + 0.5);
   }
 
-  // Subtle rally labels when a unit type is rallied away from the Banner
-  ctx.font = `700 ${Math.max(7, Math.round(ts * 0.2))}px system-ui, sans-serif`;
-  const banner = state.sides.player.banner;
-  for (const r of state.rallyTargets) {
-    if (r.side !== 'player') continue;
-    if (Math.hypot(r.x - banner.x, r.y - banner.y) < 0.7) continue;
-    const rp = vp.worldToScreen(r.x, r.y);
-    ctx.fillStyle = 'rgba(210, 232, 255, 0.75)';
-    ctx.fillText(UNIT_DEFS[r.kind].name[0] ?? '', rp.x, rp.y + 0.5);
-  }
-
   // Single Banner badge
+  const banner = state.sides.player.banner;
   const bPos = vp.worldToScreen(banner.x, banner.y);
   ctx.font = `800 ${Math.max(8, Math.round(ts * 0.24))}px system-ui, sans-serif`;
   const label = 'BANNER';

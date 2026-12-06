@@ -3,16 +3,17 @@ import { levelOneMap } from '../src/game/map';
 import { findNextWaypoint, hasLineOfSight } from '../src/game/path';
 
 describe('bounded grid pathfinding', () => {
-  it('routes around the river through a ford from player base to enemy base', () => {
+  it('routes along the S-curve from bottom-left player base to top-right enemy base', () => {
     const { map } = levelOneMap();
-    expect(hasLineOfSight(map, { x: 1.5, y: 16 }, { x: 1.5, y: 4 })).toBe(false);
+    // Direct line from bottom-left base to top-right base crosses the S-curve barriers.
+    expect(hasLineOfSight(map, { x: 2.5, y: 16.5 }, { x: 9.5, y: 3.5 })).toBe(false);
 
-    const wp = findNextWaypoint(map, { x: 5.5, y: 16.5 }, { x: 6.5, y: 3.5 });
+    const wp = findNextWaypoint(map, { x: 2.5, y: 16.5 }, { x: 9.5, y: 3.5 });
     expect(wp).not.toBeNull();
   });
 
-  it('returns null when the destination is unwalkable water', () => {
+  it('returns null when the destination is inside a barrier', () => {
     const { map } = levelOneMap();
-    expect(findNextWaypoint(map, { x: 5.5, y: 16.5 }, { x: 0.5, y: 9.5 })).toBeNull();
+    expect(findNextWaypoint(map, { x: 2.5, y: 16.5 }, { x: 2.5, y: 12.5 })).toBeNull();
   });
 });

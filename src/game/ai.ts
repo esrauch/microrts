@@ -64,7 +64,7 @@ export function stepEnemyAI(state: GameState, dt: number): void {
     });
     applyCommand(state, side, { type: 'rallyAll' });
   } else {
-    applyCommand(state, side, { type: 'moveBanner', x: 6.5, y: 7.0 });
+    applyCommand(state, side, { type: 'moveBanner', x: 4.5, y: 4.5 });
     applyCommand(state, side, { type: 'rallyAll' });
   }
 }

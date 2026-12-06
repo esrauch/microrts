@@ -108,10 +108,12 @@ export function testMap(width = 12, height = 20, seed = 1): GameMap {
 }
 
 /**
- * Level 1: symmetric 12x20 portrait base-against-base battlefield (no HQ).
- * Each side starts with a built Barracks and a built Ore Depot, an unbuilt
- * production pad, an unbuilt Core pad behind the base, and two defense pads.
- * Two contested forward neutral pads sit near the river (Resource or Tower only).
+ * Level 1: symmetric 12x20 portrait S-curve battlefield (no HQ).
+ * - Player base in the bottom-left corner, enemy base in the top-right corner.
+ * - Low-ground neutral resource pad right outside each base (bottom-right & top-left).
+ * - Two rock/water ridges force an S-shaped path: East past the player's natural,
+ *   North up the right flank, West across the center, North up the left flank past
+ *   the enemy's natural, and East into the enemy base.
  */
 export function levelOneMap(): LevelLayout {
   const width = 12;
@@ -121,87 +123,77 @@ export function levelOneMap(): LevelLayout {
     if (x >= 0 && y >= 0 && x < width && y < height) tiles[y * width + x] = t;
   };
 
-  // River across rows 9 and 10, with two 2-tile wide fords at x=3..4 and x=7..8.
-  for (let x = 0; x < width; x++) {
-    const isFord = (x >= 3 && x <= 4) || (x >= 7 && x <= 8);
-    if (!isFord) {
-      set(x, 9, 'water');
-      set(x, 10, 'water');
-    }
+  // Upper S-curve barrier (x = 4..11, y = 6..7): rock edges with a water chasm core.
+  for (let x = 4; x < width; x++) {
+    set(x, 6, x >= 5 && x <= 10 ? 'water' : 'rock');
+    set(x, 7, 'rock');
   }
-
-  // Symmetric rock cover on the center-flanks (leaving wide lanes around all pads).
-  for (const [rx, ry] of [
-    [0, 12],
-    [0, 13],
-    [11, 6],
-    [11, 7],
-    [5, 8],
-    [6, 11],
-  ] as const) {
-    set(rx, ry, 'rock');
+  // Lower S-curve barrier (x = 0..7, y = 12..13): 180° rotational mirror.
+  for (let x = 0; x <= 7; x++) {
+    set(x, 12, 'rock');
+    set(x, 13, x >= 1 && x <= 6 ? 'water' : 'rock');
   }
 
   const pads: PadSeed[] = [
-    // Player base (bottom)
+    // Player base (bottom-left corner)
     {
       kind: 'production',
       owner: 'player',
-      x: 2.5,
+      x: 1.8,
       y: 15.5,
       resourceKind: null,
       initialBuilding: 'barracks',
     }, // 0: starting Barracks
-    { kind: 'production', owner: 'player', x: 8.5, y: 15.5, resourceKind: null }, // 1: open prod pad
+    { kind: 'production', owner: 'player', x: 4.2, y: 15.5, resourceKind: null }, // 1: open prod pad
     {
       kind: 'resource',
       owner: 'player',
-      x: 5.5,
-      y: 16.5,
+      x: 4.5,
+      y: 17.6,
       resourceKind: 'ore',
       initialBuilding: 'refinery',
     }, // 2: starting Ore Depot
-    { kind: 'resource', owner: 'player', x: 9.5, y: 18.2, resourceKind: 'core' }, // 3: unbuilt Core pad behind base
-    { kind: 'defense', owner: 'player', x: 3.5, y: 13.0, resourceKind: null }, // 4
-    { kind: 'defense', owner: 'player', x: 8.5, y: 13.0, resourceKind: null }, // 5
+    { kind: 'resource', owner: 'player', x: 1.8, y: 18.2, resourceKind: 'core' }, // 3: unbuilt Core pad behind base
+    { kind: 'defense', owner: 'player', x: 6.8, y: 15.4, resourceKind: null }, // 4: base exit defense
+    { kind: 'defense', owner: 'player', x: 9.2, y: 13.4, resourceKind: null }, // 5: east bend defense
 
-    // Enemy base (top, mirrored)
+    // Enemy base (top-right corner, 180° rotational mirror)
     {
       kind: 'production',
       owner: 'enemy',
-      x: 9.5,
+      x: 10.2,
       y: 4.5,
       resourceKind: null,
       initialBuilding: 'barracks',
     }, // 6: starting Barracks
-    { kind: 'production', owner: 'enemy', x: 3.5, y: 4.5, resourceKind: null }, // 7: open prod pad
+    { kind: 'production', owner: 'enemy', x: 7.8, y: 4.5, resourceKind: null }, // 7: open prod pad
     {
       kind: 'resource',
       owner: 'enemy',
-      x: 6.5,
-      y: 3.5,
+      x: 7.5,
+      y: 2.4,
       resourceKind: 'ore',
       initialBuilding: 'refinery',
     }, // 8: starting Ore Depot
-    { kind: 'resource', owner: 'enemy', x: 2.5, y: 1.8, resourceKind: 'core' }, // 9: unbuilt Core pad behind base
-    { kind: 'defense', owner: 'enemy', x: 8.5, y: 7.0, resourceKind: null }, // 10
-    { kind: 'defense', owner: 'enemy', x: 3.5, y: 7.0, resourceKind: null }, // 11
+    { kind: 'resource', owner: 'enemy', x: 10.2, y: 1.8, resourceKind: 'core' }, // 9: unbuilt Core pad behind base
+    { kind: 'defense', owner: 'enemy', x: 5.2, y: 4.6, resourceKind: null }, // 10: base exit defense
+    { kind: 'defense', owner: 'enemy', x: 2.8, y: 6.6, resourceKind: null }, // 11: west bend defense
 
-    // Forward neutral pads (capture to build Resource or Tower — never production)
-    { kind: 'neutral', owner: 'neutral', x: 1.5, y: 8.0, resourceKind: 'ore' }, // 12
-    { kind: 'neutral', owner: 'neutral', x: 10.5, y: 12.0, resourceKind: 'core' }, // 13
+    // Low-ground neutral resource pads right outside each base (Resource or Tower only)
+    { kind: 'neutral', owner: 'neutral', x: 9.6, y: 16.8, resourceKind: 'ore' }, // 12: player natural (bottom-right)
+    { kind: 'neutral', owner: 'neutral', x: 2.4, y: 3.2, resourceKind: 'ore' }, // 13: enemy natural (top-left)
   ];
 
   const nodes: NodeSeed[] = [
     // Player Ore (next to Ore Depot) + Core (on rear Core pad)
-    { kind: 'ore', x: 5.5, y: 18.3, padIndex: 2 },
-    { kind: 'core', x: 9.5, y: 18.2, padIndex: 3 },
+    { kind: 'ore', x: 4.5, y: 19.0, padIndex: 2 },
+    { kind: 'core', x: 1.8, y: 18.2, padIndex: 3 },
     // Enemy Ore (next to Ore Depot) + Core (on rear Core pad)
-    { kind: 'ore', x: 6.5, y: 1.7, padIndex: 8 },
-    { kind: 'core', x: 2.5, y: 1.8, padIndex: 9 },
-    // Forward neutral resource nodes
-    { kind: 'ore', x: 1.5, y: 6.8, padIndex: 12 },
-    { kind: 'core', x: 10.5, y: 12.0, padIndex: 13 },
+    { kind: 'ore', x: 7.5, y: 1.0, padIndex: 8 },
+    { kind: 'core', x: 10.2, y: 1.8, padIndex: 9 },
+    // Low-ground neutral resource nodes
+    { kind: 'ore', x: 10.5, y: 18.2, padIndex: 12 },
+    { kind: 'ore', x: 1.5, y: 1.8, padIndex: 13 },
   ];
 
   return {

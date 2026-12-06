@@ -88,7 +88,9 @@ from what the run offers you. It's affectionate, not a parody.
 - **Single Banner + rally buttons.** Tap or drag anywhere on the battlefield to
   place your single Banner cursor. The bottom bar lets you rally any individual
   unit type to the Banner, rally your whole army to the Banner, or fire an
-  orbital Fleet asset straight onto the Banner.
+  orbital Fleet asset straight onto the Banner. Newly spawned units wait by
+  their building until you issue a new rally (no automatic trickling to an old
+  rally point).
 - **At most 3 active unit types per mission.** You can own more, but you pick
   which 3 to field, keeping the bottom bar clean and thumb-friendly. You pick
   after the mission is revealed, right before it starts: once you can see its

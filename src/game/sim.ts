@@ -110,6 +110,7 @@ function spawnWorkerFor(state: GameState, b: Building, offsetIndex: number): voi
     side: b.side,
     kind: 'worker',
     homeBuildingId: b.id,
+    rally: null,
     x: pos.x,
     y: pos.y,
     hp: wDef.hp,
@@ -161,25 +162,20 @@ export function createMission(unitCap = DEFAULT_UNIT_CAP): GameState {
         ore: STARTING_ORE,
         cores: STARTING_CORES,
         strikeCd: 0,
-        banner: { x: 5.5, y: 12.5 },
+        banner: { x: 6.8, y: 16.0 },
       },
       enemy: {
         ore: STARTING_ORE,
         cores: STARTING_CORES,
         strikeCd: 0,
-        banner: { x: 6.5, y: 7.5 },
+        banner: { x: 5.2, y: 4.0 },
       },
     },
     pads,
     nodes,
     buildings: [],
     units: [],
-    rallyTargets: [
-      { side: 'player', kind: 'trooper', x: 4.5, y: 13.5 },
-      { side: 'player', kind: 'walker', x: 6.5, y: 13.5 },
-      { side: 'enemy', kind: 'runner', x: 7.5, y: 6.5 },
-      { side: 'enemy', kind: 'spitter', x: 5.5, y: 6.5 },
-    ],
+    pings: [],
     tracers: [],
     strikes: [],
     deaths: [],
@@ -235,21 +231,41 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
 
     case 'rallyUnit': {
       if (!SIDE_COMBAT_UNITS[side].includes(cmd.kind)) return false;
-      const target = state.rallyTargets.find((r) => r.side === side && r.kind === cmd.kind);
-      if (!target) return false;
       const b = state.sides[side].banner;
-      target.x = b.x;
-      target.y = b.y;
+      for (const u of state.units) {
+        if (u.side === side && u.kind === cmd.kind && u.hp > 0) {
+          u.rally = { x: b.x, y: b.y };
+        }
+      }
+      if (side === 'player') {
+        state.pings.push({
+          id: state.nextId++,
+          x: b.x,
+          y: b.y,
+          color: '#7be0ff',
+          ttl: 0.45,
+          maxTtl: 0.45,
+        });
+      }
       return true;
     }
 
     case 'rallyAll': {
       const b = state.sides[side].banner;
-      for (const target of state.rallyTargets) {
-        if (target.side === side) {
-          target.x = b.x;
-          target.y = b.y;
+      for (const u of state.units) {
+        if (u.side === side && u.kind !== 'worker' && u.hp > 0) {
+          u.rally = { x: b.x, y: b.y };
         }
+      }
+      if (side === 'player') {
+        state.pings.push({
+          id: state.nextId++,
+          x: b.x,
+          y: b.y,
+          color: '#ffe066',
+          ttl: 0.5,
+          maxTtl: 0.5,
+        });
       }
       return true;
     }
@@ -420,6 +436,7 @@ function updateBuildings(state: GameState, dt: number): void {
             side: b.side,
             kind: spawned,
             homeBuildingId: null,
+            rally: null,
             x: pos.x,
             y: pos.y,
             hp: def.hp,
@@ -543,7 +560,7 @@ function updateCombatUnits(state: GameState, dt: number): void {
     if (u.attackCd > 0) u.attackCd = Math.max(0, u.attackCd - dt);
 
     const enemy = otherSide(u.side);
-    const rally = state.rallyTargets.find((r) => r.side === u.side && r.kind === u.kind);
+    const rally = u.rally;
 
     let targetUnit: Unit | null = null;
     let targetBuilding: Building | null = null;
@@ -714,6 +731,12 @@ function cleanupDestroyed(state: GameState, dt: number): void {
     if (!t) continue;
     t.ttl -= dt;
     if (t.ttl <= 0) state.tracers.splice(i, 1);
+  }
+  for (let i = state.pings.length - 1; i >= 0; i--) {
+    const p = state.pings[i];
+    if (!p) continue;
+    p.ttl -= dt;
+    if (p.ttl <= 0) state.pings.splice(i, 1);
   }
   for (let i = state.deaths.length - 1; i >= 0; i--) {
     const d = state.deaths[i];

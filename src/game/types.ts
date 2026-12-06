@@ -73,6 +73,8 @@ export interface Unit {
   readonly kind: UnitKind;
   /** For workers, the resource building (`refinery` / `extractor`) that owns & rebuilds them. */
   readonly homeBuildingId: number | null;
+  /** Per-unit rally destination (`null` on spawn: new units hold at base until rallied). */
+  rally: Vec2 | null;
   x: number;
   y: number;
   hp: number;
@@ -85,11 +87,13 @@ export interface Unit {
   mineTimer: number;
 }
 
-export interface RallyTarget {
-  readonly side: Side;
-  readonly kind: CombatUnitKind;
-  x: number;
-  y: number;
+export interface RallyPing {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly color: string;
+  ttl: number;
+  readonly maxTtl: number;
 }
 
 export interface Tracer {
@@ -156,7 +160,7 @@ export interface GameState {
   readonly nodes: ResourceNode[];
   readonly buildings: Building[];
   readonly units: Unit[];
-  readonly rallyTargets: RallyTarget[];
+  readonly pings: RallyPing[];
   readonly tracers: Tracer[];
   readonly strikes: StrikeEffect[];
   readonly deaths: DeathEffect[];

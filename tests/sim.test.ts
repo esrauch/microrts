@@ -54,29 +54,36 @@ describe('Level 1 headless simulation', () => {
     );
   });
 
-  it('controls single Banner, per-unit/all rallies, and fires Orbital Strike at Banner (even while paused)', () => {
+  it('rallies only existing units (new units hold at base until rallied) and fires Orbital Strike at Banner', () => {
     const state = createMission();
+    // Let one Trooper spawn first, then pause.
+    for (let i = 0; i < 110; i++) stepMission(state, 0.05, false);
+    const firstTrooper = state.units.find((u) => u.side === 'player' && u.kind === 'trooper')!;
+    expect(firstTrooper.rally).toBeNull();
+
     applyCommand(state, 'player', { type: 'togglePause' });
     expect(state.paused).toBe(true);
 
-    // Move Banner and rally Troopers / All to Banner while paused.
+    // Move Banner and rally Troopers to Banner while paused.
     expect(applyCommand(state, 'player', { type: 'moveBanner', x: 7.5, y: 11.5 })).toBe(true);
     expect(applyCommand(state, 'player', { type: 'rallyUnit', kind: 'trooper' })).toBe(true);
-    const trooperRally = state.rallyTargets.find(
-      (r) => r.side === 'player' && r.kind === 'trooper',
-    )!;
-    expect(trooperRally.x).toBeCloseTo(7.5);
-    expect(trooperRally.y).toBeCloseTo(11.5);
+    expect(firstTrooper.rally).toEqual({ x: 7.5, y: 11.5 });
 
-    expect(applyCommand(state, 'player', { type: 'moveBanner', x: 3.5, y: 8.5 })).toBe(true);
-    expect(applyCommand(state, 'player', { type: 'rallyAll' })).toBe(true);
-    for (const r of state.rallyTargets.filter((t) => t.side === 'player')) {
-      expect(r.x).toBeCloseTo(3.5);
-      expect(r.y).toBeCloseTo(8.5);
-    }
-
-    // Unpause, place Banner on enemy Barracks, and fire Orbital Strike directly at Banner.
+    // Unpause and let a second Trooper spawn: it must NOT inherit the old rally point.
     applyCommand(state, 'player', { type: 'togglePause' });
+    for (let i = 0; i < 110; i++) stepMission(state, 0.05, false);
+    const secondTrooper = state.units.find(
+      (u) => u.side === 'player' && u.kind === 'trooper' && u.id !== firstTrooper.id,
+    )!;
+    expect(secondTrooper.rally).toBeNull();
+
+    // Rally All sends both Troopers to the new Banner position.
+    applyCommand(state, 'player', { type: 'moveBanner', x: 3.5, y: 8.5 });
+    expect(applyCommand(state, 'player', { type: 'rallyAll' })).toBe(true);
+    expect(firstTrooper.rally).toEqual({ x: 3.5, y: 8.5 });
+    expect(secondTrooper.rally).toEqual({ x: 3.5, y: 8.5 });
+
+    // Place Banner on enemy Barracks and fire Orbital Strike directly at Banner.
     const enemyBarracks = state.buildings.find((b) => b.side === 'enemy' && b.kind === 'barracks')!;
     const hpBefore = enemyBarracks.hp;
     applyCommand(state, 'player', { type: 'moveBanner', x: enemyBarracks.x, y: enemyBarracks.y });
