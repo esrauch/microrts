@@ -2,6 +2,7 @@
  * Rule-abiding Enemy Commander AI: plays under the exact same economy, pads,
  * fixed unit cap, single Banner, and `applyCommand` interface as the player.
  */
+import { WORLD_SCALE } from './defs';
 import { applyCommand } from './sim';
 import type { GameState } from './types';
 
@@ -62,15 +63,15 @@ export function stepEnemyAI(state: GameState, dt: number): void {
     applyCommand(state, side, {
       type: 'moveBanner',
       x: playerTarget.x,
-      y: Math.max(1, playerTarget.y - 1.0),
+      y: Math.max(1, playerTarget.y - 1.0 * WORLD_SCALE.entity),
     });
     applyCommand(state, side, { type: 'rallyAll' });
   } else {
     const enemyHome = state.buildings.find((b) => b.side === side);
     applyCommand(state, side, {
       type: 'moveBanner',
-      x: enemyHome ? Math.max(2, enemyHome.x - 1.5) : 5.2,
-      y: enemyHome ? enemyHome.y + 1.0 : 4.5,
+      x: enemyHome ? Math.max(2, enemyHome.x - 1.5 * WORLD_SCALE.entity) : 5.2 * WORLD_SCALE.map,
+      y: enemyHome ? enemyHome.y + 1.0 * WORLD_SCALE.entity : 4.5 * WORLD_SCALE.map,
     });
     applyCommand(state, side, { type: 'rallyAll' });
   }

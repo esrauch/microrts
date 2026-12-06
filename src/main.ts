@@ -22,7 +22,7 @@ const rawCtx = canvas.getContext('2d');
 if (!rawCtx) throw new Error('2D canvas context unavailable');
 const ctx: CanvasRenderingContext2D = rawCtx;
 
-/** Art pixels per map tile; the sprites in `public/sprites` are baked for this (`tools/sprites/bake.ts`). */
+/** Art pixels per map tile (`16` -> 384x640 art pixels on a 24x40 map, crisp at 1x/2x/3x DPR). */
 const TILE_PX = 16;
 const world = document.createElement('canvas');
 const rawWorldCtx = world.getContext('2d');

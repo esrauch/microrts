@@ -27,6 +27,7 @@ import {
   STARTING_ORE,
   UNIT_DEFS,
   WORKER_RESPAWN_SEC,
+  WORLD_SCALE,
   allowedBuildingsForPad,
   autoUnitForBuilding,
 } from './defs';
@@ -48,8 +49,8 @@ import type {
   WaveFront,
 } from './types';
 
-const AGGRO_RADIUS = 4.2;
-const CLAIM_RADIUS = 1.9;
+const AGGRO_RADIUS = 4.2 * WORLD_SCALE.entity;
+const CLAIM_RADIUS = 1.9 * WORLD_SCALE.entity;
 const CLAIM_RATE = 0.35; // ~2.9s to claim a neutral pad
 
 export const otherSide = (side: Side): Side => (side === 'player' ? 'enemy' : 'player');
@@ -107,8 +108,12 @@ function clampWalkable(state: GameState, x: number, y: number): Vec2 {
 
 function spawnWorkerFor(state: GameState, b: Building, offsetIndex: number): void {
   const wDef = UNIT_DEFS.worker;
-  const spread = offsetIndex % 2 === 0 ? -0.55 : 0.55;
-  const pos = clampWalkable(state, b.x + spread, b.y + (b.side === 'player' ? 0.7 : -0.7));
+  const spread = (offsetIndex % 2 === 0 ? -0.55 : 0.55) * WORLD_SCALE.entity;
+  const pos = clampWalkable(
+    state,
+    b.x + spread,
+    b.y + (b.side === 'player' ? 0.7 : -0.7) * WORLD_SCALE.entity,
+  );
   state.units.push({
     id: state.nextId++,
     side: b.side,
@@ -194,13 +199,15 @@ export function createMission(
         ore: STARTING_ORE,
         cores: STARTING_CORES,
         strikeCd: 0,
-        banner: isDefense ? { x: 6.0, y: 7.2 } : { x: 6.8, y: 16.0 },
+        banner: isDefense
+          ? { x: 6.0 * WORLD_SCALE.map, y: 7.2 * WORLD_SCALE.map }
+          : { x: 6.8 * WORLD_SCALE.map, y: 16.0 * WORLD_SCALE.map },
       },
       enemy: {
         ore: STARTING_ORE,
         cores: STARTING_CORES,
         strikeCd: 0,
-        banner: { x: 5.2, y: 4.0 },
+        banner: { x: 5.2 * WORLD_SCALE.map, y: 4.0 * WORLD_SCALE.map },
       },
     },
     pads,
@@ -466,8 +473,8 @@ function updateBuildings(state: GameState, dt: number): void {
           const spawnDir = b.side === 'player' ? -1 : 1;
           const pos = clampWalkable(
             state,
-            b.x + Math.sin(b.id * 3 + state.time) * 0.4,
-            b.y + spawnDir * 0.9,
+            b.x + Math.sin(b.id * 3 + state.time) * 0.4 * WORLD_SCALE.entity,
+            b.y + spawnDir * 0.9 * WORLD_SCALE.entity,
           );
           state.units.push({
             id: state.nextId++,
@@ -563,7 +570,7 @@ function updateWorkers(state: GameState, dt: number): void {
 
     const isCore = targetNode.kind === 'core';
     const dist = Math.hypot(targetNode.x - w.x, targetNode.y - w.y);
-    if (dist <= 1.15) {
+    if (dist <= 1.15 * WORLD_SCALE.entity) {
       w.heading = Math.atan2(targetNode.y - w.y, targetNode.x - w.x);
       w.anim = 'mine';
       w.animTime += dt;
@@ -672,7 +679,7 @@ function updateCombatUnits(state: GameState, dt: number): void {
       continue;
     }
     const distToDest = Math.hypot(dest.x - u.x, dest.y - u.y);
-    if (!targetPos && distToDest <= 0.75) {
+    if (!targetPos && distToDest <= 0.75 * WORLD_SCALE.entity) {
       u.anim = 'idle';
       u.animTime += dt;
       continue;
@@ -829,7 +836,11 @@ function spawnNightWave(state: GameState): void {
 
   const spawn = (kind: 'runner' | 'spitter', i: number): void => {
     const def = UNIT_DEFS[kind];
-    const pos = clampWalkable(state, spawner.x + ((i % 3) - 1) * 0.6, spawner.y + 0.9);
+    const pos = clampWalkable(
+      state,
+      spawner.x + ((i % 3) - 1) * 0.6 * WORLD_SCALE.entity,
+      spawner.y + 0.9 * WORLD_SCALE.entity,
+    );
     state.units.push({
       id: state.nextId++,
       side: 'enemy',
@@ -873,16 +884,20 @@ function updateDayNight(state: GameState, dt: number): void {
 }
 
 function spawnLastStandWave(state: GameState, waveNum: number, front: WaveFront): void {
-  const target = state.buildings.find((b) => b.side === 'player') ?? { x: 6, y: 10 };
+  const target = state.buildings.find((b) => b.side === 'player') ?? {
+    x: state.map.width / 2,
+    y: state.map.height / 2,
+  };
   const spawnAtEdge = (edge: 'north' | 'south'): void => {
-    const y = edge === 'north' ? 1.1 : state.map.height - 1.1;
+    const margin = 1.1 * WORLD_SCALE.map;
+    const y = edge === 'north' ? margin : state.map.height - margin;
     const heading = edge === 'north' ? Math.PI / 2 : -Math.PI / 2;
     const runners = Math.min(6, 3 + Math.floor(waveNum * 0.7));
     const spitters = waveNum >= 3 ? Math.min(2, Math.floor((waveNum - 1) / 2)) : 0;
 
     const add = (kind: 'runner' | 'spitter', idx: number, total: number): void => {
       const def = UNIT_DEFS[kind];
-      const spreadX = 3.5 + ((idx + 0.5) / Math.max(1, total)) * 5.0;
+      const spreadX = (3.5 + ((idx + 0.5) / Math.max(1, total)) * 5.0) * WORLD_SCALE.map;
       const pos = clampWalkable(state, spreadX, y);
       state.units.push({
         id: state.nextId++,

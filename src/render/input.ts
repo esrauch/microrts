@@ -4,6 +4,7 @@
  * - Tap or drag anywhere else on the battlefield to move the single Banner
  *   cursor (including during tactical pause).
  */
+import { WORLD_SCALE } from '../game/defs';
 import type { Command, GameState, Vec2 } from '../game/types';
 import type { RenderUiState } from './canvas';
 import type { Viewport } from './viewport';
@@ -34,12 +35,15 @@ export function attachCanvasInput(canvas: HTMLCanvasElement, cb: InputCallbacks)
     const ui = cb.getUi();
 
     // 1. Tap a player-owned pad to open its radial menu (unless grabbing the Banner directly on top).
+    const vp = cb.getViewport();
+    const bannerHit = Math.max(0.75 * WORLD_SCALE.entity, 22 / vp.tileSize);
+    const padHit = Math.max(0.9 * WORLD_SCALE.entity, 24 / vp.tileSize);
     const banner = state.sides.player.banner;
-    const onBanner = Math.hypot(banner.x - world.x, banner.y - world.y) <= 0.75;
+    const onBanner = Math.hypot(banner.x - world.x, banner.y - world.y) <= bannerHit;
     if (!onBanner) {
       for (const pad of state.pads) {
         if (pad.owner !== 'player') continue;
-        if (Math.hypot(pad.x - world.x, pad.y - world.y) <= 0.9) {
+        if (Math.hypot(pad.x - world.x, pad.y - world.y) <= padHit) {
           const nextId = ui.selectedPadId === pad.id ? null : pad.id;
           cb.setUi({ selectedPadId: nextId });
           return;

@@ -2,6 +2,7 @@
  * The battlefield: a grid of tiles plus structured Level 1 pad/node layouts.
  * Pure data (no Canvas or DOM), so the simulation and its tests run headless.
  */
+import { WORLD_SCALE } from './defs';
 import type { BuildingKind, PadKind, PadOwner } from './types';
 
 export type Terrain = 'grass' | 'water' | 'rock';
@@ -107,93 +108,104 @@ export function testMap(width = 12, height = 20, seed = 1): GameMap {
   return mapRef;
 }
 
+/** Scale a `12x20` base-grid terrain rect `[x0..x1, y0..y1]` (inclusive) into a scaled map. */
+function fillScaledRect(
+  tiles: Terrain[],
+  width: number,
+  height: number,
+  scale: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  t: Terrain,
+): void {
+  const sx0 = Math.max(0, Math.floor(x0 * scale));
+  const sy0 = Math.max(0, Math.floor(y0 * scale));
+  const sx1 = Math.min(width - 1, Math.ceil((x1 + 1) * scale) - 1);
+  const sy1 = Math.min(height - 1, Math.ceil((y1 + 1) * scale) - 1);
+  for (let y = sy0; y <= sy1; y++) {
+    for (let x = sx0; x <= sx1; x++) {
+      tiles[y * width + x] = t;
+    }
+  }
+}
+
 /**
- * Level 1: symmetric 12x20 portrait S-curve battlefield (no HQ).
+ * Level 1: symmetric portrait S-curve battlefield (no HQ), parameterized by
+ * `scale` (`WORLD_SCALE.map`, default `2` -> `24x40` tiles).
  * - Player base in the bottom-left corner, enemy base in the top-right corner.
  * - Low-ground neutral resource pad right outside each base (bottom-right & top-left).
- * - Two rock/water ridges force an S-shaped path: East past the player's natural,
- *   North up the right flank, West across the center, North up the left flank past
- *   the enemy's natural, and East into the enemy base.
+ * - Two rock/water ridges force an S-shaped path through the middle.
  */
-export function levelOneMap(): LevelLayout {
-  const width = 12;
-  const height = 20;
+export function levelOneMap(scale = WORLD_SCALE.map): LevelLayout {
+  const width = Math.round(12 * scale);
+  const height = Math.round(20 * scale);
   const tiles: Terrain[] = new Array<Terrain>(width * height).fill('grass');
-  const set = (x: number, y: number, t: Terrain): void => {
-    if (x >= 0 && y >= 0 && x < width && y < height) tiles[y * width + x] = t;
-  };
 
-  // Upper S-curve barrier (x = 4..11, y = 6..7): rock edges with a water chasm core.
-  for (let x = 4; x < width; x++) {
-    set(x, 6, x >= 5 && x <= 10 ? 'water' : 'rock');
-    set(x, 7, 'rock');
-  }
-  // Lower S-curve barrier (x = 0..7, y = 12..13): 180° rotational mirror.
-  for (let x = 0; x <= 7; x++) {
-    set(x, 12, 'rock');
-    set(x, 13, x >= 1 && x <= 6 ? 'water' : 'rock');
-  }
+  // Upper S-curve barrier (base x = 4..11, y = 6..7): rock rim with water chasm core.
+  fillScaledRect(tiles, width, height, scale, 4, 6, 11, 7, 'rock');
+  fillScaledRect(tiles, width, height, scale, 5, 6, 10, 6, 'water');
+
+  // Lower S-curve barrier (base x = 0..7, y = 12..13): 180° rotational mirror.
+  fillScaledRect(tiles, width, height, scale, 0, 12, 7, 13, 'rock');
+  fillScaledRect(tiles, width, height, scale, 1, 13, 6, 13, 'water');
+
+  const sp = (x: number, y: number): { x: number; y: number } => ({ x: x * scale, y: y * scale });
 
   const pads: PadSeed[] = [
     // Player base (bottom-left corner)
     {
       kind: 'production',
       owner: 'player',
-      x: 1.8,
-      y: 15.5,
+      ...sp(1.8, 15.5),
       resourceKind: null,
       initialBuilding: 'barracks',
     }, // 0: starting Barracks
-    { kind: 'production', owner: 'player', x: 4.2, y: 15.5, resourceKind: null }, // 1: open prod pad
+    { kind: 'production', owner: 'player', ...sp(4.2, 15.5), resourceKind: null }, // 1: open prod pad
     {
       kind: 'resource',
       owner: 'player',
-      x: 4.5,
-      y: 17.6,
+      ...sp(4.5, 17.6),
       resourceKind: 'ore',
       initialBuilding: 'refinery',
     }, // 2: starting Ore Depot
-    { kind: 'resource', owner: 'player', x: 1.8, y: 18.2, resourceKind: 'core' }, // 3: unbuilt Core pad behind base
-    { kind: 'defense', owner: 'player', x: 6.8, y: 15.4, resourceKind: null }, // 4: base exit defense
-    { kind: 'defense', owner: 'player', x: 9.2, y: 13.4, resourceKind: null }, // 5: east bend defense
+    { kind: 'resource', owner: 'player', ...sp(1.8, 18.2), resourceKind: 'core' }, // 3: unbuilt Core pad behind base
+    { kind: 'defense', owner: 'player', ...sp(6.8, 15.4), resourceKind: null }, // 4: base exit defense
+    { kind: 'defense', owner: 'player', ...sp(9.2, 13.4), resourceKind: null }, // 5: east bend defense
 
     // Enemy base (top-right corner, 180° rotational mirror)
     {
       kind: 'production',
       owner: 'enemy',
-      x: 10.2,
-      y: 4.5,
+      ...sp(10.2, 4.5),
       resourceKind: null,
       initialBuilding: 'barracks',
     }, // 6: starting Barracks
-    { kind: 'production', owner: 'enemy', x: 7.8, y: 4.5, resourceKind: null }, // 7: open prod pad
+    { kind: 'production', owner: 'enemy', ...sp(7.8, 4.5), resourceKind: null }, // 7: open prod pad
     {
       kind: 'resource',
       owner: 'enemy',
-      x: 7.5,
-      y: 2.4,
+      ...sp(7.5, 2.4),
       resourceKind: 'ore',
       initialBuilding: 'refinery',
     }, // 8: starting Ore Depot
-    { kind: 'resource', owner: 'enemy', x: 10.2, y: 1.8, resourceKind: 'core' }, // 9: unbuilt Core pad behind base
-    { kind: 'defense', owner: 'enemy', x: 5.2, y: 4.6, resourceKind: null }, // 10: base exit defense
-    { kind: 'defense', owner: 'enemy', x: 2.8, y: 6.6, resourceKind: null }, // 11: west bend defense
+    { kind: 'resource', owner: 'enemy', ...sp(10.2, 1.8), resourceKind: 'core' }, // 9: unbuilt Core pad behind base
+    { kind: 'defense', owner: 'enemy', ...sp(5.2, 4.6), resourceKind: null }, // 10: base exit defense
+    { kind: 'defense', owner: 'enemy', ...sp(2.8, 6.6), resourceKind: null }, // 11: west bend defense
 
     // Low-ground neutral resource pads right outside each base (Resource or Tower only)
-    { kind: 'neutral', owner: 'neutral', x: 9.6, y: 16.8, resourceKind: 'ore' }, // 12: player natural (bottom-right)
-    { kind: 'neutral', owner: 'neutral', x: 2.4, y: 3.2, resourceKind: 'ore' }, // 13: enemy natural (top-left)
+    { kind: 'neutral', owner: 'neutral', ...sp(9.6, 16.8), resourceKind: 'ore' }, // 12: player natural (bottom-right)
+    { kind: 'neutral', owner: 'neutral', ...sp(2.4, 3.2), resourceKind: 'ore' }, // 13: enemy natural (top-left)
   ];
 
   const nodes: NodeSeed[] = [
-    // Player Ore (next to Ore Depot) + Core (on rear Core pad)
-    { kind: 'ore', x: 4.5, y: 19.0, padIndex: 2 },
-    { kind: 'core', x: 1.8, y: 18.2, padIndex: 3 },
-    // Enemy Ore (next to Ore Depot) + Core (on rear Core pad)
-    { kind: 'ore', x: 7.5, y: 1.0, padIndex: 8 },
-    { kind: 'core', x: 10.2, y: 1.8, padIndex: 9 },
-    // Low-ground neutral resource nodes
-    { kind: 'ore', x: 10.5, y: 18.2, padIndex: 12 },
-    { kind: 'ore', x: 1.5, y: 1.8, padIndex: 13 },
+    { kind: 'ore', ...sp(4.5, 19.0), padIndex: 2 },
+    { kind: 'core', ...sp(1.8, 18.2), padIndex: 3 },
+    { kind: 'ore', ...sp(7.5, 1.0), padIndex: 8 },
+    { kind: 'core', ...sp(10.2, 1.8), padIndex: 9 },
+    { kind: 'ore', ...sp(10.5, 18.2), padIndex: 12 },
+    { kind: 'ore', ...sp(1.5, 1.8), padIndex: 13 },
   ];
 
   return {
@@ -204,77 +216,63 @@ export function levelOneMap(): LevelLayout {
 }
 
 /**
- * Two-Front Last Stand: center-base survival defense map (12x20 portrait).
- * - Player base sits in the center with North and South chokepoints guarded by
- *   4 dedicated defense pads.
- * - Rock/water canyon walls on the east and west flanks funnel Swarm waves into
- *   the North and South approaches.
- * - Two risky forward neutral resource pads sit outside the chokepoints.
+ * Two-Front Last Stand: center-base survival defense map, parameterized by
+ * `scale` (`WORLD_SCALE.map`, default `2` -> `24x40` tiles).
  */
-export function lastStandMap(): LevelLayout {
-  const width = 12;
-  const height = 20;
+export function lastStandMap(scale = WORLD_SCALE.map): LevelLayout {
+  const width = Math.round(12 * scale);
+  const height = Math.round(20 * scale);
   const tiles: Terrain[] = new Array<Terrain>(width * height).fill('grass');
-  const set = (x: number, y: number, t: Terrain): void => {
-    if (x >= 0 && y >= 0 && x < width && y < height) tiles[y * width + x] = t;
-  };
 
-  // West and East flank canyon walls framing the center fortress (y = 6..13).
-  for (let y = 6; y <= 13; y++) {
-    set(0, y, y >= 7 && y <= 12 ? 'water' : 'rock');
-    set(1, y, 'rock');
-    set(10, y, 'rock');
-    set(11, y, y >= 7 && y <= 12 ? 'water' : 'rock');
-  }
-  // Funnel cheeks narrowing the North (y=5) and South (y=14) entrances to a 6-tile choke.
-  for (const [rx, ry] of [
-    [2, 6],
-    [9, 6],
-    [2, 13],
-    [9, 13],
-  ] as const) {
-    set(rx, ry, 'rock');
-  }
+  // West and East flank canyon walls framing the center fortress (base y = 6..13).
+  fillScaledRect(tiles, width, height, scale, 0, 6, 1, 13, 'rock');
+  fillScaledRect(tiles, width, height, scale, 0, 7, 0, 12, 'water');
+  fillScaledRect(tiles, width, height, scale, 10, 6, 11, 13, 'rock');
+  fillScaledRect(tiles, width, height, scale, 11, 7, 11, 12, 'water');
+
+  // Funnel cheeks narrowing the North (y=6) and South (y=13) entrances.
+  fillScaledRect(tiles, width, height, scale, 2, 6, 2, 6, 'rock');
+  fillScaledRect(tiles, width, height, scale, 9, 6, 9, 6, 'rock');
+  fillScaledRect(tiles, width, height, scale, 2, 13, 2, 13, 'rock');
+  fillScaledRect(tiles, width, height, scale, 9, 13, 9, 13, 'rock');
+
+  const sp = (x: number, y: number): { x: number; y: number } => ({ x: x * scale, y: y * scale });
 
   const pads: PadSeed[] = [
     // Center player base
     {
       kind: 'production',
       owner: 'player',
-      x: 3.8,
-      y: 9.8,
+      ...sp(3.8, 9.8),
       resourceKind: null,
       initialBuilding: 'barracks',
     }, // 0: starting Barracks
-    { kind: 'production', owner: 'player', x: 8.2, y: 9.8, resourceKind: null }, // 1: open prod pad
+    { kind: 'production', owner: 'player', ...sp(8.2, 9.8), resourceKind: null }, // 1: open prod pad
     {
       kind: 'resource',
       owner: 'player',
-      x: 6.0,
-      y: 10.6,
+      ...sp(6.0, 10.6),
       resourceKind: 'ore',
       initialBuilding: 'refinery',
     }, // 2: starting Ore Depot
-    { kind: 'resource', owner: 'player', x: 6.0, y: 8.2, resourceKind: 'core' }, // 3: unbuilt Core pad
+    { kind: 'resource', owner: 'player', ...sp(6.0, 8.2), resourceKind: 'core' }, // 3: unbuilt Core pad
 
     // 4 defense pads guarding the North & South chokepoints
-    { kind: 'defense', owner: 'player', x: 4.0, y: 6.4, resourceKind: null }, // 4: NW defense
-    { kind: 'defense', owner: 'player', x: 8.0, y: 6.4, resourceKind: null }, // 5: NE defense
-    { kind: 'defense', owner: 'player', x: 4.0, y: 13.6, resourceKind: null }, // 6: SW defense
-    { kind: 'defense', owner: 'player', x: 8.0, y: 13.6, resourceKind: null }, // 7: SE defense
+    { kind: 'defense', owner: 'player', ...sp(4.0, 6.4), resourceKind: null }, // 4: NW defense
+    { kind: 'defense', owner: 'player', ...sp(8.0, 6.4), resourceKind: null }, // 5: NE defense
+    { kind: 'defense', owner: 'player', ...sp(4.0, 13.6), resourceKind: null }, // 6: SW defense
+    { kind: 'defense', owner: 'player', ...sp(8.0, 13.6), resourceKind: null }, // 7: SE defense
 
     // 2 risky forward neutral resource pads outside the chokepoints
-    { kind: 'neutral', owner: 'neutral', x: 2.4, y: 3.2, resourceKind: 'ore' }, // 8: North Ore
-    { kind: 'neutral', owner: 'neutral', x: 9.6, y: 16.8, resourceKind: 'core' }, // 9: South Core
+    { kind: 'neutral', owner: 'neutral', ...sp(2.4, 3.2), resourceKind: 'ore' }, // 8: North Ore
+    { kind: 'neutral', owner: 'neutral', ...sp(9.6, 16.8), resourceKind: 'core' }, // 9: South Core
   ];
 
   const nodes: NodeSeed[] = [
-    // Center base Ore & Core
-    { kind: 'ore', x: 6.0, y: 12.1, padIndex: 2 },
-    { kind: 'core', x: 6.0, y: 8.2, padIndex: 3 },
-    // Forward neutral nodes
-    { kind: 'ore', x: 1.5, y: 2.0, padIndex: 8 },
-    { kind: 'core', x: 9.6, y: 16.8, padIndex: 9 },
+    { kind: 'ore', ...sp(6.0, 12.1), padIndex: 2 },
+    { kind: 'core', ...sp(6.0, 8.2), padIndex: 3 },
+    { kind: 'ore', ...sp(1.5, 2.0), padIndex: 8 },
+    { kind: 'core', ...sp(9.6, 16.8), padIndex: 9 },
   ];
 
   return {

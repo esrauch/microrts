@@ -7,7 +7,7 @@
  * on top, so they stay readable.
  */
 import type { GameMap } from '../game/map';
-import { BUILDING_DEFS, UNIT_DEFS } from '../game/defs';
+import { BUILDING_DEFS, UNIT_DEFS, WORLD_SCALE } from '../game/defs';
 import type { Building, GameState, Pad, Unit, Vec2 } from '../game/types';
 import { pixelBar, pixelDisc, pixelLine, pixelRing } from './pixel';
 import { type SpriteBank, drawSprite } from './sprites';
@@ -72,7 +72,7 @@ function drawPads(
   state: GameState,
   ui: RenderUiState,
 ): void {
-  const ts = vp.tileSize;
+  const ts = vp.tileSize * WORLD_SCALE.entity;
   for (const pad of state.pads) {
     const pos = vp.worldToScreen(pad.x, pad.y);
     const r = Math.round(ts * 0.56);
@@ -101,7 +101,7 @@ function drawBuildingEntity(
   b: Building,
 ): void {
   const pos = vp.worldToScreen(b.x, b.y);
-  const ts = vp.tileSize;
+  const ts = vp.tileSize * WORLD_SCALE.entity;
   const spriteId = BUILDING_DEFS[b.kind].spriteId;
 
   if (b.progress < 1) {
@@ -168,7 +168,7 @@ function drawUnitEntity(
   u: Unit,
 ): void {
   const pos = vp.worldToScreen(u.x, u.y);
-  const ts = vp.tileSize;
+  const ts = vp.tileSize * WORLD_SCALE.entity;
   drawSprite(ctx, sprites, {
     id: u.kind,
     anim: u.anim,
@@ -199,7 +199,7 @@ function drawBanner(
   state: GameState,
   ui: RenderUiState,
 ): void {
-  const ts = vp.tileSize;
+  const ts = vp.tileSize * WORLD_SCALE.entity;
 
   // Brief expanding rally ping rings (Tooth and Tail style, no permanent planted flags)
   for (const ping of state.pings) {
@@ -245,6 +245,7 @@ export function renderGame(
   drawPads(ctx, vp, state, ui);
 
   if (sprites) {
+    const entityTs = vp.tileSize * WORLD_SCALE.entity;
     // Y-sorted render list (painter's order, matching StarCraft 1).
     type DrawItem = { y: number; draw: () => void };
     const items: DrawItem[] = [];
@@ -265,7 +266,7 @@ export function renderGame(
             elapsedSeconds: state.time,
             x: pos.x,
             y: pos.y,
-            tileSize: vp.tileSize,
+            tileSize: entityTs,
           }),
       });
     }
@@ -296,7 +297,7 @@ export function renderGame(
             team: d.side,
             x: pos.x,
             y: pos.y,
-            tileSize: vp.tileSize,
+            tileSize: entityTs,
           }),
       });
     }
@@ -315,7 +316,7 @@ export function renderGame(
         elapsedSeconds: st.elapsed,
         x: pos.x,
         y: pos.y,
-        tileSize: vp.tileSize,
+        tileSize: entityTs,
       });
     }
   }
@@ -396,7 +397,7 @@ export function renderOverlay(
   state: GameState,
   ui: RenderUiState,
 ): void {
-  const ts = vp.tileSize;
+  const ts = vp.tileSize * WORLD_SCALE.entity;
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
