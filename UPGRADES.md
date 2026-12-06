@@ -6,8 +6,8 @@ our own.
 
 The player commands a human empire's mobile **HQ Walker**: hard-bitten and
 militaristic, with mounted hull cannons, drop pods, orbital fire, conscript
-waves, tanks, repair pods, and Overcharge requisition. The tone is played
-straight, not as satire.
+waves, tanks, repair pods, and salvage crews. The tone is played straight, not
+as satire.
 
 ## Layers
 
@@ -25,9 +25,10 @@ rules, not from any single pick.
 ### Hooks
 
 Edicts and Refits key off shared hooks so layers combine cleanly:
-unit count per type, unit deaths, kills, abilities cast, **Overcharges**
-triggered, Ore harvested/spent, HQ Walker hull HP, static defenses left behind,
-and unit tags (`bio`, `mech`, `light`, `armoured`, `air`).
+unit count per type, unit deaths, kills, abilities cast, charges stored,
+objectives salvaged, Ore salvaged/spent, threat level, HQ Walker hull HP,
+static defenses left behind, and unit tags (`bio`, `mech`, `light`, `armoured`,
+`air`).
 
 Some Refits **convert tags** (for example turning a `bio` squad `mech`), making
 a whole set of Edicts and Drone repairs apply to a module they didn't before.
@@ -45,20 +46,19 @@ a whole set of Edicts and Drone repairs apply to a module they didn't before.
 
 ### General Pads (each adds an ability to the bottom bar)
 
-| Category        | Module                   | Tags           | Bar Ability (Free Cooldown + Cap; Spend Ore to Overcharge)                     |
-| --------------- | ------------------------ | -------------- | ------------------------------------------------------------------------------ |
-| Unit Drop       | **Trooper** (starter)    | bio, light     | Drop a cheap rifle squad that pushes north (or patrols during halts).          |
-| Unit Drop       | **Shotgun**              | bio, armoured  | Drop a short-range armoured squad that holds tight chokepoints.                |
-| Unit Drop       | **Tank**                 | mech, armoured | Deploy a slow heavy artillery tank firing long-range splash.                   |
-| Unit Drop       | **Gunship**              | mech, air      | Launch a fast air raider that sweeps ahead and ignores terrain.                |
-| Unit Drop       | **Medic**                | bio            | Deploy a field medic that heals nearby bio units (not mech).                   |
-| Unit Drop       | **Drone**                | mech           | Deploy a repair drone that fixes mech units, static defenses, and HQ hull.     |
-| Unit Drop       | **Spotter**              | bio            | Deploy a spotter: strikes cast near them recharge faster & kills boost morale. |
-| Static Defense  | **Bunker Turret**        | mech, armoured | Drop a stationary gun turret (stays planted; left behind as you march).        |
-| Economy         | **Harvester**            | mech           | Drop a mining rig on an Ore vein; mines until depleted or left behind.         |
-| Utility         | **Repair Pod**           | mech           | Slowly repairs HQ Walker hull over time; Overcharge with Ore for fast repair.  |
-| Fleet Asset     | **Orbital Strike**       | —              | Call down a focused high-damage orbital beam on the tapped target.             |
-| Fleet Asset     | **Barrage**              | —              | Carpet-bomb a wide lane ahead of the HQ Walker.                                |
+| Category       | Module                | Tags           | Bar Ability (Free Cooldown, 1–2 Charges, Active Cap)                           |
+| -------------- | --------------------- | -------------- | ------------------------------------------------------------------------------ |
+| Unit Drop      | **Trooper** (starter) | bio, light     | Drop a cheap rifle squad that holds wherever you drop it.                      |
+| Unit Drop      | **Shotgun**           | bio, armoured  | Drop a short-range armoured squad that holds tight chokepoints.                |
+| Unit Drop      | **Tank**              | mech, armoured | Deploy a slow heavy artillery tank firing long-range splash.                   |
+| Unit Drop      | **Gunship**           | mech, air      | Launch a fast air raider that sweeps the arena and ignores terrain.            |
+| Unit Drop      | **Medic**             | bio            | Deploy a field medic that heals nearby bio units (not mech).                   |
+| Unit Drop      | **Drone**             | mech           | Deploy a repair drone that fixes mech units, static defenses, and HQ hull (hull heal capped per arena). |
+| Unit Drop      | **Spotter**           | bio            | Deploy a spotter: strikes cast near them recharge faster & kills boost morale.                          |
+| Static Defense | **Bunker Turret**     | mech, armoured | Drop a stationary gun turret (stays planted; left behind when you leave).                               |
+| Utility        | **Repair Pod**        | mech           | Repairs HQ Walker hull over time (capped uses/HP per arena so you can't stall to 100%).                 |
+| Fleet Asset    | **Orbital Strike** (starter) | —       | Call down a focused high-damage orbital beam on the tapped target.                                      |
+| Fleet Asset    | **Barrage**           | —              | Carpet-bomb a wide lane of the arena.                                          |
 
 ## Builds
 
@@ -71,15 +71,15 @@ lucky run lines everything up.
   +2 cap, −30% health), **Strength in Numbers** (Edict: +2% damage per other
   Trooper on screen) and **Overflow Bays** (Edict: +4 active cap to all unit
   pads).
-- Broken: **Martyr Protocol** (Edict), where each friendly death charges an
-  free **Orbital Strike**. Losses fuel strikes, strikes clear the road ahead,
-  and the wave never stops.
+- Broken: **Martyr Protocol** (Edict), where every N friendly deaths (e.g., 5)
+  adds a free **Orbital Strike** charge (up to its charge cap). Losses fuel
+  strikes, strikes clear the arena, and the wave never stops.
 
 ### Orbital Supremacy (ability caster)
 
 - _Orbital Strike_, _Barrage_, _Spotter_, plus **Fire Mission Priority**
   (Edict: all bar cooldowns −25%), **Spotters' Bounty** (Edict: kills by
-  strikes refund 2s of cooldown), and **Overcharged Capacitors** (Refit: +1
+  strikes refund 2s of cooldown), and **Extended Capacitors** (Refit: +1
   stored charge).
 - Broken: cooldown refunds outpace cooldowns, firing orbital beams nonstop
   while the HQ Walker strolls through ash.
@@ -89,33 +89,35 @@ lucky run lines everything up.
 - Dual heavy **Weapon pads** (_Siege Mortar_ + _Rail Lance_), _Bunker Turret_,
   _Repair Pod_, _Drone_, plus **Interlocking Fire** (Edict: +15% damage per
   friendly turret or Weapon pad in range) and **Salvage Scuttling** (Edict:
-  static defenses left behind as you scroll off-screen detonate and refund Ore).
-- Turns halted gimmick stops into impenetrable castles and makes leaving
-  turrets behind profitable instead of wasteful.
+  static defenses detonate for heavy splash damage when destroyed or when the HQ
+  Walker leaves).
+- Turns gimmick arenas into impenetrable castles and turns every abandoned or
+  overrun turret into a parting bomb.
 
 ### Armoured Spearhead (elite few)
 
 - _Tank_ pad, plus **Ace Crews** (Edict: +40% to all stats while a unit pad has
   2 or fewer active units), **Ablative Plating** (Refit) and **Battlefield
   Promotion** (Edict: units gain a permanent rank for each kill).
-- The opposite of Human Wave: a couple of nigh-unkillable Tanks flattening the
-  road ahead of the HQ Walker.
+- The opposite of Human Wave: a couple of nigh-unkillable Tanks holding the
+  far derelicts on their own.
 
-### Overcharge Baron (Ore engine)
+### Salvage Baron (greed engine)
 
-- _Harvester_ pad + **Deep Bore** (Refit: Harvesters mine 50% faster before
-  scrolling off) + **Emergency Funding** (Edict: Overcharging any ability costs
-  35% less Ore) + **Combat Requisition** (Edict: Overcharging a pad grants it
-  +40% damage/fire rate for 8 seconds).
-- Turns Ore from a shop-only savings account into live combat fuel — spamming
-  Overcharged Tanks, Strikes, and rapid Repair Pods on demand.
+- **Salvage Rigs** (Edict: objectives salvage 50% faster), **Fuel Recycler**
+  (Edict: each arena needs 20% less fuel) and **War Profiteer** (Edict: +1%
+  damage per 10 Ore in the bank).
+- Broken: fuel fills in seconds, every extra derelict goes straight to the
+  bank, and the bank itself becomes firepower, so you stay for every derelict
+  and the waves can't keep up.
 
 ### Iron Flesh (tag conversion)
 
 - **Cybernetic Augmentation** (Refit: turns a `bio` unit pad into `mech`) on
   _Troopers_, paired with _Drones_ and mech-tag Edicts.
 - Cheap Troopers become self-repairing cyborgs that scale with mech synergies
-  and repair your HQ Walker's frontline.
+  and hold the frontline alongside Drones that also patch up your HQ Walker's
+  hull.
 
 ### Propaganda Machine (momentum)
 
@@ -128,12 +130,14 @@ lucky run lines everything up.
 ## Mandates (event-only)
 
 - **Penal Battalion:** free Troopers drop every 20 seconds, but they explode on
-  death (hurting nearby allies too). Great for Human Wave, dangerous for
-  tight escorts.
+  death (hurting nearby allies too). Great for Human Wave, dangerous when
+  they're holding a derelict next to your other units.
 - **Stripped Bulkheads:** +1 General pad slot on the HQ Walker, but −25% max
   hull HP.
 - **Emergency Requisition:** gain a rare Edict now, but the next Shop fork is
   closed.
+- **Leaking Tanks:** every arena needs 25% more fuel, but all salvage pays 50%
+  more Ore.
 
 ## Guardrails
 
@@ -145,6 +149,11 @@ lucky run lines everything up.
   clean (at most ~4 buttons) on a phone screen.
 - **Boss twists each strain a different archetype:** one jams orbital strikes,
   one caps single-hit damage (blunting Tanks & Rail Lances), one surrounds the
-  halted HQ Walker from all 4 sides, one taxes Overcharge.
+  HQ Walker from all 4 sides, one spawns periodic chip-damage hazards (straining
+  swarms). Act Bosses block the exit until defeated; fuel-raising twists belong
+  to Elite arenas instead.
 - **Edicts are unique per run; Refits stack.** That keeps the Edict layer
   distinctive.
+- **Charge caps bound free casts.** Effects that grant charges (Martyr
+  Protocol, Extended Capacitors) can't push an ability past its charge cap, so
+  free-cast builds stay strong without running away.

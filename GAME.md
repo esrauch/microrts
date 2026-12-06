@@ -1,63 +1,66 @@
 # microrts: Game Design
 
 A roguelike micro-RTS for the phone, and a homage to StarCraft's three-faction
-sci-fi warfare, shrunk to fit one hand. You command a colossal **HQ Walker**
-marching northward through enemy territory: a continuous journey punctuated by
-physical forks in the road, gimmick halts, shops, and boss fights — in the
-spirit of FTL, Slay the Spire, Balatro, and Dungeon Clawler. You don't
-micromanage soldiers: you outfit the HQ Walker's pads, deploy AI squads,
-harvesters, static defenses, and orbital strikes from the bottom bar, and decide
-when to spend Ore to **Overcharge** your systems. It's affectionate, not a
-parody.
+sci-fi warfare, shrunk to fit one hand. You command a colossal **HQ Walker** on
+the run through enemy territory, an escalating pursuit always behind you. It
+halts in arenas to salvage the Ore it needs as fuel, then moves on: a journey
+of forks in the road, gimmick arenas, shops, and boss fights, in the spirit of
+FTL, Slay the Spire, Balatro, and Dungeon Clawler. You don't micromanage
+soldiers: you outfit the HQ Walker's pads, drop AI squads, static defenses, and
+orbital strikes from the bottom bar, and decide how long to push your luck
+before leaving. It's affectionate, not a parody.
 
 ## Decided
 
 - **Phone first** (2026-11-20). Played in portrait, on touch.
 - **Top-down 2D pixel art** (2026-12-05, replacing the 2.5D three.js view of
-  2026-11-20). A crisp, fixed top-down Canvas 2D view over a tile map —
-  lightweight and readable on a phone screen.
+  2026-11-20). A crisp top-down Canvas 2D view over a tile map, lightweight and
+  readable on a phone screen.
 - **Single-player roguelike runs** (2026-12-05). No multiplayer, skirmish or
   map editor.
 - **A clear homage, not a parody** (2026-11-21). It takes a StarCraft-style
   sci-fi war seriously: three asymmetric factions, distinct unit roles, varied
   encounters. Nothing is lampooned.
-- **Mobile HQ Walker on a scrolling battlefield** (2026-12-06, replacing the
-  static one-screen base-building loop of 2026-12-05). Your base *is* a giant
-  **HQ Walker** slowly marching upward. Normally it sits near the bottom of the
-  screen while terrain, enemies, resource veins, and defense anchor points
-  scroll down toward you. At special gimmick stops and boss fights, the HQ
-  Walker halts and the camera can shift (for example, centering the HQ Walker
-  in the middle of the screen for a multi-front defense).
+- **A fleeing HQ Walker: arenas linked by escape stretches** (2026-12-06,
+  replacing the continuous scrolling march decided earlier the same day, and
+  the static one-screen base-building loop of 2026-12-05). Your base _is_ a
+  giant HQ Walker on the run from an escalating pursuit, like the fleet in
+  Battlestar Galactica. A run alternates **arenas**, one-screen stops where the
+  HQ Walker halts to fight and salvage fuel, with **escape stretches** where it
+  moves on to the next stop. Arenas come first: stretches are added once they
+  have a job of their own (see Still to decide).
 
 ### The run (2026-12-06)
 
 - **FTL-style persistence.** The HQ Walker's **hull HP** and its mounted
   **Weapon pads** and **General pads** carry over continuously across the whole
-  run. Reaching 0 hull HP ends the run. Hull damage persists between stretches,
+  run. Reaching 0 hull HP ends the run. Hull damage persists between arenas,
   making Repair Pods, Drones, and repair stops meaningful.
 - **Physical forks in the road (in-universe overworld).** Instead of an
-  abstract menu between levels, route choices happen directly on the map: the
-  HQ Walker approaches a fork with left/right lane signposts (combat stretch,
-  elite ambush, supply shop, salvage event, repair bay, boss) and you tap the
-  lane to steer down. An optional top-bar **Map** button lets you peek ahead at
-  the full act's branching road and the Act Boss.
-- **About 35 minutes a run:** 3 acts of ~5 stretches/stops each, with an Act
+  abstract menu between arenas, route choices happen on the map: after leaving
+  an arena, the HQ Walker approaches a fork with left/right lane signposts
+  (combat arena, elite ambush, supply shop, salvage event, repair bay, boss) and
+  you tap the lane to steer down. An optional top-bar **Map** button lets you
+  peek ahead at the full act's branching road and the Act Boss.
+- **About 35 minutes a run:** 3 acts of ~5 arenas and stops each, with an Act
   Boss closing each act. The Act Boss is shown in advance on the route map so
   you can build toward it.
-- **Special events & gimmick halts.** At major encounters (such as a two-front
-  Last Stand, Magma Surge basin, Armored Convoy crossing, Day/Night Siege, or
-  Act Boss), the HQ Walker pauses at a setpiece arena until the objective is
-  cleared or the timer is survived, then resumes its march.
-- **Builds emerge from what you're offered.** You start with a basic Weapon pad
-  and a Trooper Bay; new Weapon pads, General pad modules, Refits, and Edicts
-  arrive from upgrade stops, shops, and salvage events. A lucky run can produce
-  an overpowered build that stomps the game, and that's intended.
+- **Gimmick arenas & Act Bosses.** Normal and elite arenas use the Fuel-to-Leave
+  loop, often with a setpiece twist (such as a two-front Last Stand, Magma Surge
+  basin, Armored Convoy crossing, or Day/Night Siege). **Act Bosses** block the
+  exit instead: you must defeat the Boss to advance to the next act.
+- **Builds emerge from what you're offered.** You start with 1 Weapon pad
+  (**Autocannon**) and 2 General pads (**Trooper** and **Orbital Strike**) so
+  rotation and timing decisions work from Arena 1. New Weapon pads, General pad
+  modules, Refits, and Edicts arrive from upgrade stops, shops, and salvage
+  events. A lucky run can produce an overpowered build that stomps the game, and
+  that's intended.
 - **Upgrade layers** (detailed in `UPGRADES.md`):
   - **Weapon pads:** mounted turrets/cannons on the HQ Walker that travel with
     you and fire automatically.
   - **General pads:** modules mounted on the HQ Walker; each puts an active
-    ability on the bottom bar (unit/squad drop, static defense, harvester,
-    orbital strike, repair pod, shield).
+    ability on the bottom bar (unit/squad drop, static defense, orbital strike,
+    repair pod, shield).
   - **Refits:** stackable upgrades to a specific pad module (about 3 slots per
     module).
   - **Edicts:** unique run-wide rules that define build archetypes.
@@ -67,51 +70,76 @@ parody.
   ladder, like Ascension or Stakes. No permanent power boosts between runs: a
   winning run is earned.
 
+### Arenas, fuel and the pursuit (2026-12-06)
+
+- **Fuel to leave.** The HQ Walker can only leave an arena once it has **N Ore
+  of fuel**. The first N Ore salvaged in each arena refuels it; everything
+  salvaged after that goes into the **bank** for shops, modules, upgrades, and
+  repairs.
+- **Salvage objectives.** Each arena has derelicts, depots, or wrecks; units
+  holding one for a while salvage its Ore.
+- **Push your luck (instant escape once fueled).** Threat escalates the longer
+  you stay, with no cap: past red, waves outscale any build. Once you reach N
+  Ore of fuel, tapping **Leave** exits the arena immediately — keeping the pace
+  snappy while red-threat damage spikes punish staying too long for one more
+  derelict.
+- **No fuel, no leaving (hard fail).** If you can't salvage N Ore, the HQ
+  Walker can't leave, and the escalating waves will end the run. So that this
+  punishes greed or a weak build rather than bad luck:
+  - Fuel is always reachable: at least N Ore of salvage sits near the HQ
+    Walker. The riskier objectives further out are where bank Ore comes from.
+  - A fuel bar and a threat meter show early when you're falling behind, so you
+    can commit everything to salvage.
+  - A competent build should reach N before the threat turns red. Deaths at
+    full hull for lack of fuel are a tuning bug, not a skill check.
+
 ### The commander's loop (2026-12-06)
 
-- **Commander, not pilot — zero unit micro.** Once a unit, squad, static
-  defense, or harvester is dropped onto the battlefield, it is 100% AI-driven.
-  There are no rally flags or unit selection.
+- **Commander, not pilot — zero unit micro.** Once a unit, squad, or static
+  defense is dropped onto the battlefield, it is 100% AI-driven. There are no
+  rally flags or unit selection.
+- **Where you drop is what they do.** Units dropped on a salvage objective hold
+  and salvage it; once a derelict is emptied, the squad automatically falls back
+  to guard the HQ Walker (so finished salvage squads reinforce your defense
+  instead of idling on empty wrecks). Units dropped near the HQ Walker guard it
+  immediately. Drop placement is the main tactical decision in an arena.
 - **HQ Walker chassis.** The HQ Walker has a fixed number of slots (for
   example, **2 Weapon pads** and **4 General pads**, mostly empty at run start).
   You mount, replace, or upgrade modules at upgrade stops, shops, and salvage
   forks.
 - **Bottom bar = your General pads.** Each mounted General pad gives you one
   ability button on the bottom bar.
-- **Targeting:** positional abilities (unit drops, static defenses, harvesters,
-  orbital strikes) are **drag-from-bar** or **tap-icon-then-tap-map**.
-  Self-abilities (Repair Pod, Shield) fire immediately on tap.
-- **AI behavior by mode:**
-  - **While marching:** mobile units push northward ahead of the HQ Walker,
-    clearing enemies and obstacles (even pushing off the top of the screen).
-    Static defenses and Resource Harvesters stay planted where dropped and are
-    left behind as the HQ Walker scrolls past.
-  - **During paused events (e.g. all-sides defense):** mobile units patrol and
-    defend around the HQ Walker; where you drop a squad determines which front
-    it holds.
+- **Targeting:** positional abilities (unit drops, static defenses, orbital
+  strikes) are **drag-from-bar** or **tap-icon-then-tap-map**. Self-abilities
+  (Repair Pod, Shield) fire immediately on tap.
+- **A rotation, with timing as the skill.** Bar abilities recharge on free
+  cooldowns and store **1–2 charges**. By default you're running a rotation;
+  the skill is in when to fire, and when to let an ability stack to 2 and
+  release both. Enemies make timing pay off: Swarm waves clump at chokes,
+  bosses and elites telegraph big attacks, and Psionic Elite shields drop on a
+  rhythm, so heavy hitters must land in the gap (like FTL's laser-then-missile).
 - **Tactical pause.** You can pause anytime to read the battlefield, aim drops,
-  trigger Overcharges, or pick a fork in the road.
+  or pick a fork in the road.
 
-### Economy, cooldowns, and Overcharge (2026-12-06)
+### Economy (2026-12-06)
 
-- **One unified resource: Ore.** Ore is harvested by dropping **Resource
-  Harvesters** onto passing Ore veins (and earned from clearing stops and
-  elites). Ore is primarily saved for **Shops, new modules, upgrades, and
-  repairs** between fights.
-- **Free cooldown + active cap.** Unit drops, static defenses, harvesters,
-  repair pods, and strikes on the bottom bar all operate on **free cooldowns
-  and active caps** — you don't pay Ore just to use your baseline kit.
-- **Static defenses are stationary units.** Turrets and bunkers are simply a
-  kind of drop from a General pad (placed on the ground or at ground anchor
-  points) that cannot move and get left behind as you march — ideal for holding
-  a halted setpiece, guarding a dropped Harvester, or covering a flank.
-- **Overcharge (the FTL scrap tension).** You can spend **Ore** to activate a
-  bar ability *outside* its free cooldown or cap — for example, dropping an
-  emergency extra squad, double-firing an Orbital Strike, or feeding Ore into a
-  **Repair Pod** to repair the HQ Walker rapidly instead of slowly. Every crisis
-  asks: *hoard Ore for the Shop ahead, or burn it now to survive?*
+- **One resource: Ore.** It's salvaged from objectives in arenas (and earned
+  from elites and events). It refuels the HQ Walker first, then goes into the
+  bank, which is spent at shops on modules, Refits, and repairs.
+- **Free cooldowns, charges and active caps (with per-arena hull heal caps).**
+  Unit drops, static defenses, repair pods, and strikes cost nothing to use;
+  cooldowns, stored charges, and each module's active cap pace them. Free hull
+  healing (from **Repair Pods** or **Drones**) is capped per arena (e.g., 1–2
+  uses or a fixed HP cap per arena) so players cannot stall at low threat to
+  heal back to 100% hull, preserving FTL-style hull attrition and Repair Bays.
+- **No Harvesters and no Overcharge** (2026-12-06, both cut). Ore already
+  carries the tension (fuel, bank, or shop), and a second Ore sink mid-fight
+  would muddy it. Harvesters made mining a chore rather than a choice.
+- **Static defenses are stationary units.** Turrets and bunkers are a kind of
+  drop from a General pad that cannot move: ideal for guarding a derelict or
+  covering a flank. They're left behind when the HQ Walker leaves.
 - **No fog of war by default.** Everything on screen is visible so you can read
-  incoming terrain, Ore veins, anchor points, and threats at a glance.
+  objectives, threats, and attacks that warn you at a glance.
 - **Counters come from a few tags and bonus damage.** Units carry tags such as
   bio, mech, light, armoured or air, and some attacks deal bonus damage to some
   tags. Numbers stay small.
@@ -145,14 +173,21 @@ runs, upgrade pools and builds work.
 
 ## Still to decide
 
+- What escape stretches are for, once the arena loop works: route choice and
+  ambushes on the road, the pursuit gap (a clean escape lowers the next arena's
+  starting threat), or replacing them with a fork screen between arenas.
+- Fuel N per arena, salvage rates, and the threat curve: how fast it climbs and
+  what "red" means. About 15 arenas in 35 minutes suggests roughly 2 minutes
+  each, stretches included.
+- What happens to units still on the field when the HQ Walker leaves: carried
+  along, lost, or refunded to their active cap.
+- What makes each setpiece ours. Magma surges, day/night sieges, and armored
+  convoys each echo one specific StarCraft II mission's gimmick; each needs its
+  own twist, or one should be replaced.
 - Exact HQ Walker chassis slot counts (e.g. 2 Weapon + 4 General vs. 3 Weapon +
-  4 General) and whether chassis upgrades can add slots mid-run.
-- Overcharge pricing curves (flat Ore cost vs. escalating cost per use in a
-  stretch) and how Overcharge is triggered on touch (e.g. tap while on cooldown
-  shows Ore cost, or a dedicated Overcharge toggle).
+  4 General). Mandates such as Stripped Bulkheads already add a slot; still
+  open is whether regular upgrades can too.
 - Exact Shop inventory, reroll rules, and whether you can salvage/sell mounted
   modules.
-- Exact Ore vein pacing along scrolling stretches and how long a Harvester
-  mines before scrolling off-screen.
 - Our three factions' final names and visual themes; each enemy faction's full
   unit roster and Act Bosses.
