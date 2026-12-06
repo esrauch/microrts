@@ -54,6 +54,16 @@ export const STARTING_CORES = 0;
 export const SELL_REFUND_RATE = 0.5;
 export const WORKER_RESPAWN_SEC = 5.0;
 
+/** Day/Night Siege gimmick tuning (25s sunlit push -> 25s Swarm frenzy night). */
+export const DAY_NIGHT = {
+  dayDuration: 25,
+  nightDuration: 25,
+  warningSec: 5,
+  enemyDayProdRate: 0.35,
+  enemyNightProdRate: 2.0,
+  enemyNightSpeedMul: 1.25,
+} as const;
+
 export const ORBITAL_STRIKE = {
   name: 'Orbital Strike',
   damage: 90,

@@ -13,6 +13,15 @@ export type BuildingKind = 'barracks' | 'factory' | 'tower' | 'refinery' | 'extr
 
 export type UnitTag = 'bio' | 'mech' | 'light' | 'armoured';
 export type UnitAnimState = 'idle' | 'walk' | 'attack' | 'mine';
+export type DayNightPhase = 'day' | 'night';
+
+export interface DayNightState {
+  phase: DayNightPhase;
+  phaseTimeLeft: number;
+  cycle: number;
+  /** True during the final warning seconds before Night falls. */
+  warning: boolean;
+}
 
 export interface ResourceCost {
   readonly ore: number;
@@ -75,6 +84,8 @@ export interface Unit {
   readonly homeBuildingId: number | null;
   /** Per-unit rally destination (`null` on spawn: new units hold at base until rallied). */
   rally: Vec2 | null;
+  /** True when ordered to hard-retreat (sprint to `rally` without stopping to shoot). */
+  retreating: boolean;
   x: number;
   y: number;
   hp: number;
@@ -151,6 +162,7 @@ export interface GameState {
   readonly timeLimit: number;
   /** Fixed combat unit cap for this level (upgraded only between levels). */
   readonly unitCap: number;
+  readonly dayNight: DayNightState;
   paused: boolean;
   outcome: MissionOutcome;
   rating: MissionRating | null;
@@ -170,7 +182,7 @@ export type Command =
   | { readonly type: 'build'; readonly padId: number; readonly kind: BuildingKind }
   | { readonly type: 'sell'; readonly padId: number }
   | { readonly type: 'moveBanner'; readonly x: number; readonly y: number }
-  | { readonly type: 'rallyUnit'; readonly kind: CombatUnitKind }
-  | { readonly type: 'rallyAll' }
+  | { readonly type: 'rallyUnit'; readonly kind: CombatUnitKind; readonly retreat?: boolean }
+  | { readonly type: 'rallyAll'; readonly retreat?: boolean }
   | { readonly type: 'castStrike' }
   | { readonly type: 'togglePause' };

@@ -44,27 +44,24 @@ export function stepEnemyAI(state: GameState, dt: number): void {
     }
   }
 
-  // 2. Single Banner rally pacing: contest neutral pad early, push player base once a squad forms.
-  const combatUnits = state.units.filter((u) => u.side === side && u.kind !== 'worker');
+  // 2. Day/Night Siege pacing:
+  //    - During NIGHT, the Swarm surges aggressively down the S-curve onto player buildings!
+  //    - During DAY, surviving Swarm units pull back to guard their own base / natural expansion.
   const playerTarget = state.buildings.find((b) => b.side === 'player');
-  const unclaimedNeutral = state.pads.find((p) => p.kind === 'neutral' && p.owner !== side);
-
-  if (combatUnits.length >= 5 && playerTarget) {
+  if (state.dayNight.phase === 'night' && playerTarget) {
     applyCommand(state, side, {
       type: 'moveBanner',
       x: playerTarget.x,
-      y: Math.max(1, playerTarget.y - 1.2),
-    });
-    applyCommand(state, side, { type: 'rallyAll' });
-  } else if (combatUnits.length >= 3 && unclaimedNeutral) {
-    applyCommand(state, side, {
-      type: 'moveBanner',
-      x: unclaimedNeutral.x,
-      y: unclaimedNeutral.y,
+      y: Math.max(1, playerTarget.y - 1.0),
     });
     applyCommand(state, side, { type: 'rallyAll' });
   } else {
-    applyCommand(state, side, { type: 'moveBanner', x: 4.5, y: 4.5 });
+    const enemyHome = state.buildings.find((b) => b.side === side);
+    applyCommand(state, side, {
+      type: 'moveBanner',
+      x: enemyHome ? Math.max(2, enemyHome.x - 1.5) : 5.2,
+      y: enemyHome ? enemyHome.y + 1.0 : 4.5,
+    });
     applyCommand(state, side, { type: 'rallyAll' });
   }
 }

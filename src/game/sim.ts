@@ -12,6 +12,7 @@
 import { stepEnemyAI } from './ai';
 import {
   BUILDING_DEFS,
+  DAY_NIGHT,
   DEFAULT_UNIT_CAP,
   MINE_CYCLE_CORE_SEC,
   MINE_CYCLE_ORE_SEC,
@@ -111,6 +112,7 @@ function spawnWorkerFor(state: GameState, b: Building, offsetIndex: number): voi
     kind: 'worker',
     homeBuildingId: b.id,
     rally: null,
+    retreating: false,
     x: pos.x,
     y: pos.y,
     hp: wDef.hp,
@@ -153,6 +155,12 @@ export function createMission(unitCap = DEFAULT_UNIT_CAP): GameState {
     time: 0,
     timeLimit: MISSION_TIME_LIMIT_SEC,
     unitCap,
+    dayNight: {
+      phase: 'day',
+      phaseTimeLeft: DAY_NIGHT.dayDuration,
+      cycle: 1,
+      warning: false,
+    },
     paused: false,
     outcome: 'playing',
     rating: null,
@@ -232,9 +240,11 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
     case 'rallyUnit': {
       if (!SIDE_COMBAT_UNITS[side].includes(cmd.kind)) return false;
       const b = state.sides[side].banner;
+      const retreat = cmd.retreat === true;
       for (const u of state.units) {
         if (u.side === side && u.kind === cmd.kind && u.hp > 0) {
           u.rally = { x: b.x, y: b.y };
+          u.retreating = retreat;
         }
       }
       if (side === 'player') {
@@ -242,7 +252,7 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
           id: state.nextId++,
           x: b.x,
           y: b.y,
-          color: '#7be0ff',
+          color: retreat ? '#ff9f43' : '#7be0ff',
           ttl: 0.45,
           maxTtl: 0.45,
         });
@@ -252,9 +262,11 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
 
     case 'rallyAll': {
       const b = state.sides[side].banner;
+      const retreat = cmd.retreat === true;
       for (const u of state.units) {
         if (u.side === side && u.kind !== 'worker' && u.hp > 0) {
           u.rally = { x: b.x, y: b.y };
+          u.retreating = retreat;
         }
       }
       if (side === 'player') {
@@ -262,7 +274,7 @@ export function applyCommand(state: GameState, side: Side, cmd: Command): boolea
           id: state.nextId++,
           x: b.x,
           y: b.y,
-          color: '#ffe066',
+          color: retreat ? '#ff9f43' : '#ffe066',
           ttl: 0.5,
           maxTtl: 0.5,
         });
@@ -420,7 +432,13 @@ function updateBuildings(state: GameState, dt: number): void {
         }
       }
       if (b.producing !== null) {
-        b.trainTimer += dt;
+        const prodRate =
+          b.side === 'enemy'
+            ? state.dayNight.phase === 'night'
+              ? DAY_NIGHT.enemyNightProdRate
+              : DAY_NIGHT.enemyDayProdRate
+            : 1;
+        b.trainTimer += dt * prodRate;
         if (b.trainTimer >= def.trainTime) {
           const spawned = b.producing;
           b.producing = null;
@@ -437,6 +455,7 @@ function updateBuildings(state: GameState, dt: number): void {
             kind: spawned,
             homeBuildingId: null,
             rally: null,
+            retreating: false,
             x: pos.x,
             y: pos.y,
             hp: def.hp,
@@ -562,27 +581,30 @@ function updateCombatUnits(state: GameState, dt: number): void {
     const enemy = otherSide(u.side);
     const rally = u.rally;
 
+    // Retreating units ignore enemies and sprint straight to their rally point.
     let targetUnit: Unit | null = null;
     let targetBuilding: Building | null = null;
-    let bestScore = Math.max(AGGRO_RADIUS, def.range + 0.5);
+    if (!u.retreating) {
+      let bestScore = Math.max(AGGRO_RADIUS, def.range + 0.5);
 
-    for (const eu of state.units) {
-      if (eu.side !== enemy || eu.hp <= 0) continue;
-      const d = Math.hypot(eu.x - u.x, eu.y - u.y) - UNIT_DEFS[eu.kind].radius;
-      if (d < bestScore) {
-        bestScore = d;
-        targetUnit = eu;
-        targetBuilding = null;
+      for (const eu of state.units) {
+        if (eu.side !== enemy || eu.hp <= 0) continue;
+        const d = Math.hypot(eu.x - u.x, eu.y - u.y) - UNIT_DEFS[eu.kind].radius;
+        if (d < bestScore) {
+          bestScore = d;
+          targetUnit = eu;
+          targetBuilding = null;
+        }
       }
-    }
-    for (const eb of state.buildings) {
-      if (eb.side !== enemy || eb.hp <= 0) continue;
-      const d = Math.hypot(eb.x - u.x, eb.y - u.y) - BUILDING_DEFS[eb.kind].radius;
-      const weighted = d + (targetUnit ? 0.8 : 0);
-      if (weighted < bestScore) {
-        bestScore = d;
-        targetUnit = null;
-        targetBuilding = eb;
+      for (const eb of state.buildings) {
+        if (eb.side !== enemy || eb.hp <= 0) continue;
+        const d = Math.hypot(eb.x - u.x, eb.y - u.y) - BUILDING_DEFS[eb.kind].radius;
+        const weighted = d + (targetUnit ? 0.8 : 0);
+        if (weighted < bestScore) {
+          bestScore = d;
+          targetUnit = null;
+          targetBuilding = eb;
+        }
       }
     }
 
@@ -640,6 +662,7 @@ function updateCombatUnits(state: GameState, dt: number): void {
     }
     const distToDest = Math.hypot(dest.x - u.x, dest.y - u.y);
     if (!targetPos && distToDest <= 0.75) {
+      u.retreating = false;
       u.anim = 'idle';
       u.animTime += dt;
       continue;
@@ -650,7 +673,9 @@ function updateCombatUnits(state: GameState, dt: number): void {
       const dx = wp.x - u.x;
       const dy = wp.y - u.y;
       const len = Math.hypot(dx, dy) || 1;
-      const step = Math.min(len, def.speed * dt);
+      const speedMul =
+        u.side === 'enemy' && state.dayNight.phase === 'night' ? DAY_NIGHT.enemyNightSpeedMul : 1;
+      const step = Math.min(len, def.speed * speedMul * dt);
       const nx = u.x + (dx / len) * step;
       const ny = u.y + (dy / len) * step;
       if (walkable(state.map, nx, ny)) {
@@ -779,11 +804,64 @@ function evaluateOutcome(state: GameState): void {
   }
 }
 
+function spawnNightWave(state: GameState): void {
+  const spawner = state.buildings.find((b) => b.side === 'enemy' && b.progress >= 1);
+  if (!spawner) return;
+  const playerTarget = state.buildings.find((b) => b.side === 'player');
+  const runners = Math.min(6, 2 + state.dayNight.cycle);
+  const spitters = state.dayNight.cycle >= 2 ? Math.min(2, state.dayNight.cycle - 1) : 0;
+
+  const spawn = (kind: 'runner' | 'spitter', i: number): void => {
+    const def = UNIT_DEFS[kind];
+    const pos = clampWalkable(state, spawner.x + ((i % 3) - 1) * 0.6, spawner.y + 0.9);
+    state.units.push({
+      id: state.nextId++,
+      side: 'enemy',
+      kind,
+      homeBuildingId: null,
+      rally: playerTarget ? { x: playerTarget.x, y: playerTarget.y } : null,
+      retreating: false,
+      x: pos.x,
+      y: pos.y,
+      hp: def.hp,
+      maxHp: def.hp,
+      heading: Math.PI / 2,
+      anim: 'walk',
+      animTime: 0,
+      attackCd: 0,
+      mineTimer: 0,
+    });
+  };
+  for (let i = 0; i < runners; i++) spawn('runner', i);
+  for (let i = 0; i < spitters; i++) spawn('spitter', runners + i);
+}
+
+function updateDayNight(state: GameState, dt: number): void {
+  const dn = state.dayNight;
+  dn.phaseTimeLeft -= dt;
+  if (dn.phaseTimeLeft <= 0) {
+    if (dn.phase === 'day') {
+      dn.phase = 'night';
+      dn.phaseTimeLeft = DAY_NIGHT.nightDuration;
+      dn.warning = false;
+      spawnNightWave(state);
+    } else {
+      dn.phase = 'day';
+      dn.cycle += 1;
+      dn.phaseTimeLeft = DAY_NIGHT.dayDuration;
+      dn.warning = false;
+    }
+  } else {
+    dn.warning = dn.phase === 'day' && dn.phaseTimeLeft <= DAY_NIGHT.warningSec;
+  }
+}
+
 /** Advance the mission simulation by `dt` seconds (fixed-timestep safe). */
 export function stepMission(state: GameState, dt: number, runAi = true): void {
   if (state.paused || state.outcome !== 'playing') return;
 
   state.time += dt;
+  updateDayNight(state, dt);
   if (runAi) stepEnemyAI(state, dt);
 
   updateStrikes(state, dt);

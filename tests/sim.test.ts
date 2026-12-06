@@ -98,6 +98,35 @@ describe('Level 1 headless simulation', () => {
     expect(state.units.some((u) => u.side === 'enemy' && u.kind === 'runner')).toBe(true);
   });
 
+  it('cycles Day -> Night Siege with warning, spawns night Swarm wave, and supports Hold-to-Retreat', () => {
+    const state = createMission();
+    expect(state.dayNight.phase).toBe('day');
+    expect(state.dayNight.warning).toBe(false);
+
+    // Advance 22 seconds -> dusk warning before Night 1 (25s day).
+    for (let i = 0; i < 440; i++) stepMission(state, 0.05, false);
+    expect(state.dayNight.phase).toBe('day');
+    expect(state.dayNight.warning).toBe(true);
+
+    // Advance past 25s -> Night 1 triggers and spawns Swarm night wave.
+    const enemiesBefore = state.units.filter(
+      (u) => u.side === 'enemy' && u.kind !== 'worker',
+    ).length;
+    for (let i = 0; i < 80; i++) stepMission(state, 0.05, false);
+    expect(state.dayNight.phase).toBe('night');
+    const enemiesAfter = state.units.filter(
+      (u) => u.side === 'enemy' && u.kind !== 'worker',
+    ).length;
+    expect(enemiesAfter).toBeGreaterThan(enemiesBefore);
+
+    // Hold-to-Retreat marks player units as retreating.
+    const trooper = state.units.find((u) => u.side === 'player' && u.kind === 'trooper');
+    expect(trooper).toBeDefined();
+    applyCommand(state, 'player', { type: 'moveBanner', x: 2.5, y: 16.5 });
+    applyCommand(state, 'player', { type: 'rallyAll', retreat: true });
+    expect(trooper!.retreating).toBe(true);
+  });
+
   it('wins when all enemy buildings are destroyed and loses on timeout or losing all buildings', () => {
     const winState = createMission();
     for (const b of winState.buildings) {

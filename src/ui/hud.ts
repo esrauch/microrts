@@ -50,6 +50,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       <div class="stat"><span class="dot ore"></span><span id="hud-ore">0</span></div>
       <div class="stat"><span class="dot core"></span><span id="hud-cores">0</span></div>
       <div class="stat"><span class="lbl">CAP</span><span id="hud-cap">0/12</span></div>
+      <div id="hud-phase" class="phase-pill day">☀ D1 · 25s</div>
       <div class="stat timer" id="hud-timer">3:30</div>
       <button id="btn-pause" class="pill-btn" type="button">PAUSE</button>
     </div>
@@ -65,7 +66,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       </button>
       <button id="btn-rally-all" class="cmd-btn rally-all" type="button">
         <span class="title">Rally All →</span>
-        <span class="sub">To Banner</span>
+        <span class="sub">Hold = Retreat</span>
       </button>
       <button id="btn-strike" class="cmd-btn strike" type="button">
         <span class="title">Strike</span>
@@ -91,6 +92,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
   const elOre = req<HTMLElement>('#hud-ore');
   const elCores = req<HTMLElement>('#hud-cores');
   const elCap = req<HTMLElement>('#hud-cap');
+  const elPhase = req<HTMLElement>('#hud-phase');
   const elTimer = req<HTMLElement>('#hud-timer');
   const btnPause = req<HTMLButtonElement>('#btn-pause');
   const radialLayer = req<HTMLElement>('#radial-layer');
@@ -107,14 +109,43 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
   const endDetails = req<HTMLElement>('#end-details');
   const btnRestart = req<HTMLButtonElement>('#btn-restart');
 
+  const bindRallyButton = (btn: HTMLButtonElement, fire: (retreat: boolean) => void): void => {
+    let holdTimer: number | null = null;
+    let firedHold = false;
+    const clear = (): void => {
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+    btn.addEventListener('pointerdown', () => {
+      if (btn.disabled) return;
+      firedHold = false;
+      clear();
+      holdTimer = window.setTimeout(() => {
+        holdTimer = null;
+        firedHold = true;
+        fire(true);
+      }, 220);
+    });
+    btn.addEventListener('pointerup', () => {
+      if (holdTimer !== null) {
+        clear();
+        if (!firedHold && !btn.disabled) fire(false);
+      }
+    });
+    btn.addEventListener('pointercancel', clear);
+    btn.addEventListener('pointerleave', clear);
+  };
+
   btnPause.addEventListener('click', () => cb.dispatch({ type: 'togglePause' }));
-  btnRallyTrooper.addEventListener('click', () =>
-    cb.dispatch({ type: 'rallyUnit', kind: 'trooper' }),
+  bindRallyButton(btnRallyTrooper, (retreat) =>
+    cb.dispatch({ type: 'rallyUnit', kind: 'trooper', retreat }),
   );
-  btnRallyWalker.addEventListener('click', () =>
-    cb.dispatch({ type: 'rallyUnit', kind: 'walker' }),
+  bindRallyButton(btnRallyWalker, (retreat) =>
+    cb.dispatch({ type: 'rallyUnit', kind: 'walker', retreat }),
   );
-  btnRallyAll.addEventListener('click', () => cb.dispatch({ type: 'rallyAll' }));
+  bindRallyButton(btnRallyAll, (retreat) => cb.dispatch({ type: 'rallyAll', retreat }));
   btnStrike.addEventListener('click', () => cb.dispatch({ type: 'castStrike' }));
   btnRestart.addEventListener('click', () => cb.restart());
 
@@ -212,6 +243,18 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       elOre.textContent = String(Math.floor(p.ore));
       elCores.textContent = String(Math.floor(p.cores));
       elCap.textContent = `${used}/${cap}`;
+      const dn = state.dayNight;
+      const dnSec = Math.max(1, Math.ceil(dn.phaseTimeLeft));
+      if (dn.phase === 'night') {
+        elPhase.textContent = `☾ N${dn.cycle} · ${dnSec}s`;
+        elPhase.className = 'phase-pill night';
+      } else if (dn.warning) {
+        elPhase.textContent = `⚠ NIGHT ${dnSec}s`;
+        elPhase.className = 'phase-pill warn';
+      } else {
+        elPhase.textContent = `☀ D${dn.cycle} · ${dnSec}s`;
+        elPhase.className = 'phase-pill day';
+      }
       elTimer.textContent = fmtTime(timeLeft);
       elTimer.classList.toggle('low', timeLeft <= 45);
       btnPause.textContent = state.paused ? 'RESUME' : 'PAUSE';
