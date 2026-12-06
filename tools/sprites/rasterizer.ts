@@ -517,74 +517,76 @@ function lightLevel(nx: number, ny: number, nz: number, material: Material): num
   return Math.min(TOP_LEVEL, level + Math.round((material.emissive ?? 0) * 2));
 }
 
-function hash2(x: number, y: number): number {
-  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+function hash3(x: number, y: number, z: number): number {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483647)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
-function vnoise(x: number, y: number): number {
+function vnoise3(x: number, y: number, z: number): number {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
+  const iz = Math.floor(z);
   const fx = x - ix;
   const fy = y - iy;
+  const fz = z - iz;
   const ux = fx * fx * (3 - 2 * fx);
   const uy = fy * fy * (3 - 2 * fy);
-  const a = hash2(ix, iy);
-  const b = hash2(ix + 1, iy);
-  const c = hash2(ix, iy + 1);
-  const d = hash2(ix + 1, iy + 1);
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  const uz = fz * fz * (3 - 2 * fz);
+  const n000 = hash3(ix, iy, iz);
+  const n100 = hash3(ix + 1, iy, iz);
+  const n010 = hash3(ix, iy + 1, iz);
+  const n110 = hash3(ix + 1, iy + 1, iz);
+  const n001 = hash3(ix, iy, iz + 1);
+  const n101 = hash3(ix + 1, iy, iz + 1);
+  const n011 = hash3(ix, iy + 1, iz + 1);
+  const n111 = hash3(ix + 1, iy + 1, iz + 1);
+  const x00 = n000 + (n100 - n000) * ux;
+  const x10 = n010 + (n110 - n010) * ux;
+  const x01 = n001 + (n101 - n001) * ux;
+  const x11 = n011 + (n111 - n011) * ux;
+  const y0 = x00 + (x10 - x00) * uy;
+  const y1 = x01 + (x11 - x01) * uy;
+  return y0 + (y1 - y0) * uz;
 }
 
 /**
- * Classic Metal Slug weathered rusty-gray steel surface texture:
- * fine brushed-metal grain, subtle riveted panel seams, vertical oil streaks,
- * and muted iron-oxide rust patches (stronger in crevices/shadows).
+ * 3D object-space weathered rusty-gray steel texture:
+ * organic iron-oxide rust mottling, subtle vertical grime streaking, and fine
+ * pitted-metal grain that wraps naturally around 3D geometry (no 2D grid).
  */
 function applyRustySteelTexture(
   r: number,
   g: number,
   b: number,
-  x: number,
-  y: number,
+  mx: number,
+  my: number,
+  mz: number,
   level: number,
 ): [number, number, number] {
-  // 1. Low-frequency rust patch mask + medium mottling
-  const rustMacro = vnoise(x * 0.085 + 7.3, y * 0.085 + 3.1);
-  const rustDetail = vnoise(x * 0.24 + 19.1, y * 0.24 + 11.7);
-  const rustField = rustMacro * 0.65 + rustDetail * 0.35;
-  // Crevices & shadows gather slightly more rust; keep overall rust subtle.
-  const creviceBoost = level <= 1 ? 0.12 : 0;
-  const rustAmt = clamp01((rustField - 0.52 + creviceBoost) * 1.45) * 0.44;
+  // 1. 3D multi-octave rust patch field in model space
+  const rustMacro = vnoise3(mx * 2.1 + 4.3, my * 2.1 + 1.7, mz * 2.1 + 6.9);
+  const rustMid = vnoise3(mx * 5.8 + 13.1, my * 5.8 + 7.4, mz * 5.8 + 2.6);
+  const rustField = rustMacro * 0.62 + rustMid * 0.38;
+  // Crevices & shadowed faces gather slightly more rust; keep overall rust subtle.
+  const creviceBoost = level <= 1 ? 0.1 : 0;
+  const rustAmt = clamp01((rustField - 0.5 + creviceBoost) * 1.4) * 0.42;
 
-  // 2. Vertical oil/weathering streaks + fine brushed steel pixel grain
-  const streak = (vnoise(x * 0.38 + 31.4, y * 0.07 + 5.2) - 0.5) * 0.14;
-  const grain = (hash2(x, y) - 0.5) * 0.11;
+  // 2. Subtle 3D weathering streaks & fine pitted steel grain
+  const grime = (vnoise3(mx * 9.5 + 21.3, my * 3.2 + 5.1, mz * 9.5 + 8.7) - 0.5) * 0.14;
+  const pit = (vnoise3(mx * 22.0 + 3.7, my * 22.0 + 11.2, mz * 22.0 + 17.5) - 0.5) * 0.12;
 
-  // 3. Subtle armor-plate panel seams (broken up by noise so they feel hand-weathered)
-  const gx = ((x % 18) + 18) % 18;
-  const gy = ((y % 16) + 16) % 16;
-  const seamMask = vnoise(x * 0.06, y * 0.06) > 0.32 ? 1 : 0;
-  let seamDelta = 0;
-  if (seamMask) {
-    if (gx === 0 || gy === 0) seamDelta = -0.11;
-    else if (gx === 1 || gy === 1) seamDelta = 0.055;
-    // Tiny corner rivets inside panel corners
-    else if ((gx === 3 || gx === 15) && (gy === 3 || gy === 13)) seamDelta = 0.09;
-  }
-
-  const lumShift = 1 + streak + grain + seamDelta;
+  const lumShift = 1 + grime + pit;
   let nr = clamp01(r * lumShift);
   let ng = clamp01(g * lumShift);
   let nb = clamp01(b * lumShift);
 
-  // Blend muted iron-oxide rust scaled by current pixel luminance
+  // Blend muted iron-oxide rust scaled by current surface luminance
   if (rustAmt > 0.005) {
     const lum = (nr + ng + nb) / 3;
-    const rustR = clamp01(lum * 1.24 + 0.06);
-    const rustG = clamp01(lum * 0.8 + 0.02);
-    const rustB = clamp01(lum * 0.55);
+    const rustR = clamp01(lum * 1.24 + 0.05);
+    const rustG = clamp01(lum * 0.82 + 0.02);
+    const rustB = clamp01(lum * 0.56);
     nr = nr + (rustR - nr) * rustAmt;
     ng = ng + (rustG - ng) * rustAmt;
     nb = nb + (rustB - nb) * rustAmt;
@@ -666,11 +668,16 @@ export function renderPixelFrame(root: SceneNode, opts: RenderOptions): Rendered
     rasterShadowTri(pa.sx, pa.sy, pb.sx, pb.sy, pc.sx, pc.sy, ssSize, shadowBuf);
   }
 
-  // Each sample keeps a surface key (material index * 8 + light level, or -1 for empty) and depth.
+  // Each sample keeps a surface key (material index * 8 + light level, or -1 for empty),
+  // depth, and (when any material uses a 3D texture) interpolated world position.
   const materials: Material[] = [];
   const materialIndex = new Map<Material, number>();
   const keyBuf = new Int32Array(totalSs).fill(-1);
   const zbuf = new Float32Array(totalSs).fill(-1e9);
+  const hasTextured = tris.some((t) => t.material.texture !== undefined);
+  const posBuf = hasTextured ? new Float32Array(totalSs * 3) : null;
+  const cosInv = Math.cos(cwAngle);
+  const sinInv = Math.sin(cwAngle);
 
   for (const t of tris) {
     const pa = project(t.ax, t.ay, t.az, cx, cy, scale);
@@ -709,6 +716,16 @@ export function renderPixelFrame(root: SceneNode, opts: RenderOptions): Rendered
           t.material,
         );
         keyBuf[idx] = mi * 8 + level;
+        if (posBuf) {
+          const wx = w0 * t.ax + w1 * t.bx + w2 * t.cx;
+          const wy = w0 * t.ay + w1 * t.by + w2 * t.cy;
+          const wz = w0 * t.az + w1 * t.bz + w2 * t.cz;
+          const p3 = idx * 3;
+          // Unrotate back into model space so 3D textures rotate cleanly with the mesh.
+          posBuf[p3] = wx * cosInv + wz * sinInv;
+          posBuf[p3 + 1] = wy;
+          posBuf[p3 + 2] = -wx * sinInv + wz * cosInv;
+        }
       }
     }
   }
@@ -721,6 +738,7 @@ export function renderPixelFrame(root: SceneNode, opts: RenderOptions): Rendered
   const outTotal = outSize * outSize;
   const outKey = new Int32Array(outTotal).fill(-1);
   const outDepth = new Float32Array(outTotal).fill(-1e9);
+  const outPos = hasTextured ? new Float32Array(outTotal * 3) : null;
   const outShadow = new Uint8Array(outTotal);
   const keys: number[] = [];
   const weights: number[] = [];
@@ -731,6 +749,7 @@ export function renderPixelFrame(root: SceneNode, opts: RenderOptions): Rendered
       let solid = 0;
       let shadow = 0;
       let nearest = -1e9;
+      let nearestSi = -1;
       for (let dy = 0; dy < SS; dy++) {
         for (let dx = 0; dx < SS; dx++) {
           const si = (y * SS + dy) * ssSize + (x * SS + dx);
@@ -740,7 +759,11 @@ export function renderPixelFrame(root: SceneNode, opts: RenderOptions): Rendered
             continue;
           }
           solid++;
-          nearest = Math.max(nearest, zbuf[si] ?? -1e9);
+          const sz = zbuf[si] ?? -1e9;
+          if (sz > nearest) {
+            nearest = sz;
+            nearestSi = si;
+          }
           const w = weightOf(materials[key >> 3] as Material);
           const k = keys.indexOf(key);
           if (k < 0) {
@@ -758,6 +781,11 @@ export function renderPixelFrame(root: SceneNode, opts: RenderOptions): Rendered
           if ((weights[k] ?? 0) > (weights[best] ?? 0)) best = k;
         outKey[oi] = keys[best] ?? -1;
         outDepth[oi] = nearest;
+        if (outPos && posBuf && nearestSi >= 0) {
+          outPos[oi * 3] = posBuf[nearestSi * 3] ?? 0;
+          outPos[oi * 3 + 1] = posBuf[nearestSi * 3 + 1] ?? 0;
+          outPos[oi * 3 + 2] = posBuf[nearestSi * 3 + 2] ?? 0;
+        }
       } else if (shadow + solid >= (SS * SS) / 2) {
         outShadow[oi] = 1;
       }
@@ -806,8 +834,16 @@ export function renderPixelFrame(root: SceneNode, opts: RenderOptions): Rendered
         if (occluded) level = Math.max(0, level - 2);
       }
       let [r, g, b] = rampColor(material, level);
-      if (material.texture === 'rusty_steel') {
-        [r, g, b] = applyRustySteelTexture(r, g, b, x, y, level);
+      if (material.texture === 'rusty_steel' && outPos) {
+        [r, g, b] = applyRustySteelTexture(
+          r,
+          g,
+          b,
+          outPos[oi * 3] ?? 0,
+          outPos[oi * 3 + 1] ?? 0,
+          outPos[oi * 3 + 2] ?? 0,
+          level,
+        );
       }
       rgba.set([Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), 255], o);
       if (material.teamColor) mask.set([255, 255, 255, 255], o);
