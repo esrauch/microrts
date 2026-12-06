@@ -6,23 +6,23 @@ import { matIdentity, matTRS, v3 } from '../math';
 import { type SceneNode, box, cylinder, mat, node, sphere, teamMat } from '../mesh';
 import type { SpriteModelSpec } from './types';
 
-// Classic Metal Slug military dieselpunk palette: olive-drab cast steel, warm iron, hazard yellow & brass
-const OLIVE = mat(0x747c66, { shininess: 26, specular: 0.4 });
-const OLIVE_LIGHT = mat(0x8e967e, { shininess: 32, specular: 0.45 });
-const STEEL = mat(0x9ca298, { shininess: 42, specular: 0.55 });
-const DECK = mat(0x3f443e, { shininess: 22, specular: 0.32 });
-const DARK = mat(0x252825, { shininess: 20, specular: 0.28 });
-const GUN = mat(0x2b2e30, { shininess: 52, specular: 0.65 });
-const CHROME = mat(0xcfd6dc, { shininess: 70, specular: 0.85 });
-const HAZARD = mat(0xeab824, { shininess: 30, specular: 0.4 });
-const COPPER = mat(0xa65e32, { shininess: 44, specular: 0.6 });
-const SMOKE = mat(0xa8aca2, { shininess: 8, specular: 0.1, castShadow: false });
-const BRIDGE = mat(0xffbe36, { emissive: 0.78, shininess: 55, specular: 0.7 });
-const RED_LAMP = mat(0xff3b2f, { emissive: 0.9, shininess: 60, specular: 0.7 });
-const ENGINE_GLOW = mat(0xff7a28, { emissive: 0.8, shininess: 40, specular: 0.5 });
-const REPAIR_GLOW = mat(0x56ff9a, { emissive: 0.85, shininess: 50, specular: 0.6 });
-const STRIKE_GLOW = mat(0xff9436, { emissive: 0.9, shininess: 55, specular: 0.6 });
-const TEAM = teamMat({ shininess: 32, specular: 0.45 });
+// Cohesive weathered Metal Slug battleship-gray & subtle rust palette
+const OLIVE = mat(0x7c8084, { shininess: 24, specular: 0.36, texture: 'rusty_steel' });
+const OLIVE_LIGHT = mat(0x94989c, { shininess: 28, specular: 0.42, texture: 'rusty_steel' });
+const STEEL = mat(0xa2a6aa, { shininess: 36, specular: 0.5, texture: 'rusty_steel' });
+const DECK = mat(0x4a4e52, { shininess: 20, specular: 0.28, texture: 'rusty_steel' });
+const DARK = mat(0x2d3034, { shininess: 18, specular: 0.24, texture: 'rusty_steel' });
+const GUN = mat(0x3a3e42, { shininess: 44, specular: 0.55, texture: 'rusty_steel' });
+const CHROME = mat(0xbac0c6, { shininess: 58, specular: 0.7, texture: 'rusty_steel' });
+const HAZARD = mat(0x9e8452, { shininess: 24, specular: 0.32, texture: 'rusty_steel' });
+const COPPER = mat(0x6e5e54, { shininess: 28, specular: 0.38, texture: 'rusty_steel' });
+const SMOKE = mat(0x989a96, { shininess: 8, specular: 0.1, castShadow: false });
+const BRIDGE = mat(0xe6a83a, { emissive: 0.7, shininess: 50, specular: 0.6 });
+const RED_LAMP = mat(0xc94238, { emissive: 0.72, shininess: 50, specular: 0.6 });
+const ENGINE_GLOW = mat(0xd96e2c, { emissive: 0.68, shininess: 35, specular: 0.45 });
+const REPAIR_GLOW = mat(0x52d68a, { emissive: 0.72, shininess: 45, specular: 0.5 });
+const STRIKE_GLOW = mat(0xe08438, { emissive: 0.78, shininess: 50, specular: 0.55 });
+const TEAM = teamMat({ shininess: 28, specular: 0.38, texture: 'rusty_steel' });
 const FLASH = mat(0xffe066, { emissive: 1.0, castShadow: false });
 const RAIL_GLOW = mat(0x7be8ff, { emissive: 1.0, castShadow: false });
 const FIRE = mat(0xff6b26, { emissive: 0.95, castShadow: false });
@@ -74,7 +74,7 @@ function buildHqWalker(anim: string, frame: number, total: number): SceneNode {
       ),
       node(
         matTRS(v3(side * 0.52, -0.22 + liftY * 0.25, strideZ * 0.25), v3(Math.PI / 2, 0, 0)),
-        cylinder(0.12, 0.12, 0.42, HAZARD, 8),
+        cylinder(0.12, 0.12, 0.42, COPPER, 8),
       ),
       // Thick lower shin strut + rear shock piston
       node(
@@ -96,7 +96,7 @@ function buildHqWalker(anim: string, frame: number, total: number): SceneNode {
       ),
       node(
         matTRS(v3(side * 0.6, -0.56 + liftY * 0.5, strideZ * 0.56 - 0.28)),
-        box(0.42, 0.12, 0.1, HAZARD),
+        box(0.42, 0.12, 0.1, COPPER),
       ),
     ]);
   };
@@ -127,11 +127,11 @@ function buildHqWalker(anim: string, frame: number, total: number): SceneNode {
       node(matTRS(v3(0, 0, 0)), box(1.06, 0.14, 0.94, DARK)),
       node(matTRS(v3(0, 0.07, 0)), box(0.94, 0.06, 0.82, OLIVE_LIGHT)),
       node(matTRS(v3(0, 0.11, 0)), box(0.8, 0.04, 0.68, DECK)),
-      // Caution yellow corner bumpers
-      node(matTRS(v3(-0.44, 0.1, -0.38)), box(0.14, 0.06, 0.12, HAZARD)),
-      node(matTRS(v3(0.44, 0.1, -0.38)), box(0.14, 0.06, 0.12, HAZARD)),
-      node(matTRS(v3(-0.44, 0.1, 0.38)), box(0.14, 0.06, 0.12, HAZARD)),
-      node(matTRS(v3(0.44, 0.1, 0.38)), box(0.14, 0.06, 0.12, HAZARD)),
+      // Riveted steel corner bumpers
+      node(matTRS(v3(-0.44, 0.1, -0.38)), box(0.14, 0.06, 0.12, STEEL)),
+      node(matTRS(v3(0.44, 0.1, -0.38)), box(0.14, 0.06, 0.12, STEEL)),
+      node(matTRS(v3(-0.44, 0.1, 0.38)), box(0.14, 0.06, 0.12, STEEL)),
+      node(matTRS(v3(0.44, 0.1, 0.38)), box(0.14, 0.06, 0.12, STEEL)),
     ]);
 
   // Alternating hazard stripe blocks along the front dozer ram bumper
@@ -180,9 +180,9 @@ function buildHqWalker(anim: string, frame: number, total: number): SceneNode {
       // Recessed oil-grated lower command deck
       node(matTRS(v3(0, 0.52, 0.46)), box(4.52, 0.08, 1.24, DECK)),
 
-      // Forward heavy bull-bar dozer bumper with hazard stripes & twin headlights
+      // Forward heavy bull-bar dozer bumper with weathered steel plates & twin headlights
       node(matTRS(v3(0, 0.28, -1.42)), box(4.1, 0.38, 0.34, STEEL)),
-      node(matTRS(v3(0, 0.48, -1.36)), box(3.4, 0.14, 0.24, TEAM)),
+      node(matTRS(v3(0, 0.48, -1.36)), box(3.4, 0.14, 0.24, OLIVE_LIGHT)),
       ...bumperStripes,
       // Twin glowing amber headlights on front corners
       node(matTRS(v3(-1.95, 0.36, -1.52)), box(0.26, 0.18, 0.16, DARK)),
@@ -190,9 +190,9 @@ function buildHqWalker(anim: string, frame: number, total: number): SceneNode {
       node(matTRS(v3(1.95, 0.36, -1.52)), box(0.26, 0.18, 0.16, DARK)),
       node(matTRS(v3(1.95, 0.36, -1.6)), box(0.18, 0.12, 0.06, FLASH)),
 
-      // Side armored fenders + strapped cylindrical copper fuel drums
-      node(matTRS(v3(-2.42, 0.34, 0.04)), box(0.28, 0.38, 2.38, TEAM)),
-      node(matTRS(v3(2.42, 0.34, 0.04)), box(0.28, 0.38, 2.38, TEAM)),
+      // Side armored fenders + strapped cylindrical weathered fuel drums
+      node(matTRS(v3(-2.42, 0.34, 0.04)), box(0.28, 0.38, 2.38, OLIVE_LIGHT)),
+      node(matTRS(v3(2.42, 0.34, 0.04)), box(0.28, 0.38, 2.38, OLIVE_LIGHT)),
       node(
         matTRS(v3(-2.32, 0.62, 0.12), v3(Math.PI / 2, 0, 0)),
         cylinder(0.18, 0.18, 0.92, COPPER, 8),

@@ -17,6 +17,8 @@ export interface Material {
   readonly teamColor?: boolean;
   /** If false, does not cast a ground shadow (e.g. muzzle flashes). Default true. */
   readonly castShadow?: boolean;
+  /** Optional procedural surface texture applied during pixel-art rasterization. */
+  readonly texture?: 'rusty_steel';
 }
 
 export interface Vertex {

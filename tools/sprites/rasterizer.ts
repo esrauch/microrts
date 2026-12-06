@@ -517,6 +517,82 @@ function lightLevel(nx: number, ny: number, nz: number, material: Material): num
   return Math.min(TOP_LEVEL, level + Math.round((material.emissive ?? 0) * 2));
 }
 
+function hash2(x: number, y: number): number {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function vnoise(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy);
+  const b = hash2(ix + 1, iy);
+  const c = hash2(ix, iy + 1);
+  const d = hash2(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+/**
+ * Classic Metal Slug weathered rusty-gray steel surface texture:
+ * fine brushed-metal grain, subtle riveted panel seams, vertical oil streaks,
+ * and muted iron-oxide rust patches (stronger in crevices/shadows).
+ */
+function applyRustySteelTexture(
+  r: number,
+  g: number,
+  b: number,
+  x: number,
+  y: number,
+  level: number,
+): [number, number, number] {
+  // 1. Low-frequency rust patch mask + medium mottling
+  const rustMacro = vnoise(x * 0.085 + 7.3, y * 0.085 + 3.1);
+  const rustDetail = vnoise(x * 0.24 + 19.1, y * 0.24 + 11.7);
+  const rustField = rustMacro * 0.65 + rustDetail * 0.35;
+  // Crevices & shadows gather slightly more rust; keep overall rust subtle.
+  const creviceBoost = level <= 1 ? 0.12 : 0;
+  const rustAmt = clamp01((rustField - 0.52 + creviceBoost) * 1.45) * 0.44;
+
+  // 2. Vertical oil/weathering streaks + fine brushed steel pixel grain
+  const streak = (vnoise(x * 0.38 + 31.4, y * 0.07 + 5.2) - 0.5) * 0.14;
+  const grain = (hash2(x, y) - 0.5) * 0.11;
+
+  // 3. Subtle armor-plate panel seams (broken up by noise so they feel hand-weathered)
+  const gx = ((x % 18) + 18) % 18;
+  const gy = ((y % 16) + 16) % 16;
+  const seamMask = vnoise(x * 0.06, y * 0.06) > 0.32 ? 1 : 0;
+  let seamDelta = 0;
+  if (seamMask) {
+    if (gx === 0 || gy === 0) seamDelta = -0.11;
+    else if (gx === 1 || gy === 1) seamDelta = 0.055;
+    // Tiny corner rivets inside panel corners
+    else if ((gx === 3 || gx === 15) && (gy === 3 || gy === 13)) seamDelta = 0.09;
+  }
+
+  const lumShift = 1 + streak + grain + seamDelta;
+  let nr = clamp01(r * lumShift);
+  let ng = clamp01(g * lumShift);
+  let nb = clamp01(b * lumShift);
+
+  // Blend muted iron-oxide rust scaled by current pixel luminance
+  if (rustAmt > 0.005) {
+    const lum = (nr + ng + nb) / 3;
+    const rustR = clamp01(lum * 1.24 + 0.06);
+    const rustG = clamp01(lum * 0.8 + 0.02);
+    const rustB = clamp01(lum * 0.55);
+    nr = nr + (rustR - nr) * rustAmt;
+    ng = ng + (rustG - ng) * rustAmt;
+    nb = nb + (rustB - nb) * rustAmt;
+  }
+
+  return [clamp01(nr), clamp01(ng), clamp01(nb)];
+}
+
 /**
  * A material's colour at a light step, hue-shifted the way pixel artists do:
  * shadows lean cool, highlights lean warm. Each material has only five colours.
@@ -729,7 +805,10 @@ export function renderPixelFrame(root: SceneNode, opts: RenderOptions): Rendered
         });
         if (occluded) level = Math.max(0, level - 2);
       }
-      const [r, g, b] = rampColor(material, level);
+      let [r, g, b] = rampColor(material, level);
+      if (material.texture === 'rusty_steel') {
+        [r, g, b] = applyRustySteelTexture(r, g, b, x, y, level);
+      }
       rgba.set([Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), 255], o);
       if (material.teamColor) mask.set([255, 255, 255, 255], o);
     }
