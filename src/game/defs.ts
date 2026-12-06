@@ -45,8 +45,8 @@ export const CLIMB = {
   checkpointDistance: 95,
   /** How far ahead of the hull's front edge (tiles) an enemy, wall or building blocks the road. */
   blockBand: 2.5,
-  /** Ore in each capture spot, mined automatically once claimed. */
-  spotOre: 15,
+  /** Ore in each Ore vein (3 Harvester loads of 10 Ore). */
+  spotOre: 30,
   /** Minimum tiles between capture spots as they appear ahead. */
   spotSpacing: 18,
   /** Ore per second a claimed capture spot mines. */
@@ -215,6 +215,21 @@ export const UNIT_DEFS: Record<UnitKind, UnitStatDef> = {
     radius: 0.56 * E,
     tracerColor: '#ffe066',
     isStatic: true,
+  },
+  harvester: {
+    kind: 'harvester',
+    name: 'Harvester',
+    spriteId: 'worker',
+    hp: 42,
+    shield: 0,
+    speed: 5.4 * S,
+    range: 1.5,
+    damage: 0,
+    splashRadius: 0,
+    attackCooldown: 1.0,
+    tags: ['mech', 'light'],
+    radius: 0.36 * E,
+    tracerColor: '#ffd24a',
   },
 
   // --- Enemy Roster (Swarm, Psionic Elite, and the walls and buildings that block the road) ---

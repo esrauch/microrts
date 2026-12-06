@@ -32,6 +32,7 @@ import {
   altitudeMeters,
   fuelSecondsLeft,
   hasArtilleryTarget,
+  hasHarvestableOre,
   squadMembers,
 } from '../game/sim';
 import type { ArenaCommand, ArenaState, Vec2 } from '../game/types';
@@ -69,6 +70,7 @@ const GENERAL_ICON: Record<GeneralPadId, string> = {
   spotter: '◎',
   bunker_turret: '♜',
   repair_pod: '🔧',
+  harvester_pod: '⛏',
   orbital_strike: '☄',
   barrage: '💣',
 };
@@ -684,10 +686,12 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
           if (pipsEl) pipsEl.textContent = pips(ab.charges, ab.maxCharges);
           const atCap = ab.activeCap > 0 && ab.activeCount >= ab.activeCap;
           const healCapped = ab.healCap > 0 && ab.healUsed >= ab.healCap;
-          btn.disabled = ab.charges < 1 || atCap || healCapped;
+          const noOre = ab.padId === 'harvester_pod' && !hasHarvestableOre(arena);
+          btn.disabled = ab.charges < 1 || atCap || healCapped || noOre;
           btn.classList.toggle('armed', ui.armedSlot === ab.slotIndex);
           if (subEl) {
             if (healCapped) subEl.textContent = 'CAP';
+            else if (noOre) subEl.textContent = 'NO ORE';
             else if (ab.charges < ab.maxCharges) subEl.textContent = `${Math.ceil(ab.cdTimer)}s`;
             else if (ab.activeCap > 0) subEl.textContent = `${ab.activeCount}/${ab.activeCap}`;
             else subEl.textContent = 'RDY';

@@ -20,11 +20,14 @@ import {
 } from '../src/game/sim';
 import type { ArenaState } from '../src/game/types';
 
-/** No waves, walls, buildings or capture spots, so a test sees only what it sets up. */
+/** No waves, walls, buildings, vein guards or ore veins, so a test sees only what it sets up. */
 function quiet(arena: ArenaState): ArenaState {
   arena.spawnTimer = 1e9;
   arena.nextObstacleRow = 1e9;
   arena.derelicts.length = 0;
+  for (let i = arena.units.length - 1; i >= 0; i--) {
+    if (arena.units[i]?.side === 'enemy') arena.units.splice(i, 1);
+  }
   return arena;
 }
 
@@ -120,25 +123,29 @@ describe('the climb', () => {
     expect(arena.hq.hp).toBeCloseTo(hull - 2 * CLIMB.hullBurnPerSec, 0);
   });
 
-  it('mines a claimed capture spot automatically, with no command', () => {
+  it('launches a fast Harvester on tap to mine an Ore vein and ferry Ore back to the walker', () => {
     const run = createRun(6);
     const arena = quiet(createArenaState(run));
-    const trooper = squadMembers(arena, 0)[0]!;
+    arena.crawlSpeed = 0;
+    const front = arena.hq.y - arena.hq.halfH;
     arena.derelicts.push({
       id: arena.nextId++,
-      x: trooper.anchor.x,
-      y: trooper.anchor.y - 2,
-      oreTotal: 15,
-      oreRemaining: 15,
+      x: arena.hq.x,
+      y: front - 8,
+      oreTotal: 30,
+      oreRemaining: 30,
       state: 'neutral',
       captureProgress: 0,
       collectorHp: 0,
       collectorMaxHp: 180,
       animTime: 0,
     });
-    stepFor(arena, run, 6);
-    expect(run.totalOreSalvaged).toBeGreaterThan(0);
-    expect(['collecting', 'emptied']).toContain(arena.derelicts[0]!.state);
+    expect(issueArenaCommand(arena, run, { type: 'useAbility', slotIndex: 2 })).toBe(true);
+    expect(arena.units.some((u) => u.kind === 'harvester')).toBe(true);
+
+    stepFor(arena, run, 8);
+    expect(run.totalOreSalvaged).toBeGreaterThanOrEqual(10);
+    expect(arena.derelicts[0]!.oreRemaining).toBeLessThan(30);
   });
 
   it('pauses at a checkpoint, ranks up surviving squads, and resumes with the new loadout', () => {

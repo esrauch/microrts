@@ -20,13 +20,14 @@ import {
 } from '../src/game/run';
 
 describe('RunState and checkpoints', () => {
-  it('starts climbing with dual starter Light Turrets, Trooper squad and Orbital Strike', () => {
+  it('starts climbing with dual starter Light Turrets, Trooper squad, Orbital Strike and Harvester Pod', () => {
     const run = createRun(1);
     expect(run.phase).toBe('climbing');
     expect(run.weaponPads[0]?.id).toBe('pd_turret');
     expect(run.weaponPads[1]?.id).toBe('pd_turret');
     expect(run.generalPads[0]?.id).toBe('trooper');
     expect(run.generalPads[1]?.id).toBe('orbital_strike');
+    expect(run.generalPads[2]?.id).toBe('harvester_pod');
     expect(run.checkpointsReached).toBe(0);
   });
 

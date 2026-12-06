@@ -153,6 +153,61 @@ function newDerelict(arena: ArenaState, pos: Vec2): Derelict {
   };
 }
 
+/** Spawn an Ore vein along with tethered guard enemies that attack unescorted Harvesters. */
+function spawnOreVein(arena: ArenaState, pos: Vec2, guardCount: number): Derelict {
+  const vein = newDerelict(arena, pos);
+  arena.derelicts.push(vein);
+  for (let i = 0; i < guardCount; i++) {
+    const angle = (i / Math.max(1, guardCount)) * Math.PI * 2 + 0.5;
+    const kind: EnemyUnitKind = i % 2 === 1 ? 'spitter' : 'runner';
+    const guard = spawnEnemyUnit(arena, kind, {
+      x: pos.x + Math.cos(angle) * 1.8,
+      y: Math.max(1.5, pos.y + Math.sin(angle) * 1.4),
+    });
+    guard.guardOreId = vein.id;
+  }
+  return vein;
+}
+
+/** Whether there is at least one on-screen Ore vein with Ore left for a Harvester to gather. */
+export function hasHarvestableOre(arena: ArenaState): boolean {
+  return arena.derelicts.some(
+    (d) => d.oreRemaining > 0.01 && d.y > 0 && d.y < arena.map.height - 1,
+  );
+}
+
+/** Nearest on-screen Ore vein with remaining Ore, preferring veins not yet claimed by another Harvester. */
+function pickNextOreVein(
+  arena: ArenaState,
+  fromX: number,
+  fromY: number,
+  selfId: number,
+): Derelict | null {
+  const claimed = new Set<number>();
+  for (const u of arena.units) {
+    if (u.hp > 0 && u.id !== selfId && u.kind === 'harvester' && u.harvester?.targetOreId != null) {
+      claimed.add(u.harvester.targetOreId);
+    }
+  }
+  let bestUnclaimed: Derelict | null = null;
+  let bestUnclaimedDist = Infinity;
+  let bestAny: Derelict | null = null;
+  let bestAnyDist = Infinity;
+  for (const d of arena.derelicts) {
+    if (d.oreRemaining <= 0.01 || d.y <= 0 || d.y >= arena.map.height - 1) continue;
+    const dd = dist(fromX, fromY, d.x, d.y);
+    if (dd < bestAnyDist) {
+      bestAnyDist = dd;
+      bestAny = d;
+    }
+    if (!claimed.has(d.id) && dd < bestUnclaimedDist) {
+      bestUnclaimedDist = dd;
+      bestUnclaimed = d;
+    }
+  }
+  return bestUnclaimed ?? bestAny;
+}
+
 function buildTurrets(run: RunState, prev: readonly WeaponTurretState[]): WeaponTurretState[] {
   const ctx = getModContext(run);
   const turrets: WeaponTurretState[] = [];
@@ -300,9 +355,11 @@ export function createArenaState(run: RunState): ArenaState {
     penalTimer: 12.0,
   };
 
-  // Capture spots, bottom-to-top.
+  // Opening Ore veins, bottom-to-top, each guarded by enemies so pushing squads ahead pays off.
+  const front = arena.hq.y - arena.hq.halfH;
   for (const spot of [...layout.spots].sort((a, b) => b.y - a.y)) {
-    arena.derelicts.push(newDerelict(arena, spot));
+    const guards = spot.y < front - 6 ? 2 : 0;
+    spawnOreVein(arena, spot, guards);
   }
 
   // Each squad starts with its pad's opening squad size; the rest arrive by cooldown.
@@ -335,7 +392,8 @@ export function applyLoadout(arena: ArenaState, run: RunState): void {
     const u = arena.units[i];
     if (!u || u.side !== 'player' || u.sourcePadSlot === null) continue;
     const pad = run.generalPads[u.sourcePadSlot];
-    if (!pad || pad.id !== u.kind) arena.units.splice(i, 1);
+    const expectedKind = pad?.id === 'harvester_pod' ? 'harvester' : pad?.id;
+    if (!pad || expectedKind !== u.kind) arena.units.splice(i, 1);
   }
 
   // Spawn opening members immediately for any newly mounted Unit Pad so the player gets their new squad right away.
@@ -389,6 +447,7 @@ function escortFormationSpot(arena: ArenaState, u: Unit): Vec2 {
         m.side === 'player' &&
         m.hp > 0 &&
         !m.isStatic &&
+        m.kind !== 'harvester' &&
         m.sourcePadSlot !== null &&
         (UNIT_DEFS[m.kind].isHealer !== undefined) === isHealer,
     )
@@ -739,6 +798,32 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
     const bayX = arena.hq.x + (bay?.offsetX ?? 0);
     const bayY = arena.hq.y + (bay?.offsetY ?? 0);
 
+    if (def.category === 'utility' && pad.id === 'harvester_pod') {
+      syncActiveCounts(arena);
+      if (stats.activeCap - ab.activeCount <= 0) return false;
+      const targetOre = pickNextOreVein(arena, bayX, bayY, -1);
+      if (!targetOre) return false;
+      ab.charges -= 1;
+      if (bay) bay.fireFlash = 0.55;
+      const launchY = arena.hq.y - arena.hq.halfH - 1.0;
+      const harv = spawnPlayerUnit(arena, run, 'harvester', bayX, launchY, {
+        slotIndex: ab.slotIndex,
+        padKey: `g:${pad.id}`,
+        hpMul: stats.hpMul,
+        dmgMul: stats.dmgMul,
+        tags: stats.tags,
+        penal: false,
+      });
+      harv.harvester = {
+        phase: 'to_ore',
+        targetOreId: targetOre.id,
+        cargo: 0,
+        mineTimer: 0,
+      };
+      syncActiveCounts(arena);
+      return true;
+    }
+
     if (def.category === 'utility' && pad.id === 'repair_pod') {
       const remainingCap = Math.max(0, ab.healCap - ab.healUsed);
       const missingHull = Math.max(0, arena.hq.maxHp - arena.hq.hp);
@@ -1069,46 +1154,10 @@ function stepOre(arena: ArenaState, run: RunState, dt: number): void {
   }
 }
 
-function stepDerelicts(arena: ArenaState, run: RunState, dt: number): void {
-  const speedMul = run.edicts.includes('salvage_rigs') ? 1.5 : 1.0;
-  const oreMul = run.mandates.includes('forced_march') ? 1.5 : 1.0;
-
+function stepDerelicts(arena: ArenaState, _run: RunState, dt: number): void {
   for (const d of arena.derelicts) {
     if (d.state === 'emptied') continue;
     d.animTime += dt;
-
-    if (d.state === 'neutral' || d.state === 'capturing') {
-      let friendly = 0;
-      let enemies = 0;
-      for (const u of arena.units) {
-        if (u.hp <= 0 || u.isStatic) continue;
-        if (dist(u.x, u.y, d.x, d.y) <= DERELICT_CAPTURE_RADIUS) {
-          if (u.side === 'player') friendly++;
-          else enemies++;
-        }
-      }
-      if (friendly > enemies) {
-        d.state = 'capturing';
-        const capRate = 0.36 * (1 + Math.min(4, friendly - 1) * 0.25);
-        d.captureProgress = Math.min(1, d.captureProgress + capRate * dt);
-        if (d.captureProgress >= 1) {
-          // Claimed: it mines automatically from here on.
-          d.state = 'collecting';
-          d.collectorHp = d.collectorMaxHp;
-        }
-      } else {
-        d.state = d.captureProgress > 0.01 ? 'capturing' : 'neutral';
-      }
-      continue;
-    }
-
-    // Collecting
-    const mined = Math.min(d.oreRemaining, CLIMB.spotMinePerSec * speedMul * dt);
-    d.oreRemaining -= mined;
-    const gained = mined * oreMul;
-    arena.totalOreSalvaged += gained;
-    run.totalOreSalvaged += gained;
-    run.bankOre += gained;
     if (d.oreRemaining <= 0.01) {
       d.oreRemaining = 0;
       d.state = 'emptied';
@@ -1351,11 +1400,15 @@ function stepUnits(arena: ArenaState, run: RunState, dt: number): void {
     }
 
     if (u.side === 'player') {
-      if (!u.isStatic) refreshEscortAnchor(arena, u);
-      if (def.isHealer) {
-        stepHealerUnit(arena, u, def.isHealer, dt);
+      if (u.kind === 'harvester') {
+        stepHarvesterUnit(arena, run, u, dt);
       } else {
-        stepPlayerCombatUnit(arena, run, u, trooperCount, turretCount, bMul, dt);
+        if (!u.isStatic) refreshEscortAnchor(arena, u);
+        if (def.isHealer) {
+          stepHealerUnit(arena, u, def.isHealer, dt);
+        } else {
+          stepPlayerCombatUnit(arena, run, u, trooperCount, turretCount, bMul, dt);
+        }
       }
     } else {
       stepEnemyUnit(arena, run, u, dt);
@@ -1375,6 +1428,89 @@ function stepUnits(arena: ArenaState, run: RunState, dt: number): void {
 function refreshEscortAnchor(arena: ArenaState, u: Unit): void {
   if (u.sourcePadSlot === null) return;
   u.anchor = escortFormationSpot(arena, u);
+}
+
+/** Fast, fragile Harvester loop: zip to Ore vein -> drill 10 Ore -> ferry back to HQ Walker. */
+function stepHarvesterUnit(arena: ArenaState, run: RunState, u: Unit, dt: number): void {
+  const def = UNIT_DEFS[u.kind];
+  const hs = (u.harvester ??= {
+    phase: 'to_ore',
+    targetOreId: null,
+    cargo: 0,
+    mineTimer: 0,
+  });
+
+  if (hs.phase === 'to_ore') {
+    let ore =
+      hs.targetOreId != null
+        ? (arena.derelicts.find((d) => d.id === hs.targetOreId && d.oreRemaining > 0.01) ?? null)
+        : null;
+    if (!ore || ore.y >= arena.map.height - 1) {
+      ore = pickNextOreVein(arena, u.x, u.y, u.id);
+      hs.targetOreId = ore?.id ?? null;
+    }
+    if (!ore) {
+      hs.phase = 'returning';
+      return;
+    }
+    if (dist(u.x, u.y, ore.x, ore.y) <= 1.8) {
+      hs.phase = 'mining';
+      hs.mineTimer = run.edicts.includes('salvage_rigs') ? 0.8 : 1.2;
+      u.anim = 'attack';
+      u.heading = Math.atan2(ore.y - u.y, ore.x - u.x);
+      return;
+    }
+    moveUnitToward(arena.map, u, ore, def.speed * dt);
+    return;
+  }
+
+  if (hs.phase === 'mining') {
+    const ore =
+      hs.targetOreId != null
+        ? (arena.derelicts.find((d) => d.id === hs.targetOreId && d.oreRemaining > 0.01) ?? null)
+        : null;
+    if (!ore || dist(u.x, u.y, ore.x, ore.y) > 2.6) {
+      hs.phase = hs.cargo > 0 ? 'returning' : 'to_ore';
+      return;
+    }
+    u.anim = 'attack';
+    u.heading = Math.atan2(ore.y - u.y, ore.x - u.x);
+    hs.mineTimer -= dt;
+    if (hs.mineTimer <= 0) {
+      const load = Math.min(10, ore.oreRemaining);
+      ore.oreRemaining -= load;
+      if (ore.oreRemaining <= 0.01) {
+        ore.oreRemaining = 0;
+        ore.state = 'emptied';
+      }
+      hs.cargo += load;
+      hs.phase = 'returning';
+    }
+    return;
+  }
+
+  // Returning to HQ Walker prow to deposit Ore
+  const dropPt = nearestHqHullPoint(arena.hq, u.x, u.y);
+  if (dist(u.x, u.y, dropPt.x, dropPt.y) <= 1.7) {
+    if (hs.cargo > 0) {
+      const oreMul = run.mandates.includes('forced_march') ? 1.5 : 1.0;
+      const gained = hs.cargo * oreMul;
+      arena.totalOreSalvaged += gained;
+      run.totalOreSalvaged += gained;
+      run.bankOre += gained;
+      hs.cargo = 0;
+    }
+    const next = pickNextOreVein(arena, u.x, u.y, u.id);
+    if (next) {
+      hs.targetOreId = next.id;
+      hs.phase = 'to_ore';
+    } else {
+      // Dock cleanly back into the walker (not a death)
+      u.hp = 0;
+    }
+    return;
+  }
+  moveUnitToward(arena.map, u, dropPt, def.speed * dt);
 }
 
 function stepHealerUnit(arena: ArenaState, u: Unit, mode: 'bio' | 'mech', dt: number): void {
@@ -1654,11 +1790,23 @@ function stepEnemyUnit(arena: ArenaState, run: RunState, u: Unit, dt: number): v
     return;
   }
 
+  // Ore vein guards hold around their vein until it is emptied or scrolls close to the walker.
+  let guardVein: Derelict | null = null;
+  if (u.guardOreId != null) {
+    const v = arena.derelicts.find((d) => d.id === u.guardOreId);
+    if (v && v.oreRemaining > 0.01 && v.y < arena.hq.y - arena.hq.halfH - 4.0) {
+      guardVein = v;
+    } else {
+      u.guardOreId = null;
+    }
+  }
+
   // Pick closest player unit within aggro range, or HQ Walker.
   let targetUnit: Unit | null = null;
-  let bestDist = 7.5;
+  let bestDist = guardVein ? 8.5 : 7.5;
   for (const p of arena.units) {
     if (p.side !== 'player' || p.hp <= 0) continue;
+    if (guardVein && dist(guardVein.x, guardVein.y, p.x, p.y) > 8.5) continue;
     const d = dist(u.x, u.y, p.x, p.y);
     if (d < bestDist) {
       bestDist = d;
@@ -1767,7 +1915,12 @@ function stepEnemyUnit(arena: ArenaState, run: RunState, u: Unit, dt: number): v
     return;
   }
 
-  const goal = targetUnit ?? targetCollector ?? hullPt;
+  const goal =
+    targetUnit ?? targetCollector ?? (guardVein ? { x: guardVein.x, y: guardVein.y } : hullPt);
+  if (guardVein && !targetUnit && dist(u.x, u.y, guardVein.x, guardVein.y) <= 2.2) {
+    u.anim = 'idle';
+    return;
+  }
   moveUnitToward(arena.map, u, goal, def.speed * dt);
   // Enemies can never walk past the walker's front edge or end up behind it.
   const maxEnemyY = arena.hq.y - arena.hq.halfH - def.radius * 0.5;
@@ -1871,6 +2024,7 @@ function stepContinuousCrawl(arena: ArenaState, run: RunState, dt: number): void
     return;
   }
   const dy = arena.crawlSpeed * dt;
+  if (dy <= 0) return;
   arena.scrollY += dy;
   arena.scrollTileAccum += dy;
   run.bankOre += dy * CLIMB.orePerTile * (run.mandates.includes('forced_march') ? 1.3 : 1);
@@ -1894,15 +2048,17 @@ function stepContinuousCrawl(arena: ArenaState, run: RunState, dt: number): void
     }
   }
 
-  // Fresh capture spots ahead, alternating sides of the road.
+  // Fresh guarded Ore veins ahead, alternating sides of the road.
   let minDerelictY = Infinity;
   for (const d of arena.derelicts) {
     if (d.y < minDerelictY) minDerelictY = d.y;
   }
   if (minDerelictY > 3 + CLIMB.spotSpacing && arena.derelicts.length < 5) {
     const rng = nextRng(arena);
-    const laneX = arena.scrollRow % 2 === 0 ? 9 + rng.next() * 5 : 18 + rng.next() * 5;
-    arena.derelicts.push(newDerelict(arena, nearestWalkable(arena.map, laneX, 3.0)));
+    const laneX = arena.scrollRow % 2 === 0 ? 7 + rng.next() * 6 : 19 + rng.next() * 6;
+    const band = Math.floor(arena.scrollY / CLIMB.checkpointDistance);
+    const guardCount = band >= 2 ? 3 : 2;
+    spawnOreVein(arena, nearestWalkable(arena.map, laneX, 3.0), guardCount);
     arena.derelicts.sort((a, b) => b.y - a.y);
   }
 

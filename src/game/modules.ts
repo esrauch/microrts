@@ -18,6 +18,7 @@ export type GeneralPadId =
   | 'spotter'
   | 'bunker_turret'
   | 'repair_pod'
+  | 'harvester_pod'
   | 'orbital_strike'
   | 'barrage';
 
@@ -391,6 +392,25 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     power: 55,
     healCap: 110,
     shopCost: 70,
+  },
+  harvester_pod: {
+    id: 'harvester_pod',
+    name: 'Harvester Pod',
+    shortName: 'Harvest',
+    category: 'utility',
+    summary:
+      'Tap to launch a fast, fragile Harvester to the nearest Ore vein. Push squads ahead to clear vein guards.',
+    spriteId: 'worker',
+    tags: ['mech', 'light'],
+    targeted: false,
+    cooldown: 11.0,
+    maxCharges: 2,
+    activeCap: 2,
+    squadSize: 1,
+    effectRadius: 1.5,
+    power: 10,
+    healCap: 0,
+    shopCost: 50,
   },
   orbital_strike: {
     id: 'orbital_strike',
@@ -842,7 +862,7 @@ export function rollUpgradeOffers(
   }
 
   for (const id of ALL_GENERAL_PAD_IDS) {
-    if (mountedGenerals.has(id)) continue;
+    if (id === 'harvester_pod' || mountedGenerals.has(id)) continue;
     const hasEmptyGeneral = state.generalPads.some((g) => g === null);
     pool.push({
       offer: { kind: 'general', id },

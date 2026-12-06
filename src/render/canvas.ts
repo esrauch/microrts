@@ -113,47 +113,19 @@ function drawDerelicts(
     const pos = vp.worldToScreen(d.x, d.y);
     const r = Math.round(ts * 0.96);
 
-    if (d.state === 'neutral' || d.state === 'capturing') {
-      const ringColor = d.state === 'capturing' ? '#66f0ff' : '#ffd24d';
-      pixelRing(ctx, pos.x, pos.y, r, ringColor, { dash: [3, 3] });
-      if (d.captureProgress > 0.01) {
-        pixelRing(ctx, pos.x, pos.y, r + 2, '#66f0ff', { sweep: d.captureProgress });
-        pixelRing(ctx, pos.x, pos.y, r + 3, '#66f0ff', { sweep: d.captureProgress });
-      }
+    if (d.oreRemaining > 0.01) {
+      const frac = d.oreRemaining / Math.max(1, d.oreTotal);
+      pixelRing(ctx, pos.x, pos.y, Math.round(r * 0.58), '#ffd24d', { dash: [3, 3] });
       drawSprite(ctx, sprites, {
-        id: 'derelict',
-        anim: 'intact',
+        id: 'ore',
+        anim: 'idle',
         elapsedSeconds: d.animTime,
         team: 'neutral',
         x: pos.x,
         y: pos.y,
-        tileSize: ts,
+        tileSize: ts * (0.95 + frac * 0.35),
       });
-    } else if (d.state === 'collecting') {
-      const progress = 1 - d.oreRemaining / Math.max(1, d.oreTotal);
-      pixelRing(ctx, pos.x, pos.y, r, '#56ff9a');
-      if (progress > 0.01) {
-        pixelRing(ctx, pos.x, pos.y, r + 2, '#ffd24d', { sweep: progress });
-      }
-      drawSprite(ctx, sprites, {
-        id: 'extractor',
-        anim: 'idle',
-        elapsedSeconds: d.animTime,
-        team: 'player',
-        x: pos.x,
-        y: pos.y,
-        tileSize: ts * 1.15,
-      });
-      if (d.collectorHp < d.collectorMaxHp) {
-        pixelBar(
-          ctx,
-          pos.x,
-          pos.y - ts * 0.85,
-          ts * 1.2,
-          d.collectorHp / d.collectorMaxHp,
-          '#56ff9a',
-        );
-      }
+      pixelBar(ctx, pos.x, pos.y - ts * 0.72, ts * 1.1, frac, '#ffd24d');
     } else {
       drawSprite(ctx, sprites, {
         id: 'derelict',
@@ -162,7 +134,7 @@ function drawDerelicts(
         team: 'neutral',
         x: pos.x,
         y: pos.y,
-        tileSize: ts,
+        tileSize: ts * 0.85,
       });
     }
   }
@@ -170,6 +142,7 @@ function drawDerelicts(
 
 function deckBaySpriteId(padId: GeneralPadId | null): string {
   if (!padId) return 'pad_empty';
+  if (padId === 'harvester_pod') return 'pad_unit_bay';
   const cat = GENERAL_PAD_DEFS[padId].category;
   if (cat === 'defense') return 'pad_defense_bay';
   if (cat === 'utility') return 'pad_repair_bay';
@@ -362,6 +335,14 @@ function drawUnitEntity(
     y: pos.y,
     tileSize: ts,
   });
+
+  // Glowing Ore cargo chunk carried by a returning Harvester
+  if (u.kind === 'harvester' && (u.harvester?.cargo ?? 0) > 0) {
+    ctx.fillStyle = '#ffe066';
+    ctx.fillRect(Math.round(pos.x - 3), Math.round(pos.y - ts * 0.42), 6, 5);
+    ctx.fillStyle = '#fff6b3';
+    ctx.fillRect(Math.round(pos.x - 2), Math.round(pos.y - ts * 0.42), 3, 2);
+  }
 
   // HP bar (always for walls & buildings, otherwise once damaged)
   const blocker = u.isStatic && u.side === 'enemy';

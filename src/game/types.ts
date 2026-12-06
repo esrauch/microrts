@@ -8,7 +8,15 @@ import type { GeneralPadId, UnitTag, WeaponPadId } from './modules';
 export type Side = 'player' | 'enemy';
 
 export type PlayerUnitKind =
-  'trooper' | 'shotgun' | 'tank' | 'gunship' | 'medic' | 'drone' | 'spotter' | 'bunker_turret';
+  | 'trooper'
+  | 'shotgun'
+  | 'tank'
+  | 'gunship'
+  | 'medic'
+  | 'drone'
+  | 'spotter'
+  | 'bunker_turret'
+  | 'harvester';
 
 /** `barricade` (a wall) and `nest` (a Swarm building) are static: they block the road until destroyed. */
 export type EnemyUnitKind = 'runner' | 'spitter' | 'blade' | 'prism' | 'barricade' | 'nest';
@@ -129,6 +137,13 @@ export interface SquadOrder {
   holdLeft: number;
 }
 
+export interface HarvesterState {
+  phase: 'to_ore' | 'mining' | 'returning';
+  targetOreId: number | null;
+  cargo: number;
+  mineTimer: number;
+}
+
 export interface Unit {
   readonly id: number;
   readonly side: Side;
@@ -163,6 +178,10 @@ export interface Unit {
   rank: number;
   /** Base damage multiplier from Refits & Edicts at spawn time. */
   readonly baseDmgMul: number;
+  /** Autonomous Ore-gathering state for `harvester` units. */
+  harvester?: HarvesterState;
+  /** Ore vein ID this enemy is tethered to guard until cleared or scrolled near the walker. */
+  guardOreId?: number | null;
 }
 
 export interface Tracer {

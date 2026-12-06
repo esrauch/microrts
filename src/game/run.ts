@@ -77,7 +77,7 @@ export function crawlSpeedMultiplier(run: RunState): number {
   return run.edicts.includes('overdrive_servos') ? 1.25 : 1.0;
 }
 
-/** A new climb with dual weak starter Auto-Turrets (left & right), a Trooper squad and an Orbital Strike. */
+/** A new climb with dual starter Auto-Turrets, a Trooper squad, Orbital Strike, and Harvester Pod. */
 export function createRun(seed = 1): RunState {
   const weaponPads: (MountedWeaponPad | null)[] = new Array<MountedWeaponPad | null>(
     BASE_WEAPON_SLOTS,
@@ -90,6 +90,7 @@ export function createRun(seed = 1): RunState {
   ).fill(null);
   generalPads[0] = { id: 'trooper', refits: [] };
   generalPads[1] = { id: 'orbital_strike', refits: [] };
+  generalPads[2] = { id: 'harvester_pod', refits: [] };
 
   return {
     seed,
