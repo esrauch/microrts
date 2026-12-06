@@ -92,6 +92,7 @@ const screenToWorld = (clientX: number, clientY: number): Vec2 => {
 const hud = createHud(hudRoot, {
   getRun: () => run,
   getArena: () => (run.phase === 'climbing' ? arena : null),
+  getViewport: () => layout.css,
   getUi: () => ui,
   setUi,
   screenToWorld,

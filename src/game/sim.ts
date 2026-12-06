@@ -39,39 +39,41 @@ import type {
 
 const DERELICT_CAPTURE_RADIUS = 4.4;
 const COLLECTOR_MAX_HP = 180;
-const HQ_HALF_W = 6.8;
-const HQ_HALF_H = 3.1;
-const HQ_RADIUS = 4.2;
+const HQ_HALF_W = 11.4;
+const HQ_HALF_H = 5.2;
+const HQ_RADIUS = 6.8;
 const HQ_WALK_IN_SEC = 1.4;
 const PSIONIC_SHIELD_PERIOD = 9.0;
 const PSIONIC_SHIELD_UP_SEC = 5.5;
-/** Half-width of a mount's firing arc (radians): a front mount covers everything ahead and to the sides. */
+/** Half-width of a mount's firing arc (radians): symmetric front-left / front-right cover all approaches. */
 const ARC_HALF = (100 * Math.PI) / 180;
 
-/** Inline Weapon Pad hardpoint offsets on the colossal HQ Walker's forward shoulders. */
+/** Inline Weapon Pad hardpoint offsets on the colossal full-deck HQ Walker's shoulders. */
 export const HQ_WEAPON_OFFSETS: readonly (readonly [number, number])[] = [
-  [-4.2, -2.35],
-  [4.2, -2.35],
-  [0, -2.85],
+  [-7.4, -3.55],
+  [7.4, -3.55],
+  [0, -4.1],
 ];
 
-/** Which way each weapon mount's arc points (matched to `HQ_WEAPON_OFFSETS`). */
-export const HQ_WEAPON_FACINGS: readonly MountFacing[] = ['front', 'right', 'front'];
+/** Symmetric shoulder facings so both flanks are defended out of the box. */
+export const HQ_WEAPON_FACINGS: readonly MountFacing[] = ['front_left', 'front_right', 'front'];
 
-/** Inline General Pad deck bay offsets across the colossal HQ Walker's mid-deck. */
+/** Inline General Pad deck bay offsets across the colossal HQ Walker's lower command deck. */
 export const HQ_GENERAL_OFFSETS: readonly (readonly [number, number])[] = [
-  [-4.05, 0.35],
-  [-1.35, 0.35],
-  [1.35, 0.35],
-  [4.05, 0.35],
-  [0, 2.05],
+  [-7.0, 1.35],
+  [-2.35, 1.35],
+  [2.35, 1.35],
+  [7.0, 1.35],
+  [0, 3.8],
 ];
 
 /** Escort formation x offsets from the hull's center, one per squad in mount order. */
-const SQUAD_FORMATION_X: readonly number[] = [-4.5, 4.5, -1.5, 1.5, 0];
+const SQUAD_FORMATION_X: readonly number[] = [-6.5, 6.5, -2.2, 2.2, 0];
 
 const FACING_ANGLE: Record<MountFacing, number> = {
   front: -Math.PI / 2,
+  front_left: (-115 * Math.PI) / 180,
+  front_right: (-65 * Math.PI) / 180,
   right: 0,
   left: Math.PI,
 };
@@ -565,6 +567,15 @@ function aimArtillery(arena: ArenaState, turret: WeaponTurretState, run: RunStat
     }
   }
   return best;
+}
+
+/** The enemy a manual artillery turret is currently locked onto, or null if none is in arc. */
+export function getArtilleryTarget(
+  arena: ArenaState,
+  turret: WeaponTurretState,
+  run: RunState,
+): Unit | null {
+  return aimArtillery(arena, turret, run);
 }
 
 /** Whether a manual artillery turret currently has any enemy inside its range and arc. */
@@ -1737,13 +1748,14 @@ function scrollMapDownOneRow(arena: ArenaState): void {
   }
 }
 
-/** Whether an enemy, wall or building stands in the road just ahead of the hull. */
+/** Whether an enemy, wall or building stands in the road just ahead of the armored prow. */
 export function isBlocked(arena: ArenaState): boolean {
   const front = arena.hq.y - arena.hq.halfH;
+  const prowHalfW = Math.max(4.5, arena.hq.halfW - 2.2);
   for (const u of arena.units) {
     if (u.side !== 'enemy' || u.hp <= 0) continue;
     const r = UNIT_DEFS[u.kind].radius;
-    if (Math.abs(u.x - arena.hq.x) > arena.hq.halfW + r) continue;
+    if (Math.abs(u.x - arena.hq.x) > prowHalfW + r) continue;
     if (u.y >= front - CLIMB.blockBand - r && u.y <= front + 0.5) return true;
   }
   return false;

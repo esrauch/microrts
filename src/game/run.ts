@@ -77,12 +77,13 @@ export function crawlSpeedMultiplier(run: RunState): number {
   return run.edicts.includes('overdrive_servos') ? 1.25 : 1.0;
 }
 
-/** A new climb with the starter kit: an Autocannon turret, a Trooper squad and an Orbital Strike. */
+/** A new climb with dual weak starter Auto-Turrets (left & right), a Trooper squad and an Orbital Strike. */
 export function createRun(seed = 1): RunState {
   const weaponPads: (MountedWeaponPad | null)[] = new Array<MountedWeaponPad | null>(
     BASE_WEAPON_SLOTS,
   ).fill(null);
-  weaponPads[0] = { id: 'autocannon', refits: [] };
+  weaponPads[0] = { id: 'pd_turret', refits: [] };
+  weaponPads[1] = { id: 'pd_turret', refits: [] };
 
   const generalPads: (MountedGeneralPad | null)[] = new Array<MountedGeneralPad | null>(
     BASE_GENERAL_SLOTS,

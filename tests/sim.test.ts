@@ -200,9 +200,9 @@ describe('escorting squads', () => {
     const members = squadMembers(arena, 0);
     expect(members.every((u) => u.order !== null)).toBe(true);
 
-    stepFor(arena, run, 12);
+    stepFor(arena, run, 8);
     expect(members.some((u) => Math.hypot(u.x - goal.x, u.y - goal.y) < 2)).toBe(true);
-    stepFor(arena, run, CLIMB.orderHoldSec + 1);
+    stepFor(arena, run, CLIMB.orderHoldSec + 2);
     expect(members.every((u) => u.order === null)).toBe(true);
   });
 });

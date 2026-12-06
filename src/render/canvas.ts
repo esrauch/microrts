@@ -5,9 +5,14 @@
  */
 import { UNIT_DEFS, WORLD_SCALE } from '../game/defs';
 import type { GameMap } from '../game/map';
-import { GENERAL_PAD_DEFS, WEAPON_PAD_DEFS, type GeneralPadId } from '../game/modules';
-import type { RunState } from '../game/run';
-import { HQ_WEAPON_OFFSETS, squadMembers } from '../game/sim';
+import {
+  GENERAL_PAD_DEFS,
+  WEAPON_PAD_DEFS,
+  computeWeaponStats,
+  type GeneralPadId,
+} from '../game/modules';
+import { getModContext, type RunState } from '../game/run';
+import { HQ_WEAPON_OFFSETS, getArtilleryTarget, squadMembers } from '../game/sim';
 import type { ArenaState, Derelict, Unit, Vec2 } from '../game/types';
 import { pixelBar, pixelLine, pixelRing } from './pixel';
 import { drawSprite, type SpriteBank } from './sprites';
@@ -273,7 +278,62 @@ function drawHqWalker(
   // Colossal HQ Walker hull HP bar across the prow
   const ratio = Math.max(0, hq.hp / Math.max(1, hq.maxHp));
   const color = ratio > 0.5 ? '#56ff9a' : ratio > 0.25 ? '#ffd24d' : '#ff5555';
-  pixelBar(ctx, pos.x, pos.y - ts * 3.15, ts * 5.2, ratio, color);
+  pixelBar(ctx, pos.x, pos.y - ts * 5.0, ts * 9.5, ratio, color);
+}
+
+/**
+ * Draw visible auto-aim targeting reticles and blast rings for every mounted
+ * manual Artillery turret that currently has a locked target in arc.
+ */
+function drawArtilleryReticles(
+  ctx: CanvasRenderingContext2D,
+  vp: Viewport,
+  arena: ArenaState,
+  run: RunState,
+): void {
+  const ctxMod = getModContext(run);
+  const walkOffsetY = (1 - arena.hq.walkInProgress) * 6.5;
+  const drawY = arena.hq.y + walkOffsetY;
+  const pulse = Math.sin(arena.time * 8) > 0;
+
+  for (const turret of arena.hq.turrets) {
+    const pad = run.weaponPads[turret.slotIndex];
+    if (!pad) continue;
+    const def = WEAPON_PAD_DEFS[pad.id];
+    if (!def.manual) continue;
+    const target = getArtilleryTarget(arena, turret, run);
+    if (!target) continue;
+
+    const stats = computeWeaponStats(pad, ctxMod);
+    const from = vp.worldToScreen(arena.hq.x + turret.offsetX, drawY + turret.offsetY);
+    const to = vp.worldToScreen(target.x, target.y);
+    const ready = turret.charges >= 1;
+    const color =
+      def.splashRadius >= 2
+        ? ready
+          ? pulse
+            ? '#ffaa33'
+            : '#ffd24d'
+          : '#a86b32'
+        : ready
+          ? pulse
+            ? '#66f0ff'
+            : '#ffffff'
+          : '#3e7c8a';
+
+    // Thin laser sightline from shoulder cannon to locked target
+    pixelLine(ctx, from.x, from.y, to.x, to.y, color);
+
+    // Blast-radius ring (splash artillery) or tight lock-on ring (Rail Lance)
+    const r = Math.max(10, Math.round(Math.max(1.2, stats.splashRadius) * vp.tileSize));
+    pixelRing(ctx, to.x, to.y, r, color, { dash: [4, 3] });
+    pixelRing(ctx, to.x, to.y, 5, color);
+    // Crisp crosshair ticks
+    pixelLine(ctx, to.x - 8, to.y, to.x - 3, to.y, color);
+    pixelLine(ctx, to.x + 3, to.y, to.x + 8, to.y, color);
+    pixelLine(ctx, to.x, to.y - 8, to.x, to.y - 3, color);
+    pixelLine(ctx, to.x, to.y + 3, to.x, to.y + 8, color);
+  }
 }
 
 function drawUnitEntity(
@@ -512,6 +572,7 @@ export function renderArena(
   for (const item of items) item.draw();
 
   drawEffects(ctx, vp, sprites, arena);
+  drawArtilleryReticles(ctx, vp, arena, run);
   drawMarkers(ctx, vp, arena, ui);
   drawTargetingPreview(ctx, vp, arena, run, ui);
 }

@@ -20,10 +20,11 @@ import {
 } from '../src/game/run';
 
 describe('RunState and checkpoints', () => {
-  it('starts climbing with the starter kit: Autocannon, Trooper squad and Orbital Strike', () => {
+  it('starts climbing with dual starter Light Turrets, Trooper squad and Orbital Strike', () => {
     const run = createRun(1);
     expect(run.phase).toBe('climbing');
-    expect(run.weaponPads[0]?.id).toBe('autocannon');
+    expect(run.weaponPads[0]?.id).toBe('pd_turret');
+    expect(run.weaponPads[1]?.id).toBe('pd_turret');
     expect(run.generalPads[0]?.id).toBe('trooper');
     expect(run.generalPads[1]?.id).toBe('orbital_strike');
     expect(run.checkpointsReached).toBe(0);
@@ -110,15 +111,15 @@ describe('RunState and checkpoints', () => {
     expect(gStats.activeCap).toBe(10); // 6 base + 4 Overflow Bays
     expect(gStats.dmgMul).toBeCloseTo(1.1, 4);
 
-    // Weapon pad scaling with Rapid Loader + War Profiteer (starter Autocannon: 0.45s, 14 damage)
+    // Weapon pad scaling with Rapid Loader + War Profiteer (starter Light Turret: 0.58s, 9 damage)
     applyUpgradeOffer(
       run,
       { kind: 'refit', id: 'rapid_loader' },
       { refitTargetKind: 'weapon', refitTargetSlot: 0 },
     );
     const wStats = computeWeaponStats(run.weaponPads[0]!, getModContext(run));
-    expect(wStats.cooldown).toBeLessThan(0.45);
-    expect(wStats.damage).toBeGreaterThan(14);
+    expect(wStats.cooldown).toBeLessThan(0.58);
+    expect(wStats.damage).toBeGreaterThan(9);
   });
 
   it('speeds up the crawl with Overdrive Servos and never rolls duplicate offers', () => {

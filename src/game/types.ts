@@ -27,8 +27,8 @@ export interface Vec2 {
   readonly y: number;
 }
 
-/** Which way a mount's firing arc points: up the screen (front) or out to one side. */
-export type MountFacing = 'front' | 'left' | 'right';
+/** Which way a mount's firing arc points: straight ahead or angled left/right. */
+export type MountFacing = 'front' | 'front_left' | 'front_right' | 'left' | 'right';
 
 export interface WeaponTurretState {
   readonly slotIndex: number;

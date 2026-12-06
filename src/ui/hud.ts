@@ -13,11 +13,15 @@ import {
   WEAPON_PAD_DEFS,
   canApplyRefitToGeneral,
   canApplyRefitToWeapon,
+  type GeneralPadId,
   type UpgradeOffer,
+  type WeaponPadId,
 } from '../game/modules';
 import { buyShopItem, claimRewardOffer, type ApplyOfferTarget, type RunState } from '../game/run';
 import {
+  HQ_GENERAL_OFFSETS,
   HQ_WEAPON_FACINGS,
+  HQ_WEAPON_OFFSETS,
   altitudeMeters,
   fuelSecondsLeft,
   hasArtilleryTarget,
@@ -25,10 +29,12 @@ import {
 } from '../game/sim';
 import type { ArenaCommand, ArenaState, Vec2 } from '../game/types';
 import type { RenderUiState } from '../render/canvas';
+import type { Viewport } from '../render/viewport';
 
 export interface HudCallbacks {
   getRun(): RunState;
   getArena(): ArenaState | null;
+  getViewport(): Viewport;
   getUi(): RenderUiState;
   setUi(patch: Partial<RenderUiState>): void;
   screenToWorld(clientX: number, clientY: number): Vec2;
@@ -37,6 +43,28 @@ export interface HudCallbacks {
   continueClimb(): void;
   restartRun(): void;
 }
+
+const WEAPON_ICON: Record<WeaponPadId, string> = {
+  pd_turret: '•',
+  autocannon: '⫶',
+  mortar: '💥',
+  rail_lance: '⚡',
+  flak: '✶',
+};
+
+const GENERAL_ICON: Record<GeneralPadId, string> = {
+  trooper: '⚔',
+  shotgun: '🛡',
+  tank: '⛨',
+  gunship: '✈',
+  medic: '✚',
+  drone: '⚙',
+  spotter: '◎',
+  bunker_turret: '♜',
+  repair_pod: '🔧',
+  orbital_strike: '☄',
+  barrage: '💣',
+};
 
 export interface HudController {
   sync(): void;
@@ -193,8 +221,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
         <button class="pill-btn" id="hud-pause-btn">II</button>
       </div>
     </div>
-    <div id="squad-bar"></div>
-    <div id="bottom-bar"></div>
+    <div id="walker-deck"></div>
     <div id="phase-modal" class="modal-backdrop hidden"></div>
   `;
 
@@ -205,8 +232,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
   const blockedEl = req<HTMLSpanElement>(root, '#hud-blocked');
   const threatEl = req<HTMLSpanElement>(root, '#hud-threat');
   const pauseBtn = req<HTMLButtonElement>(root, '#hud-pause-btn');
-  const squadBar = req<HTMLDivElement>(root, '#squad-bar');
-  const bottomBar = req<HTMLDivElement>(root, '#bottom-bar');
+  const walkerDeck = req<HTMLDivElement>(root, '#walker-deck');
   const phaseModal = req<HTMLDivElement>(root, '#phase-modal');
 
   let lastPhaseKey = '';
@@ -425,84 +451,89 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       ...arena.squads.map((q) => `s${q.slotIndex}:${q.padId}`),
     ].join(',');
 
-  const rebuildBars = (run: RunState, arena: ArenaState): void => {
-    bottomBar.replaceChildren();
-    squadBar.replaceChildren();
+  const rebuildDeck = (run: RunState, arena: ArenaState): void => {
+    walkerDeck.replaceChildren();
 
-    // Artillery fire buttons: you choose when; each aims itself.
-    for (const turret of arena.hq.turrets) {
-      const pad = run.weaponPads[turret.slotIndex];
-      if (!pad || !WEAPON_PAD_DEFS[pad.id].manual) continue;
+    // 1. Shoulder Weapon Pad overlays (tap directly on Artillery turrets to fire; Auto-Turrets show passive badge)
+    for (let i = 0; i < run.weaponPads.length; i++) {
+      const pad = run.weaponPads[i];
+      if (!pad) continue;
+      const def = WEAPON_PAD_DEFS[pad.id];
       const btn = document.createElement('button');
-      btn.className = 'cmd-btn weapon';
-      btn.dataset['weapon'] = String(turret.slotIndex);
-      btn.innerHTML = `
-        <span class="title">${WEAPON_PAD_DEFS[pad.id].name}</span>
-        <span class="pips"></span>
-        <span class="sub"></span>
-      `;
-      btn.addEventListener('click', () => {
-        cb.dispatchArena({ type: 'fireWeapon', slotIndex: turret.slotIndex });
-      });
-      bottomBar.appendChild(btn);
+      btn.className = def.manual ? 'deck-btn weapon' : 'deck-btn weapon auto';
+      btn.dataset['weapon'] = String(i);
+      if (def.manual) {
+        btn.innerHTML = `
+          <span class="icon">${WEAPON_ICON[pad.id]}</span>
+          <span class="pips"></span>
+          <span class="sub"></span>
+        `;
+        btn.addEventListener('click', () => {
+          cb.dispatchArena({ type: 'fireWeapon', slotIndex: i });
+        });
+      } else {
+        btn.innerHTML = `
+          <span class="title">${def.id === 'pd_turret' ? 'PD' : def.id === 'flak' ? 'FLAK' : 'AUTO'}</span>
+        `;
+      }
+      walkerDeck.appendChild(btn);
     }
 
-    // Missile and support pads: aimed by drag-from-bar or tap-then-tap (self-casts fire on tap).
-    for (const ab of arena.abilities) {
-      const def = GENERAL_PAD_DEFS[ab.padId];
+    // 2. Inline General Pad deck bays overlaid directly inside the HQ Walker's lower deck
+    for (let i = 0; i < run.generalPads.length; i++) {
+      const pad = run.generalPads[i];
       const btn = document.createElement('button');
-      btn.className = `cmd-btn ${def.category}`;
-      btn.dataset['slot'] = String(ab.slotIndex);
-      btn.innerHTML = `
-        <span class="title">${def.shortName}</span>
-        <span class="pips"></span>
-        <span class="sub"></span>
-      `;
-
-      btn.addEventListener('pointerdown', (e) => {
-        const curArena = cb.getArena();
-        if (!curArena || curArena.outcome !== 'playing') return;
-        const curAb = curArena.abilities.find((a) => a.slotIndex === ab.slotIndex);
-        if (!curAb || curAb.charges < 1) return;
-
-        if (!def.targeted) {
-          cb.dispatchArena({ type: 'useAbility', slotIndex: ab.slotIndex });
-          return;
-        }
-
-        // Start potential drag-from-bar; if released without dragging, toggle armed tap-to-drop!
-        dragSlot = ab.slotIndex;
-        dragPointerId = e.pointerId;
-        dragStartY = e.clientY;
-        dragMoved = false;
-      });
-
-      btn.addEventListener('click', () => {
-        if (!def.targeted) return;
-        const ui = cb.getUi();
-        const next = ui.armedSlot === ab.slotIndex ? null : ab.slotIndex;
-        cb.setUi({ armedSlot: next, draggingAbility: false, selectedSquad: null });
-      });
-
-      bottomBar.appendChild(btn);
+      btn.dataset['bay'] = String(i);
+      if (!pad) {
+        btn.className = 'deck-btn empty';
+        btn.innerHTML = `<span class="sub">OPEN</span>`;
+        walkerDeck.appendChild(btn);
+        continue;
+      }
+      const def = GENERAL_PAD_DEFS[pad.id];
+      btn.className = `deck-btn ${def.category}`;
+      if (def.category === 'unit') {
+        btn.dataset['squad'] = String(i);
+        btn.innerHTML = `
+          <span class="icon">${GENERAL_ICON[pad.id]}</span>
+          <span class="title">${def.shortName}</span>
+          <span class="sub"></span>
+        `;
+        btn.addEventListener('click', () => {
+          const ui = cb.getUi();
+          const next = ui.selectedSquad === i ? null : i;
+          cb.setUi({ selectedSquad: next, armedSlot: null, draggingAbility: false });
+        });
+      } else {
+        btn.dataset['slot'] = String(i);
+        btn.innerHTML = `
+          <span class="icon">${GENERAL_ICON[pad.id]}</span>
+          <span class="pips"></span>
+          <span class="sub"></span>
+        `;
+        btn.addEventListener('pointerdown', (e) => {
+          const curArena = cb.getArena();
+          if (!curArena || curArena.outcome !== 'playing') return;
+          const curAb = curArena.abilities.find((a) => a.slotIndex === i);
+          if (!curAb || curAb.charges < 1) return;
+          if (!def.targeted) {
+            cb.dispatchArena({ type: 'useAbility', slotIndex: i });
+            return;
+          }
+          dragSlot = i;
+          dragPointerId = e.pointerId;
+          dragStartY = e.clientY;
+          dragMoved = false;
+        });
+        btn.addEventListener('click', () => {
+          if (!def.targeted) return;
+          const ui = cb.getUi();
+          const next = ui.armedSlot === i ? null : i;
+          cb.setUi({ armedSlot: next, draggingAbility: false, selectedSquad: null });
+        });
+      }
+      walkerDeck.appendChild(btn);
     }
-    bottomBar.style.gridTemplateColumns = `repeat(${Math.max(1, bottomBar.childElementCount)}, 1fr)`;
-
-    // Squad portraits: tap one, then tap the battlefield, for a single command.
-    for (const squad of arena.squads) {
-      const def = GENERAL_PAD_DEFS[squad.padId];
-      const btn = document.createElement('button');
-      btn.className = 'squad-btn';
-      btn.dataset['squad'] = String(squad.slotIndex);
-      btn.innerHTML = `<span class="title">${def.shortName}</span><span class="sub"></span>`;
-      btn.addEventListener('click', () => {
-        const ui = cb.getUi();
-        const next = ui.selectedSquad === squad.slotIndex ? null : squad.slotIndex;
-        cb.setUi({ selectedSquad: next, armedSlot: null, draggingAbility: false });
-      });
-      squadBar.appendChild(btn);
-    }
-    squadBar.classList.toggle('hidden', arena.squads.length === 0);
 
     lastBarKey = barKeyFor(arena);
   };
@@ -538,73 +569,89 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       pauseBtn.style.display = 'none';
     }
 
-    // Bottom bar and squad portraits
+    // Diegetic in-walker deck buttons overlaid directly inside the colossal HQ Walker's bays
     if (run.phase === 'climbing' && arena) {
-      bottomBar.classList.remove('hidden');
-      if (barKeyFor(arena) !== lastBarKey) rebuildBars(run, arena);
+      walkerDeck.classList.remove('hidden');
+      if (barKeyFor(arena) !== lastBarKey) rebuildDeck(run, arena);
 
-      bottomBar.querySelectorAll<HTMLButtonElement>('.cmd-btn').forEach((btn) => {
+      const vp = cb.getViewport();
+      const walkOffsetY = (1 - arena.hq.walkInProgress) * 6.5;
+      const drawY = arena.hq.y + walkOffsetY;
+      const wSize = Math.max(46, Math.round(vp.tileSize * 4.3));
+      const bayW = Math.max(46, Math.round(vp.tileSize * 4.2));
+      const bayH = Math.max(42, Math.round(vp.tileSize * 3.7));
+
+      walkerDeck.querySelectorAll<HTMLButtonElement>('.deck-btn').forEach((btn) => {
         const pipsEl = btn.querySelector('.pips');
         const subEl = btn.querySelector('.sub');
+
         if (btn.dataset['weapon'] !== undefined) {
-          const turret = arena.hq.turrets.find(
-            (t) => t.slotIndex === Number(btn.dataset['weapon']),
-          );
+          const slot = Number(btn.dataset['weapon']);
+          const off = HQ_WEAPON_OFFSETS[slot % HQ_WEAPON_OFFSETS.length] ?? [0, -3.55];
+          const pos = vp.worldToScreen(arena.hq.x + off[0], drawY + off[1]);
+          btn.style.left = `${Math.round(pos.x)}px`;
+          btn.style.top = `${Math.round(pos.y)}px`;
+          const isAuto = btn.classList.contains('auto');
+          const sz = isAuto ? Math.round(wSize * 0.56) : wSize;
+          btn.style.width = `${sz}px`;
+          btn.style.height = `${sz}px`;
+          if (isAuto) return;
+
+          const turret = arena.hq.turrets.find((t) => t.slotIndex === slot);
           if (!turret) return;
           if (pipsEl) pipsEl.textContent = pips(turret.charges, turret.maxCharges);
           const hasTarget = hasArtilleryTarget(arena, turret, run);
           btn.disabled = turret.charges < 1 || !hasTarget;
           if (subEl) {
-            if (turret.charges < 1) {
-              subEl.textContent = `${Math.ceil(turret.attackCd)}s`;
-            } else if (!hasTarget) {
-              subEl.textContent = 'NO TARGET';
-            } else {
-              subEl.textContent =
-                turret.charges < turret.maxCharges ? `${Math.ceil(turret.attackCd)}s` : 'READY';
-            }
+            if (turret.charges < 1) subEl.textContent = `${Math.ceil(turret.attackCd)}s`;
+            else if (!hasTarget) subEl.textContent = 'WAIT';
+            else subEl.textContent = 'FIRE';
           }
           return;
         }
-        const ab = arena.abilities.find((a) => a.slotIndex === Number(btn.dataset['slot']));
-        if (!ab) return;
-        if (pipsEl) pipsEl.textContent = pips(ab.charges, ab.maxCharges);
-        const atCap = ab.activeCap > 0 && ab.activeCount >= ab.activeCap;
-        const healCapped = ab.healCap > 0 && ab.healUsed >= ab.healCap;
-        btn.disabled = ab.charges < 1 || atCap || healCapped;
-        btn.classList.toggle('armed', ui.armedSlot === ab.slotIndex);
-        if (subEl) {
-          if (healCapped) {
-            subEl.textContent = 'CAP';
-          } else if (ab.charges < ab.maxCharges) {
-            const cd = `${Math.ceil(ab.cdTimer)}s`;
-            subEl.textContent = ab.activeCap > 0 ? `${ab.activeCount}/${ab.activeCap} · ${cd}` : cd;
-          } else if (ab.activeCap > 0) {
-            subEl.textContent = `${ab.activeCount}/${ab.activeCap}`;
-          } else {
-            subEl.textContent = 'READY';
+
+        const bayIdx = Number(btn.dataset['bay']);
+        const off = HQ_GENERAL_OFFSETS[bayIdx % HQ_GENERAL_OFFSETS.length] ?? [0, 1.35];
+        const pos = vp.worldToScreen(arena.hq.x + off[0], drawY + off[1]);
+        btn.style.left = `${Math.round(pos.x)}px`;
+        btn.style.top = `${Math.round(pos.y)}px`;
+        btn.style.width = `${bayW}px`;
+        btn.style.height = `${bayH}px`;
+
+        if (btn.dataset['squad'] !== undefined) {
+          const slot = Number(btn.dataset['squad']);
+          const squad = arena.squads.find((q) => q.slotIndex === slot);
+          if (!squad) return;
+          const alive = squadMembers(arena, slot).length;
+          if (subEl) {
+            subEl.textContent =
+              alive < squad.size
+                ? `${alive}/${squad.size} · ${Math.ceil(squad.respawnTimer)}s`
+                : `${alive}/${squad.size}`;
+          }
+          btn.disabled = alive === 0;
+          btn.classList.toggle('armed', ui.selectedSquad === slot);
+          return;
+        }
+
+        if (btn.dataset['slot'] !== undefined) {
+          const ab = arena.abilities.find((a) => a.slotIndex === Number(btn.dataset['slot']));
+          if (!ab) return;
+          if (pipsEl) pipsEl.textContent = pips(ab.charges, ab.maxCharges);
+          const atCap = ab.activeCap > 0 && ab.activeCount >= ab.activeCap;
+          const healCapped = ab.healCap > 0 && ab.healUsed >= ab.healCap;
+          btn.disabled = ab.charges < 1 || atCap || healCapped;
+          btn.classList.toggle('armed', ui.armedSlot === ab.slotIndex);
+          if (subEl) {
+            if (healCapped) subEl.textContent = 'CAP';
+            else if (ab.charges < ab.maxCharges) subEl.textContent = `${Math.ceil(ab.cdTimer)}s`;
+            else if (ab.activeCap > 0) subEl.textContent = `${ab.activeCount}/${ab.activeCap}`;
+            else subEl.textContent = 'RDY';
           }
         }
       });
-
-      squadBar.querySelectorAll<HTMLButtonElement>('.squad-btn').forEach((btn) => {
-        const slot = Number(btn.dataset['squad']);
-        const squad = arena.squads.find((q) => q.slotIndex === slot);
-        if (!squad) return;
-        const alive = squadMembers(arena, slot).length;
-        const subEl = btn.querySelector('.sub');
-        if (subEl) {
-          subEl.textContent =
-            alive < squad.size
-              ? `${alive}/${squad.size} · +1 in ${Math.ceil(squad.respawnTimer)}s`
-              : `${alive}/${squad.size}`;
-        }
-        btn.disabled = alive === 0;
-        btn.classList.toggle('armed', ui.selectedSquad === slot);
-      });
     } else {
-      bottomBar.classList.add('hidden');
-      squadBar.classList.add('hidden');
+      walkerDeck.classList.add('hidden');
       lastBarKey = '';
     }
 

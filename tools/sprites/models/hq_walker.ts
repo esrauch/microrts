@@ -39,96 +39,93 @@ function buildHqWalker(anim: string, frame: number, total: number): SceneNode {
   const bob = isWalk ? Math.abs(Math.sin(phase)) * 0.09 : Math.sin(phase) * 0.025;
   const ventPulse = 0.24 + (isWalk ? 0.08 * Math.abs(Math.sin(phase)) : 0.04 * (frame % 2));
 
-  // Heavy articulated hexapod piston leg
+  // Heavy articulated hexapod piston leg (massive outer flanks)
   const leg = (side: -1 | 1, z: number, cycle: number): SceneNode => {
-    const strideZ = cycle * 0.28;
-    const liftY = Math.max(0, cycle) * 0.22;
-    const hipX = side * 2.38;
-    return node(matTRS(v3(hipX, 0.64 + liftY * 0.35, z + strideZ * 0.5)), undefined, [
-      // Armored hip joint
-      node(matTRS(v3(0, 0, 0)), box(0.38, 0.36, 0.42, DARK)),
-      // Upper hydraulic femur angled outward
-      node(matTRS(v3(side * 0.3, -0.14, 0), v3(0, 0, side * -0.42)), box(0.42, 0.52, 0.34, HULL)),
-      // Lower piston shin
+    const strideZ = cycle * 0.24;
+    const liftY = Math.max(0, cycle) * 0.2;
+    const hipX = side * 2.55;
+    return node(matTRS(v3(hipX, 0.62 + liftY * 0.35, z + strideZ * 0.45)), undefined, [
+      node(matTRS(v3(0, 0, 0)), box(0.36, 0.34, 0.4, DARK)),
+      node(matTRS(v3(side * 0.28, -0.14, 0), v3(0, 0, side * -0.42)), box(0.4, 0.5, 0.32, HULL)),
       node(
-        matTRS(v3(side * 0.52, -0.38 + liftY * 0.4, strideZ * 0.45)),
-        box(0.26, 0.44, 0.3, STEEL),
-      ),
-      // Wide stabilizer foot pad
-      node(
-        matTRS(v3(side * 0.58, -0.56 + liftY * 0.5, strideZ * 0.6)),
-        box(0.46, 0.18, 0.56, DARK),
+        matTRS(v3(side * 0.48, -0.36 + liftY * 0.4, strideZ * 0.4)),
+        box(0.24, 0.42, 0.28, STEEL),
       ),
       node(
-        matTRS(v3(side * 0.58, -0.48 + liftY * 0.5, strideZ * 0.6)),
-        box(0.32, 0.08, 0.36, TEAM),
+        matTRS(v3(side * 0.54, -0.54 + liftY * 0.5, strideZ * 0.55)),
+        box(0.44, 0.18, 0.52, DARK),
+      ),
+      node(
+        matTRS(v3(side * 0.54, -0.46 + liftY * 0.5, strideZ * 0.55)),
+        box(0.3, 0.08, 0.34, TEAM),
       ),
     ]);
   };
 
-  // Recessed Weapon Pad hardpoint ring on forward shoulders
+  // High-contrast recessed Weapon Pad octagonal hardpoint on forward shoulders
   const weaponSocket = (x: number, z: number): SceneNode =>
-    node(matTRS(v3(x, 0.62, z)), undefined, [
-      node(matTRS(v3(0, 0, 0)), cylinder(0.56, 0.62, 0.16, DARK, 10)),
-      node(matTRS(v3(0, 0.09, 0)), cylinder(0.46, 0.5, 0.08, STEEL, 10)),
-      node(matTRS(v3(0, 0.14, 0)), cylinder(0.32, 0.32, 0.04, DECK, 10)),
+    node(matTRS(v3(x, 0.64, z)), undefined, [
+      node(matTRS(v3(0, 0, 0)), cylinder(0.68, 0.74, 0.16, DARK, 8)),
+      node(matTRS(v3(0, 0.09, 0)), cylinder(0.58, 0.62, 0.08, BRIDGE, 8)),
+      node(matTRS(v3(0, 0.14, 0)), cylinder(0.46, 0.48, 0.06, DECK, 8)),
     ]);
 
-  // Recessed General Pad deck bay frame inline across the mid-deck
+  // Large recessed General Pad bay frame across the lower deck (hosts overlaid UI buttons)
   const generalBayFrame = (x: number, z: number): SceneNode =>
     node(matTRS(v3(x, 0.58, z)), undefined, [
-      node(matTRS(v3(0, 0, 0)), box(0.92, 0.12, 0.88, DARK)),
-      node(matTRS(v3(0, 0.06, 0)), box(0.78, 0.06, 0.74, DECK)),
+      node(matTRS(v3(0, 0, 0)), box(1.06, 0.14, 0.94, DARK)),
+      node(matTRS(v3(0, 0.07, 0)), box(0.92, 0.06, 0.8, STEEL)),
+      node(matTRS(v3(0, 0.11, 0)), box(0.8, 0.04, 0.68, DECK)),
     ]);
 
   return node(matIdentity(), undefined, [
-    // Six articulated hexapod legs (alternating tripod gait)
+    // Six massive hexapod legs
     leg(-1, -0.98, tripodA),
     leg(1, -0.98, tripodB),
-    leg(-1, 0.05, tripodB),
-    leg(1, 0.05, tripodA),
+    leg(-1, 0.06, tripodB),
+    leg(1, 0.06, tripodA),
     leg(-1, 1.08, tripodA),
     leg(1, 1.08, tripodB),
 
-    // Main colossal twin-hull carrier chassis (~half portrait screen width)
+    // Colossal full-deck dreadnought carrier chassis (~85% portrait screen width)
     node(matTRS(v3(0, 0.66 + bob, 0)), undefined, [
       // Heavy underbelly keel
-      node(matTRS(v3(0, -0.14, 0.05)), box(4.65, 0.44, 2.85, DARK)),
-      // Primary armored flight/weapons deck
-      node(matTRS(v3(0, 0.28, 0.04)), box(4.45, 0.48, 2.65, HULL)),
-      // Wide recessed center deck plate
-      node(matTRS(v3(0, 0.53, 0.15)), box(4.1, 0.08, 1.5, DECK)),
+      node(matTRS(v3(0, -0.14, 0.05)), box(5.0, 0.44, 2.95, DARK)),
+      // Primary armored carrier deck
+      node(matTRS(v3(0, 0.28, 0.04)), box(4.8, 0.48, 2.75, HULL)),
+      // Wide recessed center command deck
+      node(matTRS(v3(0, 0.53, 0.22)), box(4.48, 0.08, 1.48, DECK)),
 
       // Forward reinforced armored prow & team stripe
-      node(matTRS(v3(0, 0.32, -1.32)), box(3.65, 0.38, 0.36, STEEL)),
-      node(matTRS(v3(0, 0.42, -1.42)), box(2.8, 0.22, 0.18, TEAM)),
+      node(matTRS(v3(0, 0.34, -1.36)), box(4.0, 0.38, 0.36, STEEL)),
+      node(matTRS(v3(0, 0.44, -1.46)), box(3.1, 0.22, 0.18, TEAM)),
       // Left & right armored side sponsons with team hull trim
-      node(matTRS(v3(-2.26, 0.34, 0.05)), box(0.28, 0.36, 2.25, TEAM)),
-      node(matTRS(v3(2.26, 0.34, 0.05)), box(0.28, 0.36, 2.25, TEAM)),
+      node(matTRS(v3(-2.44, 0.34, 0.05)), box(0.28, 0.36, 2.35, TEAM)),
+      node(matTRS(v3(2.44, 0.34, 0.05)), box(0.28, 0.36, 2.35, TEAM)),
 
       // Forward central command bridge & glowing viewport
-      node(matTRS(v3(0, 0.72, -0.82)), box(1.22, 0.38, 0.78, STEEL)),
-      node(matTRS(v3(0, 0.78, -1.19)), box(0.94, 0.16, 0.12, BRIDGE)),
-      node(matTRS(v3(0, 0.95, -0.78)), box(0.68, 0.14, 0.46, TEAM)),
+      node(matTRS(v3(0, 0.72, -0.84)), box(1.26, 0.38, 0.76, STEEL)),
+      node(matTRS(v3(0, 0.78, -1.2)), box(0.96, 0.16, 0.12, BRIDGE)),
+      node(matTRS(v3(0, 0.95, -0.8)), box(0.7, 0.14, 0.46, TEAM)),
       // Glowing reactor core dome behind bridge
-      node(matTRS(v3(0, 0.88, -0.25)), sphere(0.28, CORE, 8, 10)),
+      node(matTRS(v3(0, 0.88, -0.28)), sphere(0.28, CORE, 8, 10)),
 
-      // 2 Forward Shoulder Weapon Pad hardpoints
-      weaponSocket(-1.75, -0.82),
-      weaponSocket(1.75, -0.82),
+      // 2 Forward Shoulder Weapon Pad hardpoints (amber-rimmed octagonal mounts)
+      weaponSocket(-1.82, -0.78),
+      weaponSocket(1.82, -0.78),
 
-      // 4 Inline General Pad deck bays across the mid-deck
-      generalBayFrame(-1.68, 0.42),
-      generalBayFrame(-0.56, 0.42),
-      generalBayFrame(0.56, 0.42),
-      generalBayFrame(1.68, 0.42),
+      // 4 Large Inline General Pad deck bays across the mid/lower deck
+      generalBayFrame(-1.74, 0.5),
+      generalBayFrame(-0.58, 0.5),
+      generalBayFrame(0.58, 0.5),
+      generalBayFrame(1.74, 0.5),
 
       // Aft reactor housing & twin glowing exhaust vents
-      node(matTRS(v3(0, 0.58, 1.18)), box(3.2, 0.28, 0.48, DARK)),
-      node(matTRS(v3(-1.15, 0.72, 1.24)), cylinder(0.18, 0.22, 0.38, STEEL, 8)),
-      node(matTRS(v3(1.15, 0.72, 1.24)), cylinder(0.18, 0.22, 0.38, STEEL, 8)),
-      node(matTRS(v3(-1.15, 0.88, 1.24)), sphere(ventPulse, CORE, 6, 8)),
-      node(matTRS(v3(1.15, 0.88, 1.24)), sphere(ventPulse, CORE, 6, 8)),
+      node(matTRS(v3(0, 0.58, 1.24)), box(3.5, 0.28, 0.42, DARK)),
+      node(matTRS(v3(-1.25, 0.72, 1.28)), cylinder(0.18, 0.22, 0.36, STEEL, 8)),
+      node(matTRS(v3(1.25, 0.72, 1.28)), cylinder(0.18, 0.22, 0.36, STEEL, 8)),
+      node(matTRS(v3(-1.25, 0.88, 1.28)), sphere(ventPulse, CORE, 6, 8)),
+      node(matTRS(v3(1.25, 0.88, 1.28)), sphere(ventPulse, CORE, 6, 8)),
     ]),
   ]);
 }
@@ -294,15 +291,15 @@ const BAY_ANIMS = [
 export const HQ_WALKER_MODEL: SpriteModelSpec = {
   id: 'hq_walker',
   size: 256,
-  tiles: 11.0,
-  pixelsPerUnit: 40,
+  tiles: 20.0,
+  pixelsPerUnit: 37,
   pivotYFrac: 0.58,
   directions: 1,
   hasTeamColor: true,
   animations: [
-    { name: 'idle', frames: 4, fps: 4, loop: true },
-    { name: 'walk', frames: 8, fps: 9, loop: true },
-    { name: 'death', frames: 6, fps: 10, loop: false },
+    { name: 'idle', frames: 2, fps: 3, loop: true },
+    { name: 'walk', frames: 6, fps: 8, loop: true },
+    { name: 'death', frames: 4, fps: 9, loop: false },
   ],
   build: buildHqWalker,
 };
@@ -310,7 +307,7 @@ export const HQ_WALKER_MODEL: SpriteModelSpec = {
 export const WPN_AUTOCANNON_MODEL: SpriteModelSpec = {
   id: 'wpn_autocannon',
   size: 128,
-  tiles: 2.0,
+  tiles: 3.1,
   pixelsPerUnit: 50,
   pivotYFrac: 0.64,
   directions: 17,
@@ -322,7 +319,7 @@ export const WPN_AUTOCANNON_MODEL: SpriteModelSpec = {
 export const WPN_MORTAR_MODEL: SpriteModelSpec = {
   id: 'wpn_mortar',
   size: 128,
-  tiles: 2.0,
+  tiles: 3.2,
   pixelsPerUnit: 48,
   pivotYFrac: 0.64,
   directions: 17,
@@ -334,7 +331,7 @@ export const WPN_MORTAR_MODEL: SpriteModelSpec = {
 export const WPN_RAIL_LANCE_MODEL: SpriteModelSpec = {
   id: 'wpn_rail_lance',
   size: 128,
-  tiles: 2.1,
+  tiles: 3.3,
   pixelsPerUnit: 44,
   pivotYFrac: 0.64,
   directions: 17,
@@ -346,7 +343,7 @@ export const WPN_RAIL_LANCE_MODEL: SpriteModelSpec = {
 export const WPN_FLAK_MODEL: SpriteModelSpec = {
   id: 'wpn_flak',
   size: 128,
-  tiles: 2.0,
+  tiles: 3.1,
   pixelsPerUnit: 50,
   pivotYFrac: 0.64,
   directions: 17,
@@ -358,7 +355,7 @@ export const WPN_FLAK_MODEL: SpriteModelSpec = {
 export const PAD_EMPTY_MODEL: SpriteModelSpec = {
   id: 'pad_empty',
   size: 96,
-  tiles: 1.5,
+  tiles: 2.6,
   pixelsPerUnit: 56,
   pivotYFrac: 0.58,
   directions: 1,
@@ -370,7 +367,7 @@ export const PAD_EMPTY_MODEL: SpriteModelSpec = {
 export const PAD_UNIT_BAY_MODEL: SpriteModelSpec = {
   id: 'pad_unit_bay',
   size: 96,
-  tiles: 1.6,
+  tiles: 2.8,
   pixelsPerUnit: 56,
   pivotYFrac: 0.58,
   directions: 1,
@@ -382,7 +379,7 @@ export const PAD_UNIT_BAY_MODEL: SpriteModelSpec = {
 export const PAD_DEFENSE_BAY_MODEL: SpriteModelSpec = {
   id: 'pad_defense_bay',
   size: 96,
-  tiles: 1.6,
+  tiles: 2.8,
   pixelsPerUnit: 56,
   pivotYFrac: 0.58,
   directions: 1,
@@ -394,7 +391,7 @@ export const PAD_DEFENSE_BAY_MODEL: SpriteModelSpec = {
 export const PAD_REPAIR_BAY_MODEL: SpriteModelSpec = {
   id: 'pad_repair_bay',
   size: 96,
-  tiles: 1.6,
+  tiles: 2.8,
   pixelsPerUnit: 56,
   pivotYFrac: 0.58,
   directions: 1,
@@ -406,7 +403,7 @@ export const PAD_REPAIR_BAY_MODEL: SpriteModelSpec = {
 export const PAD_STRIKE_BAY_MODEL: SpriteModelSpec = {
   id: 'pad_strike_bay',
   size: 96,
-  tiles: 1.6,
+  tiles: 2.8,
   pixelsPerUnit: 56,
   pivotYFrac: 0.58,
   directions: 1,

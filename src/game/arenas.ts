@@ -61,10 +61,10 @@ export function buildClimbLayout(seed: number): ArenaLayout {
 
   return {
     map: { width: w, height: h, tiles },
-    hqPos: { x: 16, y: 42.2 },
+    hqPos: { x: 16, y: 42.6 },
     spots: [
-      { x: 9.0, y: 33.5 },
-      { x: 23.0, y: 28.0 },
+      { x: 9.0, y: 30.5 },
+      { x: 23.0, y: 24.5 },
       { x: 10.5, y: 10.5 },
     ],
     spawnPoints: [

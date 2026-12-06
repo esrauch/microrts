@@ -6,7 +6,7 @@ import type { Rng } from './rng';
 
 export type UnitTag = 'bio' | 'mech' | 'light' | 'armoured' | 'air';
 
-export type WeaponPadId = 'autocannon' | 'mortar' | 'rail_lance' | 'flak';
+export type WeaponPadId = 'pd_turret' | 'autocannon' | 'mortar' | 'rail_lance' | 'flak';
 
 export type GeneralPadId =
   | 'trooper'
@@ -140,6 +140,23 @@ export const BASE_WEAPON_SLOTS = 2;
 export const BASE_GENERAL_SLOTS = 4;
 
 export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
+  pd_turret: {
+    id: 'pd_turret',
+    name: 'Light Turret',
+    summary: 'Starter auto-turret: light short-range defense meant to be upgraded.',
+    spriteId: 'wpn_autocannon',
+    manual: false,
+    arc: 'mount',
+    maxCharges: 0,
+    range: 15.0,
+    damage: 11,
+    cooldown: 0.52,
+    splashRadius: 0,
+    bonusTag: 'light',
+    bonusDamage: 4,
+    tracerColor: '#ffe066',
+    shopCost: 35,
+  },
   mortar: {
     id: 'mortar',
     name: 'Siege Cannon',
@@ -796,11 +813,13 @@ export function rollUpgradeOffers(
   const pool: WeightedOffer[] = [];
 
   for (const id of ALL_WEAPON_PAD_IDS) {
-    if (mountedWeapons.has(id)) continue;
-    const hasEmptyWeapon = state.weaponPads.some((w) => w === null);
+    if (id === 'pd_turret' || mountedWeapons.has(id)) continue;
+    const hasEmptyOrStarterWeapon = state.weaponPads.some(
+      (w) => w === null || w.id === 'pd_turret',
+    );
     pool.push({
       offer: { kind: 'weapon', id },
-      weight: hasEmptyWeapon ? 2.2 : 1.1,
+      weight: hasEmptyOrStarterWeapon ? 2.2 : 1.1,
       key: `weapon:${id}`,
     });
   }
