@@ -11,31 +11,31 @@
       "id": "hq_walker",
       "sheet": "hq_walker.png",
       "mask": "hq_walker.mask.png",
-      "frameWidth": 76,
-      "frameHeight": 76,
-      "tiles": 3.3928571428571432,
-      "pivotX": 38,
-      "pivotY": 47,
+      "frameWidth": 246,
+      "frameHeight": 246,
+      "tiles": 10.982142857142858,
+      "pivotX": 123,
+      "pivotY": 143,
       "directions": 1,
       "animations": {
         "idle": {
           "col": 0,
           "rowOffset": 0,
-          "frames": 2,
-          "fps": 3,
+          "frames": 4,
+          "fps": 4,
           "loop": true,
           "directional": false
         },
         "walk": {
-          "col": 2,
+          "col": 4,
           "rowOffset": 0,
-          "frames": 6,
-          "fps": 8,
+          "frames": 8,
+          "fps": 9,
           "loop": true,
           "directional": false
         },
         "death": {
-          "col": 8,
+          "col": 12,
           "rowOffset": 0,
           "frames": 6,
           "fps": 10,
@@ -48,11 +48,11 @@
       "id": "wpn_autocannon",
       "sheet": "wpn_autocannon.png",
       "mask": "wpn_autocannon.mask.png",
-      "frameWidth": 26,
-      "frameHeight": 26,
-      "tiles": 1.1607142857142858,
-      "pivotX": 13,
-      "pivotY": 17,
+      "frameWidth": 45,
+      "frameHeight": 45,
+      "tiles": 2.0089285714285716,
+      "pivotX": 23,
+      "pivotY": 29,
       "directions": 17,
       "animations": {
         "idle": {
@@ -77,11 +77,11 @@
       "id": "wpn_mortar",
       "sheet": "wpn_mortar.png",
       "mask": "wpn_mortar.mask.png",
-      "frameWidth": 27,
-      "frameHeight": 27,
-      "tiles": 1.205357142857143,
-      "pivotX": 14,
-      "pivotY": 17,
+      "frameWidth": 45,
+      "frameHeight": 45,
+      "tiles": 2.0089285714285716,
+      "pivotX": 23,
+      "pivotY": 29,
       "directions": 17,
       "animations": {
         "idle": {
@@ -106,11 +106,11 @@
       "id": "wpn_rail_lance",
       "sheet": "wpn_rail_lance.png",
       "mask": "wpn_rail_lance.mask.png",
-      "frameWidth": 28,
-      "frameHeight": 28,
-      "tiles": 1.25,
-      "pivotX": 14,
-      "pivotY": 18,
+      "frameWidth": 47,
+      "frameHeight": 47,
+      "tiles": 2.098214285714286,
+      "pivotX": 24,
+      "pivotY": 30,
       "directions": 17,
       "animations": {
         "idle": {
@@ -135,11 +135,11 @@
       "id": "wpn_flak",
       "sheet": "wpn_flak.png",
       "mask": "wpn_flak.mask.png",
-      "frameWidth": 26,
-      "frameHeight": 26,
-      "tiles": 1.1607142857142858,
-      "pivotX": 13,
-      "pivotY": 17,
+      "frameWidth": 45,
+      "frameHeight": 45,
+      "tiles": 2.0089285714285716,
+      "pivotX": 23,
+      "pivotY": 29,
       "directions": 17,
       "animations": {
         "idle": {
@@ -157,6 +157,140 @@
           "fps": 12,
           "loop": true,
           "directional": true
+        }
+      }
+    },
+    "pad_empty": {
+      "id": "pad_empty",
+      "sheet": "pad_empty.png",
+      "frameWidth": 34,
+      "frameHeight": 34,
+      "tiles": 1.517857142857143,
+      "pivotX": 17,
+      "pivotY": 20,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "pad_unit_bay": {
+      "id": "pad_unit_bay",
+      "sheet": "pad_unit_bay.png",
+      "mask": "pad_unit_bay.mask.png",
+      "frameWidth": 36,
+      "frameHeight": 36,
+      "tiles": 1.6071428571428572,
+      "pivotX": 18,
+      "pivotY": 21,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": false
+        },
+        "fire": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 3,
+          "fps": 10,
+          "loop": false,
+          "directional": false
+        }
+      }
+    },
+    "pad_defense_bay": {
+      "id": "pad_defense_bay",
+      "sheet": "pad_defense_bay.png",
+      "mask": "pad_defense_bay.mask.png",
+      "frameWidth": 36,
+      "frameHeight": 36,
+      "tiles": 1.6071428571428572,
+      "pivotX": 18,
+      "pivotY": 21,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": false
+        },
+        "fire": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 3,
+          "fps": 10,
+          "loop": false,
+          "directional": false
+        }
+      }
+    },
+    "pad_repair_bay": {
+      "id": "pad_repair_bay",
+      "sheet": "pad_repair_bay.png",
+      "frameWidth": 36,
+      "frameHeight": 36,
+      "tiles": 1.6071428571428572,
+      "pivotX": 18,
+      "pivotY": 21,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": false
+        },
+        "fire": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 3,
+          "fps": 10,
+          "loop": false,
+          "directional": false
+        }
+      }
+    },
+    "pad_strike_bay": {
+      "id": "pad_strike_bay",
+      "sheet": "pad_strike_bay.png",
+      "frameWidth": 36,
+      "frameHeight": 36,
+      "tiles": 1.6071428571428572,
+      "pivotX": 18,
+      "pivotY": 21,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": false
+        },
+        "fire": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 3,
+          "fps": 10,
+          "loop": false,
+          "directional": false
         }
       }
     },

@@ -5,8 +5,9 @@
  */
 import { UNIT_DEFS, WORLD_SCALE } from '../game/defs';
 import type { GameMap } from '../game/map';
-import { GENERAL_PAD_DEFS, WEAPON_PAD_DEFS } from '../game/modules';
+import { GENERAL_PAD_DEFS, WEAPON_PAD_DEFS, type GeneralPadId } from '../game/modules';
 import type { ActNode, RunState } from '../game/run';
+import { HQ_GENERAL_OFFSETS, HQ_WEAPON_OFFSETS } from '../game/sim';
 import type { ArenaState, Derelict, Unit, Vec2 } from '../game/types';
 import { pixelBar, pixelDisc, pixelLine, pixelRing } from './pixel';
 import { drawSprite, type SpriteBank } from './sprites';
@@ -136,22 +137,33 @@ function drawDerelicts(
   }
 }
 
+function deckBaySpriteId(padId: GeneralPadId | null): string {
+  if (!padId) return 'pad_empty';
+  const cat = GENERAL_PAD_DEFS[padId].category;
+  if (cat === 'defense') return 'pad_defense_bay';
+  if (cat === 'utility') return 'pad_repair_bay';
+  if (cat === 'strike') return 'pad_strike_bay';
+  return 'pad_unit_bay';
+}
+
 function drawHqWalker(
   ctx: CanvasRenderingContext2D,
   vp: Viewport,
   sprites: SpriteBank,
   arena: ArenaState,
+  run: RunState,
+  ui: RenderUiState,
 ): void {
   const { hq } = arena;
-  const pos = vp.worldToScreen(hq.x, hq.y);
+  const walkOffsetY = (1 - hq.walkInProgress) * 6.5;
+  const drawY = hq.y + walkOffsetY;
+  const pos = vp.worldToScreen(hq.x, drawY);
   const ts = vp.tileSize * WORLD_SCALE.entity;
-
-  // Hull shadow / defensive ring
-  pixelRing(ctx, pos.x, pos.y + 4, Math.round(ts * 1.45), '#38629c', { dash: [4, 4] });
+  const walkingIn = hq.walkInProgress < 1;
 
   drawSprite(ctx, sprites, {
     id: 'hq_walker',
-    anim: 'idle',
+    anim: walkingIn ? 'walk' : 'idle',
     elapsedSeconds: hq.animTime,
     team: 'player',
     x: pos.x,
@@ -159,15 +171,30 @@ function drawHqWalker(
     tileSize: ts,
   });
 
-  // Mounted Weapon Pad turrets on HQ Walker shoulder sockets
-  for (const turret of hq.turrets) {
-    const def = WEAPON_PAD_DEFS[turret.padId];
-    const tpos = vp.worldToScreen(hq.x + turret.offsetX, hq.y + turret.offsetY);
+  // Inline Weapon Pad sockets & rotating turrets on forward shoulders
+  for (let i = 0; i < run.weaponPads.length; i++) {
+    const pad = run.weaponPads[i];
+    const off = HQ_WEAPON_OFFSETS[i % HQ_WEAPON_OFFSETS.length] ?? [0, -2.35];
+    const tpos = vp.worldToScreen(hq.x + off[0], drawY + off[1]);
+    if (!pad) {
+      drawSprite(ctx, sprites, {
+        id: 'pad_empty',
+        anim: 'idle',
+        elapsedSeconds: 0,
+        team: 'neutral',
+        x: tpos.x,
+        y: tpos.y,
+        tileSize: ts,
+      });
+      continue;
+    }
+    const turret = hq.turrets.find((t) => t.slotIndex === i);
+    const def = WEAPON_PAD_DEFS[pad.id];
     drawSprite(ctx, sprites, {
       id: def.spriteId,
-      anim: turret.attackCd > 0.1 ? 'attack' : 'idle',
-      elapsedSeconds: turret.animTime,
-      heading: turret.heading,
+      anim: turret && turret.attackCd > 0.12 ? 'attack' : 'idle',
+      elapsedSeconds: turret ? turret.animTime : hq.animTime,
+      heading: turret ? turret.heading : -Math.PI / 2,
       team: 'player',
       x: tpos.x,
       y: tpos.y,
@@ -175,10 +202,43 @@ function drawHqWalker(
     });
   }
 
-  // HQ Walker hull HP bar
+  // Inline General Pad deck bays across the mid-deck (synced with bottom bar)
+  for (const bay of hq.deckBays) {
+    const bpos = vp.worldToScreen(hq.x + bay.offsetX, drawY + bay.offsetY);
+    const spriteId = deckBaySpriteId(bay.padId);
+    const firing = bay.fireFlash > 0;
+    const ab = arena.abilities.find((a) => a.slotIndex === bay.slotIndex);
+    const armed = ui.armedSlot === bay.slotIndex;
+
+    drawSprite(ctx, sprites, {
+      id: spriteId,
+      anim: firing ? 'fire' : 'idle',
+      elapsedSeconds: firing ? 0.55 - bay.fireFlash : 0,
+      team: bay.padId ? 'player' : 'neutral',
+      x: bpos.x,
+      y: bpos.y,
+      tileSize: ts,
+    });
+
+    if (armed) {
+      pixelRing(ctx, bpos.x, bpos.y, Math.round(ts * 0.85), '#66f0ff');
+    }
+
+    // Live charge pips right on the inline deck bay
+    if (ab) {
+      const pipY = Math.round(bpos.y + ts * 0.65);
+      const startX = Math.round(bpos.x - (ab.maxCharges - 1) * 3);
+      for (let c = 0; c < ab.maxCharges; c++) {
+        ctx.fillStyle = c < ab.charges ? '#ffd24d' : '#1b2230';
+        ctx.fillRect(startX + c * 6 - 1, pipY, 4, 3);
+      }
+    }
+  }
+
+  // Colossal HQ Walker hull HP bar across the prow
   const ratio = Math.max(0, hq.hp / Math.max(1, hq.maxHp));
   const color = ratio > 0.5 ? '#56ff9a' : ratio > 0.25 ? '#ffd24d' : '#ff5555';
-  pixelBar(ctx, pos.x, pos.y - ts * 1.55, ts * 2.4, ratio, color);
+  pixelBar(ctx, pos.x, pos.y - ts * 3.15, ts * 5.2, ratio, color);
 }
 
 function drawUnitEntity(
@@ -255,9 +315,13 @@ function drawEffects(
     }
   }
 
-  // Drop pods
+  // Drop pods (with launch streak from the inline HQ Walker deck bay!)
   for (const pod of arena.dropPods) {
+    const from = vp.worldToScreen(pod.fromX, pod.fromY);
     const pos = vp.worldToScreen(pod.x, pod.y);
+    if (pod.elapsed < 0.22) {
+      pixelLine(ctx, from.x, from.y, pos.x, pos.y, '#7be8ff');
+    }
     drawSprite(ctx, sprites, {
       id: 'drop_pod',
       anim: 'impact',
@@ -372,7 +436,7 @@ export function renderArena(
   const items: { y: number; draw: () => void }[] = [
     {
       y: arena.hq.y,
-      draw: () => drawHqWalker(ctx, vp, sprites, arena),
+      draw: () => drawHqWalker(ctx, vp, sprites, arena, run, ui),
     },
   ];
   for (const u of arena.units) {
@@ -492,25 +556,33 @@ export function renderFork(
     tileSize: ts,
   });
 
-  // Mounted Weapon Pad turrets riding on the HQ Walker
-  const offsets: readonly (readonly [number, number])[] = [
-    [-1.25, -0.35],
-    [1.25, -0.35],
-  ];
-  let idx = 0;
-  for (const pad of run.weaponPads) {
-    if (!pad) continue;
-    const off = offsets[idx % offsets.length] ?? [0, -0.5];
-    idx++;
+  // Mounted Weapon Pad turrets & inline General Pad bays riding on the HQ Walker
+  for (let i = 0; i < run.weaponPads.length; i++) {
+    const pad = run.weaponPads[i];
+    const off = HQ_WEAPON_OFFSETS[i % HQ_WEAPON_OFFSETS.length] ?? [0, -2.35];
     const tp = vp.worldToScreen(16 + off[0], 36 + off[1]);
     drawSprite(ctx, sprites, {
-      id: WEAPON_PAD_DEFS[pad.id].spriteId,
+      id: pad ? WEAPON_PAD_DEFS[pad.id].spriteId : 'pad_empty',
       anim: 'idle',
       elapsedSeconds: animTime,
       heading: -Math.PI / 2,
-      team: 'player',
+      team: pad ? 'player' : 'neutral',
       x: tp.x,
       y: tp.y,
+      tileSize: ts,
+    });
+  }
+  for (let i = 0; i < run.generalPads.length; i++) {
+    const pad = run.generalPads[i];
+    const off = HQ_GENERAL_OFFSETS[i % HQ_GENERAL_OFFSETS.length] ?? [0, 0.35];
+    const bp = vp.worldToScreen(16 + off[0], 36 + off[1]);
+    drawSprite(ctx, sprites, {
+      id: deckBaySpriteId(pad ? pad.id : null),
+      anim: 'idle',
+      elapsedSeconds: animTime,
+      team: pad ? 'player' : 'neutral',
+      x: bp.x,
+      y: bp.y,
       tileSize: ts,
     });
   }

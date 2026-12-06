@@ -44,14 +44,30 @@ export interface WeaponTurretState {
   animTime: number;
 }
 
+export interface DeckBayState {
+  readonly slotIndex: number;
+  readonly padId: GeneralPadId | null;
+  /** Inline deck bay offset from HQ Walker center in tiles. */
+  readonly offsetX: number;
+  readonly offsetY: number;
+  /** Remaining flash/open-hatch animation seconds after firing this bay. */
+  fireFlash: number;
+}
+
 export interface HqWalkerState {
   readonly x: number;
   readonly y: number;
+  /** World-space hull collision half-extents (matches half-screen colossal walker). */
+  readonly halfW: number;
+  readonly halfH: number;
   hp: number;
   readonly maxHp: number;
   readonly radius: number;
+  /** `0..1`: HQ Walker stomps in from below during opening 1.5s, then halts. */
+  walkInProgress: number;
   animTime: number;
   readonly turrets: WeaponTurretState[];
+  readonly deckBays: DeckBayState[];
 }
 
 export interface AbilitySlotState {
@@ -144,6 +160,8 @@ export interface StrikeEffect {
 
 export interface DropPodEffect {
   readonly id: number;
+  readonly fromX: number;
+  readonly fromY: number;
   readonly x: number;
   readonly y: number;
   elapsed: number;

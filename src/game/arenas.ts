@@ -67,22 +67,22 @@ export function buildArenaLayout(
   const outerEach = 35;
 
   if (gimmick === 'last-stand') {
-    // Center fortress with rock canyon walls on West/East and North/South choke funnels.
-    setRect(tiles, w, h, 0, 14, 4, 35, 'rock');
-    setRect(tiles, w, h, 0, 16, 2, 33, 'water');
-    setRect(tiles, w, h, 27, 14, 31, 35, 'rock');
-    setRect(tiles, w, h, 29, 16, 31, 33, 'water');
-    setRect(tiles, w, h, 5, 14, 8, 15, 'rock');
-    setRect(tiles, w, h, 23, 14, 26, 15, 'rock');
-    setRect(tiles, w, h, 5, 34, 8, 35, 'rock');
-    setRect(tiles, w, h, 23, 34, 26, 35, 'rock');
+    // Center fortress with wide clearance for the half-screen HQ Walker (x = 16, y = 25).
+    setRect(tiles, w, h, 0, 14, 2, 35, 'rock');
+    setRect(tiles, w, h, 0, 16, 1, 33, 'water');
+    setRect(tiles, w, h, 29, 14, 31, 35, 'rock');
+    setRect(tiles, w, h, 30, 16, 31, 33, 'water');
+    setRect(tiles, w, h, 3, 14, 6, 15, 'rock');
+    setRect(tiles, w, h, 25, 14, 28, 15, 'rock');
+    setRect(tiles, w, h, 3, 34, 6, 35, 'rock');
+    setRect(tiles, w, h, 25, 34, 28, 35, 'rock');
 
     return {
       map: { width: w, height: h, tiles },
       hqPos: { x: 16, y: 25 },
       derelicts: [
-        { x: 10.5, y: 21.5, oreTotal: nearEach, nearHq: true },
-        { x: 21.5, y: 28.5, oreTotal: nearEach, nearHq: true },
+        { x: 10.5, y: 18.5, oreTotal: nearEach, nearHq: true },
+        { x: 21.5, y: 31.5, oreTotal: nearEach, nearHq: true },
         { x: 16, y: 8.5, oreTotal: outerEach, nearHq: false },
         { x: 16, y: 41.5, oreTotal: outerEach, nearHq: false },
       ],
@@ -97,44 +97,44 @@ export function buildArenaLayout(
   }
 
   if (gimmick === 'magma-surge') {
-    // Central low magma basin (y = 17..29, x = 6..25) with high-ground ridges on flanks.
-    setRect(tiles, w, h, 0, 18, 2, 28, 'rock');
-    setRect(tiles, w, h, 29, 18, 31, 28, 'rock');
-    setRect(tiles, w, h, 13, 10, 18, 12, 'rock');
+    // Central low magma basin (y = 16..27, x = 6..25) with high-ground ridges on flanks.
+    setRect(tiles, w, h, 0, 17, 2, 27, 'rock');
+    setRect(tiles, w, h, 29, 17, 31, 27, 'rock');
+    setRect(tiles, w, h, 13, 9, 18, 11, 'rock');
 
     return {
       map: { width: w, height: h, tiles },
-      hqPos: { x: 16, y: 41.5 },
+      hqPos: { x: 16, y: 42.2 },
       derelicts: [
-        { x: 8.5, y: 34.5, oreTotal: nearEach, nearHq: true },
-        { x: 23.5, y: 34.5, oreTotal: nearEach, nearHq: true },
+        { x: 8.0, y: 32.5, oreTotal: nearEach, nearHq: true },
+        { x: 24.0, y: 32.5, oreTotal: nearEach, nearHq: true },
         // Risky basin derelicts (big Ore payout, but magma floods the basin!)
-        { x: 11.5, y: 23, oreTotal: outerEach + 15, nearHq: false },
-        { x: 20.5, y: 23, oreTotal: outerEach + 15, nearHq: false },
+        { x: 11.5, y: 21.5, oreTotal: outerEach + 15, nearHq: false },
+        { x: 20.5, y: 21.5, oreTotal: outerEach + 15, nearHq: false },
       ],
       spawnPoints: [
         { x: 6, y: 3 },
         { x: 16, y: 2.5 },
         { x: 26, y: 3 },
       ],
-      magmaBasin: { x0: 6, y0: 17, x1: 25, y1: 29 },
+      magmaBasin: { x0: 6, y0: 16, x1: 25, y1: 27 },
     };
   }
 
   if (gimmick === 'boss') {
     // Open boss arena with two flank cover pillars.
-    setRect(tiles, w, h, 0, 20, 3, 28, 'rock');
-    setRect(tiles, w, h, 28, 20, 31, 28, 'rock');
-    setRect(tiles, w, h, 0, 22, 1, 26, 'water');
-    setRect(tiles, w, h, 30, 22, 31, 26, 'water');
+    setRect(tiles, w, h, 0, 19, 3, 27, 'rock');
+    setRect(tiles, w, h, 28, 19, 31, 27, 'rock');
+    setRect(tiles, w, h, 0, 21, 1, 25, 'water');
+    setRect(tiles, w, h, 30, 21, 31, 25, 'water');
 
     return {
       map: { width: w, height: h, tiles },
-      hqPos: { x: 16, y: 41.5 },
+      hqPos: { x: 16, y: 42.2 },
       derelicts: [
         // Optional bonus salvage wrecks during Boss fight
-        { x: 7.5, y: 32, oreTotal: 30, nearHq: true },
-        { x: 24.5, y: 32, oreTotal: 30, nearHq: true },
+        { x: 7.5, y: 31, oreTotal: 30, nearHq: true },
+        { x: 24.5, y: 31, oreTotal: 30, nearHq: true },
       ],
       spawnPoints: [
         { x: 6, y: 4 },
@@ -149,26 +149,26 @@ export function buildArenaLayout(
   const variant = Math.abs(seed) % 2;
   if (variant === 0) {
     // Asymmetric twin chokepoints
-    setRect(tiles, w, h, 0, 24, 9, 26, 'rock');
-    setRect(tiles, w, h, 1, 25, 7, 25, 'water');
-    setRect(tiles, w, h, 22, 14, 31, 16, 'rock');
-    setRect(tiles, w, h, 24, 15, 30, 15, 'water');
+    setRect(tiles, w, h, 0, 23, 9, 25, 'rock');
+    setRect(tiles, w, h, 1, 24, 7, 24, 'water');
+    setRect(tiles, w, h, 22, 13, 31, 15, 'rock');
+    setRect(tiles, w, h, 24, 14, 30, 14, 'water');
   } else {
     // Center island rock with dual side valleys
-    setRect(tiles, w, h, 12, 18, 19, 22, 'rock');
-    setRect(tiles, w, h, 14, 19, 17, 21, 'water');
-    setRect(tiles, w, h, 0, 30, 4, 32, 'rock');
-    setRect(tiles, w, h, 27, 30, 31, 32, 'rock');
+    setRect(tiles, w, h, 12, 17, 19, 21, 'rock');
+    setRect(tiles, w, h, 14, 18, 17, 20, 'water');
+    setRect(tiles, w, h, 0, 28, 4, 30, 'rock');
+    setRect(tiles, w, h, 27, 28, 31, 30, 'rock');
   }
 
   return {
     map: { width: w, height: h, tiles },
-    hqPos: { x: 16, y: 41.5 },
+    hqPos: { x: 16, y: 42.2 },
     derelicts: [
-      { x: 8.5, y: 35.5, oreTotal: nearEach, nearHq: true },
-      { x: 23.5, y: 35.5, oreTotal: nearEach, nearHq: true },
+      { x: 8.0, y: 32.5, oreTotal: nearEach, nearHq: true },
+      { x: 24.0, y: 32.5, oreTotal: nearEach, nearHq: true },
       { x: 9.5, y: 12.5, oreTotal: outerEach, nearHq: false },
-      { x: 23.5, y: 24.5, oreTotal: outerEach, nearHq: false },
+      { x: 23.5, y: 23.5, oreTotal: outerEach, nearHq: false },
     ],
     spawnPoints: [
       { x: 6, y: 3 },

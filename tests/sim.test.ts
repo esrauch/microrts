@@ -35,8 +35,15 @@ describe('HQ Walker arena simulation', () => {
     const survivors = arena.units.filter((u) => u.side === 'player' && u.kind === 'trooper');
     for (const u of survivors) {
       expect(u.boundDerelictId).toBeNull();
-      expect(Math.hypot(u.anchor.x - arena.hq.x, u.anchor.y - arena.hq.y)).toBeLessThan(6.5);
+      expect(Math.hypot(u.anchor.x - arena.hq.x, u.anchor.y - arena.hq.y)).toBeLessThan(9.5);
     }
+
+    // Colossal HQ Walker has inline Weapon & General deck bays and completes walk-in!
+    expect(arena.hq.walkInProgress).toBe(1);
+    expect(arena.hq.deckBays.length).toBe(4);
+    expect(arena.hq.deckBays[0]!.padId).toBe('trooper');
+    expect(arena.hq.deckBays[1]!.padId).toBe('orbital_strike');
+    expect(arena.hq.deckBays[2]!.padId).toBeNull();
   });
 
   it('unlocks instant Leave once fuel >= fuelRequired, and blocks Leave on Boss arenas', () => {

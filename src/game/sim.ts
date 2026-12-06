@@ -19,8 +19,10 @@ import type {
   AbilitySlotState,
   ArenaCommand,
   ArenaState,
+  DeckBayState,
   Derelict,
   EnemyUnitKind,
+  HqWalkerState,
   PlayerUnitKind,
   Unit,
   Vec2,
@@ -30,15 +32,36 @@ import type {
 const DERELICT_BIND_RADIUS = 4.2;
 const DERELICT_SALVAGE_RADIUS = 4.5;
 const BASE_SALVAGE_ORE_PER_SEC = 5.5;
-const HQ_RADIUS = 1.9;
+const HQ_HALF_W = 6.8;
+const HQ_HALF_H = 3.1;
+const HQ_RADIUS = 4.2;
+const HQ_WALK_IN_SEC = 1.4;
 const PSIONIC_SHIELD_PERIOD = 9.0;
 const PSIONIC_SHIELD_UP_SEC = 5.5;
 
-const TURRET_OFFSETS: readonly (readonly [number, number])[] = [
-  [-1.25, -0.35],
-  [1.25, -0.35],
-  [0, -1.1],
+/** Inline Weapon Pad hardpoint offsets on the colossal HQ Walker's forward shoulders. */
+export const HQ_WEAPON_OFFSETS: readonly (readonly [number, number])[] = [
+  [-4.2, -2.35],
+  [4.2, -2.35],
+  [0, -2.85],
 ];
+
+/** Inline General Pad deck bay offsets across the colossal HQ Walker's mid-deck. */
+export const HQ_GENERAL_OFFSETS: readonly (readonly [number, number])[] = [
+  [-4.05, 0.35],
+  [-1.35, 0.35],
+  [1.35, 0.35],
+  [4.05, 0.35],
+  [0, 2.05],
+];
+
+/** Nearest point on the HQ Walker's armored hull box to `(x, y)`. */
+export function nearestHqHullPoint(hq: HqWalkerState, x: number, y: number): Vec2 {
+  return {
+    x: Math.max(hq.x - hq.halfW, Math.min(hq.x + hq.halfW, x)),
+    y: Math.max(hq.y - hq.halfH, Math.min(hq.y + hq.halfH, y)),
+  };
+}
 
 function dist(ax: number, ay: number, bx: number, by: number): number {
   return Math.hypot(bx - ax, by - ay);
@@ -71,13 +94,9 @@ export function nearestWalkable(map: GameMap, x: number, y: number): Vec2 {
 }
 
 function guardPosNearHq(arena: ArenaState, idx: number): Vec2 {
-  const angle = -Math.PI * 0.85 + (idx % 7) * 0.28;
-  const r = 3.2 + (idx % 2) * 0.8;
-  return nearestWalkable(
-    arena.map,
-    arena.hq.x + Math.cos(angle) * r,
-    arena.hq.y + Math.sin(angle) * r,
-  );
+  const spreadX = -5.5 + (idx % 5) * 2.75;
+  const frontY = arena.hq.y - arena.hq.halfH - 2.4 - (idx % 2) * 1.1;
+  return nearestWalkable(arena.map, arena.hq.x + spreadX, frontY);
 }
 
 export function createArenaState(run: RunState): ArenaState {
@@ -87,12 +106,10 @@ export function createArenaState(run: RunState): ArenaState {
   const ctx = getModContext(run);
 
   const turrets: WeaponTurretState[] = [];
-  let turretCount = 0;
   for (let i = 0; i < run.weaponPads.length; i++) {
     const pad = run.weaponPads[i];
     if (!pad) continue;
-    const offset = TURRET_OFFSETS[turretCount % TURRET_OFFSETS.length] ?? [0, -0.5];
-    turretCount++;
+    const offset = HQ_WEAPON_OFFSETS[i % HQ_WEAPON_OFFSETS.length] ?? [0, -2.35];
     turrets.push({
       slotIndex: i,
       padId: pad.id,
@@ -101,6 +118,19 @@ export function createArenaState(run: RunState): ArenaState {
       heading: -Math.PI / 2,
       attackCd: 0.25,
       animTime: 0,
+    });
+  }
+
+  const deckBays: DeckBayState[] = [];
+  for (let i = 0; i < run.generalPads.length; i++) {
+    const pad = run.generalPads[i];
+    const offset = HQ_GENERAL_OFFSETS[i % HQ_GENERAL_OFFSETS.length] ?? [0, 0.35];
+    deckBays.push({
+      slotIndex: i,
+      padId: pad ? pad.id : null,
+      offsetX: offset[0],
+      offsetY: offset[1],
+      fireFlash: 0,
     });
   }
 
@@ -146,11 +176,15 @@ export function createArenaState(run: RunState): ArenaState {
     hq: {
       x: layout.hqPos.x,
       y: layout.hqPos.y,
+      halfW: HQ_HALF_W,
+      halfH: HQ_HALF_H,
       hp: run.hullHp,
       maxHp: run.maxHullHp,
       radius: HQ_RADIUS,
+      walkInProgress: 0,
       animTime: 0,
       turrets,
+      deckBays,
     },
     spawnPoints: layout.spawnPoints,
     abilities,
@@ -412,6 +446,9 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
 
     const def = GENERAL_PAD_DEFS[pad.id];
     const stats = computeGeneralStats(pad, getModContext(run));
+    const bay = arena.hq.deckBays.find((b) => b.slotIndex === cmd.slotIndex);
+    const bayX = arena.hq.x + (bay?.offsetX ?? 0);
+    const bayY = arena.hq.y + (bay?.offsetY ?? 0);
 
     if (def.category === 'utility' && pad.id === 'repair_pod') {
       const remainingCap = Math.max(0, ab.arenaHealCap - ab.arenaHealUsed);
@@ -420,14 +457,15 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
       if (heal <= 0) return false;
       ab.charges -= 1;
       ab.arenaHealUsed += heal;
+      if (bay) bay.fireFlash = 0.6;
       arena.hq.hp = Math.min(arena.hq.maxHp, arena.hq.hp + heal);
       arena.strikes.push({
         id: arena.nextId++,
         kind: 'repair_pod',
         sourcePadKey: `g:${pad.id}`,
         slotIndex: ab.slotIndex,
-        x: arena.hq.x,
-        y: arena.hq.y,
+        x: bayX,
+        y: bayY,
         radius: stats.effectRadius,
         damage: 0,
         elapsed: 0,
@@ -439,10 +477,22 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
     }
 
     const tx = Math.max(0.5, Math.min(arena.map.width - 0.5, cmd.x ?? arena.hq.x));
-    const ty = Math.max(0.5, Math.min(arena.map.height - 0.5, cmd.y ?? arena.hq.y - 4));
+    const ty = Math.max(0.5, Math.min(arena.map.height - 0.5, cmd.y ?? arena.hq.y - 6));
 
     if (def.category === 'strike') {
       ab.charges -= 1;
+      if (bay) bay.fireFlash = 0.65;
+      arena.tracers.push({
+        id: arena.nextId++,
+        x1: bayX,
+        y1: bayY,
+        x2: tx,
+        y2: ty,
+        color: '#ffaa44',
+        ttl: 0.25,
+        maxTtl: 0.25,
+        splashRadius: 0,
+      });
       arena.strikes.push({
         id: arena.nextId++,
         kind: pad.id === 'barrage' ? 'barrage' : 'orbital_strike',
@@ -467,11 +517,14 @@ export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCo
 
     const toSpawn = Math.min(stats.squadSize, room);
     ab.charges -= 1;
+    if (bay) bay.fireFlash = 0.55;
     const dropPos = def.tags.includes('air')
       ? { x: tx, y: ty }
       : nearestWalkable(arena.map, tx, ty);
     arena.dropPods.push({
       id: arena.nextId++,
+      fromX: bayX,
+      fromY: bayY,
       x: dropPos.x,
       y: dropPos.y,
       elapsed: 0,
@@ -1250,7 +1303,8 @@ function stepEnemyUnit(
     }
   }
 
-  const hqDist = dist(u.x, u.y, arena.hq.x, arena.hq.y) - arena.hq.radius;
+  const hullPt = nearestHqHullPoint(arena.hq, u.x, u.y);
+  const hqDist = dist(u.x, u.y, hullPt.x, hullPt.y);
   const hitUnit = targetUnit && bestDist <= def.range + UNIT_DEFS[targetUnit.kind].radius;
   const hitHq = hqDist <= def.range;
 
@@ -1298,7 +1352,7 @@ function stepEnemyUnit(
 
   if (hitHq) {
     u.anim = 'attack';
-    u.heading = Math.atan2(arena.hq.y - u.y, arena.hq.x - u.x);
+    u.heading = Math.atan2(hullPt.y - u.y, hullPt.x - u.x);
     if (u.attackCd <= 0) {
       u.attackCd = def.attackCooldown;
       const dmg = def.damage * u.baseDmgMul;
@@ -1307,8 +1361,8 @@ function stepEnemyUnit(
         id: arena.nextId++,
         x1: u.x,
         y1: u.y,
-        x2: arena.hq.x,
-        y2: arena.hq.y,
+        x2: hullPt.x,
+        y2: hullPt.y,
         color: def.tracerColor,
         ttl: 0.16,
         maxTtl: 0.16,
@@ -1318,7 +1372,7 @@ function stepEnemyUnit(
     return;
   }
 
-  const goal = targetUnit ?? arena.hq;
+  const goal = targetUnit ?? hullPt;
   moveUnitToward(arena.map, u, goal, def.speed * nightSpeed * dt);
 }
 
@@ -1378,6 +1432,12 @@ export function stepArena(arena: ArenaState, run: RunState, dt: number): void {
   const clampedDt = Math.min(0.1, Math.max(0, dt));
   arena.time += clampedDt;
   arena.hq.animTime += clampedDt;
+  if (arena.hq.walkInProgress < 1) {
+    arena.hq.walkInProgress = Math.min(1, arena.hq.walkInProgress + clampedDt / HQ_WALK_IN_SEC);
+  }
+  for (const bay of arena.hq.deckBays) {
+    if (bay.fireFlash > 0) bay.fireFlash = Math.max(0, bay.fireFlash - clampedDt);
+  }
 
   if (arena.victoryBroadcastTimer > 0) {
     arena.victoryBroadcastTimer -= clampedDt;

@@ -126,6 +126,7 @@ const hud = createHud(hudRoot, {
 attachCanvasInput(canvas, {
   getViewport: () => layout.css,
   getPhase: () => run.phase,
+  getArena: () => arena,
   getReachableNodes: () => reachableNextNodes(run),
   getUi: () => ui,
   setUi,

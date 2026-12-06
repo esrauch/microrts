@@ -4,14 +4,16 @@
  *   is handled by pointermove/pointerup on window in `main.ts` + `hud.ts`).
  * - In `'fork'` phase: tap Left/Right road signposts to steer the HQ Walker.
  */
+import { GENERAL_PAD_DEFS } from '../game/modules';
 import type { ActNode, RunPhase } from '../game/run';
-import type { ArenaCommand, Vec2 } from '../game/types';
+import type { ArenaCommand, ArenaState, Vec2 } from '../game/types';
 import { forkSignpostPositions, type RenderUiState } from './canvas';
 import type { Viewport } from './viewport';
 
 export interface InputCallbacks {
   getViewport(): Viewport;
   getPhase(): RunPhase;
+  getArena(): ArenaState | null;
   getReachableNodes(): readonly ActNode[];
   getUi(): RenderUiState;
   setUi(patch: Partial<RenderUiState>): void;
@@ -54,6 +56,27 @@ export function attachCanvasInput(canvas: HTMLCanvasElement, cb: InputCallbacks)
 
     if (phase === 'arena') {
       const ui = cb.getUi();
+      const arena = cb.getArena();
+
+      // Tapping an inline General Pad bay directly on the HQ Walker's deck arms or casts it!
+      if (ui.armedSlot === null && arena) {
+        const walkOffsetY = (1 - arena.hq.walkInProgress) * 6.5;
+        for (const bay of arena.hq.deckBays) {
+          if (!bay.padId) continue;
+          const bx = arena.hq.x + bay.offsetX;
+          const by = arena.hq.y + walkOffsetY + bay.offsetY;
+          if (Math.hypot(bx - world.x, by - world.y) <= 1.35) {
+            const def = GENERAL_PAD_DEFS[bay.padId];
+            if (!def.targeted) {
+              cb.dispatchArena({ type: 'useAbility', slotIndex: bay.slotIndex });
+            } else {
+              cb.setUi({ armedSlot: bay.slotIndex, draggingAbility: false });
+            }
+            return;
+          }
+        }
+      }
+
       if (ui.armedSlot !== null) {
         cb.dispatchArena({
           type: 'useAbility',
