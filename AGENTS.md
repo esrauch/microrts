@@ -5,3 +5,4 @@
   simulation loop and fail loudly when the bound is hit.
 - Keep game logic in `src/game/` free of rendering/Canvas and the DOM, so it stays testable.
 - `npm run check` must pass before committing.
+- Automatically `git commit` after any large amount of changes is made (once `npm run check` passes).

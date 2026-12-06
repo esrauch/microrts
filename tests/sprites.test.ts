@@ -74,13 +74,33 @@ describe('PNG encoder and baked manifest', () => {
     expect(manifest.entityScale).toBe(WORLD_SCALE.entity);
 
     const ids = Object.keys(manifest.sprites);
-    expect(ids).toContain('trooper');
-    expect(ids).toContain('walker');
-    expect(ids).toContain('worker');
-    expect(ids).toContain('runner');
-    expect(ids).toContain('spitter');
-    expect(ids).toContain('hq');
-    expect(ids).toContain('tower_turret');
+    for (const required of [
+      'hq_walker',
+      'wpn_autocannon',
+      'wpn_mortar',
+      'wpn_rail_lance',
+      'wpn_flak',
+      'trooper',
+      'shotgun',
+      'tank',
+      'gunship',
+      'medic',
+      'drone',
+      'spotter',
+      'tower',
+      'runner',
+      'spitter',
+      'blade',
+      'prism',
+      'brood_tyrant',
+      'derelict',
+      'drop_pod',
+      'repair_pod',
+      'strike',
+      'barrage',
+    ]) {
+      expect(ids).toContain(required);
+    }
 
     for (const sprite of Object.values(manifest.sprites)) {
       expect(existsSync(join(dir, sprite.sheet))).toBe(true);

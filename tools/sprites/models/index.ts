@@ -7,7 +7,32 @@ import {
   TOWER_MODEL,
   TOWER_TURRET_MODEL,
 } from './buildings';
-import { CORE_MODEL, FLAG_MODEL, ORE_MODEL, STRIKE_MODEL } from './props';
+import { BLADE_MODEL, BROOD_TYRANT_MODEL, PRISM_MODEL } from './enemies';
+import {
+  HQ_WALKER_MODEL,
+  WPN_AUTOCANNON_MODEL,
+  WPN_FLAK_MODEL,
+  WPN_MORTAR_MODEL,
+  WPN_RAIL_LANCE_MODEL,
+} from './hq_walker';
+import {
+  BARRAGE_MODEL,
+  CORE_MODEL,
+  DERELICT_MODEL,
+  DROP_POD_MODEL,
+  FLAG_MODEL,
+  ORE_MODEL,
+  REPAIR_POD_MODEL,
+  STRIKE_MODEL,
+} from './props';
+import {
+  DRONE_MODEL,
+  GUNSHIP_MODEL,
+  MEDIC_MODEL,
+  SHOTGUN_MODEL,
+  SPOTTER_MODEL,
+  TANK_MODEL,
+} from './roster';
 import { RUNNER_MODEL, SPITTER_MODEL } from './swarm';
 import { TROOPER_MODEL } from './trooper';
 import type { SpriteModelSpec } from './types';
@@ -15,11 +40,25 @@ import { WALKER_MODEL } from './walker';
 import { WORKER_MODEL } from './worker';
 
 export const ALL_MODELS: readonly SpriteModelSpec[] = [
+  HQ_WALKER_MODEL,
+  WPN_AUTOCANNON_MODEL,
+  WPN_MORTAR_MODEL,
+  WPN_RAIL_LANCE_MODEL,
+  WPN_FLAK_MODEL,
   TROOPER_MODEL,
+  SHOTGUN_MODEL,
+  TANK_MODEL,
+  GUNSHIP_MODEL,
+  MEDIC_MODEL,
+  DRONE_MODEL,
+  SPOTTER_MODEL,
   WALKER_MODEL,
   WORKER_MODEL,
   RUNNER_MODEL,
   SPITTER_MODEL,
+  BLADE_MODEL,
+  PRISM_MODEL,
+  BROOD_TYRANT_MODEL,
   HQ_MODEL,
   BARRACKS_MODEL,
   FACTORY_MODEL,
@@ -30,4 +69,8 @@ export const ALL_MODELS: readonly SpriteModelSpec[] = [
   CORE_MODEL,
   FLAG_MODEL,
   STRIKE_MODEL,
+  DERELICT_MODEL,
+  DROP_POD_MODEL,
+  REPAIR_POD_MODEL,
+  BARRAGE_MODEL,
 ];

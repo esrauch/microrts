@@ -1,106 +1,68 @@
 /**
- * Pure deterministic mission simulation (`createMission`, `applyCommand`,
- * `stepMission`). Zero Canvas or DOM dependencies.
- *
- * Core loop:
- * - No HQ; fixed combat unit cap per level (upgraded between levels).
- * - Resource buildings (Ore Depot / Extractor) automatically spawn and rebuild
- *   their own workers (GLA Supply Stash style).
- * - Single Banner cursor per side; bottom bar trains units, rallies one unit
- *   type or the whole army to the Banner, and fires Orbital Strike at the Banner.
+ * Pure headless HQ Walker arena simulation.
+ * Zero Canvas, DOM, or rendering imports.
  */
-import { stepEnemyAI } from './ai';
+import { buildArenaLayout } from './arenas';
+import { DAY_NIGHT_TUNING, MAGMA_TUNING, THREAT_TUNING, UNIT_DEFS } from './defs';
+import { walkable, type GameMap } from './map';
 import {
-  BUILDING_DEFS,
-  DAY_NIGHT,
-  DEFAULT_UNIT_CAP,
-  LAST_STAND,
-  MAP_SX,
-  MAP_SY,
-  MINE_CYCLE_CORE_SEC,
-  MINE_CYCLE_ORE_SEC,
-  MINE_YIELD_CORE,
-  MINE_YIELD_ORE,
-  MISSION_TIME_LIMIT_SEC,
-  ORBITAL_STRIKE,
-  SELL_REFUND_RATE,
-  SIDE_COMBAT_UNITS,
-  STARTING_CORES,
-  STARTING_ORE,
-  UNIT_DEFS,
-  WORKER_RESPAWN_SEC,
-  WORLD_SCALE,
-  allowedBuildingsForPad,
-  autoUnitForBuilding,
-} from './defs';
-import { lastStandMap, levelOneMap, walkable } from './map';
+  GENERAL_PAD_DEFS,
+  WEAPON_PAD_DEFS,
+  computeGeneralStats,
+  computeWeaponStats,
+  type UnitTag,
+} from './modules';
 import { findNextWaypoint, stepToward } from './path';
+import { createRng } from './rng';
+import { currentNode, effectiveFuelRequired, getModContext, type RunState } from './run';
 import type {
-  Building,
-  BuildingKind,
-  Command,
-  GameState,
-  MissionId,
-  MissionRating,
-  Pad,
-  ResourceCost,
-  ResourceNode,
-  Side,
+  AbilitySlotState,
+  ArenaCommand,
+  ArenaState,
+  Derelict,
+  EnemyUnitKind,
+  PlayerUnitKind,
   Unit,
   Vec2,
-  WaveFront,
+  WeaponTurretState,
 } from './types';
 
-const AGGRO_RADIUS = 4.2 * WORLD_SCALE.entity;
-const CLAIM_RADIUS = 1.9 * WORLD_SCALE.entity;
-const CLAIM_RATE = 0.35; // ~2.9s to claim a neutral pad
+const DERELICT_BIND_RADIUS = 4.2;
+const DERELICT_SALVAGE_RADIUS = 4.5;
+const BASE_SALVAGE_ORE_PER_SEC = 5.5;
+const HQ_RADIUS = 1.9;
+const PSIONIC_SHIELD_PERIOD = 9.0;
+const PSIONIC_SHIELD_UP_SEC = 5.5;
 
-export const otherSide = (side: Side): Side => (side === 'player' ? 'enemy' : 'player');
+const TURRET_OFFSETS: readonly (readonly [number, number])[] = [
+  [-1.25, -0.35],
+  [1.25, -0.35],
+  [0, -1.1],
+];
 
-export function getUnitCap(state: GameState): number {
-  return state.unitCap;
+function dist(ax: number, ay: number, bx: number, by: number): number {
+  return Math.hypot(bx - ax, by - ay);
 }
 
-/** Alive combat units + combat units currently mid-production. */
-export function getUnitCount(state: GameState, side: Side): number {
-  let count = 0;
-  for (const u of state.units) {
-    if (u.side === side && u.kind !== 'worker') count++;
-  }
-  for (const b of state.buildings) {
-    if (b.side === side && b.producing !== null) count++;
-  }
-  return count;
+function nextRng(arena: ArenaState): ReturnType<typeof createRng> {
+  const rng = createRng(arena.rngState);
+  arena.rngState = createRng(arena.rngState + 0x9e3779b9).state();
+  return rng;
 }
 
-export function hasCompletedBuilding(state: GameState, side: Side, kind: BuildingKind): boolean {
-  return state.buildings.some((b) => b.side === side && b.kind === kind && b.progress >= 1);
-}
-
-export function canAfford(state: GameState, side: Side, cost: ResourceCost): boolean {
-  const s = state.sides[side];
-  return s.ore >= cost.ore && s.cores >= cost.cores;
-}
-
-function spend(state: GameState, side: Side, cost: ResourceCost): void {
-  const s = state.sides[side];
-  s.ore -= cost.ore;
-  s.cores -= cost.cores;
-}
-
-function clampWalkable(state: GameState, x: number, y: number): Vec2 {
-  const cx = Math.max(0.5, Math.min(state.map.width - 0.5, x));
-  const cy = Math.max(0.5, Math.min(state.map.height - 0.5, y));
-  if (walkable(state.map, cx, cy)) return { x: cx, y: cy };
-
-  const ix = Math.floor(cx);
-  const iy = Math.floor(cy);
+/** Clamp a world point to the nearest walkable tile (bounded spiral). */
+export function nearestWalkable(map: GameMap, x: number, y: number): Vec2 {
+  const cx = Math.max(0.5, Math.min(map.width - 0.5, x));
+  const cy = Math.max(0.5, Math.min(map.height - 0.5, y));
+  if (walkable(map, cx, cy)) return { x: cx, y: cy };
+  const bx = Math.floor(cx);
+  const by = Math.floor(cy);
   for (let r = 1; r <= 6; r++) {
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        if (walkable(state.map, ix + dx, iy + dy)) {
-          return { x: ix + dx + 0.5, y: iy + dy + 0.5 };
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        if (walkable(map, bx + dx + 0.5, by + dy + 0.5)) {
+          return { x: bx + dx + 0.5, y: by + dy + 0.5 };
         }
       }
     }
@@ -108,853 +70,1335 @@ function clampWalkable(state: GameState, x: number, y: number): Vec2 {
   return { x: cx, y: cy };
 }
 
-function spawnWorkerFor(state: GameState, b: Building, offsetIndex: number): void {
-  const wDef = UNIT_DEFS.worker;
-  const spread = (offsetIndex % 2 === 0 ? -0.55 : 0.55) * WORLD_SCALE.entity;
-  const pos = clampWalkable(
-    state,
-    b.x + spread,
-    b.y + (b.side === 'player' ? 0.7 : -0.7) * WORLD_SCALE.entity,
+function guardPosNearHq(arena: ArenaState, idx: number): Vec2 {
+  const angle = -Math.PI * 0.85 + (idx % 7) * 0.28;
+  const r = 3.2 + (idx % 2) * 0.8;
+  return nearestWalkable(
+    arena.map,
+    arena.hq.x + Math.cos(angle) * r,
+    arena.hq.y + Math.sin(angle) * r,
   );
-  state.units.push({
-    id: state.nextId++,
-    side: b.side,
-    kind: 'worker',
-    homeBuildingId: b.id,
-    rally: null,
-    x: pos.x,
-    y: pos.y,
-    hp: wDef.hp,
-    maxHp: wDef.hp,
-    heading: b.side === 'player' ? -Math.PI / 2 : Math.PI / 2,
-    anim: 'idle',
-    animTime: 0,
-    attackCd: 0,
-    mineTimer: 0,
-  });
 }
 
-function waveFrontFor(waveNum: number): WaveFront {
-  const mod = (waveNum - 1) % 3;
-  if (mod === 0) return 'north';
-  if (mod === 1) return 'south';
-  return 'both';
-}
+export function createArenaState(run: RunState): ArenaState {
+  const node = currentNode(run);
+  const fuelRequired = effectiveFuelRequired(run, node);
+  const layout = buildArenaLayout(node.gimmick, fuelRequired, run.seed + run.arenasCleared * 31);
+  const ctx = getModContext(run);
 
-/** Initialize a mission (`'day-night'` S-curve siege or `'last-stand'` two-front defense). */
-export function createMission(
-  missionId: MissionId = 'day-night',
-  unitCap = DEFAULT_UNIT_CAP,
-): GameState {
-  const isDefense = missionId === 'last-stand';
-  const layout = isDefense ? lastStandMap() : levelOneMap();
+  const turrets: WeaponTurretState[] = [];
+  let turretCount = 0;
+  for (let i = 0; i < run.weaponPads.length; i++) {
+    const pad = run.weaponPads[i];
+    if (!pad) continue;
+    const offset = TURRET_OFFSETS[turretCount % TURRET_OFFSETS.length] ?? [0, -0.5];
+    turretCount++;
+    turrets.push({
+      slotIndex: i,
+      padId: pad.id,
+      offsetX: offset[0],
+      offsetY: offset[1],
+      heading: -Math.PI / 2,
+      attackCd: 0.25,
+      animTime: 0,
+    });
+  }
+
+  const abilities: AbilitySlotState[] = [];
+  for (let i = 0; i < run.generalPads.length; i++) {
+    const pad = run.generalPads[i];
+    if (!pad) continue;
+    const def = GENERAL_PAD_DEFS[pad.id];
+    const stats = computeGeneralStats(pad, ctx);
+    abilities.push({
+      slotIndex: i,
+      padId: pad.id,
+      charges: 1, // Start with 1 charge ready on every mounted bar ability.
+      maxCharges: stats.maxCharges,
+      cdTimer: stats.cooldown * 0.5,
+      cooldown: stats.cooldown,
+      activeCap: stats.activeCap,
+      activeCount: 0,
+      arenaHealUsed: 0,
+      arenaHealCap: def.arenaHealCap,
+    });
+  }
+
   let nextId = 1;
-  const alloc = (): number => nextId++;
-
-  const pads: Pad[] = layout.pads.map((p) => ({
-    id: alloc(),
-    kind: p.kind,
-    owner: p.owner,
-    x: p.x,
-    y: p.y,
-    resourceKind: p.resourceKind,
-    buildingId: null,
-    claimProgress: p.owner === 'player' ? 1 : p.owner === 'enemy' ? -1 : 0,
+  const derelicts: Derelict[] = layout.derelicts.map((d) => ({
+    id: nextId++,
+    x: d.x,
+    y: d.y,
+    oreTotal: d.oreTotal,
+    oreRemaining: d.oreTotal,
+    nearHq: d.nearHq,
+    state: 'intact',
+    animTime: 0,
   }));
 
-  const nodes: ResourceNode[] = layout.nodes.map((n) => ({
-    id: alloc(),
-    kind: n.kind,
-    x: n.x,
-    y: n.y,
-    padId: n.padIndex !== null ? (pads[n.padIndex]?.id ?? null) : null,
-  }));
+  const bossProfile = node.kind === 'boss' ? run.route.boss : null;
 
-  const state: GameState = {
-    missionId,
+  const arena: ArenaState = {
     map: layout.map,
-    time: 0,
-    timeLimit: isDefense ? LAST_STAND.timeLimitSec : MISSION_TIME_LIMIT_SEC,
-    unitCap,
-    dayNight: isDefense
-      ? null
-      : {
-          phase: 'day',
-          phaseTimeLeft: DAY_NIGHT.dayDuration,
-          cycle: 1,
-          warning: false,
-        },
-    wave: isDefense
-      ? {
-          nextWave: 1,
-          timeUntilNext: LAST_STAND.firstWaveDelaySec,
-          nextFront: waveFrontFor(1),
-          warning: false,
-        }
-      : null,
-    paused: false,
-    outcome: 'playing',
-    rating: null,
-    nextId,
-    sides: {
-      player: {
-        ore: STARTING_ORE,
-        cores: STARTING_CORES,
-        strikeCd: 0,
-        banner: isDefense
-          ? { x: 6.0 * MAP_SX, y: 7.2 * MAP_SY }
-          : { x: 6.8 * MAP_SX, y: 16.0 * MAP_SY },
-      },
-      enemy: {
-        ore: STARTING_ORE,
-        cores: STARTING_CORES,
-        strikeCd: 0,
-        banner: { x: 5.2 * MAP_SX, y: 4.0 * MAP_SY },
-      },
+    node,
+    gimmick: node.gimmick,
+    bossProfile,
+    hq: {
+      x: layout.hqPos.x,
+      y: layout.hqPos.y,
+      hp: run.hullHp,
+      maxHp: run.maxHullHp,
+      radius: HQ_RADIUS,
+      animTime: 0,
+      turrets,
     },
-    pads,
-    nodes,
-    buildings: [],
+    spawnPoints: layout.spawnPoints,
+    abilities,
+    derelicts,
     units: [],
-    pings: [],
     tracers: [],
     strikes: [],
+    dropPods: [],
     deaths: [],
+    hazards: [],
+    dayNight:
+      node.gimmick === 'day-night'
+        ? {
+            phase: 'day',
+            phaseTimeLeft: DAY_NIGHT_TUNING.dayDuration,
+            cycle: 1,
+            warning: false,
+          }
+        : null,
+    magma:
+      layout.magmaBasin !== null
+        ? {
+            basin: layout.magmaBasin,
+            phase: 'calm',
+            phaseTimeLeft: MAGMA_TUNING.calmSec,
+            tickTimer: 0,
+          }
+        : null,
+    fuel: 0,
+    fuelRequired,
+    bankOreEarned: 0,
+    totalOreSalvaged: 0,
+    threat: node.kind === 'elite' ? 30 : 0,
+    threatTier: 'green',
+    time: 0,
+    paused: false,
+    outcome: 'playing',
+    nextId,
+    rngState: (run.seed * 2654435761 + run.arenasCleared * 97 + 17) >>> 0 || 1,
+    spawnTimer: 2.5,
+    bossHazardTimer: 6.5,
+    bossId: null,
+    kills: 0,
+    killsByPad: {},
+    friendlyDeaths: 0,
+    victoryBroadcastKills: 0,
+    victoryBroadcastStacks: 0,
+    victoryBroadcastTimer: 0,
+    penalTimer: 12.0,
   };
 
-  // Spawn pre-built starting buildings (Barracks + Ore Depot per side) and their GLA workers.
-  layout.pads.forEach((seed, idx) => {
-    const pad = pads[idx];
-    if (!pad || !seed.initialBuilding || pad.owner === 'neutral') return;
-    const def = BUILDING_DEFS[seed.initialBuilding];
-    const b: Building = {
-      id: state.nextId++,
-      side: pad.owner,
-      kind: seed.initialBuilding,
-      padId: pad.id,
-      x: pad.x,
-      y: pad.y,
-      hp: def.hp,
-      maxHp: def.hp,
-      progress: 1,
-      buildTime: def.buildTime,
-      producing: null,
-      trainTimer: 0,
-      workerRespawnTimer: 0,
-      attackCd: 0,
-      turretHeading: pad.owner === 'player' ? -Math.PI / 2 : Math.PI / 2,
+  // Spawn Act Boss at the north edge on Boss arenas.
+  if (bossProfile) {
+    const bossPos = nearestWalkable(arena.map, arena.map.width / 2, 7.5);
+    const bossShield = bossProfile.twist === 'damage_cap' ? 240 : 0;
+    const boss: Unit = {
+      id: arena.nextId++,
+      side: 'enemy',
+      kind: 'brood_tyrant',
+      isBoss: true,
+      isStatic: false,
+      isAir: false,
+      sourcePadSlot: null,
+      sourcePadKey: null,
+      penal: false,
+      tags: UNIT_DEFS.brood_tyrant.tags,
+      x: bossPos.x,
+      y: bossPos.y,
+      hp: bossProfile.hp,
+      maxHp: bossProfile.hp,
+      shield: bossShield,
+      maxShield: bossShield,
+      shieldCycle: 0,
+      heading: Math.PI / 2,
+      anim: 'walk',
       animTime: 0,
+      attackCd: 1.0,
+      anchor: { x: arena.hq.x, y: arena.hq.y },
+      boundDerelictId: null,
+      kills: 0,
+      rank: 0,
+      baseDmgMul: 1 + (run.act - 1) * 0.25,
     };
-    pad.buildingId = b.id;
-    state.buildings.push(b);
-    for (let w = 0; w < def.workersMaintained; w++) {
-      spawnWorkerFor(state, b, w);
-    }
-  });
+    arena.units.push(boss);
+    arena.bossId = boss.id;
+  }
 
-  return state;
+  return arena;
 }
 
-/** Validate and apply a player or AI command (works while tactically paused). */
-export function applyCommand(state: GameState, side: Side, cmd: Command): boolean {
-  if (state.outcome !== 'playing') return false;
+export function canLeaveArena(arena: ArenaState): boolean {
+  if (arena.outcome !== 'playing') return false;
+  if (arena.node.kind === 'boss') return false;
+  return arena.fuel >= arena.fuelRequired;
+}
 
-  switch (cmd.type) {
-    case 'togglePause': {
-      state.paused = !state.paused;
-      return true;
+function recordPadKill(arena: ArenaState, key: string | null): void {
+  if (!key) return;
+  arena.killsByPad[key] = (arena.killsByPad[key] ?? 0) + 1;
+}
+
+function broadcastDamageMul(arena: ArenaState): number {
+  return 1 + arena.victoryBroadcastStacks * 0.2;
+}
+
+function spawnPlayerUnit(
+  arena: ArenaState,
+  run: RunState,
+  kind: PlayerUnitKind,
+  x: number,
+  y: number,
+  opts: {
+    slotIndex: number | null;
+    padKey: string | null;
+    hpMul: number;
+    dmgMul: number;
+    tags: readonly UnitTag[];
+    penal: boolean;
+  },
+): Unit {
+  const def = UNIT_DEFS[kind];
+  const pos = def.isAir ? { x, y } : nearestWalkable(arena.map, x, y);
+
+  // Bind to nearest unsalvaged derelict if dropped within DERELICT_BIND_RADIUS.
+  let boundDerelict: Derelict | null = null;
+  let bestD = DERELICT_BIND_RADIUS;
+  if (!def.isStatic && !def.isHealer) {
+    for (const d of arena.derelicts) {
+      if (d.state === 'emptied') continue;
+      const dd = dist(pos.x, pos.y, d.x, d.y);
+      if (dd <= bestD) {
+        bestD = dd;
+        boundDerelict = d;
+      }
     }
+  }
 
-    case 'moveBanner': {
-      state.sides[side].banner = clampWalkable(state, cmd.x, cmd.y);
-      return true;
+  // Ace Crews: +40% HP & damage while this pad has <= 2 active units (including this spawn).
+  let aceMul = 1;
+  if (opts.slotIndex !== null && run.edicts.includes('ace_crews')) {
+    const currentCount = arena.units.filter(
+      (u) => u.side === 'player' && u.sourcePadSlot === opts.slotIndex && u.hp > 0,
+    ).length;
+    if (currentCount + 1 <= 2) aceMul = 1.4;
+  }
+
+  const maxHp = Math.max(15, Math.round(def.hp * opts.hpMul * aceMul));
+  const unit: Unit = {
+    id: arena.nextId++,
+    side: 'player',
+    kind,
+    isBoss: false,
+    isStatic: def.isStatic ?? false,
+    isAir: def.isAir ?? false,
+    sourcePadSlot: opts.slotIndex,
+    sourcePadKey: opts.padKey,
+    penal: opts.penal,
+    tags: opts.tags,
+    x: pos.x,
+    y: pos.y,
+    hp: maxHp,
+    maxHp,
+    shield: 0,
+    maxShield: 0,
+    shieldCycle: 0,
+    heading: -Math.PI / 2,
+    anim: 'idle',
+    animTime: 0,
+    attackCd: 0.2,
+    anchor: boundDerelict ? { x: boundDerelict.x, y: boundDerelict.y } : { x: pos.x, y: pos.y },
+    boundDerelictId: boundDerelict ? boundDerelict.id : null,
+    kills: 0,
+    rank: 0,
+    baseDmgMul: opts.dmgMul * aceMul,
+  };
+  arena.units.push(unit);
+  return unit;
+}
+
+function spawnEnemyUnit(arena: ArenaState, run: RunState, kind: EnemyUnitKind, pos: Vec2): Unit {
+  const def = UNIT_DEFS[kind];
+  const actScale = 1 + (run.act - 1) * 0.22;
+  const redScale =
+    arena.threat > THREAT_TUNING.redAt ? 1 + (arena.threat - THREAT_TUNING.redAt) * 0.012 : 1;
+  const maxHp = Math.round(def.hp * actScale * redScale);
+  const maxShield = Math.round(def.shield * actScale);
+  const safe = nearestWalkable(arena.map, pos.x, pos.y);
+
+  const unit: Unit = {
+    id: arena.nextId++,
+    side: 'enemy',
+    kind,
+    isBoss: false,
+    isStatic: false,
+    isAir: false,
+    sourcePadSlot: null,
+    sourcePadKey: null,
+    penal: false,
+    tags: def.tags,
+    x: safe.x,
+    y: safe.y,
+    hp: maxHp,
+    maxHp,
+    shield: maxShield,
+    maxShield,
+    shieldCycle: 0,
+    heading: Math.atan2(arena.hq.y - safe.y, arena.hq.x - safe.x),
+    anim: 'walk',
+    animTime: 0,
+    attackCd: 0.3,
+    anchor: { x: arena.hq.x, y: arena.hq.y },
+    boundDerelictId: null,
+    kills: 0,
+    rank: 0,
+    baseDmgMul: actScale * redScale,
+  };
+  arena.units.push(unit);
+  return unit;
+}
+
+function syncActiveCounts(arena: ArenaState): void {
+  for (const ab of arena.abilities) {
+    ab.activeCount = 0;
+  }
+  for (const u of arena.units) {
+    if (u.side === 'player' && u.hp > 0 && u.sourcePadSlot !== null) {
+      const ab = arena.abilities.find((a) => a.slotIndex === u.sourcePadSlot);
+      if (ab) ab.activeCount++;
     }
+  }
+}
 
-    case 'rallyUnit': {
-      if (!SIDE_COMBAT_UNITS[side].includes(cmd.kind)) return false;
-      const b = state.sides[side].banner;
-      for (const u of state.units) {
-        if (u.side === side && u.kind === cmd.kind && u.hp > 0) {
-          u.rally = { x: b.x, y: b.y };
+export function issueArenaCommand(arena: ArenaState, run: RunState, cmd: ArenaCommand): boolean {
+  if (cmd.type === 'togglePause') {
+    arena.paused = !arena.paused;
+    return true;
+  }
+  if (arena.outcome !== 'playing') return false;
+
+  if (cmd.type === 'leaveArena') {
+    if (!canLeaveArena(arena)) return false;
+    // Salvage Scuttling: static turrets detonate when left behind.
+    if (run.edicts.includes('salvage_scuttling')) {
+      for (const u of arena.units) {
+        if (u.side === 'player' && u.isStatic && u.hp > 0) {
+          applySplashDamage(arena, run, 'player', u.x, u.y, 3.4, 85, u.sourcePadKey, null);
         }
       }
-      if (side === 'player') {
-        state.pings.push({
-          id: state.nextId++,
-          x: b.x,
-          y: b.y,
-          color: '#7be0ff',
-          ttl: 0.45,
-          maxTtl: 0.45,
-        });
-      }
-      return true;
     }
+    arena.outcome = 'escaped';
+    return true;
+  }
 
-    case 'rallyAll': {
-      const b = state.sides[side].banner;
-      for (const u of state.units) {
-        if (u.side === side && u.kind !== 'worker' && u.hp > 0) {
-          u.rally = { x: b.x, y: b.y };
-        }
-      }
-      if (side === 'player') {
-        state.pings.push({
-          id: state.nextId++,
-          x: b.x,
-          y: b.y,
-          color: '#ffe066',
-          ttl: 0.5,
-          maxTtl: 0.5,
-        });
-      }
-      return true;
-    }
+  if (cmd.type === 'useAbility') {
+    const ab = arena.abilities.find((a) => a.slotIndex === cmd.slotIndex);
+    const pad = run.generalPads[cmd.slotIndex];
+    if (!ab || !pad) return false;
+    if (ab.charges < 1) return false;
 
-    case 'build': {
-      const pad = state.pads.find((p) => p.id === cmd.padId);
-      if (!pad || pad.owner !== side || pad.buildingId !== null) return false;
-      if (!allowedBuildingsForPad(pad).includes(cmd.kind)) return false;
-      const def = BUILDING_DEFS[cmd.kind];
-      if (!canAfford(state, side, def.cost)) return false;
-      spend(state, side, def.cost);
+    const def = GENERAL_PAD_DEFS[pad.id];
+    const stats = computeGeneralStats(pad, getModContext(run));
 
-      const id = state.nextId++;
-      const building: Building = {
-        id,
-        side,
-        kind: cmd.kind,
-        padId: pad.id,
-        x: pad.x,
-        y: pad.y,
-        hp: def.hp,
-        maxHp: def.hp,
-        progress: def.buildTime > 0 ? 0.05 : 1,
-        buildTime: def.buildTime,
-        producing: null,
-        trainTimer: 0,
-        workerRespawnTimer: 0,
-        attackCd: 0,
-        turretHeading: side === 'player' ? -Math.PI / 2 : Math.PI / 2,
-        animTime: 0,
-      };
-      pad.buildingId = id;
-      state.buildings.push(building);
-      return true;
-    }
-
-    case 'sell': {
-      const pad = state.pads.find((p) => p.id === cmd.padId);
-      if (!pad || pad.owner !== side || pad.buildingId === null) return false;
-      const idx = state.buildings.findIndex((b) => b.id === pad.buildingId);
-      if (idx === -1) return false;
-      const b = state.buildings[idx];
-      if (!b) return false;
-
-      const def = BUILDING_DEFS[b.kind];
-      state.sides[side].ore += Math.floor(def.cost.ore * SELL_REFUND_RATE);
-      state.sides[side].cores += Math.floor(def.cost.cores * SELL_REFUND_RATE);
-      state.buildings.splice(idx, 1);
-      pad.buildingId = null;
-      return true;
-    }
-
-    case 'castStrike': {
-      const s = state.sides[side];
-      if (s.strikeCd > 0) return false;
-      s.strikeCd = ORBITAL_STRIKE.cooldown;
-      state.strikes.push({
-        id: state.nextId++,
-        side,
-        x: s.banner.x,
-        y: s.banner.y,
+    if (def.category === 'utility' && pad.id === 'repair_pod') {
+      const remainingCap = Math.max(0, ab.arenaHealCap - ab.arenaHealUsed);
+      const missingHull = Math.max(0, arena.hq.maxHp - arena.hq.hp);
+      const heal = Math.min(stats.power, remainingCap, missingHull);
+      if (heal <= 0) return false;
+      ab.charges -= 1;
+      ab.arenaHealUsed += heal;
+      arena.hq.hp = Math.min(arena.hq.maxHp, arena.hq.hp + heal);
+      arena.strikes.push({
+        id: arena.nextId++,
+        kind: 'repair_pod',
+        sourcePadKey: `g:${pad.id}`,
+        slotIndex: ab.slotIndex,
+        x: arena.hq.x,
+        y: arena.hq.y,
+        radius: stats.effectRadius,
+        damage: 0,
         elapsed: 0,
-        duration: ORBITAL_STRIKE.duration,
+        impactDelay: 0,
+        duration: 0.9,
+        applied: true,
+      });
+      return true;
+    }
+
+    const tx = Math.max(0.5, Math.min(arena.map.width - 0.5, cmd.x ?? arena.hq.x));
+    const ty = Math.max(0.5, Math.min(arena.map.height - 0.5, cmd.y ?? arena.hq.y - 4));
+
+    if (def.category === 'strike') {
+      ab.charges -= 1;
+      arena.strikes.push({
+        id: arena.nextId++,
+        kind: pad.id === 'barrage' ? 'barrage' : 'orbital_strike',
+        sourcePadKey: `g:${pad.id}`,
+        slotIndex: ab.slotIndex,
+        x: tx,
+        y: ty,
+        radius: stats.effectRadius,
+        damage: stats.power,
+        elapsed: 0,
+        impactDelay: pad.id === 'barrage' ? 0.35 : 0.25,
+        duration: pad.id === 'barrage' ? 1.0 : 0.75,
         applied: false,
       });
       return true;
     }
+
+    // Unit drop or Static Defense drop
+    syncActiveCounts(arena);
+    const room = stats.activeCap - ab.activeCount;
+    if (room <= 0) return false;
+
+    const toSpawn = Math.min(stats.squadSize, room);
+    ab.charges -= 1;
+    const dropPos = def.tags.includes('air')
+      ? { x: tx, y: ty }
+      : nearestWalkable(arena.map, tx, ty);
+    arena.dropPods.push({
+      id: arena.nextId++,
+      x: dropPos.x,
+      y: dropPos.y,
+      elapsed: 0,
+      duration: 0.55,
+    });
+
+    for (let i = 0; i < toSpawn; i++) {
+      const ox = toSpawn === 1 ? 0 : i === 0 ? -0.55 : 0.55;
+      const oy = toSpawn === 1 ? 0 : i % 2 === 0 ? -0.25 : 0.25;
+      spawnPlayerUnit(arena, run, pad.id as PlayerUnitKind, dropPos.x + ox, dropPos.y + oy, {
+        slotIndex: ab.slotIndex,
+        padKey: `g:${pad.id}`,
+        hpMul: stats.hpMul,
+        dmgMul: stats.dmgMul,
+        tags: stats.tags,
+        penal: false,
+      });
+    }
+    syncActiveCounts(arena);
+    return true;
+  }
+
+  return false;
+}
+
+function dealDamageToUnit(
+  arena: ArenaState,
+  run: RunState,
+  target: Unit,
+  rawDamage: number,
+  sourcePadKey: string | null,
+  killerUnit: Unit | null,
+): boolean {
+  if (target.hp <= 0) return false;
+
+  // Act 2 Boss Twist: single-hit damage cap.
+  let dmg = rawDamage;
+  if (target.isBoss && arena.bossProfile?.twist === 'damage_cap') {
+    dmg = Math.min(65, dmg);
+  }
+
+  // Absorb with psionic shield first.
+  if (target.shield > 0) {
+    const absorbed = Math.min(target.shield, dmg);
+    target.shield -= absorbed;
+    dmg -= absorbed;
+  }
+
+  if (dmg > 0) {
+    target.hp -= dmg;
+  }
+
+  if (target.hp <= 0) {
+    target.hp = 0;
+    onUnitKilled(arena, run, target, sourcePadKey, killerUnit);
+    return true;
+  }
+  return false;
+}
+
+function onUnitKilled(
+  arena: ArenaState,
+  run: RunState,
+  victim: Unit,
+  sourcePadKey: string | null,
+  killerUnit: Unit | null,
+): void {
+  const def = UNIT_DEFS[victim.kind];
+  arena.deaths.push({
+    id: arena.nextId++,
+    spriteId: def.spriteId,
+    side: victim.side,
+    x: victim.x,
+    y: victim.y,
+    elapsed: 0,
+    duration: victim.isBoss ? 1.2 : 0.65,
+  });
+
+  if (victim.side === 'enemy') {
+    arena.kills += 1;
+    recordPadKill(arena, sourcePadKey);
+
+    // Battlefield Promotion: killer unit gains +10% damage & max HP per kill (up to 5 ranks).
+    if (killerUnit && killerUnit.hp > 0 && run.edicts.includes('battlefield_promotion')) {
+      killerUnit.kills += 1;
+      if (killerUnit.rank < 5) {
+        killerUnit.rank += 1;
+        const hpGain = Math.round(killerUnit.maxHp * 0.1);
+        killerUnit.maxHp += hpGain;
+        killerUnit.hp = Math.min(killerUnit.maxHp, killerUnit.hp + hpGain);
+      }
+    }
+
+    // Victory Broadcast: every 10 kills grants +20% damage for 8s (stacking).
+    if (run.edicts.includes('victory_broadcast')) {
+      arena.victoryBroadcastKills += 1;
+      if (arena.victoryBroadcastKills >= 10) {
+        arena.victoryBroadcastKills -= 10;
+        arena.victoryBroadcastStacks = Math.min(5, arena.victoryBroadcastStacks + 1);
+        arena.victoryBroadcastTimer = 8.0;
+      }
+    }
+
+    if (victim.isBoss && victim.id === arena.bossId) {
+      arena.outcome = 'boss_killed';
+    }
+  } else {
+    // Player unit died
+    arena.friendlyDeaths += 1;
+
+    // Martyr Protocol: every 5 friendly deaths grants +1 Orbital Strike charge (capped).
+    if (run.edicts.includes('martyr_protocol') && arena.friendlyDeaths % 5 === 0) {
+      const strikeSlot = arena.abilities.find((a) => a.padId === 'orbital_strike');
+      if (strikeSlot && strikeSlot.charges < strikeSlot.maxCharges) {
+        strikeSlot.charges += 1;
+      }
+    }
+
+    // Penal Battalion: explodes on death, hurting enemies AND nearby allies!
+    if (victim.penal) {
+      applyPenalExplosion(arena, run, victim.x, victim.y);
+    }
+
+    // Salvage Scuttling: destroyed Bunker Turret detonates for heavy splash.
+    if (victim.isStatic && run.edicts.includes('salvage_scuttling')) {
+      applySplashDamage(
+        arena,
+        run,
+        'player',
+        victim.x,
+        victim.y,
+        3.2,
+        85,
+        victim.sourcePadKey,
+        null,
+      );
+    }
   }
 }
 
-function dealUnitDamage(unit: Unit, baseDamage: number, bonusTag?: string, bonusDamage = 0): void {
-  const def = UNIT_DEFS[unit.kind];
-  const bonus = bonusTag && def.tags.includes(bonusTag as never) ? bonusDamage : 0;
-  unit.hp -= baseDamage + bonus;
-}
-
-function updateStrikes(state: GameState, dt: number): void {
-  for (const side of ['player', 'enemy'] as const) {
-    if (state.sides[side].strikeCd > 0) {
-      state.sides[side].strikeCd = Math.max(0, state.sides[side].strikeCd - dt);
-    }
-  }
-  for (let i = state.strikes.length - 1; i >= 0; i--) {
-    const st = state.strikes[i];
-    if (!st) continue;
-    st.elapsed += dt;
-    if (!st.applied && st.elapsed >= ORBITAL_STRIKE.impactDelay) {
-      st.applied = true;
-      const enemy = otherSide(st.side);
-      for (const u of state.units) {
-        if (u.side !== enemy) continue;
-        if (Math.hypot(u.x - st.x, u.y - st.y) <= ORBITAL_STRIKE.radius) {
-          u.hp -= ORBITAL_STRIKE.damage;
-        }
-      }
-      for (const b of state.buildings) {
-        if (b.side !== enemy) continue;
-        const r = ORBITAL_STRIKE.radius + BUILDING_DEFS[b.kind].radius * 0.5;
-        if (Math.hypot(b.x - st.x, b.y - st.y) <= r) {
-          b.hp -= ORBITAL_STRIKE.damage * ORBITAL_STRIKE.buildingDamageScale;
-        }
-      }
-    }
-    if (st.elapsed >= st.duration) {
-      state.strikes.splice(i, 1);
+function applyPenalExplosion(arena: ArenaState, run: RunState, x: number, y: number): void {
+  const radius = 2.4;
+  for (const u of arena.units) {
+    if (u.hp <= 0) continue;
+    if (dist(x, y, u.x, u.y) <= radius) {
+      dealDamageToUnit(arena, run, u, u.side === 'enemy' ? 42 : 24, 'g:trooper', null);
     }
   }
 }
 
-function updateBuildings(state: GameState, dt: number): void {
-  for (const b of state.buildings) {
-    b.animTime += dt;
-    const bDef = BUILDING_DEFS[b.kind];
-
-    if (b.progress < 1) {
-      b.progress = Math.min(1, b.progress + dt / Math.max(0.1, b.buildTime));
-      // Immediately spawn initial GLA workers when a resource building finishes construction.
-      if (b.progress >= 1 && bDef.workersMaintained > 0) {
-        for (let w = 0; w < bDef.workersMaintained; w++) {
-          spawnWorkerFor(state, b, w);
-        }
+function applySplashDamage(
+  arena: ArenaState,
+  run: RunState,
+  attackerSide: 'player' | 'enemy',
+  x: number,
+  y: number,
+  radius: number,
+  damage: number,
+  sourcePadKey: string | null,
+  killerUnit: Unit | null,
+  bonusTag?: UnitTag,
+  bonusDamage?: number,
+): number {
+  let kills = 0;
+  for (const u of arena.units) {
+    if (u.hp <= 0 || u.side === attackerSide) continue;
+    if (dist(x, y, u.x, u.y) <= radius + UNIT_DEFS[u.kind].radius) {
+      const extra = bonusTag && bonusDamage && u.tags.includes(bonusTag) ? bonusDamage : 0;
+      if (dealDamageToUnit(arena, run, u, damage + extra, sourcePadKey, killerUnit)) {
+        kills++;
       }
+    }
+  }
+  return kills;
+}
+
+function stepAbilityRecharges(arena: ArenaState, run: RunState, dt: number): void {
+  const hasSpotter = arena.units.some(
+    (u) => u.side === 'player' && u.kind === 'spotter' && u.hp > 0,
+  );
+  const bossJamsStrikes = arena.bossProfile?.twist === 'four_front';
+
+  for (const ab of arena.abilities) {
+    if (ab.charges >= ab.maxCharges) {
+      ab.cdTimer = ab.cooldown;
       continue;
     }
+    const def = GENERAL_PAD_DEFS[ab.padId];
+    let rate = 1.0;
+    if (def.category === 'strike') {
+      if (hasSpotter) rate *= 1.35;
+      if (bossJamsStrikes) rate *= 0.65;
+    }
+    ab.cdTimer -= dt * rate;
+    if (ab.cdTimer <= 0) {
+      ab.charges = Math.min(ab.maxCharges, ab.charges + 1);
+      ab.cdTimer = ab.cooldown;
+    }
+  }
 
-    // GLA-style automatic worker maintenance: rebuild killed workers for free.
-    if (bDef.workersMaintained > 0) {
-      let alive = 0;
-      for (const u of state.units) {
-        if (u.kind === 'worker' && u.homeBuildingId === b.id && u.hp > 0) alive++;
+  // Penal Battalion mandate: free exploding Troopers every 20s.
+  if (run.mandates.includes('penal_battalion')) {
+    arena.penalTimer -= dt;
+    if (arena.penalTimer <= 0) {
+      arena.penalTimer = 20.0;
+      const p1 = guardPosNearHq(arena, Math.floor(arena.time));
+      const p2 = guardPosNearHq(arena, Math.floor(arena.time) + 1);
+      spawnPlayerUnit(arena, run, 'trooper', p1.x, p1.y, {
+        slotIndex: null,
+        padKey: 'g:trooper',
+        hpMul: 0.9,
+        dmgMul: 1.0,
+        tags: ['bio', 'light'],
+        penal: true,
+      });
+      spawnPlayerUnit(arena, run, 'trooper', p2.x, p2.y, {
+        slotIndex: null,
+        padKey: 'g:trooper',
+        hpMul: 0.9,
+        dmgMul: 1.0,
+        tags: ['bio', 'light'],
+        penal: true,
+      });
+    }
+  }
+}
+
+function stepDerelicts(arena: ArenaState, run: RunState, dt: number): void {
+  const speedMul = run.edicts.includes('salvage_rigs') ? 1.5 : 1.0;
+  const oreMul = run.mandates.includes('leaking_tanks') ? 1.5 : 1.0;
+
+  for (const d of arena.derelicts) {
+    if (d.state === 'emptied') continue;
+
+    let salvagers = 0;
+    for (const u of arena.units) {
+      if (u.side !== 'player' || u.hp <= 0 || u.isStatic) continue;
+      if (dist(u.x, u.y, d.x, d.y) <= DERELICT_SALVAGE_RADIUS) {
+        salvagers++;
       }
-      if (alive < bDef.workersMaintained) {
-        b.workerRespawnTimer += dt;
-        if (b.workerRespawnTimer >= WORKER_RESPAWN_SEC) {
-          b.workerRespawnTimer = 0;
-          spawnWorkerFor(state, b, alive);
-        }
+    }
+
+    if (salvagers > 0) {
+      d.state = 'salvaging';
+      d.animTime += dt;
+      const rate = BASE_SALVAGE_ORE_PER_SEC * (1 + (salvagers - 1) * 0.35) * speedMul;
+      const mined = Math.min(d.oreRemaining, rate * dt);
+      d.oreRemaining -= mined;
+
+      const gained = mined * oreMul;
+      arena.totalOreSalvaged += gained;
+      if (arena.fuel < arena.fuelRequired) {
+        const toFuel = Math.min(gained, arena.fuelRequired - arena.fuel);
+        arena.fuel += toFuel;
+        arena.bankOreEarned += gained - toFuel;
       } else {
-        b.workerRespawnTimer = 0;
+        arena.bankOreEarned += gained;
       }
-    }
 
-    // Automatic combat unit production: pump as fast as resources & unit cap allow.
-    const autoKind = autoUnitForBuilding(b.side, b.kind);
-    if (autoKind) {
-      const def = UNIT_DEFS[autoKind];
-      if (b.producing === null) {
-        if (getUnitCount(state, b.side) < state.unitCap && canAfford(state, b.side, def.cost)) {
-          spend(state, b.side, def.cost);
-          b.producing = autoKind;
-          b.trainTimer = 0;
+      if (d.oreRemaining <= 0.01) {
+        d.oreRemaining = 0;
+        d.state = 'emptied';
+        // Automatic post-salvage fallback: all units bound to this derelict return to guard HQ!
+        let idx = 0;
+        for (const u of arena.units) {
+          if (u.side === 'player' && u.boundDerelictId === d.id) {
+            u.boundDerelictId = null;
+            u.anchor = guardPosNearHq(arena, idx++);
+          }
         }
       }
-      if (b.producing !== null) {
-        const prodRate =
-          b.side === 'enemy' && state.dayNight
-            ? state.dayNight.phase === 'night'
-              ? DAY_NIGHT.enemyNightProdRate
-              : DAY_NIGHT.enemyDayProdRate
-            : 1;
-        b.trainTimer += dt * prodRate;
-        if (b.trainTimer >= def.trainTime) {
-          const spawned = b.producing;
-          b.producing = null;
-          b.trainTimer = 0;
-          const spawnDir = b.side === 'player' ? -1 : 1;
-          const pos = clampWalkable(
-            state,
-            b.x + Math.sin(b.id * 3 + state.time) * 0.4 * WORLD_SCALE.entity,
-            b.y + spawnDir * 0.9 * WORLD_SCALE.entity,
-          );
-          state.units.push({
-            id: state.nextId++,
-            side: b.side,
-            kind: spawned,
-            homeBuildingId: null,
-            rally: null,
-            x: pos.x,
-            y: pos.y,
-            hp: def.hp,
-            maxHp: def.hp,
-            heading: b.side === 'player' ? -Math.PI / 2 : Math.PI / 2,
-            anim: 'idle',
-            animTime: 0,
-            attackCd: 0,
-            mineTimer: 0,
-          });
-        }
-      }
+    } else {
+      d.state = 'intact';
     }
+  }
+}
 
-    // Tower defensive weapons.
-    if (bDef.damage <= 0) continue;
-    if (b.attackCd > 0) b.attackCd = Math.max(0, b.attackCd - dt);
+function stepHqWeapons(arena: ArenaState, run: RunState, dt: number): void {
+  const ctx = getModContext(run);
+  const bMul = broadcastDamageMul(arena);
 
-    const enemy = otherSide(b.side);
+  for (const turret of arena.hq.turrets) {
+    turret.animTime += dt;
+    turret.attackCd = Math.max(0, turret.attackCd - dt);
+    const pad = run.weaponPads[turret.slotIndex];
+    if (!pad) continue;
+
+    const def = WEAPON_PAD_DEFS[pad.id];
+    const stats = computeWeaponStats(pad, ctx);
+    const tx = arena.hq.x + turret.offsetX;
+    const ty = arena.hq.y + turret.offsetY;
+
     let target: Unit | null = null;
-    let bestDist = bDef.range;
-    for (const u of state.units) {
-      if (u.side !== enemy || u.hp <= 0) continue;
-      const d = Math.hypot(u.x - b.x, u.y - b.y);
+    let bestDist = stats.range;
+    for (const u of arena.units) {
+      if (u.side !== 'enemy' || u.hp <= 0) continue;
+      const d = dist(tx, ty, u.x, u.y);
       if (d <= bestDist) {
         bestDist = d;
         target = u;
       }
     }
-    if (target) {
-      b.turretHeading = Math.atan2(target.y - b.y, target.x - b.x);
-      if (b.attackCd <= 0) {
-        b.attackCd = bDef.attackCooldown;
-        target.hp -= bDef.damage;
-        state.tracers.push({
-          id: state.nextId++,
-          x1: b.x,
-          y1: b.y,
-          x2: target.x,
-          y2: target.y,
-          color: bDef.tracerColor,
+
+    if (!target) continue;
+    turret.heading = Math.atan2(target.y - ty, target.x - tx);
+    if (turret.attackCd > 0) continue;
+
+    turret.attackCd = stats.cooldown;
+    const baseDmg = stats.damage * bMul;
+    const padKey = `w:${pad.id}`;
+
+    if (stats.splashRadius > 0) {
+      applySplashDamage(
+        arena,
+        run,
+        'player',
+        target.x,
+        target.y,
+        stats.splashRadius,
+        baseDmg,
+        padKey,
+        null,
+        def.bonusTag,
+        def.bonusDamage,
+      );
+    } else {
+      const extra =
+        def.bonusTag && def.bonusDamage && target.tags.includes(def.bonusTag) ? def.bonusDamage : 0;
+      dealDamageToUnit(arena, run, target, baseDmg + extra, padKey, null);
+    }
+
+    arena.tracers.push({
+      id: arena.nextId++,
+      x1: tx,
+      y1: ty,
+      x2: target.x,
+      y2: target.y,
+      color: def.tracerColor,
+      ttl: 0.16,
+      maxTtl: 0.16,
+      splashRadius: stats.splashRadius,
+    });
+  }
+}
+
+function stepThreatAndSpawner(arena: ArenaState, run: RunState, dt: number): void {
+  const actRate = 1 + (run.act - 1) * 0.2;
+  arena.threat += THREAT_TUNING.basePerSec * actRate * dt;
+  arena.threatTier =
+    arena.threat >= THREAT_TUNING.redAt
+      ? 'red'
+      : arena.threat >= THREAT_TUNING.amberAt
+        ? 'amber'
+        : 'green';
+
+  const nightMul = arena.dayNight?.phase === 'night' ? DAY_NIGHT_TUNING.nightSpawnMul : 1.0;
+  arena.spawnTimer -= dt * nightMul;
+
+  if (arena.spawnTimer <= 0) {
+    const rng = nextRng(arena);
+    const tierScale =
+      arena.threatTier === 'red'
+        ? 1.8 + (arena.threat - THREAT_TUNING.redAt) * 0.035
+        : arena.threatTier === 'amber'
+          ? 1.25
+          : 0.85;
+    const count = Math.min(12, Math.max(2, Math.round((2 + run.act * 0.8) * tierScale)));
+    const sp = rng.pick(arena.spawnPoints);
+
+    for (let i = 0; i < count; i++) {
+      const kind = pickEnemyKind(arena, rng);
+      const jitterX = (rng.next() - 0.5) * 3.0;
+      const jitterY = (rng.next() - 0.5) * 2.0;
+      spawnEnemyUnit(arena, run, kind, { x: sp.x + jitterX, y: sp.y + jitterY });
+    }
+
+    const baseInterval = arena.node.kind === 'boss' ? 9.5 : 7.8;
+    const redFast = arena.threatTier === 'red' ? 0.58 : arena.threatTier === 'amber' ? 0.8 : 1.0;
+    arena.spawnTimer = Math.max(2.2, baseInterval * redFast);
+  }
+
+  // Boss periodic acid hazards (Act 1 Brood Tyrant twist).
+  if (arena.bossProfile?.twist === 'acid_hazards' && arena.bossId !== null) {
+    arena.bossHazardTimer -= dt;
+    if (arena.bossHazardTimer <= 0) {
+      arena.bossHazardTimer = 7.5;
+      const rng = nextRng(arena);
+      const playerUnits = arena.units.filter((u) => u.side === 'player' && u.hp > 0);
+      const target = playerUnits.length > 0 ? rng.pick(playerUnits) : arena.hq;
+      arena.hazards.push({
+        id: arena.nextId++,
+        kind: 'acid',
+        x: target.x + (rng.next() - 0.5) * 2,
+        y: target.y + (rng.next() - 0.5) * 2,
+        radius: 2.6,
+        damage: 45,
+        elapsed: 0,
+        telegraphSec: 1.5,
+        duration: 2.1,
+        applied: false,
+      });
+    }
+  }
+}
+
+function pickEnemyKind(arena: ArenaState, rng: ReturnType<typeof createRng>): EnemyUnitKind {
+  const r = rng.next();
+  const faction = arena.node.faction;
+  if (faction === 'swarm') {
+    return r < 0.72 ? 'runner' : 'spitter';
+  }
+  if (faction === 'psionic') {
+    return r < 0.55 ? 'blade' : 'prism';
+  }
+  // Mixed
+  if (arena.threat >= THREAT_TUNING.amberAt && r > 0.65) {
+    return r > 0.84 ? 'prism' : 'blade';
+  }
+  return r < 0.65 ? 'runner' : 'spitter';
+}
+
+function stepGimmicks(arena: ArenaState, run: RunState, dt: number): void {
+  if (arena.dayNight) {
+    arena.dayNight.phaseTimeLeft -= dt;
+    arena.dayNight.warning =
+      arena.dayNight.phase === 'day' && arena.dayNight.phaseTimeLeft <= DAY_NIGHT_TUNING.warningSec;
+    if (arena.dayNight.phaseTimeLeft <= 0) {
+      if (arena.dayNight.phase === 'day') {
+        arena.dayNight.phase = 'night';
+        arena.dayNight.phaseTimeLeft = DAY_NIGHT_TUNING.nightDuration;
+      } else {
+        arena.dayNight.phase = 'day';
+        arena.dayNight.cycle += 1;
+        arena.dayNight.phaseTimeLeft = DAY_NIGHT_TUNING.dayDuration;
+      }
+      arena.dayNight.warning = false;
+    }
+  }
+
+  if (arena.magma) {
+    const m = arena.magma;
+    m.phaseTimeLeft -= dt;
+    if (m.phaseTimeLeft <= 0) {
+      if (m.phase === 'calm') {
+        m.phase = 'warning';
+        m.phaseTimeLeft = MAGMA_TUNING.warningSec;
+      } else if (m.phase === 'warning') {
+        m.phase = 'surging';
+        m.phaseTimeLeft = MAGMA_TUNING.surgeSec;
+        m.tickTimer = 0;
+      } else {
+        m.phase = 'calm';
+        m.phaseTimeLeft = MAGMA_TUNING.calmSec;
+      }
+    }
+
+    if (m.phase === 'surging') {
+      m.tickTimer += dt;
+      if (m.tickTimer >= 0.4) {
+        const dmg = MAGMA_TUNING.damagePerSec * m.tickTimer;
+        m.tickTimer = 0;
+        const b = m.basin;
+        for (const u of arena.units) {
+          if (u.hp <= 0 || u.isAir) continue;
+          if (u.x >= b.x0 && u.x <= b.x1 && u.y >= b.y0 && u.y <= b.y1) {
+            dealDamageToUnit(arena, run, u, dmg, null, null);
+          }
+        }
+      }
+    }
+  }
+}
+
+function stepStrikesAndHazards(arena: ArenaState, run: RunState, dt: number): void {
+  for (let i = arena.strikes.length - 1; i >= 0; i--) {
+    const s = arena.strikes[i];
+    if (!s) continue;
+    s.elapsed += dt;
+    if (!s.applied && s.elapsed >= s.impactDelay) {
+      s.applied = true;
+      const kills = applySplashDamage(
+        arena,
+        run,
+        'player',
+        s.x,
+        s.y,
+        s.radius,
+        s.damage * broadcastDamageMul(arena),
+        s.sourcePadKey,
+        null,
+      );
+      // Spotters' Bounty: kills by strikes refund 2s of cooldown.
+      if (kills > 0 && s.slotIndex !== null && run.edicts.includes('spotters_bounty')) {
+        const ab = arena.abilities.find((a) => a.slotIndex === s.slotIndex);
+        if (ab && ab.charges < ab.maxCharges) {
+          ab.cdTimer = Math.max(0.05, ab.cdTimer - kills * 2.0);
+        }
+      }
+    }
+    if (s.elapsed >= s.duration) {
+      arena.strikes.splice(i, 1);
+    }
+  }
+
+  for (let i = arena.hazards.length - 1; i >= 0; i--) {
+    const h = arena.hazards[i];
+    if (!h) continue;
+    h.elapsed += dt;
+    if (!h.applied && h.elapsed >= h.telegraphSec) {
+      h.applied = true;
+      // Hits player units and HQ Walker if inside telegraph zone!
+      for (const u of arena.units) {
+        if (u.side !== 'player' || u.hp <= 0) continue;
+        if (dist(h.x, h.y, u.x, u.y) <= h.radius + UNIT_DEFS[u.kind].radius) {
+          dealDamageToUnit(arena, run, u, h.damage, null, null);
+        }
+      }
+      if (dist(h.x, h.y, arena.hq.x, arena.hq.y) <= h.radius + arena.hq.radius) {
+        arena.hq.hp = Math.max(0, arena.hq.hp - h.damage * 0.75);
+      }
+    }
+    if (h.elapsed >= h.duration) {
+      arena.hazards.splice(i, 1);
+    }
+  }
+}
+
+function stepUnits(arena: ArenaState, run: RunState, dt: number): void {
+  const trooperCount = arena.units.filter(
+    (u) => u.side === 'player' && u.kind === 'trooper' && u.hp > 0,
+  ).length;
+  const turretCount =
+    arena.hq.turrets.length +
+    arena.units.filter((u) => u.side === 'player' && u.isStatic && u.hp > 0).length;
+  const bMul = broadcastDamageMul(arena);
+  const nightSpeed = arena.dayNight?.phase === 'night' ? DAY_NIGHT_TUNING.nightSpeedMul : 1.0;
+
+  for (const u of arena.units) {
+    if (u.hp <= 0) continue;
+    const def = UNIT_DEFS[u.kind];
+    u.animTime += dt;
+    u.attackCd = Math.max(0, u.attackCd - dt);
+
+    // Psionic Elite rhythmic shields (up 5.5s, dropped 3.5s, then recharge).
+    if (u.maxShield > 0) {
+      const prev = u.shieldCycle;
+      u.shieldCycle = (u.shieldCycle + dt) % PSIONIC_SHIELD_PERIOD;
+      if (u.shieldCycle >= PSIONIC_SHIELD_UP_SEC) {
+        u.shield = 0; // Shield drops during vulnerability window!
+      } else if (prev >= PSIONIC_SHIELD_UP_SEC) {
+        u.shield = u.maxShield; // Shield re-energizes on new cycle!
+      }
+    }
+
+    // Healer units (Medic / Drone)
+    if (u.side === 'player' && def.isHealer) {
+      stepHealerUnit(arena, u, def.isHealer, dt);
+      continue;
+    }
+
+    if (u.side === 'player') {
+      stepPlayerCombatUnit(arena, run, u, trooperCount, turretCount, bMul, dt);
+    } else {
+      stepEnemyUnit(arena, run, u, nightSpeed, dt);
+    }
+  }
+
+  // Remove dead units
+  for (let i = arena.units.length - 1; i >= 0; i--) {
+    const u = arena.units[i];
+    if (u && u.hp <= 0) {
+      arena.units.splice(i, 1);
+    }
+  }
+}
+
+function stepHealerUnit(arena: ArenaState, u: Unit, mode: 'bio' | 'mech', dt: number): void {
+  const def = UNIT_DEFS[u.kind];
+  let bestAlly: Unit | null = null;
+  let bestRatio = 0.99;
+
+  for (const ally of arena.units) {
+    if (ally.side !== 'player' || ally.hp <= 0 || ally.id === u.id) continue;
+    if (!ally.tags.includes(mode)) continue;
+    const ratio = ally.hp / ally.maxHp;
+    if (ratio < bestRatio && dist(u.x, u.y, ally.x, ally.y) <= 14) {
+      bestRatio = ratio;
+      bestAlly = ally;
+    }
+  }
+
+  if (bestAlly) {
+    const d = dist(u.x, u.y, bestAlly.x, bestAlly.y);
+    if (d <= def.range) {
+      u.anim = 'attack';
+      u.heading = Math.atan2(bestAlly.y - u.y, bestAlly.x - u.x);
+      if (u.attackCd <= 0) {
+        u.attackCd = def.attackCooldown;
+        bestAlly.hp = Math.min(bestAlly.maxHp, bestAlly.hp + def.damage);
+        arena.tracers.push({
+          id: arena.nextId++,
+          x1: u.x,
+          y1: u.y,
+          x2: bestAlly.x,
+          y2: bestAlly.y,
+          color: def.tracerColor,
+          ttl: 0.2,
+          maxTtl: 0.2,
+          splashRadius: 0,
+        });
+      }
+    } else {
+      moveUnitToward(arena.map, u, bestAlly, def.speed * dt);
+    }
+    return;
+  }
+
+  // Drone can also repair HQ Walker hull up to its per-arena heal cap!
+  if (mode === 'mech' && arena.hq.hp < arena.hq.maxHp && u.sourcePadSlot !== null) {
+    const ab = arena.abilities.find((a) => a.slotIndex === u.sourcePadSlot);
+    if (ab && ab.arenaHealUsed < ab.arenaHealCap) {
+      const d = dist(u.x, u.y, arena.hq.x, arena.hq.y);
+      if (d <= def.range + arena.hq.radius) {
+        u.anim = 'attack';
+        u.heading = Math.atan2(arena.hq.y - u.y, arena.hq.x - u.x);
+        if (u.attackCd <= 0) {
+          u.attackCd = def.attackCooldown;
+          const heal = Math.min(
+            def.damage,
+            ab.arenaHealCap - ab.arenaHealUsed,
+            arena.hq.maxHp - arena.hq.hp,
+          );
+          if (heal > 0) {
+            ab.arenaHealUsed += heal;
+            arena.hq.hp += heal;
+            arena.tracers.push({
+              id: arena.nextId++,
+              x1: u.x,
+              y1: u.y,
+              x2: arena.hq.x,
+              y2: arena.hq.y,
+              color: def.tracerColor,
+              ttl: 0.2,
+              maxTtl: 0.2,
+              splashRadius: 0,
+            });
+          }
+        }
+        return;
+      }
+      moveUnitToward(arena.map, u, arena.hq, def.speed * dt);
+      return;
+    }
+  }
+
+  // Otherwise hold near anchor
+  if (dist(u.x, u.y, u.anchor.x, u.anchor.y) > 1.2) {
+    moveUnitToward(arena.map, u, u.anchor, def.speed * dt);
+  } else {
+    u.anim = 'idle';
+  }
+}
+
+function stepPlayerCombatUnit(
+  arena: ArenaState,
+  run: RunState,
+  u: Unit,
+  trooperCount: number,
+  turretCount: number,
+  bMul: number,
+  dt: number,
+): void {
+  const def = UNIT_DEFS[u.kind];
+
+  // Find nearest enemy in weapon range or aggro leash around anchor.
+  let target: Unit | null = null;
+  let bestDist = Infinity;
+  const searchRadius = u.isStatic ? def.range : Math.max(def.range, 6.8);
+
+  for (const e of arena.units) {
+    if (e.side !== 'enemy' || e.hp <= 0) continue;
+    const d = dist(u.x, u.y, e.x, e.y);
+    if (d <= searchRadius && d < bestDist) {
+      bestDist = d;
+      target = e;
+    }
+  }
+
+  if (target && bestDist <= def.range + UNIT_DEFS[target.kind].radius) {
+    u.anim = 'attack';
+    u.heading = Math.atan2(target.y - u.y, target.x - u.x);
+    if (u.attackCd <= 0) {
+      u.attackCd = def.attackCooldown;
+      let dmgMul = u.baseDmgMul * bMul * (1 + u.rank * 0.1);
+      if (u.kind === 'trooper' && run.edicts.includes('strength_in_numbers')) {
+        dmgMul *= 1 + Math.max(0, trooperCount - 1) * 0.05;
+      }
+      if (u.isStatic && run.edicts.includes('interlocking_fire')) {
+        dmgMul *= 1 + turretCount * 0.15;
+      }
+      const dmg = def.damage * dmgMul;
+
+      if (def.splashRadius > 0) {
+        applySplashDamage(
+          arena,
+          run,
+          'player',
+          target.x,
+          target.y,
+          def.splashRadius,
+          dmg,
+          u.sourcePadKey,
+          u,
+          def.bonusTag,
+          def.bonusDamage,
+        );
+      } else {
+        const extra =
+          def.bonusTag && def.bonusDamage && target.tags.includes(def.bonusTag)
+            ? def.bonusDamage
+            : 0;
+        dealDamageToUnit(arena, run, target, dmg + extra, u.sourcePadKey, u);
+      }
+
+      arena.tracers.push({
+        id: arena.nextId++,
+        x1: u.x,
+        y1: u.y,
+        x2: target.x,
+        y2: target.y,
+        color: def.tracerColor,
+        ttl: 0.14,
+        maxTtl: 0.14,
+        splashRadius: def.splashRadius,
+      });
+    }
+    return;
+  }
+
+  if (u.isStatic) {
+    u.anim = 'idle';
+    return;
+  }
+
+  // If holding a derelict, stay within salvage radius while engaging nearby threats.
+  const goal =
+    target && dist(u.anchor.x, u.anchor.y, target.x, target.y) <= (u.boundDerelictId ? 3.5 : 7.5)
+      ? target
+      : u.anchor;
+
+  if (dist(u.x, u.y, goal.x, goal.y) > 0.9) {
+    moveUnitToward(arena.map, u, goal, def.speed * dt);
+  } else {
+    u.anim = 'idle';
+  }
+}
+
+function stepEnemyUnit(
+  arena: ArenaState,
+  run: RunState,
+  u: Unit,
+  nightSpeed: number,
+  dt: number,
+): void {
+  const def = UNIT_DEFS[u.kind];
+
+  // Pick closest player unit within aggro range, or HQ Walker.
+  let targetUnit: Unit | null = null;
+  let bestDist = 7.5;
+  for (const p of arena.units) {
+    if (p.side !== 'player' || p.hp <= 0) continue;
+    const d = dist(u.x, u.y, p.x, p.y);
+    if (d < bestDist) {
+      bestDist = d;
+      targetUnit = p;
+    }
+  }
+
+  const hqDist = dist(u.x, u.y, arena.hq.x, arena.hq.y) - arena.hq.radius;
+  const hitUnit = targetUnit && bestDist <= def.range + UNIT_DEFS[targetUnit.kind].radius;
+  const hitHq = hqDist <= def.range;
+
+  if (hitUnit && targetUnit) {
+    u.anim = 'attack';
+    u.heading = Math.atan2(targetUnit.y - u.y, targetUnit.x - u.x);
+    if (u.attackCd <= 0) {
+      u.attackCd = def.attackCooldown;
+      if (u.isBoss) {
+        // Boss telegraphs heavy ground slam!
+        arena.hazards.push({
+          id: arena.nextId++,
+          kind: 'boss_slam',
+          x: targetUnit.x,
+          y: targetUnit.y,
+          radius: 2.5,
+          damage: Math.round(def.damage * u.baseDmgMul * 1.4),
+          elapsed: 0,
+          telegraphSec: 1.0,
+          duration: 1.4,
+          applied: false,
+        });
+      } else {
+        const dmg = def.damage * u.baseDmgMul;
+        const extra =
+          def.bonusTag && def.bonusDamage && targetUnit.tags.includes(def.bonusTag)
+            ? def.bonusDamage
+            : 0;
+        dealDamageToUnit(arena, run, targetUnit, dmg + extra, null, null);
+        arena.tracers.push({
+          id: arena.nextId++,
+          x1: u.x,
+          y1: u.y,
+          x2: targetUnit.x,
+          y2: targetUnit.y,
+          color: def.tracerColor,
           ttl: 0.14,
           maxTtl: 0.14,
           splashRadius: 0,
         });
       }
     }
-  }
-}
-
-function updateNeutralPads(state: GameState, dt: number): void {
-  for (const pad of state.pads) {
-    if (pad.kind !== 'neutral' || pad.buildingId !== null) continue;
-    let playerNear = false;
-    let enemyNear = false;
-    for (const u of state.units) {
-      if (u.hp <= 0 || u.kind === 'worker') continue;
-      if (Math.hypot(u.x - pad.x, u.y - pad.y) <= CLAIM_RADIUS) {
-        if (u.side === 'player') playerNear = true;
-        else enemyNear = true;
-      }
-    }
-    if (playerNear && !enemyNear) {
-      pad.claimProgress = Math.min(1, pad.claimProgress + CLAIM_RATE * dt);
-      if (pad.claimProgress >= 1) pad.owner = 'player';
-    } else if (enemyNear && !playerNear) {
-      pad.claimProgress = Math.max(-1, pad.claimProgress - CLAIM_RATE * dt);
-      if (pad.claimProgress <= -1) pad.owner = 'enemy';
-    }
-  }
-}
-
-function updateWorkers(state: GameState, dt: number): void {
-  const def = UNIT_DEFS.worker;
-  for (const w of state.units) {
-    if (w.kind !== 'worker' || w.hp <= 0) continue;
-    const home = state.buildings.find((b) => b.id === w.homeBuildingId && b.hp > 0);
-    if (!home) {
-      // Orphaned worker (resource building destroyed or sold) idles in place.
-      w.anim = 'idle';
-      w.animTime += dt;
-      continue;
-    }
-    const targetNode = state.nodes.find((n) => n.padId === home.padId);
-    if (!targetNode) continue;
-
-    const isCore = targetNode.kind === 'core';
-    const dist = Math.hypot(targetNode.x - w.x, targetNode.y - w.y);
-    if (dist <= 1.15 * WORLD_SCALE.entity) {
-      w.heading = Math.atan2(targetNode.y - w.y, targetNode.x - w.x);
-      w.anim = 'mine';
-      w.animTime += dt;
-      w.mineTimer += dt;
-      const cycle = isCore ? MINE_CYCLE_CORE_SEC : MINE_CYCLE_ORE_SEC;
-      if (w.mineTimer >= cycle) {
-        w.mineTimer -= cycle;
-        if (isCore) state.sides[w.side].cores += MINE_YIELD_CORE;
-        else state.sides[w.side].ore += MINE_YIELD_ORE;
-      }
-    } else {
-      const wp = findNextWaypoint(state.map, w, targetNode);
-      if (wp) {
-        w.heading = Math.atan2(wp.y - w.y, wp.x - w.x);
-        stepToward(state.map, w, wp, def.speed * dt);
-        w.anim = 'walk';
-        w.animTime += dt;
-      }
-    }
-  }
-}
-
-function updateCombatUnits(state: GameState, dt: number): void {
-  for (const u of state.units) {
-    if (u.kind === 'worker' || u.hp <= 0) continue;
-    const def = UNIT_DEFS[u.kind];
-    if (u.attackCd > 0) u.attackCd = Math.max(0, u.attackCd - dt);
-
-    const enemy = otherSide(u.side);
-    const rally = u.rally;
-
-    let targetUnit: Unit | null = null;
-    let targetBuilding: Building | null = null;
-    let bestScore = Math.max(AGGRO_RADIUS, def.range + 0.5);
-
-    for (const eu of state.units) {
-      if (eu.side !== enemy || eu.hp <= 0) continue;
-      const d = Math.hypot(eu.x - u.x, eu.y - u.y) - UNIT_DEFS[eu.kind].radius;
-      if (d < bestScore) {
-        bestScore = d;
-        targetUnit = eu;
-        targetBuilding = null;
-      }
-    }
-    for (const eb of state.buildings) {
-      if (eb.side !== enemy || eb.hp <= 0) continue;
-      const d = Math.hypot(eb.x - u.x, eb.y - u.y) - BUILDING_DEFS[eb.kind].radius;
-      const weighted = d + (targetUnit ? 0.8 : 0);
-      if (weighted < bestScore) {
-        bestScore = d;
-        targetUnit = null;
-        targetBuilding = eb;
-      }
-    }
-
-    const targetPos = targetUnit ?? targetBuilding;
-    const targetRadius = targetUnit
-      ? UNIT_DEFS[targetUnit.kind].radius
-      : targetBuilding
-        ? BUILDING_DEFS[targetBuilding.kind].radius
-        : 0;
-
-    if (targetPos) {
-      const dist = Math.hypot(targetPos.x - u.x, targetPos.y - u.y);
-      if (dist <= def.range + targetRadius) {
-        u.heading = Math.atan2(targetPos.y - u.y, targetPos.x - u.x);
-        u.anim = 'attack';
-        u.animTime += dt;
-        if (u.attackCd <= 0) {
-          u.attackCd = def.attackCooldown;
-          if (def.splashRadius > 0) {
-            for (const eu of state.units) {
-              if (eu.side !== enemy || eu.hp <= 0) continue;
-              if (Math.hypot(eu.x - targetPos.x, eu.y - targetPos.y) <= def.splashRadius) {
-                dealUnitDamage(eu, def.damage, def.bonusTag, def.bonusDamage ?? 0);
-              }
-            }
-            if (targetBuilding) {
-              targetBuilding.hp -= def.damage;
-            }
-          } else if (targetUnit) {
-            dealUnitDamage(targetUnit, def.damage, def.bonusTag, def.bonusDamage ?? 0);
-          } else if (targetBuilding) {
-            targetBuilding.hp -= def.damage;
-          }
-          state.tracers.push({
-            id: state.nextId++,
-            x1: u.x,
-            y1: u.y,
-            x2: targetPos.x,
-            y2: targetPos.y,
-            color: def.tracerColor,
-            ttl: 0.14,
-            maxTtl: 0.14,
-            splashRadius: def.splashRadius,
-          });
-        }
-        continue;
-      }
-    }
-
-    const dest = targetPos ?? rally;
-    if (!dest) {
-      u.anim = 'idle';
-      u.animTime += dt;
-      continue;
-    }
-    const distToDest = Math.hypot(dest.x - u.x, dest.y - u.y);
-    if (!targetPos && distToDest <= 0.75 * WORLD_SCALE.entity) {
-      u.anim = 'idle';
-      u.animTime += dt;
-      continue;
-    }
-
-    const wp = findNextWaypoint(state.map, u, dest);
-    if (wp) {
-      const speedMul =
-        u.side === 'enemy' && state.dayNight?.phase === 'night' ? DAY_NIGHT.enemyNightSpeedMul : 1;
-      u.heading = Math.atan2(wp.y - u.y, wp.x - u.x);
-      stepToward(state.map, u, wp, def.speed * speedMul * dt);
-      u.anim = 'walk';
-      u.animTime += dt;
-    } else {
-      u.anim = 'idle';
-      u.animTime += dt;
-    }
+    return;
   }
 
-  // Soft unit separation
-  for (let i = 0; i < state.units.length; i++) {
-    const a = state.units[i];
-    if (!a || a.hp <= 0) continue;
-    const ra = UNIT_DEFS[a.kind].radius;
-    for (let j = i + 1; j < state.units.length; j++) {
-      const b = state.units[j];
-      if (!b || b.hp <= 0) continue;
-      const minDist = ra + UNIT_DEFS[b.kind].radius;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d = Math.hypot(dx, dy);
-      if (d > 1e-4 && d < minDist) {
-        const push = (minDist - d) * 0.35;
-        const px = (dx / d) * push;
-        const py = (dy / d) * push;
-        if (walkable(state.map, a.x - px, a.y - py)) {
-          a.x -= px;
-          a.y -= py;
-        }
-        if (walkable(state.map, b.x + px, b.y + py)) {
-          b.x += px;
-          b.y += py;
-        }
-      }
-    }
-  }
-}
-
-function cleanupDestroyed(state: GameState, dt: number): void {
-  for (let i = state.units.length - 1; i >= 0; i--) {
-    const u = state.units[i];
-    if (!u || u.hp > 0) continue;
-    state.deaths.push({
-      id: state.nextId++,
-      spriteId: u.kind,
-      side: u.side,
-      x: u.x,
-      y: u.y,
-      elapsed: 0,
-      duration: 0.5,
-    });
-    state.units.splice(i, 1);
-  }
-  for (let i = state.buildings.length - 1; i >= 0; i--) {
-    const b = state.buildings[i];
-    if (!b || b.hp > 0) continue;
-    state.deaths.push({
-      id: state.nextId++,
-      spriteId: BUILDING_DEFS[b.kind].spriteId,
-      side: b.side,
-      x: b.x,
-      y: b.y,
-      elapsed: 0,
-      duration: 0.45,
-    });
-    const pad = state.pads.find((p) => p.id === b.padId);
-    if (pad) pad.buildingId = null;
-    state.buildings.splice(i, 1);
-  }
-  for (let i = state.tracers.length - 1; i >= 0; i--) {
-    const t = state.tracers[i];
-    if (!t) continue;
-    t.ttl -= dt;
-    if (t.ttl <= 0) state.tracers.splice(i, 1);
-  }
-  for (let i = state.pings.length - 1; i >= 0; i--) {
-    const p = state.pings[i];
-    if (!p) continue;
-    p.ttl -= dt;
-    if (p.ttl <= 0) state.pings.splice(i, 1);
-  }
-  for (let i = state.deaths.length - 1; i >= 0; i--) {
-    const d = state.deaths[i];
-    if (!d) continue;
-    d.elapsed += dt;
-    if (d.elapsed >= d.duration) state.deaths.splice(i, 1);
-  }
-}
-
-function evaluateOutcome(state: GameState): void {
-  const playerBuildings = state.buildings.filter((b) => b.side === 'player').length;
-  const neutralPadsHeld = state.pads.filter(
-    (p) => p.kind === 'neutral' && p.owner === 'player',
-  ).length;
-  const timeLeftSec = Math.max(0, state.timeLimit - state.time);
-
-  if (state.missionId === 'last-stand') {
-    if (playerBuildings === 0) {
-      state.outcome = 'defeat';
-      state.rating = { stars: 1, timeLeftSec, buildingsLeft: 0, neutralPadsHeld };
-    } else if (state.time >= state.timeLimit) {
-      state.outcome = 'victory';
-      let stars: 1 | 2 | 3 = 1;
-      if (playerBuildings >= 3) stars = 2;
-      if (stars === 2 && (playerBuildings >= 4 || neutralPadsHeld >= 1)) stars = 3;
-      state.rating = { stars, timeLeftSec: 0, buildingsLeft: playerBuildings, neutralPadsHeld };
+  if (hitHq) {
+    u.anim = 'attack';
+    u.heading = Math.atan2(arena.hq.y - u.y, arena.hq.x - u.x);
+    if (u.attackCd <= 0) {
+      u.attackCd = def.attackCooldown;
+      const dmg = def.damage * u.baseDmgMul;
+      arena.hq.hp = Math.max(0, arena.hq.hp - dmg);
+      arena.tracers.push({
+        id: arena.nextId++,
+        x1: u.x,
+        y1: u.y,
+        x2: arena.hq.x,
+        y2: arena.hq.y,
+        color: def.tracerColor,
+        ttl: 0.16,
+        maxTtl: 0.16,
+        splashRadius: 0,
+      });
     }
     return;
   }
 
-  const enemyBuildings = state.buildings.filter((b) => b.side === 'enemy').length;
-  if (enemyBuildings === 0) {
-    state.outcome = 'victory';
-    let stars: 1 | 2 | 3 = 1;
-    if (timeLeftSec >= 45 || playerBuildings >= 3) stars = 2;
-    if (stars === 2 && (neutralPadsHeld >= 1 || (timeLeftSec >= 60 && playerBuildings >= 3))) {
-      stars = 3;
+  const goal = targetUnit ?? arena.hq;
+  moveUnitToward(arena.map, u, goal, def.speed * nightSpeed * dt);
+}
+
+function moveUnitToward(map: GameMap, u: Unit, goal: Vec2, stepDist: number): void {
+  if (u.isAir) {
+    const dx = goal.x - u.x;
+    const dy = goal.y - u.y;
+    const len = Math.hypot(dx, dy);
+    if (len > 1e-4) {
+      const s = Math.min(len, stepDist);
+      u.x += (dx / len) * s;
+      u.y += (dy / len) * s;
+      u.heading = Math.atan2(dy, dx);
+      u.anim = 'walk';
     }
-    const rating: MissionRating = {
-      stars,
-      timeLeftSec,
-      buildingsLeft: playerBuildings,
-      neutralPadsHeld,
-    };
-    state.rating = rating;
-  } else if (playerBuildings === 0 || state.time >= state.timeLimit) {
-    state.outcome = 'defeat';
-    state.rating = {
-      stars: 1,
-      timeLeftSec,
-      buildingsLeft: playerBuildings,
-      neutralPadsHeld,
-    };
+    return;
+  }
+  const wp = findNextWaypoint(map, u, goal);
+  if (!wp) {
+    u.anim = 'idle';
+    return;
+  }
+  const prevX = u.x;
+  const prevY = u.y;
+  const moved = stepToward(map, u, wp, stepDist);
+  if (moved) {
+    u.heading = Math.atan2(u.y - prevY, u.x - prevX);
+    u.anim = 'walk';
+  } else {
+    u.anim = 'idle';
   }
 }
 
-function spawnNightWave(state: GameState): void {
-  if (!state.dayNight) return;
-  const spawner = state.buildings.find((b) => b.side === 'enemy' && b.progress >= 1);
-  if (!spawner) return;
-  const playerTarget = state.buildings.find((b) => b.side === 'player');
-  const runners = Math.min(6, 2 + state.dayNight.cycle);
-  const spitters = state.dayNight.cycle >= 2 ? Math.min(2, state.dayNight.cycle - 1) : 0;
-
-  const spawn = (kind: 'runner' | 'spitter', i: number): void => {
-    const def = UNIT_DEFS[kind];
-    const pos = clampWalkable(
-      state,
-      spawner.x + ((i % 3) - 1) * 0.6 * WORLD_SCALE.entity,
-      spawner.y + 0.9 * WORLD_SCALE.entity,
-    );
-    state.units.push({
-      id: state.nextId++,
-      side: 'enemy',
-      kind,
-      homeBuildingId: null,
-      rally: playerTarget ? { x: playerTarget.x, y: playerTarget.y } : null,
-      x: pos.x,
-      y: pos.y,
-      hp: def.hp,
-      maxHp: def.hp,
-      heading: Math.PI / 2,
-      anim: 'walk',
-      animTime: 0,
-      attackCd: 0,
-      mineTimer: 0,
-    });
-  };
-  for (let i = 0; i < runners; i++) spawn('runner', i);
-  for (let i = 0; i < spitters; i++) spawn('spitter', runners + i);
+function stepEffects(arena: ArenaState, dt: number): void {
+  for (let i = arena.tracers.length - 1; i >= 0; i--) {
+    const t = arena.tracers[i];
+    if (!t) continue;
+    t.ttl -= dt;
+    if (t.ttl <= 0) arena.tracers.splice(i, 1);
+  }
+  for (let i = arena.dropPods.length - 1; i >= 0; i--) {
+    const p = arena.dropPods[i];
+    if (!p) continue;
+    p.elapsed += dt;
+    if (p.elapsed >= p.duration) arena.dropPods.splice(i, 1);
+  }
+  for (let i = arena.deaths.length - 1; i >= 0; i--) {
+    const d = arena.deaths[i];
+    if (!d) continue;
+    d.elapsed += dt;
+    if (d.elapsed >= d.duration) arena.deaths.splice(i, 1);
+  }
 }
 
-function updateDayNight(state: GameState, dt: number): void {
-  const dn = state.dayNight;
-  if (!dn) return;
-  dn.phaseTimeLeft -= dt;
-  if (dn.phaseTimeLeft <= 0) {
-    if (dn.phase === 'day') {
-      dn.phase = 'night';
-      dn.phaseTimeLeft = DAY_NIGHT.nightDuration;
-      dn.warning = false;
-      spawnNightWave(state);
-    } else {
-      dn.phase = 'day';
-      dn.cycle += 1;
-      dn.phaseTimeLeft = DAY_NIGHT.dayDuration;
-      dn.warning = false;
+export function stepArena(arena: ArenaState, run: RunState, dt: number): void {
+  if (arena.paused || arena.outcome !== 'playing') return;
+  const clampedDt = Math.min(0.1, Math.max(0, dt));
+  arena.time += clampedDt;
+  arena.hq.animTime += clampedDt;
+
+  if (arena.victoryBroadcastTimer > 0) {
+    arena.victoryBroadcastTimer -= clampedDt;
+    if (arena.victoryBroadcastTimer <= 0) {
+      arena.victoryBroadcastTimer = 0;
+      arena.victoryBroadcastStacks = 0;
     }
-  } else {
-    dn.warning = dn.phase === 'day' && dn.phaseTimeLeft <= DAY_NIGHT.warningSec;
   }
-}
 
-function spawnLastStandWave(state: GameState, waveNum: number, front: WaveFront): void {
-  const target = state.buildings.find((b) => b.side === 'player') ?? {
-    x: state.map.width / 2,
-    y: state.map.height / 2,
-  };
-  const spawnAtEdge = (edge: 'north' | 'south'): void => {
-    const margin = 1.1 * MAP_SY;
-    const y = edge === 'north' ? margin : state.map.height - margin;
-    const heading = edge === 'north' ? Math.PI / 2 : -Math.PI / 2;
-    const runners = Math.min(6, 3 + Math.floor(waveNum * 0.7));
-    const spitters = waveNum >= 3 ? Math.min(2, Math.floor((waveNum - 1) / 2)) : 0;
+  stepAbilityRecharges(arena, run, clampedDt);
+  stepGimmicks(arena, run, clampedDt);
+  stepThreatAndSpawner(arena, run, clampedDt);
+  stepDerelicts(arena, run, clampedDt);
+  stepHqWeapons(arena, run, clampedDt);
+  stepStrikesAndHazards(arena, run, clampedDt);
+  stepUnits(arena, run, clampedDt);
+  stepEffects(arena, clampedDt);
+  syncActiveCounts(arena);
 
-    const add = (kind: 'runner' | 'spitter', idx: number, total: number): void => {
-      const def = UNIT_DEFS[kind];
-      const spreadX = (3.5 + ((idx + 0.5) / Math.max(1, total)) * 5.0) * MAP_SX;
-      const pos = clampWalkable(state, spreadX, y);
-      state.units.push({
-        id: state.nextId++,
-        side: 'enemy',
-        kind,
-        homeBuildingId: null,
-        rally: { x: target.x, y: target.y },
-        x: pos.x,
-        y: pos.y,
-        hp: def.hp,
-        maxHp: def.hp,
-        heading,
-        anim: 'walk',
-        animTime: 0,
-        attackCd: 0,
-        mineTimer: 0,
-      });
-    };
-    for (let i = 0; i < runners; i++) add('runner', i, runners);
-    for (let i = 0; i < spitters; i++) add('spitter', i, spitters);
-  };
-
-  if (front === 'north' || front === 'both') spawnAtEdge('north');
-  if (front === 'south' || front === 'both') spawnAtEdge('south');
-}
-
-function updateWaves(state: GameState, dt: number): void {
-  const w = state.wave;
-  if (!w) return;
-  w.timeUntilNext -= dt;
-  if (w.timeUntilNext <= 0) {
-    spawnLastStandWave(state, w.nextWave, w.nextFront);
-    w.nextWave += 1;
-    w.nextFront = waveFrontFor(w.nextWave);
-    w.timeUntilNext = LAST_STAND.waveIntervalSec;
-    w.warning = false;
-  } else {
-    w.warning = w.timeUntilNext <= LAST_STAND.warningSec;
+  if (arena.hq.hp <= 0 && arena.outcome === 'playing') {
+    arena.hq.hp = 0;
+    arena.outcome = 'destroyed';
   }
-}
-
-/** Advance the mission simulation by `dt` seconds (fixed-timestep safe). */
-export function stepMission(state: GameState, dt: number, runAi = true): void {
-  if (state.paused || state.outcome !== 'playing') return;
-
-  state.time += dt;
-  updateDayNight(state, dt);
-  updateWaves(state, dt);
-  if (runAi) stepEnemyAI(state, dt);
-
-  updateStrikes(state, dt);
-  updateBuildings(state, dt);
-  updateNeutralPads(state, dt);
-  updateWorkers(state, dt);
-  updateCombatUnits(state, dt);
-  cleanupDestroyed(state, dt);
-  evaluateOutcome(state);
 }

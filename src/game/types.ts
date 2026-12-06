@@ -1,91 +1,81 @@
 /**
- * Pure simulation types for `microrts`. Zero Canvas, DOM, or rendering imports.
+ * Pure simulation types for the HQ Walker roguelike arena.
+ * Zero Canvas, DOM, or rendering imports.
  */
 import type { GameMap } from './map';
+import type { GeneralPadId, UnitTag, WeaponPadId } from './modules';
+import type { ActNode, ArenaGimmick, BossProfile } from './run';
 
 export type Side = 'player' | 'enemy';
-export type PadOwner = Side | 'neutral';
-export type PadKind = 'production' | 'defense' | 'resource' | 'neutral';
 
-export type CombatUnitKind = 'trooper' | 'walker' | 'runner' | 'spitter';
-export type UnitKind = 'worker' | CombatUnitKind;
-export type BuildingKind = 'barracks' | 'factory' | 'tower' | 'refinery' | 'extractor';
+export type PlayerUnitKind =
+  'trooper' | 'shotgun' | 'tank' | 'gunship' | 'medic' | 'drone' | 'spotter' | 'bunker_turret';
 
-export type UnitTag = 'bio' | 'mech' | 'light' | 'armoured';
-export type UnitAnimState = 'idle' | 'walk' | 'attack' | 'mine';
-export type MissionId = 'day-night' | 'last-stand';
-export type DayNightPhase = 'day' | 'night';
-export type WaveFront = 'north' | 'south' | 'both';
+export type EnemyUnitKind = 'runner' | 'spitter' | 'blade' | 'prism' | 'brood_tyrant';
 
-export interface DayNightState {
-  phase: DayNightPhase;
-  phaseTimeLeft: number;
-  cycle: number;
-  /** True during the final warning seconds before Night falls. */
-  warning: boolean;
-}
+export type UnitKind = PlayerUnitKind | EnemyUnitKind;
 
-export interface WaveState {
-  /** Next wave number (1-indexed). */
-  nextWave: number;
-  /** Seconds until the next wave spawns. */
-  timeUntilNext: number;
-  /** Which front(s) the incoming wave will attack from. */
-  nextFront: WaveFront;
-  /** True during the final warning seconds before the wave hits. */
-  warning: boolean;
-}
+export type UnitAnimState = 'idle' | 'walk' | 'attack';
 
-export interface ResourceCost {
-  readonly ore: number;
-  readonly cores: number;
-}
+export type ThreatTier = 'green' | 'amber' | 'red';
+
+export type ArenaOutcome = 'playing' | 'escaped' | 'boss_killed' | 'destroyed';
 
 export interface Vec2 {
   readonly x: number;
   readonly y: number;
 }
 
-export interface Pad {
-  readonly id: number;
-  readonly kind: PadKind;
-  owner: PadOwner;
-  readonly x: number;
-  readonly y: number;
-  /** Resource type available on this pad, if any (`ore` -> Refinery, `core` -> Extractor). */
-  readonly resourceKind: 'ore' | 'core' | null;
-  buildingId: number | null;
-  /** `-1` = enemy, `0` = neutral, `+1` = player (used to claim neutral pads). */
-  claimProgress: number;
+export interface RectZone {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
 }
 
-export interface ResourceNode {
-  readonly id: number;
-  readonly kind: 'ore' | 'core';
-  readonly x: number;
-  readonly y: number;
-  readonly padId: number | null;
+export interface WeaponTurretState {
+  readonly slotIndex: number;
+  readonly padId: WeaponPadId;
+  /** Offset from HQ Walker center in tiles. */
+  readonly offsetX: number;
+  readonly offsetY: number;
+  heading: number;
+  attackCd: number;
+  animTime: number;
 }
 
-export interface Building {
-  readonly id: number;
-  readonly side: Side;
-  readonly kind: BuildingKind;
-  readonly padId: number;
+export interface HqWalkerState {
   readonly x: number;
   readonly y: number;
   hp: number;
   readonly maxHp: number;
-  /** `0..1`, where `1` means construction is complete. */
-  progress: number;
-  readonly buildTime: number;
-  /** Currently auto-producing unit kind (null when waiting for resources/cap). */
-  producing: CombatUnitKind | null;
-  trainTimer: number;
-  /** GLA-style worker auto-rebuild timer for resource buildings (`refinery` / `extractor`). */
-  workerRespawnTimer: number;
-  attackCd: number;
-  turretHeading: number;
+  readonly radius: number;
+  animTime: number;
+  readonly turrets: WeaponTurretState[];
+}
+
+export interface AbilitySlotState {
+  readonly slotIndex: number;
+  readonly padId: GeneralPadId;
+  charges: number;
+  readonly maxCharges: number;
+  cdTimer: number;
+  readonly cooldown: number;
+  readonly activeCap: number;
+  activeCount: number;
+  arenaHealUsed: number;
+  readonly arenaHealCap: number;
+}
+
+export interface Derelict {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly oreTotal: number;
+  oreRemaining: number;
+  /** Whether this derelict is part of the guaranteed near-HQ fuel budget. */
+  readonly nearHq: boolean;
+  state: 'intact' | 'salvaging' | 'emptied';
   animTime: number;
 }
 
@@ -93,29 +83,36 @@ export interface Unit {
   readonly id: number;
   readonly side: Side;
   readonly kind: UnitKind;
-  /** For workers, the resource building (`refinery` / `extractor`) that owns & rebuilds them. */
-  readonly homeBuildingId: number | null;
-  /** Per-unit rally destination (`null` on spawn: new units hold at base until rallied). */
-  rally: Vec2 | null;
+  readonly isBoss: boolean;
+  readonly isStatic: boolean;
+  readonly isAir: boolean;
+  /** General pad slot index that spawned this player unit (null for penal/enemy). */
+  readonly sourcePadSlot: number | null;
+  /** Tracking key for `Commendation Medals` (e.g. `g:trooper`). */
+  readonly sourcePadKey: string | null;
+  /** True if spawned by the Penal Battalion mandate (explodes on death). */
+  readonly penal: boolean;
+  readonly tags: readonly UnitTag[];
   x: number;
   y: number;
   hp: number;
-  readonly maxHp: number;
-  /** Facing angle in radians (`Math.atan2(dy, dx)`). */
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  /** Psionic Elite rhythmic shield cycle timer (seconds). */
+  shieldCycle: number;
   heading: number;
   anim: UnitAnimState;
   animTime: number;
   attackCd: number;
-  mineTimer: number;
-}
-
-export interface RallyPing {
-  readonly id: number;
-  readonly x: number;
-  readonly y: number;
-  readonly color: string;
-  ttl: number;
-  readonly maxTtl: number;
+  /** Position this squad holds/defends. */
+  anchor: Vec2;
+  /** Derelict id this squad is currently salvaging (auto-falls back to HQ when emptied). */
+  boundDerelictId: number | null;
+  kills: number;
+  rank: number;
+  /** Base damage multiplier from Refits & Edicts at spawn time. */
+  readonly baseDmgMul: number;
 }
 
 export interface Tracer {
@@ -132,12 +129,25 @@ export interface Tracer {
 
 export interface StrikeEffect {
   readonly id: number;
-  readonly side: Side;
+  readonly kind: 'orbital_strike' | 'barrage' | 'repair_pod';
+  readonly sourcePadKey: string | null;
+  readonly slotIndex: number | null;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly damage: number;
+  elapsed: number;
+  readonly impactDelay: number;
+  readonly duration: number;
+  applied: boolean;
+}
+
+export interface DropPodEffect {
+  readonly id: number;
   readonly x: number;
   readonly y: number;
   elapsed: number;
   readonly duration: number;
-  applied: boolean;
 }
 
 export interface DeathEffect {
@@ -150,52 +160,82 @@ export interface DeathEffect {
   readonly duration: number;
 }
 
-export interface SideState {
-  ore: number;
-  cores: number;
-  strikeCd: number;
-  /** Single commander Banner / cursor position on the map. */
-  banner: Vec2;
+export interface HazardZone {
+  readonly id: number;
+  readonly kind: 'boss_slam' | 'acid';
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly damage: number;
+  elapsed: number;
+  readonly telegraphSec: number;
+  readonly duration: number;
+  applied: boolean;
 }
 
-export type MissionOutcome = 'playing' | 'victory' | 'defeat';
-
-export interface MissionRating {
-  readonly stars: 1 | 2 | 3;
-  readonly timeLeftSec: number;
-  readonly buildingsLeft: number;
-  readonly neutralPadsHeld: number;
+export interface DayNightState {
+  phase: 'day' | 'night';
+  phaseTimeLeft: number;
+  cycle: number;
+  warning: boolean;
 }
 
-export interface GameState {
-  readonly missionId: MissionId;
+export interface MagmaState {
+  readonly basin: RectZone;
+  phase: 'calm' | 'warning' | 'surging';
+  phaseTimeLeft: number;
+  tickTimer: number;
+}
+
+export interface ArenaState {
   readonly map: GameMap;
-  time: number;
-  readonly timeLimit: number;
-  /** Fixed combat unit cap for this level (upgraded only between levels). */
-  readonly unitCap: number;
-  readonly dayNight: DayNightState | null;
-  readonly wave: WaveState | null;
-  paused: boolean;
-  outcome: MissionOutcome;
-  rating: MissionRating | null;
-  nextId: number;
-  readonly sides: Record<Side, SideState>;
-  readonly pads: Pad[];
-  readonly nodes: ResourceNode[];
-  readonly buildings: Building[];
+  readonly node: ActNode;
+  readonly gimmick: ArenaGimmick;
+  readonly bossProfile: BossProfile | null;
+  readonly hq: HqWalkerState;
+  readonly spawnPoints: readonly Vec2[];
+  readonly abilities: AbilitySlotState[];
+  readonly derelicts: Derelict[];
   readonly units: Unit[];
-  readonly pings: RallyPing[];
   readonly tracers: Tracer[];
   readonly strikes: StrikeEffect[];
+  readonly dropPods: DropPodEffect[];
   readonly deaths: DeathEffect[];
+  readonly hazards: HazardZone[];
+  readonly dayNight: DayNightState | null;
+  readonly magma: MagmaState | null;
+  /** Fuel salvaged so far (0..fuelRequired). */
+  fuel: number;
+  readonly fuelRequired: number;
+  /** Overflow Ore earned into the run bank during this arena. */
+  bankOreEarned: number;
+  totalOreSalvaged: number;
+  /** Uncapped threat meter (0..100 green, 100..180 amber, 180+ red). */
+  threat: number;
+  threatTier: ThreatTier;
+  time: number;
+  paused: boolean;
+  outcome: ArenaOutcome;
+  nextId: number;
+  rngState: number;
+  spawnTimer: number;
+  bossHazardTimer: number;
+  bossId: number | null;
+  kills: number;
+  readonly killsByPad: Record<string, number>;
+  friendlyDeaths: number;
+  victoryBroadcastKills: number;
+  victoryBroadcastStacks: number;
+  victoryBroadcastTimer: number;
+  penalTimer: number;
 }
 
-export type Command =
-  | { readonly type: 'build'; readonly padId: number; readonly kind: BuildingKind }
-  | { readonly type: 'sell'; readonly padId: number }
-  | { readonly type: 'moveBanner'; readonly x: number; readonly y: number }
-  | { readonly type: 'rallyUnit'; readonly kind: CombatUnitKind }
-  | { readonly type: 'rallyAll' }
-  | { readonly type: 'castStrike' }
+export type ArenaCommand =
+  | {
+      readonly type: 'useAbility';
+      readonly slotIndex: number;
+      readonly x?: number;
+      readonly y?: number;
+    }
+  | { readonly type: 'leaveArena' }
   | { readonly type: 'togglePause' };

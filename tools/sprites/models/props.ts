@@ -14,6 +14,12 @@ const POLE = mat(0xc2cad4, { shininess: 40, specular: 0.55 });
 const TEAM = teamMat({ shininess: 26, specular: 0.35 });
 const BEAM = mat(0x8ae6ff, { emissive: 1.0, castShadow: false });
 const BLAST = mat(0xffffff, { emissive: 1.0, castShadow: false });
+const WRECK = mat(0x5d646d, { shininess: 20, specular: 0.25 });
+const WRECK_DARK = mat(0x31363d, { shininess: 16, specular: 0.2 });
+const SALVAGE_GOLD = mat(0xffc94d, { emissive: 0.65, shininess: 50, specular: 0.7 });
+const POD_STEEL = mat(0x8a95a3, { shininess: 38, specular: 0.5 });
+const HEAL_GREEN = mat(0x52ffaa, { emissive: 0.9, castShadow: false });
+const FIRE_ORANGE = mat(0xff7833, { emissive: 0.95, castShadow: false });
 
 export const ORE_MODEL: SpriteModelSpec = {
   id: 'ore',
@@ -116,5 +122,105 @@ export const STRIKE_MODEL: SpriteModelSpec = {
       );
     }
     return node(matIdentity(), undefined, children);
+  },
+};
+
+export const DERELICT_MODEL: SpriteModelSpec = {
+  id: 'derelict',
+  size: 128,
+  tiles: 1.9,
+  pixelsPerUnit: 46,
+  pivotYFrac: 0.64,
+  directions: 1,
+  hasTeamColor: false,
+  animations: [
+    { name: 'intact', frames: 1, fps: 1, loop: true },
+    { name: 'salvaging', frames: 4, fps: 8, loop: true },
+    { name: 'emptied', frames: 1, fps: 1, loop: true },
+  ],
+  build: (anim, frame) => {
+    const empty = anim === 'emptied';
+    const sparking = anim === 'salvaging' && frame % 2 === 0;
+    return node(matIdentity(), undefined, [
+      // Crashed hull plates
+      node(
+        matTRS(v3(0, 0.22, 0), v3(0.08, 0.22, -0.1)),
+        box(1.32, 0.42, 0.92, empty ? WRECK_DARK : WRECK),
+      ),
+      node(matTRS(v3(-0.34, 0.48, -0.12), v3(-0.12, 0.1, 0.2)), box(0.62, 0.34, 0.54, WRECK_DARK)),
+      // Glowing Ore canisters inside (gone once emptied)
+      ...(!empty
+        ? [
+            node(matTRS(v3(0.32, 0.48, 0.08)), cylinder(0.18, 0.2, 0.44, SALVAGE_GOLD, 8)),
+            node(matTRS(v3(0.05, 0.44, 0.24)), cylinder(0.15, 0.17, 0.36, ORE_BLUE, 8)),
+          ]
+        : []),
+      ...(sparking ? [node(matTRS(v3(0.24, 0.72, 0.05)), sphere(0.2, BLAST, 6, 8))] : []),
+    ]);
+  },
+};
+
+export const DROP_POD_MODEL: SpriteModelSpec = {
+  id: 'drop_pod',
+  size: 128,
+  tiles: 1.25,
+  pixelsPerUnit: 50,
+  pivotYFrac: 0.66,
+  directions: 1,
+  hasTeamColor: true,
+  animations: [{ name: 'land', frames: 4, fps: 10, loop: false }],
+  build: (_anim, frame, total) => {
+    const t = frame / Math.max(1, total - 1);
+    const y = Math.max(0.32, 1.35 * (1 - t * 1.4));
+    const ring = 0.25 + t * 0.75;
+    return node(matIdentity(), undefined, [
+      node(matTRS(v3(0, y, 0)), cylinder(0.22, 0.36, 0.64, POD_STEEL, 8)),
+      node(matTRS(v3(0, y + 0.1, 0)), cylinder(0.28, 0.32, 0.18, TEAM, 8)),
+      ...(t > 0.3
+        ? [node(matTRS(v3(0, 0.08, 0)), cylinder(ring, ring, 0.1, FIRE_ORANGE, 12))]
+        : []),
+    ]);
+  },
+};
+
+export const REPAIR_POD_MODEL: SpriteModelSpec = {
+  id: 'repair_pod',
+  size: 128,
+  tiles: 1.1,
+  pixelsPerUnit: 52,
+  pivotYFrac: 0.66,
+  directions: 1,
+  hasTeamColor: true,
+  animations: [{ name: 'active', frames: 4, fps: 8, loop: true }],
+  build: (_anim, frame, total) => {
+    const pulse = 0.85 + Math.sin((frame / Math.max(1, total)) * Math.PI * 2) * 0.2;
+    return node(matIdentity(), undefined, [
+      node(matTRS(v3(0, 0.22, 0)), cylinder(0.38, 0.44, 0.4, POD_STEEL, 8)),
+      node(matTRS(v3(0, 0.46, 0)), cylinder(0.3, 0.32, 0.12, TEAM, 8)),
+      node(
+        matTRS(v3(0, 0.66, 0), v3(0, 0, 0), v3(pulse, pulse, pulse)),
+        sphere(0.22, HEAL_GREEN, 8, 10),
+      ),
+    ]);
+  },
+};
+
+export const BARRAGE_MODEL: SpriteModelSpec = {
+  id: 'barrage',
+  size: 128,
+  tiles: 2.2,
+  pixelsPerUnit: 42,
+  pivotYFrac: 0.66,
+  directions: 1,
+  hasTeamColor: false,
+  animations: [{ name: 'burst', frames: 6, fps: 12, loop: false }],
+  build: (_anim, frame, total) => {
+    const t = frame / Math.max(1, total - 1);
+    const r = (0.35 + t * 0.85) * (1 - t * 0.45);
+    return node(matIdentity(), undefined, [
+      node(matTRS(v3(-0.35, 0.3, -0.2)), sphere(r * 0.8, FIRE_ORANGE, 6, 8)),
+      node(matTRS(v3(0.38, 0.35, 0.22)), sphere(r * 0.85, FIRE_ORANGE, 6, 8)),
+      node(matTRS(v3(0, 0.45, 0)), sphere(r * 0.65, BLAST, 6, 8)),
+    ]);
   },
 };

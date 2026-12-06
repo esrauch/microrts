@@ -1,63 +1,17 @@
 /**
- * Static balance tables for units, buildings, GLA-style auto-workers, and Fleet assets.
+ * Static scale constants and unit combat stat tables for the HQ Walker roguelike.
+ * Pure data (zero Canvas/DOM imports).
  */
-import type {
-  BuildingKind,
-  CombatUnitKind,
-  Pad,
-  ResourceCost,
-  Side,
-  UnitKind,
-  UnitTag,
-} from './types';
-
-export interface UnitDef {
-  readonly kind: UnitKind;
-  readonly name: string;
-  readonly cost: ResourceCost;
-  readonly hp: number;
-  readonly speed: number;
-  readonly range: number;
-  readonly damage: number;
-  readonly bonusTag?: UnitTag;
-  readonly bonusDamage?: number;
-  readonly splashRadius: number;
-  readonly attackCooldown: number;
-  readonly trainTime: number;
-  readonly producer: BuildingKind;
-  readonly tags: readonly UnitTag[];
-  readonly radius: number;
-  readonly tracerColor: string;
-}
-
-export interface BuildingDef {
-  readonly kind: BuildingKind;
-  readonly name: string;
-  readonly cost: ResourceCost;
-  readonly hp: number;
-  readonly buildTime: number;
-  readonly range: number;
-  readonly damage: number;
-  readonly attackCooldown: number;
-  readonly radius: number;
-  readonly tracerColor: string;
-  /** Sprite sheet ID in `public/sprites/manifest.json`. */
-  readonly spriteId: string;
-  /** Number of GLA-style workers automatically maintained by this building (0 for non-resource). */
-  readonly workersMaintained: number;
-}
+import type { UnitTag } from './modules';
+import type { UnitKind } from './types';
 
 /**
- * Single-source-of-truth scale knobs for tweaking battlefield size, unit size,
- * and pacing without hunting down magic numbers:
- * - `map`: map grid multiplier relative to the base 12x20 layout (`2` -> 24x40).
- * - `entity`: unit/building/pad footprint & weapon-range scale in tiles
- *   (`1.4` at `map: 2` renders entities at `1.4 / 2 = 0.70x` screen size, i.e. -30%).
- * - `speed`: movement speed multiplier in tiles/sec (`1.0` at `map: 2` makes
- *   units cross the screen 2x slower).
+ * Single-source-of-truth scale knobs:
+ * - `baseWidth x baseHeight * map` = `32 x 50` tiles (`512 x 800` art px at `16px/tile`),
+ *   filling 1080p+ phone screens at `2x` integer scale.
+ * - `entity`: unit/sprite footprint scale in tiles (`1.4`).
  */
 export const WORLD_SCALE = {
-  /** Base portrait grid dimensions (`16x25` * 2 = `32x50` = `512x800` art px at 16px/tile, filling 1080p+ phones at 2x). */
   baseWidth: 16,
   baseHeight: 25,
   map: 2,
@@ -67,244 +21,267 @@ export const WORLD_SCALE = {
 
 export const MAP_WIDTH = Math.round(WORLD_SCALE.baseWidth * WORLD_SCALE.map);
 export const MAP_HEIGHT = Math.round(WORLD_SCALE.baseHeight * WORLD_SCALE.map);
-/** Horizontal and vertical scale factors from the 12x20 design coordinate system. */
 export const MAP_SX = MAP_WIDTH / 12;
 export const MAP_SY = MAP_HEIGHT / 20;
 
 const E = WORLD_SCALE.entity;
 const S = WORLD_SCALE.speed;
 
-export const MISSION_TIME_LIMIT_SEC = 210; // 3:30
-export const DEFAULT_UNIT_CAP = 12;
-export const STARTING_ORE = 100;
-export const STARTING_CORES = 0;
-export const SELL_REFUND_RATE = 0.5;
-export const WORKER_RESPAWN_SEC = 5.0;
+export interface UnitStatDef {
+  readonly kind: UnitKind;
+  readonly name: string;
+  readonly spriteId: string;
+  readonly hp: number;
+  readonly shield: number;
+  readonly speed: number;
+  readonly range: number;
+  readonly damage: number;
+  readonly bonusTag?: UnitTag;
+  readonly bonusDamage?: number;
+  readonly splashRadius: number;
+  readonly attackCooldown: number;
+  readonly tags: readonly UnitTag[];
+  readonly radius: number;
+  readonly tracerColor: string;
+  readonly isStatic?: boolean;
+  readonly isAir?: boolean;
+  readonly isHealer?: 'bio' | 'mech';
+  readonly isSpotter?: boolean;
+}
 
-/** Day/Night Siege gimmick tuning (25s sunlit push -> 25s Swarm frenzy night). */
-export const DAY_NIGHT = {
-  dayDuration: 25,
-  nightDuration: 25,
-  warningSec: 5,
-  enemyDayProdRate: 0.35,
-  enemyNightProdRate: 2.0,
-  enemyNightSpeedMul: 1.25,
-} as const;
-
-/** Two-Front Last Stand survival defense tuning (2:30 survive against North/South waves). */
-export const LAST_STAND = {
-  timeLimitSec: 150,
-  firstWaveDelaySec: 12,
-  waveIntervalSec: 22,
-  warningSec: 6,
-} as const;
-
-export const ORBITAL_STRIKE = {
-  name: 'Orbital Strike',
-  damage: 90,
-  buildingDamageScale: 0.45,
-  radius: 2.1 * E,
-  cooldown: 26,
-  impactDelay: 0.25,
-  duration: 0.7,
-} as const;
-
-export const UNIT_DEFS: Record<UnitKind, UnitDef> = {
-  worker: {
-    kind: 'worker',
-    name: 'Worker',
-    cost: { ore: 0, cores: 0 },
-    hp: 45,
-    speed: 2.1 * S,
-    range: 0,
-    damage: 0,
-    splashRadius: 0,
-    attackCooldown: 1,
-    trainTime: WORKER_RESPAWN_SEC,
-    producer: 'refinery',
-    tags: ['mech', 'light'],
-    radius: 0.32 * E,
-    tracerColor: '#9ef0ff',
-  },
+export const UNIT_DEFS: Record<UnitKind, UnitStatDef> = {
+  // --- Player Roster ---
   trooper: {
     kind: 'trooper',
     name: 'Trooper',
-    cost: { ore: 30, cores: 0 },
-    hp: 65,
-    speed: 2.2 * S,
-    range: 2.7 * E,
+    spriteId: 'trooper',
+    hp: 68,
+    shield: 0,
+    speed: 3.1 * S,
+    range: 4.0 * E,
     damage: 11,
     splashRadius: 0,
-    attackCooldown: 0.65,
-    trainTime: 4.5,
-    producer: 'barracks',
+    attackCooldown: 0.62,
     tags: ['bio', 'light'],
-    radius: 0.34 * E,
+    radius: 0.36 * E,
     tracerColor: '#ffe066',
   },
-  walker: {
-    kind: 'walker',
-    name: 'Walker',
-    cost: { ore: 60, cores: 20 },
-    hp: 200,
-    speed: 1.3 * S,
-    range: 3.9 * E,
-    damage: 28,
+  shotgun: {
+    kind: 'shotgun',
+    name: 'Shotgun',
+    spriteId: 'shotgun',
+    hp: 125,
+    shield: 0,
+    speed: 2.6 * S,
+    range: 2.4 * E,
+    damage: 22,
+    bonusTag: 'light',
+    bonusDamage: 8,
+    splashRadius: 1.1 * E,
+    attackCooldown: 0.95,
+    tags: ['bio', 'armoured'],
+    radius: 0.42 * E,
+    tracerColor: '#ffb84d',
+  },
+  tank: {
+    kind: 'tank',
+    name: 'Tank',
+    spriteId: 'tank',
+    hp: 260,
+    shield: 0,
+    speed: 1.8 * S,
+    range: 5.4 * E,
+    damage: 34,
     bonusTag: 'armoured',
-    bonusDamage: 10,
-    splashRadius: 0.95 * E,
+    bonusDamage: 14,
+    splashRadius: 1.35 * E,
     attackCooldown: 1.45,
-    trainTime: 7.0,
-    producer: 'factory',
     tags: ['mech', 'armoured'],
-    radius: 0.48 * E,
+    radius: 0.54 * E,
     tracerColor: '#ffaa33',
   },
+  gunship: {
+    kind: 'gunship',
+    name: 'Gunship',
+    spriteId: 'gunship',
+    hp: 150,
+    shield: 0,
+    speed: 4.1 * S,
+    range: 4.8 * E,
+    damage: 18,
+    splashRadius: 0,
+    attackCooldown: 0.65,
+    tags: ['mech', 'air'],
+    radius: 0.48 * E,
+    tracerColor: '#7ce8ff',
+    isAir: true,
+  },
+  medic: {
+    kind: 'medic',
+    name: 'Medic',
+    spriteId: 'medic',
+    hp: 80,
+    shield: 0,
+    speed: 3.0 * S,
+    range: 3.4 * E,
+    damage: 16, // heal amount per tick
+    splashRadius: 0,
+    attackCooldown: 0.9,
+    tags: ['bio', 'light'],
+    radius: 0.36 * E,
+    tracerColor: '#56ff9a',
+    isHealer: 'bio',
+  },
+  drone: {
+    kind: 'drone',
+    name: 'Drone',
+    spriteId: 'drone',
+    hp: 75,
+    shield: 0,
+    speed: 3.6 * S,
+    range: 3.2 * E,
+    damage: 14, // repair amount per tick
+    splashRadius: 0,
+    attackCooldown: 0.95,
+    tags: ['mech', 'air'],
+    radius: 0.34 * E,
+    tracerColor: '#6be5ff',
+    isAir: true,
+    isHealer: 'mech',
+  },
+  spotter: {
+    kind: 'spotter',
+    name: 'Spotter',
+    spriteId: 'spotter',
+    hp: 72,
+    shield: 0,
+    speed: 3.2 * S,
+    range: 5.0 * E,
+    damage: 9,
+    splashRadius: 0,
+    attackCooldown: 0.85,
+    tags: ['bio', 'light'],
+    radius: 0.36 * E,
+    tracerColor: '#ff70d9',
+    isSpotter: true,
+  },
+  bunker_turret: {
+    kind: 'bunker_turret',
+    name: 'Bunker Turret',
+    spriteId: 'tower',
+    hp: 250,
+    shield: 0,
+    speed: 0,
+    range: 5.2 * E,
+    damage: 17,
+    splashRadius: 0,
+    attackCooldown: 0.6,
+    tags: ['mech', 'armoured'],
+    radius: 0.56 * E,
+    tracerColor: '#ffe066',
+    isStatic: true,
+  },
+
+  // --- Enemy Roster (Swarm, Psionic Elite, Boss) ---
   runner: {
     kind: 'runner',
     name: 'Runner',
-    cost: { ore: 25, cores: 0 },
-    hp: 48,
-    speed: 2.8 * S,
-    range: 0.85 * E,
-    damage: 9,
+    spriteId: 'runner',
+    hp: 46,
+    shield: 0,
+    speed: 3.6 * S,
+    range: 1.0 * E,
+    damage: 8,
     splashRadius: 0,
-    attackCooldown: 0.55,
-    trainTime: 4.0,
-    producer: 'barracks',
+    attackCooldown: 0.58,
     tags: ['bio', 'light'],
-    radius: 0.3 * E,
+    radius: 0.34 * E,
     tracerColor: '#ff8a7a',
   },
   spitter: {
     kind: 'spitter',
     name: 'Spitter',
-    cost: { ore: 50, cores: 18 },
-    hp: 85,
-    speed: 1.9 * S,
-    range: 3.1 * E,
-    damage: 15,
+    spriteId: 'spitter',
+    hp: 82,
+    shield: 0,
+    speed: 2.4 * S,
+    range: 4.2 * E,
+    damage: 13,
     bonusTag: 'armoured',
-    bonusDamage: 6,
+    bonusDamage: 5,
     splashRadius: 0,
-    attackCooldown: 1.0,
-    trainTime: 6.0,
-    producer: 'factory',
+    attackCooldown: 1.05,
     tags: ['bio', 'light'],
-    radius: 0.36 * E,
+    radius: 0.4 * E,
     tracerColor: '#90ff4d',
   },
-};
-
-export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
-  barracks: {
-    kind: 'barracks',
-    name: 'Barracks',
-    cost: { ore: 65, cores: 0 },
-    hp: 280,
-    buildTime: 4.0,
-    range: 0,
-    damage: 0,
-    attackCooldown: 1,
-    radius: 0.62 * E,
-    tracerColor: '#ffe066',
-    spriteId: 'barracks',
-    workersMaintained: 0,
-  },
-  factory: {
-    kind: 'factory',
-    name: 'Factory',
-    cost: { ore: 90, cores: 25 },
-    hp: 320,
-    buildTime: 5.5,
-    range: 0,
-    damage: 0,
-    attackCooldown: 1,
-    radius: 0.65 * E,
-    tracerColor: '#ffaa33',
-    spriteId: 'factory',
-    workersMaintained: 0,
-  },
-  tower: {
-    kind: 'tower',
-    name: 'Tower',
-    cost: { ore: 60, cores: 0 },
-    hp: 260,
-    buildTime: 3.5,
-    range: 3.7 * E,
-    damage: 15,
+  blade: {
+    kind: 'blade',
+    name: 'Blade',
+    spriteId: 'blade',
+    hp: 95,
+    shield: 70,
+    speed: 3.1 * S,
+    range: 1.15 * E,
+    damage: 16,
+    splashRadius: 0,
     attackCooldown: 0.72,
-    radius: 0.52 * E,
-    tracerColor: '#ffe066',
-    spriteId: 'tower',
-    workersMaintained: 0,
+    tags: ['bio', 'armoured'],
+    radius: 0.42 * E,
+    tracerColor: '#66f0ff',
   },
-  refinery: {
-    kind: 'refinery',
-    name: 'Ore Depot',
-    cost: { ore: 75, cores: 0 },
-    hp: 320,
-    buildTime: 4.0,
-    range: 0,
-    damage: 0,
-    attackCooldown: 1,
-    radius: 0.68 * E,
-    tracerColor: '#52c8ff',
-    spriteId: 'hq',
-    workersMaintained: 2,
+  prism: {
+    kind: 'prism',
+    name: 'Prism',
+    spriteId: 'prism',
+    hp: 105,
+    shield: 85,
+    speed: 2.3 * S,
+    range: 5.0 * E,
+    damage: 20,
+    bonusTag: 'armoured',
+    bonusDamage: 8,
+    splashRadius: 0,
+    attackCooldown: 1.15,
+    tags: ['mech', 'armoured'],
+    radius: 0.46 * E,
+    tracerColor: '#b388ff',
   },
-  extractor: {
-    kind: 'extractor',
-    name: 'Extractor',
-    cost: { ore: 60, cores: 0 },
-    hp: 240,
-    buildTime: 3.5,
-    range: 0,
-    damage: 0,
-    attackCooldown: 1,
-    radius: 0.55 * E,
-    tracerColor: '#52e0ff',
-    spriteId: 'extractor',
-    workersMaintained: 2,
+  brood_tyrant: {
+    kind: 'brood_tyrant',
+    name: 'Brood Tyrant',
+    spriteId: 'brood_tyrant',
+    hp: 950,
+    shield: 0,
+    speed: 1.35 * S,
+    range: 2.1 * E,
+    damage: 34,
+    splashRadius: 1.6 * E,
+    attackCooldown: 1.35,
+    tags: ['bio', 'armoured'],
+    radius: 1.2 * E,
+    tracerColor: '#ff5555',
   },
 };
 
-export const SIDE_COMBAT_UNITS: Record<Side, readonly CombatUnitKind[]> = {
-  player: ['trooper', 'walker'],
-  enemy: ['runner', 'spitter'],
-};
+export const THREAT_TUNING = {
+  amberAt: 100,
+  redAt: 180,
+  /** Threat points added per second (scales slightly with act). */
+  basePerSec: 1.65,
+} as const;
 
-/**
- * Which buildings are allowed on each pad:
- * - `production`: Barracks or Factory (base only).
- * - `defense`: Tower.
- * - `resource`: Ore Depot (on Ore pad) or Extractor (on Core pad).
- * - `neutral` (forward pads): ONLY Resource or Tower — never production!
- */
-export function allowedBuildingsForPad(
-  pad: Pick<Pad, 'kind' | 'resourceKind'>,
-): readonly BuildingKind[] {
-  const resBuilding: BuildingKind = pad.resourceKind === 'ore' ? 'refinery' : 'extractor';
-  switch (pad.kind) {
-    case 'production':
-      return ['barracks', 'factory'];
-    case 'defense':
-      return ['tower'];
-    case 'resource':
-      return [resBuilding];
-    case 'neutral':
-      return pad.resourceKind ? [resBuilding, 'tower'] : ['tower'];
-  }
-}
+export const DAY_NIGHT_TUNING = {
+  dayDuration: 22,
+  nightDuration: 20,
+  warningSec: 5,
+  nightSpeedMul: 1.25,
+  nightSpawnMul: 1.55,
+} as const;
 
-export const MINE_CYCLE_ORE_SEC = 1.4;
-export const MINE_YIELD_ORE = 11;
-export const MINE_CYCLE_CORE_SEC = 1.5;
-export const MINE_YIELD_CORE = 7;
-
-/** Which combat unit a production building automatically pumps for `side`. */
-export function autoUnitForBuilding(side: Side, kind: BuildingKind): CombatUnitKind | null {
-  if (kind === 'barracks') return side === 'player' ? 'trooper' : 'runner';
-  if (kind === 'factory') return side === 'player' ? 'walker' : 'spitter';
-  return null;
-}
+export const MAGMA_TUNING = {
+  calmSec: 18,
+  warningSec: 5,
+  surgeSec: 8,
+  damagePerSec: 38,
+} as const;

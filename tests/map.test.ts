@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { allowedBuildingsForPad } from '../src/game/defs';
-import { lastStandMap, levelOneMap, terrainAt, testMap, walkable } from '../src/game/map';
+import { buildArenaLayout, buildForkMap } from '../src/game/arenas';
+import { terrainAt, testMap, walkable } from '../src/game/map';
+import type { ArenaGimmick } from '../src/game/run';
 
 describe('the test map', () => {
   it('is the same for the same seed', () => {
@@ -39,31 +40,31 @@ describe('the test map', () => {
   });
 });
 
-describe('Level 1 layout', () => {
-  it('places all pads and resource nodes on walkable grass and restricts forward pads', () => {
-    const layout = levelOneMap();
-    for (const pad of layout.pads) {
-      expect(walkable(layout.map, pad.x, pad.y)).toBe(true);
-      if (pad.kind === 'neutral') {
-        const allowed = allowedBuildingsForPad(pad);
-        expect(allowed).not.toContain('barracks');
-        expect(allowed).not.toContain('factory');
-        expect(allowed).toContain('tower');
-      }
+describe('HQ Walker arena layouts', () => {
+  const gimmicks: ArenaGimmick[] = ['standard', 'last-stand', 'day-night', 'magma-surge', 'boss'];
+
+  it.each(gimmicks)('places HQ, derelicts, and spawns on walkable grass for %s', (gimmick) => {
+    const fuelReq = 70;
+    const layout = buildArenaLayout(gimmick, fuelReq, 3);
+    expect(walkable(layout.map, layout.hqPos.x, layout.hqPos.y)).toBe(true);
+    for (const d of layout.derelicts) {
+      expect(walkable(layout.map, d.x, d.y)).toBe(true);
     }
-    for (const node of layout.nodes) {
-      expect(walkable(layout.map, node.x, node.y)).toBe(true);
+    for (const sp of layout.spawnPoints) {
+      expect(walkable(layout.map, sp.x, sp.y)).toBe(true);
+    }
+    if (gimmick !== 'boss') {
+      const nearOre = layout.derelicts
+        .filter((d) => d.nearHq)
+        .reduce((acc, d) => acc + d.oreTotal, 0);
+      expect(nearOre).toBeGreaterThanOrEqual(fuelReq);
     }
   });
 
-  it('Last Stand map places all center-base & forward pads on walkable grass', () => {
-    const layout = lastStandMap();
-    expect(layout.pads.filter((p) => p.kind === 'defense').length).toBe(4);
-    for (const pad of layout.pads) {
-      expect(walkable(layout.map, pad.x, pad.y)).toBe(true);
-    }
-    for (const node of layout.nodes) {
-      expect(walkable(layout.map, node.x, node.y)).toBe(true);
-    }
+  it('builds a walkable Y-fork map for route choices', () => {
+    const fork = buildForkMap();
+    expect(walkable(fork, 16, 36)).toBe(true);
+    expect(walkable(fork, 8.5, 16)).toBe(true);
+    expect(walkable(fork, 23.5, 16)).toBe(true);
   });
 });
