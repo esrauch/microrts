@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildArenaLayout, buildForkMap } from '../src/game/arenas';
+import { buildClimbLayout } from '../src/game/arenas';
 import { terrainAt, testMap, walkable } from '../src/game/map';
-import type { ArenaGimmick } from '../src/game/run';
 
 describe('the test map', () => {
   it('is the same for the same seed', () => {
@@ -40,24 +39,18 @@ describe('the test map', () => {
   });
 });
 
-describe('HQ Walker arena layouts', () => {
-  const gimmicks: ArenaGimmick[] = ['standard', 'last-stand', 'day-night', 'magma-surge', 'boss'];
-
-  it.each(gimmicks)('places HQ, capture spots, and spawns on walkable grass for %s', (gimmick) => {
-    const layout = buildArenaLayout(gimmick, 3);
-    expect(walkable(layout.map, layout.hqPos.x, layout.hqPos.y)).toBe(true);
-    for (const d of layout.derelicts) {
-      expect(walkable(layout.map, d.x, d.y)).toBe(true);
-    }
-    for (const sp of layout.spawnPoints) {
-      expect(walkable(layout.map, sp.x, sp.y)).toBe(true);
-    }
-  });
-
-  it('builds a walkable Y-fork map for route choices', () => {
-    const fork = buildForkMap();
-    expect(walkable(fork, 16, 36)).toBe(true);
-    expect(walkable(fork, 8.5, 16)).toBe(true);
-    expect(walkable(fork, 23.5, 16)).toBe(true);
-  });
+describe('climb opening layout', () => {
+  it.each([1, 2, 3])(
+    'places the HQ, capture spots, and spawns on walkable grass (seed %i)',
+    (seed) => {
+      const layout = buildClimbLayout(seed);
+      expect(walkable(layout.map, layout.hqPos.x, layout.hqPos.y)).toBe(true);
+      for (const spot of layout.spots) {
+        expect(walkable(layout.map, spot.x, spot.y)).toBe(true);
+      }
+      for (const sp of layout.spawnPoints) {
+        expect(walkable(layout.map, sp.x, sp.y)).toBe(true);
+      }
+    },
+  );
 });

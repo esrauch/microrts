@@ -25,7 +25,7 @@ shop at each checkpoint.
 ### Hooks
 
 Edicts and Refits key off shared hooks so layers combine cleanly: unit count
-per pad, unit deaths, kills, priority targets killed, weapons fired, charges
+per pad, unit deaths, kills, weapons fired, charges
 stored, squad rank, altitude and checkpoints passed, Ore gained, spent and
 burned, time stalled, HQ Walker hull HP, static defenses left behind, and unit
 tags (`bio`, `mech`, `light`, `armoured`, `air`).
@@ -47,7 +47,7 @@ direction (shown when installing). The arcs below are a first proposal.
 | **Autocannon** (starter)     | Auto-turret | Mount arc | Continuous short-range fire; shreds light enemies closing in.            |
 | **Flak Battery**             | Auto-turret | Any       | Wide continuous bursts; dominates air raiders and dense swarms.          |
 | **Siege Mortar**             | Artillery   | Mount arc | Slow, long-range splash shell; hold it for the clump at a choke.         |
-| **Rail Lance**               | Artillery   | Mount arc | Piercing beam on the priority target; melts armoured elites and shields. |
+| **Rail Lance**               | Artillery   | Mount arc | Piercing beam that picks the toughest target; melts elites and shields.  |
 | **Strike Missile** (starter) | Missile     | Any       | Aimed at a spot like the Orbital Strike: a focused high-damage hit.      |
 | **Barrage Rack**             | Missile     | Any       | Carpet-bombs a wide lane ahead; clears a blocked road.                   |
 
@@ -93,8 +93,7 @@ lucky run lines everything up.
 
 - _Siege Mortar_, _Rail Lance_, _Strike Missile_ and _Spotter_, plus **Fire
   Mission Priority** (Edict: fire-button cooldowns −25%), **Spotters' Bounty**
-  (Edict: killing a priority target refunds 2s of cooldown on every fire
-  button) and **Extended Capacitors** (Refit: +1 stored charge).
+  (Edict: each missile kill refunds 2s of that missile's cooldown) and **Extended Capacitors** (Refit: +1 stored charge).
 - Broken: refunds outpace cooldowns, and every wall ahead is shelled flat
   before the HQ Walker reaches it.
 

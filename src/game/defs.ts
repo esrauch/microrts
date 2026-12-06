@@ -1,6 +1,6 @@
 /**
- * Static scale constants and unit combat stat tables for the HQ Walker roguelike.
- * Pure data (zero Canvas/DOM imports).
+ * Static scale constants, climb tuning and unit combat stat tables for the HQ
+ * Walker's endless climb. Pure data (zero Canvas/DOM imports).
  */
 import type { UnitTag } from './modules';
 import type { UnitKind } from './types';
@@ -26,6 +26,41 @@ export const MAP_SY = MAP_HEIGHT / 20;
 
 const E = WORLD_SCALE.entity;
 const S = WORLD_SCALE.speed;
+
+/**
+ * The climb's economy and pacing. Ore is fuel: it burns every second and comes
+ * in mostly by advancing, so stalls cost Ore, and at 0 Ore the hull burns.
+ * Starting values; M2 tunes them with the balance bot.
+ */
+export const CLIMB = {
+  /** Upward crawl speed in tiles/sec while the road is clear. */
+  crawlSpeed: 1.05,
+  /** Ore earned per tile climbed. */
+  orePerTile: 0.7,
+  /** Ore burned per second as fuel, moving or not. */
+  oreBurnPerSec: 1.2,
+  /** Hull lost per second while out of Ore. */
+  hullBurnPerSec: 5,
+  /** Tiles between checkpoints (about 90 seconds at full crawl speed). */
+  checkpointDistance: 95,
+  /** How far ahead of the hull's front edge (tiles) an enemy, wall or building blocks the road. */
+  blockBand: 2.5,
+  /** Ore in each capture spot, mined automatically once claimed. */
+  spotOre: 15,
+  /** Minimum tiles between capture spots as they appear ahead. */
+  spotSpacing: 18,
+  /** Ore per second a claimed capture spot mines. */
+  spotMinePerSec: 4,
+  /** Seconds a squad holds a commanded spot before returning to escort. */
+  orderHoldSec: 6,
+  /** How far (tiles) an escorting squad strays from its formation spot to engage. */
+  escortLeash: 6.5,
+  /** Display meters per tile of altitude. */
+  metersPerTile: 10,
+} as const;
+
+/** Guaranteed Ore paid out at every checkpoint, so a slow climb is poorer but never starved. */
+export const CHECKPOINT_PAYOUT = 40;
 
 export interface UnitStatDef {
   readonly kind: UnitKind;
@@ -182,7 +217,7 @@ export const UNIT_DEFS: Record<UnitKind, UnitStatDef> = {
     isStatic: true,
   },
 
-  // --- Enemy Roster (Swarm, Psionic Elite, Boss) ---
+  // --- Enemy Roster (Swarm, Psionic Elite, and the walls and buildings that block the road) ---
   runner: {
     kind: 'runner',
     name: 'Runner',
@@ -247,41 +282,50 @@ export const UNIT_DEFS: Record<UnitKind, UnitStatDef> = {
     radius: 0.46 * E,
     tracerColor: '#b388ff',
   },
-  brood_tyrant: {
-    kind: 'brood_tyrant',
-    name: 'Brood Tyrant',
-    spriteId: 'brood_tyrant',
-    hp: 950,
+  barricade: {
+    kind: 'barricade',
+    name: 'Barricade',
+    spriteId: 'barricade',
+    hp: 320,
     shield: 0,
-    speed: 1.35 * S,
-    range: 2.1 * E,
-    damage: 34,
-    splashRadius: 1.6 * E,
-    attackCooldown: 1.35,
+    speed: 0,
+    range: 0,
+    damage: 0,
+    splashRadius: 0,
+    attackCooldown: 1,
+    tags: ['mech', 'armoured'],
+    radius: 0.9 * E,
+    tracerColor: '#c8b28a',
+    isStatic: true,
+  },
+  nest: {
+    kind: 'nest',
+    name: 'Nest',
+    spriteId: 'nest',
+    hp: 280,
+    shield: 0,
+    speed: 0,
+    range: 0,
+    damage: 0,
+    splashRadius: 0,
+    // Seconds between Runner spawns (a nest uses its attack timer to spawn).
+    attackCooldown: 6.5,
     tags: ['bio', 'armoured'],
-    radius: 1.2 * E,
-    tracerColor: '#ff5555',
+    radius: 0.95 * E,
+    tracerColor: '#c46a8f',
+    isStatic: true,
   },
 };
 
+/**
+ * Difficulty climbs with altitude (plus a little with time, so a stall isn't
+ * a breather). Tiers: green below `amberAt`, amber, then red from `redAt`.
+ */
 export const THREAT_TUNING = {
   amberAt: 100,
   redAt: 180,
-  /** Threat points added per second (scales slightly with act). */
-  basePerSec: 1.65,
-} as const;
-
-export const DAY_NIGHT_TUNING = {
-  dayDuration: 22,
-  nightDuration: 20,
-  warningSec: 5,
-  nightSpeedMul: 1.25,
-  nightSpawnMul: 1.55,
-} as const;
-
-export const MAGMA_TUNING = {
-  calmSec: 18,
-  warningSec: 5,
-  surgeSec: 8,
-  damagePerSec: 38,
+  /** Threat per tile climbed. */
+  perTile: 0.6,
+  /** Threat per second, moving or not. */
+  perSec: 0.2,
 } as const;

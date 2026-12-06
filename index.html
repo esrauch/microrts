@@ -289,43 +289,63 @@
         opacity: 0.42;
         cursor: default;
       }
-      .dag-row {
+      .modal-section {
+        margin: 12px 0 6px;
+        font-size: 12px;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+        opacity: 0.8;
+      }
+      .threat-pill.hidden {
+        display: none;
+      }
+      .stat-pill.danger {
+        color: #ff8f87;
+      }
+      #squad-bar {
+        position: fixed;
+        bottom: 82px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(97vw, 500px);
         display: flex;
-        justify-content: center;
-        gap: 10px;
-        margin-bottom: 8px;
+        gap: 6px;
+        pointer-events: auto;
       }
-      .dag-node {
-        min-width: 104px;
-        padding: 6px 8px;
-        border-radius: 10px;
+      #squad-bar.hidden {
+        display: none;
+      }
+      .squad-btn {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 3px 4px;
+        background: rgba(30, 40, 56, 0.92);
+        color: #eef4ec;
         border: 2px solid #0e1117;
-        background: #252f42;
-        text-align: center;
+        border-radius: 8px;
+        cursor: pointer;
+        touch-action: none;
+      }
+      .squad-btn.armed {
+        border-color: #66f0ff;
+        background: #274863;
+      }
+      .squad-btn:disabled {
+        opacity: 0.45;
+      }
+      .squad-btn .title {
+        font-weight: 800;
         font-size: 11px;
-        font-weight: 700;
       }
-      .dag-node.visited {
-        opacity: 0.55;
+      .squad-btn .sub {
+        font-size: 10px;
+        opacity: 0.84;
+        font-variant-numeric: tabular-nums;
       }
-      .dag-node.current {
-        border-color: #56ff9a;
-        background: #203d31;
-      }
-      .dag-node.reachable {
-        border-color: #ffd24d;
-      }
-      .dag-node.boss {
-        border-color: #ff5f57;
-        background: #422228;
-      }
-      .loadout-box {
-        margin-top: 10px;
-        padding: 8px 10px;
-        border-radius: 10px;
-        background: #141a24;
-        font-size: 11px;
-        line-height: 1.5;
+      .cmd-btn.weapon {
+        background: #3a2f22;
       }
       #build-stamp {
         position: fixed;

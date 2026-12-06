@@ -1,27 +1,22 @@
 /**
- * Phone-first HUD and progression modals for the Fleeing HQ Walker roguelike.
- * Supports both drag-from-bar AND tap-icon-then-tap-map ability targeting.
+ * Phone-first HUD for the HQ Walker's endless climb: the top bar (hull, Ore
+ * and fuel, altitude, threat, blocked), the bottom bar (fire buttons for
+ * artillery, missiles and support pads, plus squad portraits for one-command
+ * orders), and the checkpoint and death screens.
+ * Missiles and support drops are aimed by drag-from-bar or tap-icon-then-tap-map.
  */
+import { CHECKPOINT_PAYOUT, CLIMB } from '../game/defs';
 import {
   EDICT_DEFS,
   GENERAL_PAD_DEFS,
-  MANDATE_DEFS,
   REFIT_DEFS,
   WEAPON_PAD_DEFS,
   canApplyRefitToGeneral,
   canApplyRefitToWeapon,
   type UpgradeOffer,
 } from '../game/modules';
-import {
-  applyRepairBay,
-  buyShopItem,
-  chooseEventOption,
-  claimRewardOffer,
-  leaveNonCombatStop,
-  reachableNextNodes,
-  type ApplyOfferTarget,
-  type RunState,
-} from '../game/run';
+import { buyShopItem, claimRewardOffer, type ApplyOfferTarget, type RunState } from '../game/run';
+import { HQ_WEAPON_FACINGS, altitudeMeters, fuelSecondsLeft, squadMembers } from '../game/sim';
 import type { ArenaCommand, ArenaState, Vec2 } from '../game/types';
 import type { RenderUiState } from '../render/canvas';
 
@@ -32,14 +27,31 @@ export interface HudCallbacks {
   setUi(patch: Partial<RenderUiState>): void;
   screenToWorld(clientX: number, clientY: number): Vec2;
   dispatchArena(cmd: ArenaCommand): void;
-  onRunStateChanged(): void;
+  /** Leave the checkpoint and resume climbing. */
+  continueClimb(): void;
   restartRun(): void;
 }
 
 export interface HudController {
   sync(): void;
-  toggleMap(): void;
-  isMapOpen(): boolean;
+}
+
+const BEST_ALTITUDE_KEY = 'microrts.bestAltitudeM';
+
+function readBestAltitude(): number {
+  try {
+    return Number(window.localStorage.getItem(BEST_ALTITUDE_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeBestAltitude(meters: number): void {
+  try {
+    window.localStorage.setItem(BEST_ALTITUDE_KEY, String(meters));
+  } catch {
+    // Storage blocked (private mode): the record just isn't kept.
+  }
 }
 
 function req<T extends Element>(root: ParentNode, sel: string): T {
@@ -48,14 +60,26 @@ function req<T extends Element>(root: ParentNode, sel: string): T {
   return el;
 }
 
+const GENERAL_BADGE = {
+  unit: 'Unit Pad',
+  strike: 'Missile Pad',
+  defense: 'Support Pad',
+  utility: 'Support Pad',
+} as const;
+
 function offerMeta(offer: UpgradeOffer): { badge: string; title: string; desc: string } {
   if (offer.kind === 'weapon') {
     const d = WEAPON_PAD_DEFS[offer.id];
-    return { badge: 'Weapon Pad', title: d.name, desc: d.summary };
+    const arc = d.arc === 'any' ? 'fires in any direction' : "fires within its mount's arc";
+    return {
+      badge: d.manual ? 'Artillery' : 'Auto-Turret',
+      title: d.name,
+      desc: `${d.summary} (${arc})`,
+    };
   }
   if (offer.kind === 'general') {
     const d = GENERAL_PAD_DEFS[offer.id];
-    return { badge: 'General Pad', title: d.name, desc: d.summary };
+    return { badge: GENERAL_BADGE[d.category], title: d.name, desc: d.summary };
   }
   if (offer.kind === 'refit') {
     const d = REFIT_DEFS[offer.id];
@@ -63,6 +87,12 @@ function offerMeta(offer: UpgradeOffer): { badge: string; title: string; desc: s
   }
   const d = EDICT_DEFS[offer.id];
   return { badge: 'Edict', title: d.name, desc: d.summary };
+}
+
+/** "Slot 2, right arc" for a weapon mount whose arc matters. */
+function weaponSlotLabel(slot: number, arcMatters: boolean): string {
+  const facing = HQ_WEAPON_FACINGS[slot % HQ_WEAPON_FACINGS.length] ?? 'front';
+  return arcMatters ? `Slot ${slot + 1}, ${facing} arc` : `Slot ${slot + 1}`;
 }
 
 function renderOfferButtons(
@@ -90,14 +120,18 @@ function renderOfferButtons(
   }
 
   if (offer.kind === 'weapon') {
+    const arcMatters = WEAPON_PAD_DEFS[offer.id].arc === 'mount';
     const empty = run.weaponPads.findIndex((w) => w === null);
     if (empty !== -1) {
-      makeBtn(`${labelPrefix} (Slot ${empty + 1})`, 'good', { replaceSlot: empty });
+      makeBtn(`${labelPrefix} (${weaponSlotLabel(empty, arcMatters)})`, 'good', {
+        replaceSlot: empty,
+      });
     } else {
       for (let i = 0; i < run.weaponPads.length; i++) {
         const existing = run.weaponPads[i];
         const name = existing ? WEAPON_PAD_DEFS[existing.id].name : `Slot ${i + 1}`;
-        makeBtn(`Replace ${name}`, 'warn', { replaceSlot: i });
+        const where = arcMatters ? ` (${weaponSlotLabel(i, true)})` : '';
+        makeBtn(`Replace ${name}${where}`, 'warn', { replaceSlot: i });
       }
     }
     return row;
@@ -144,32 +178,31 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
     <div id="top-bar">
       <div class="top-group">
         <span class="stat-pill"><span class="dot hull"></span><span id="hud-hull">400</span></span>
-        <span class="stat-pill"><span class="dot ore"></span><span id="hud-ore">35</span></span>
-        <span class="stat-pill" id="hud-prog-wrap"><span class="dot fuel"></span><span id="hud-prog">0/55m</span></span>
+        <span class="stat-pill" id="hud-ore-wrap"><span class="dot ore"></span><span id="hud-ore">35</span></span>
+        <span class="stat-pill"><span class="dot fuel"></span><span id="hud-alt">0m</span></span>
       </div>
       <div class="top-group">
+        <span class="threat-pill red hidden" id="hud-blocked">BLOCKED</span>
         <span class="threat-pill green" id="hud-threat">GREEN</span>
-        <button class="pill-btn" id="hud-map-btn">MAP</button>
         <button class="pill-btn" id="hud-pause-btn">II</button>
       </div>
     </div>
+    <div id="squad-bar"></div>
     <div id="bottom-bar"></div>
     <div id="phase-modal" class="modal-backdrop hidden"></div>
-    <div id="map-modal" class="modal-backdrop hidden"></div>
   `;
 
   const hullEl = req<HTMLSpanElement>(root, '#hud-hull');
+  const oreWrap = req<HTMLSpanElement>(root, '#hud-ore-wrap');
   const oreEl = req<HTMLSpanElement>(root, '#hud-ore');
-  const progWrap = req<HTMLSpanElement>(root, '#hud-prog-wrap');
-  const progEl = req<HTMLSpanElement>(root, '#hud-prog');
+  const altEl = req<HTMLSpanElement>(root, '#hud-alt');
+  const blockedEl = req<HTMLSpanElement>(root, '#hud-blocked');
   const threatEl = req<HTMLSpanElement>(root, '#hud-threat');
-  const mapBtn = req<HTMLButtonElement>(root, '#hud-map-btn');
   const pauseBtn = req<HTMLButtonElement>(root, '#hud-pause-btn');
+  const squadBar = req<HTMLDivElement>(root, '#squad-bar');
   const bottomBar = req<HTMLDivElement>(root, '#bottom-bar');
   const phaseModal = req<HTMLDivElement>(root, '#phase-modal');
-  const mapModal = req<HTMLDivElement>(root, '#map-modal');
 
-  let mapOpen = false;
   let lastPhaseKey = '';
   let lastBarKey = '';
 
@@ -186,6 +219,7 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       cb.setUi({
         armedSlot: dragSlot,
         draggingAbility: true,
+        selectedSquad: null,
         pointerWorld: cb.screenToWorld(e.clientX, e.clientY),
       });
     }
@@ -214,115 +248,30 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
     cb.dispatchArena({ type: 'togglePause' });
   });
 
-  const renderMapModal = (): void => {
-    if (!mapOpen) {
-      mapModal.classList.add('hidden');
-      return;
-    }
-    const run = cb.getRun();
-    const { route } = run;
-    const reachable = new Set(reachableNextNodes(run).map((n) => n.id));
-    const visited = new Set(route.visitedIds);
+  const rerender = (): void => {
+    lastPhaseKey = '';
+  };
 
-    const card = document.createElement('div');
-    card.className = 'modal-card';
+  const sectionHeading = (text: string): HTMLHeadingElement => {
+    const h = document.createElement('h3');
+    h.className = 'modal-section';
+    h.textContent = text;
+    return h;
+  };
 
-    const title = document.createElement('h2');
-    title.textContent = `Act ${run.act} Route Map`;
-    card.appendChild(title);
+  const renderCheckpoint = (run: RunState, card: HTMLDivElement): void => {
+    const h = document.createElement('h2');
+    h.textContent = `Checkpoint ${run.checkpointsReached} · ${Math.floor(run.altitude * CLIMB.metersPerTile)}m`;
+    card.appendChild(h);
 
     const sub = document.createElement('p');
     sub.className = 'modal-sub';
-    sub.textContent = `Act Boss: ${route.boss.name} — ${route.boss.twistText}`;
+    sub.textContent = `+${CHECKPOINT_PAYOUT} Ore payout. Ore ${Math.floor(run.bankOre)} = ${fuelSecondsLeft(run.bankOre)}s of fuel · Hull ${run.hullHp}/${run.maxHullHp}. Surviving squads ranked up.`;
     card.appendChild(sub);
 
-    // Draw rows top-down (Boss at top, start at bottom)
-    for (let r = route.rows - 1; r >= 0; r--) {
-      const rowDiv = document.createElement('div');
-      rowDiv.className = 'dag-row';
-      const nodes = route.nodes.filter((n) => n.row === r);
-      for (const n of nodes) {
-        const nd = document.createElement('div');
-        const cls = ['dag-node'];
-        if (n.kind === 'boss') cls.push('boss');
-        if (n.id === route.currentNodeId) cls.push('current');
-        else if (visited.has(n.id)) cls.push('visited');
-        else if (reachable.has(n.id)) cls.push('reachable');
-        nd.className = cls.join(' ');
-        nd.textContent = `${n.kind.toUpperCase()} · ${n.label}`;
-        rowDiv.appendChild(nd);
-      }
-      card.appendChild(rowDiv);
-    }
-
-    // Mounted chassis loadout summary
-    const loadout = document.createElement('div');
-    loadout.className = 'loadout-box';
-    const wText = run.weaponPads
-      .map((w) =>
-        w
-          ? `${WEAPON_PAD_DEFS[w.id].name}${w.refits.length ? ` (+${w.refits.length})` : ''}`
-          : 'Empty',
-      )
-      .join(', ');
-    const gText = run.generalPads
-      .map((g) =>
-        g
-          ? `${GENERAL_PAD_DEFS[g.id].shortName}${g.refits.length ? ` (+${g.refits.length})` : ''}`
-          : 'Empty',
-      )
-      .join(', ');
-    const eText = run.edicts.length ? run.edicts.map((e) => EDICT_DEFS[e].name).join(', ') : 'None';
-    const mText = run.mandates.length
-      ? run.mandates.map((m) => MANDATE_DEFS[m].name).join(', ')
-      : 'None';
-    loadout.innerHTML = `
-      <div><strong>Weapons:</strong> ${wText}</div>
-      <div><strong>General:</strong> ${gText}</div>
-      <div><strong>Edicts:</strong> ${eText}</div>
-      <div><strong>Mandates:</strong> ${mText}</div>
-    `;
-    card.appendChild(loadout);
-
-    const closeBtn = document.createElement('button');
-    closeBtn.className = 'action-btn secondary';
-    closeBtn.style.width = '100%';
-    closeBtn.style.marginTop = '12px';
-    closeBtn.textContent = 'Close Map';
-    closeBtn.addEventListener('click', () => {
-      mapOpen = false;
-      mapModal.classList.add('hidden');
-    });
-    card.appendChild(closeBtn);
-
-    mapModal.replaceChildren(card);
-    mapModal.classList.remove('hidden');
-  };
-
-  mapBtn.addEventListener('click', () => {
-    mapOpen = !mapOpen;
-    renderMapModal();
-  });
-
-  const renderPhaseModal = (run: RunState): void => {
-    if (run.phase === 'arena' || run.phase === 'fork') {
-      phaseModal.classList.add('hidden');
-      return;
-    }
-
-    const card = document.createElement('div');
-    card.className = 'modal-card';
-
-    if (run.phase === 'reward') {
-      const h = document.createElement('h2');
-      h.textContent = 'Salvage Requisition';
-      card.appendChild(h);
-
-      const sub = document.createElement('p');
-      sub.className = 'modal-sub';
-      sub.textContent = `Choose 1 upgrade to mount on your HQ Walker (Act ${run.act}).`;
-      card.appendChild(sub);
-
+    // The free pick of 3.
+    if (run.pendingOffers.length > 0) {
+      card.appendChild(sectionHeading('Free pick: choose 1'));
       const list = document.createElement('div');
       list.className = 'card-list';
       run.pendingOffers.forEach((offer, idx) => {
@@ -337,10 +286,9 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
           <div class="offer-desc">${meta.desc}</div>
         `;
         box.appendChild(
-          renderOfferButtons(run, offer, 'Select', false, (target) => {
+          renderOfferButtons(run, offer, 'Take', false, (target) => {
             claimRewardOffer(run, idx, target);
-            lastPhaseKey = '';
-            cb.onRunStateChanged();
+            rerender();
           }),
         );
         list.appendChild(box);
@@ -350,189 +298,149 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
       const skip = document.createElement('button');
       skip.className = 'action-btn secondary';
       skip.style.width = '100%';
-      skip.style.marginTop = '10px';
-      skip.textContent = 'Skip & Move On';
+      skip.style.marginTop = '8px';
+      skip.textContent = 'Skip the pick';
       skip.addEventListener('click', () => {
         claimRewardOffer(run, -1);
-        lastPhaseKey = '';
-        cb.onRunStateChanged();
+        rerender();
       });
       card.appendChild(skip);
-    } else if (run.phase === 'shop') {
-      const h = document.createElement('h2');
-      h.textContent = 'Orbital Supply Depot';
-      card.appendChild(h);
-
-      const sub = document.createElement('p');
-      sub.className = 'modal-sub';
-      sub.textContent =
-        run.pendingShop.length === 0
-          ? 'Depot shutters are locked under Emergency Requisition.'
-          : `Banked Ore: ${run.bankOre}. Spend Ore on chassis modules, Refits, or hull repairs.`;
-      card.appendChild(sub);
-
-      const list = document.createElement('div');
-      list.className = 'card-list';
-      run.pendingShop.forEach((item, idx) => {
-        const box = document.createElement('div');
-        box.className = 'offer-card';
-        if (item.kind === 'hull_repair') {
-          box.innerHTML = `
-            <div class="offer-head">
-              <span class="offer-title">Hull Patch (+${item.healAmount ?? 120} HP)</span>
-              <span class="offer-tag">${item.sold ? 'SOLD' : `${item.cost} ORE`}</span>
-            </div>
-            <div class="offer-desc">Restore HQ Walker hull integrity (${run.hullHp}/${run.maxHullHp}).</div>
-          `;
-          const btn = document.createElement('button');
-          btn.className = 'action-btn good';
-          btn.style.width = '100%';
-          btn.textContent = item.sold ? 'Purchased' : `Repair (${item.cost} Ore)`;
-          btn.disabled = item.sold || run.bankOre < item.cost || run.hullHp >= run.maxHullHp;
-          btn.addEventListener('click', () => {
-            buyShopItem(run, idx);
-            lastPhaseKey = '';
-            cb.onRunStateChanged();
-          });
-          box.appendChild(btn);
-        } else if (item.offer) {
-          const meta = offerMeta(item.offer);
-          box.innerHTML = `
-            <div class="offer-head">
-              <span class="offer-title">${meta.title}</span>
-              <span class="offer-tag">${item.sold ? 'SOLD' : `${item.cost} ORE`}</span>
-            </div>
-            <div class="offer-desc">${meta.desc}</div>
-          `;
-          box.appendChild(
-            renderOfferButtons(
-              run,
-              item.offer,
-              item.sold ? 'Purchased' : `Buy (${item.cost} Ore)`,
-              item.sold || run.bankOre < item.cost,
-              (target) => {
-                buyShopItem(run, idx, target);
-                lastPhaseKey = '';
-                cb.onRunStateChanged();
-              },
-            ),
-          );
-        }
-        list.appendChild(box);
-      });
-      card.appendChild(list);
-
-      const leave = document.createElement('button');
-      leave.className = 'action-btn secondary';
-      leave.style.width = '100%';
-      leave.style.marginTop = '10px';
-      leave.textContent = 'Leave Depot →';
-      leave.addEventListener('click', () => {
-        leaveNonCombatStop(run);
-        lastPhaseKey = '';
-        cb.onRunStateChanged();
-      });
-      card.appendChild(leave);
-    } else if (run.phase === 'repair') {
-      const h = document.createElement('h2');
-      h.textContent = 'Field Repair Bay';
-      card.appendChild(h);
-
-      const sub = document.createElement('p');
-      sub.className = 'modal-sub';
-      sub.textContent = `Current Hull: ${run.hullHp}/${run.maxHullHp} · Bank Ore: ${run.bankOre}.`;
-      card.appendChild(sub);
-
-      const list = document.createElement('div');
-      list.className = 'card-list';
-
-      const b1 = document.createElement('button');
-      b1.className = 'action-btn good';
-      b1.textContent = `Free Field Patch (+${Math.round(run.maxHullHp * 0.35)} Hull HP)`;
-      b1.addEventListener('click', () => {
-        applyRepairBay(run, 'free_patch');
-        lastPhaseKey = '';
-        cb.onRunStateChanged();
-      });
-      list.appendChild(b1);
-
-      const b2 = document.createElement('button');
-      b2.className = 'action-btn';
-      b2.textContent = 'Full Hull Overhaul (100% Hull · 45 Ore)';
-      b2.disabled = run.bankOre < 45 || run.hullHp >= run.maxHullHp;
-      b2.addEventListener('click', () => {
-        applyRepairBay(run, 'full_overhaul');
-        lastPhaseKey = '';
-        cb.onRunStateChanged();
-      });
-      list.appendChild(b2);
-
-      card.appendChild(list);
-    } else if (run.phase === 'event' && run.pendingEvent) {
-      const ev = run.pendingEvent;
-      const h = document.createElement('h2');
-      h.textContent = ev.title;
-      card.appendChild(h);
-
-      const sub = document.createElement('p');
-      sub.className = 'modal-sub';
-      sub.textContent = ev.body;
-      card.appendChild(sub);
-
-      const list = document.createElement('div');
-      list.className = 'card-list';
-      ev.choices.forEach((choice, idx) => {
-        const box = document.createElement('div');
-        box.className = 'offer-card';
-        box.innerHTML = `
-          <div class="offer-head"><span class="offer-title">${choice.label}</span></div>
-          <div class="offer-desc">${choice.detail}</div>
-        `;
-        const btn = document.createElement('button');
-        btn.className = `action-btn ${choice.kind === 'mandate' ? 'warn' : 'good'}`;
-        btn.style.width = '100%';
-        btn.textContent = 'Confirm';
-        btn.addEventListener('click', () => {
-          chooseEventOption(run, idx);
-          lastPhaseKey = '';
-          cb.onRunStateChanged();
-        });
-        box.appendChild(btn);
-        list.appendChild(box);
-      });
-      card.appendChild(list);
-    } else if (run.phase === 'victory' || run.phase === 'gameover') {
-      const won = run.phase === 'victory';
-      const h = document.createElement('h2');
-      h.style.color = won ? '#56ff9a' : '#ff6b5e';
-      h.textContent = won ? 'CAMPAIGN VICTORY' : 'HQ WALKER DESTROYED';
-      card.appendChild(h);
-
-      const sub = document.createElement('p');
-      sub.className = 'modal-sub';
-      sub.textContent = `Act ${run.act}/${run.maxActs} · Arenas Cleared: ${run.arenasCleared} · Kills: ${run.totalKills} · Ore Salvaged: ${run.totalOreSalvaged}`;
-      card.appendChild(sub);
-
-      const restart = document.createElement('button');
-      restart.className = 'action-btn good';
-      restart.style.width = '100%';
-      restart.textContent = 'Start New Run';
-      restart.addEventListener('click', () => {
-        lastPhaseKey = '';
-        cb.restartRun();
-      });
-      card.appendChild(restart);
     }
 
+    // The shop: every Ore spent is fuel you won't have during the next stall.
+    card.appendChild(sectionHeading('Shop'));
+    const list = document.createElement('div');
+    list.className = 'card-list';
+    run.pendingShop.forEach((item, idx) => {
+      const after = `after: ${fuelSecondsLeft(run.bankOre - item.cost)}s of fuel`;
+      const box = document.createElement('div');
+      box.className = 'offer-card';
+      const tag = item.sold ? 'SOLD' : `${item.cost} ORE · ${after}`;
+      if (item.kind === 'hull_repair') {
+        box.innerHTML = `
+          <div class="offer-head">
+            <span class="offer-title">Hull Patch (+${item.healAmount ?? 120} HP)</span>
+            <span class="offer-tag">${tag}</span>
+          </div>
+          <div class="offer-desc">Restore HQ Walker hull (${run.hullHp}/${run.maxHullHp}).</div>
+        `;
+        const btn = document.createElement('button');
+        btn.className = 'action-btn good';
+        btn.style.width = '100%';
+        btn.textContent = item.sold ? 'Purchased' : `Repair (${item.cost} Ore)`;
+        btn.disabled = item.sold || run.bankOre < item.cost || run.hullHp >= run.maxHullHp;
+        btn.addEventListener('click', () => {
+          buyShopItem(run, idx);
+          rerender();
+        });
+        box.appendChild(btn);
+      } else if (item.offer) {
+        const meta = offerMeta(item.offer);
+        box.innerHTML = `
+          <div class="offer-head">
+            <span class="offer-title">${meta.title}</span>
+            <span class="offer-tag">${tag}</span>
+          </div>
+          <div class="offer-desc">${meta.badge}: ${meta.desc}</div>
+        `;
+        box.appendChild(
+          renderOfferButtons(
+            run,
+            item.offer,
+            item.sold ? 'Purchased' : `Buy (${item.cost} Ore)`,
+            item.sold || run.bankOre < item.cost,
+            (target) => {
+              buyShopItem(run, idx, target);
+              rerender();
+            },
+          ),
+        );
+      }
+      list.appendChild(box);
+    });
+    card.appendChild(list);
+
+    const go = document.createElement('button');
+    go.className = 'action-btn good';
+    go.style.width = '100%';
+    go.style.marginTop = '10px';
+    go.textContent = 'Continue the climb ▲';
+    go.addEventListener('click', () => {
+      rerender();
+      cb.continueClimb();
+    });
+    card.appendChild(go);
+  };
+
+  const renderGameOver = (run: RunState, card: HTMLDivElement): void => {
+    const meters = Math.floor(run.altitude * CLIMB.metersPerTile);
+    const best = Math.max(readBestAltitude(), meters);
+    if (best === meters) writeBestAltitude(best);
+
+    const h = document.createElement('h2');
+    h.style.color = '#ff6b5e';
+    h.textContent = 'HQ WALKER DESTROYED';
+    card.appendChild(h);
+
+    const sub = document.createElement('p');
+    sub.className = 'modal-sub';
+    sub.textContent = `Reached ${meters}m${meters >= best && meters > 0 ? ' (new best!)' : ` · best ${best}m`} · Checkpoints: ${run.checkpointsReached} · Kills: ${run.totalKills} · Ore salvaged: ${Math.floor(run.totalOreSalvaged)}`;
+    card.appendChild(sub);
+
+    const restart = document.createElement('button');
+    restart.className = 'action-btn good';
+    restart.style.width = '100%';
+    restart.textContent = 'Start a new climb';
+    restart.addEventListener('click', () => {
+      rerender();
+      cb.restartRun();
+    });
+    card.appendChild(restart);
+  };
+
+  const renderPhaseModal = (run: RunState): void => {
+    if (run.phase === 'climbing') {
+      phaseModal.classList.add('hidden');
+      return;
+    }
+    const card = document.createElement('div');
+    card.className = 'modal-card';
+    if (run.phase === 'checkpoint') renderCheckpoint(run, card);
+    else renderGameOver(run, card);
     phaseModal.replaceChildren(card);
     phaseModal.classList.remove('hidden');
   };
 
-  const rebuildBottomBar = (run: RunState, arena: ArenaState): void => {
-    const count = Math.max(1, arena.abilities.length);
-    bottomBar.style.gridTemplateColumns = `repeat(${count}, 1fr)`;
-    bottomBar.replaceChildren();
+  const barKeyFor = (arena: ArenaState): string =>
+    [
+      ...arena.hq.turrets.map((t) => `w${t.slotIndex}:${t.padId}`),
+      ...arena.abilities.map((a) => `g${a.slotIndex}:${a.padId}`),
+      ...arena.squads.map((q) => `s${q.slotIndex}:${q.padId}`),
+    ].join(',');
 
+  const rebuildBars = (run: RunState, arena: ArenaState): void => {
+    bottomBar.replaceChildren();
+    squadBar.replaceChildren();
+
+    // Artillery fire buttons: you choose when; each aims itself.
+    for (const turret of arena.hq.turrets) {
+      const pad = run.weaponPads[turret.slotIndex];
+      if (!pad || !WEAPON_PAD_DEFS[pad.id].manual) continue;
+      const btn = document.createElement('button');
+      btn.className = 'cmd-btn weapon';
+      btn.dataset['weapon'] = String(turret.slotIndex);
+      btn.innerHTML = `
+        <span class="title">${WEAPON_PAD_DEFS[pad.id].name}</span>
+        <span class="pips"></span>
+        <span class="sub"></span>
+      `;
+      btn.addEventListener('click', () => {
+        cb.dispatchArena({ type: 'fireWeapon', slotIndex: turret.slotIndex });
+      });
+      bottomBar.appendChild(btn);
+    }
+
+    // Missile and support pads: aimed by drag-from-bar or tap-then-tap (self-casts fire on tap).
     for (const ab of arena.abilities) {
       const def = GENERAL_PAD_DEFS[ab.padId];
       const btn = document.createElement('button');
@@ -566,14 +474,34 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
         if (!def.targeted) return;
         const ui = cb.getUi();
         const next = ui.armedSlot === ab.slotIndex ? null : ab.slotIndex;
-        cb.setUi({ armedSlot: next, draggingAbility: false });
+        cb.setUi({ armedSlot: next, draggingAbility: false, selectedSquad: null });
       });
 
       bottomBar.appendChild(btn);
     }
+    bottomBar.style.gridTemplateColumns = `repeat(${Math.max(1, bottomBar.childElementCount)}, 1fr)`;
 
-    lastBarKey = `${run.act}:${run.arenasCleared}:${arena.abilities.map((a) => `${a.slotIndex}:${a.padId}`).join(',')}`;
+    // Squad portraits: tap one, then tap the battlefield, for a single command.
+    for (const squad of arena.squads) {
+      const def = GENERAL_PAD_DEFS[squad.padId];
+      const btn = document.createElement('button');
+      btn.className = 'squad-btn';
+      btn.dataset['squad'] = String(squad.slotIndex);
+      btn.innerHTML = `<span class="title">${def.shortName}</span><span class="sub"></span>`;
+      btn.addEventListener('click', () => {
+        const ui = cb.getUi();
+        const next = ui.selectedSquad === squad.slotIndex ? null : squad.slotIndex;
+        cb.setUi({ selectedSquad: next, armedSlot: null, draggingAbility: false });
+      });
+      squadBar.appendChild(btn);
+    }
+    squadBar.classList.toggle('hidden', arena.squads.length === 0);
+
+    lastBarKey = barKeyFor(arena);
   };
+
+  const pips = (have: number, max: number): string =>
+    '●'.repeat(Math.max(0, have)) + '○'.repeat(Math.max(0, max - have));
 
   const sync = (): void => {
     const run = cb.getRun();
@@ -584,56 +512,53 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
     const curHp = arena ? Math.ceil(arena.hq.hp) : run.hullHp;
     const maxHp = arena ? arena.hq.maxHp : run.maxHullHp;
     hullEl.textContent = `${curHp}/${maxHp}`;
-    const curOre = run.bankOre + (arena ? Math.floor(arena.bankOreEarned) : 0);
-    oreEl.textContent = `${curOre}`;
+    const ore = Math.floor(run.bankOre);
+    oreEl.textContent = ore > 0 ? `${ore} · ${fuelSecondsLeft(run.bankOre)}s` : 'EMPTY';
+    oreWrap.classList.toggle('danger', fuelSecondsLeft(run.bankOre) <= 10);
 
-    if (run.phase === 'arena' && arena) {
-      progWrap.style.display = 'flex';
-      if (arena.node.kind === 'boss') {
-        const boss = arena.units.find((u) => u.id === arena.bossId);
-        progEl.textContent = boss ? `BOSS ${Math.ceil(boss.hp)}` : 'BOSS DOWN';
-      } else if (arena.surviveTargetSec > 0) {
-        const left = Math.max(0, Math.ceil(arena.surviveTargetSec - arena.time));
-        progEl.textContent = `HOLD ${left}s`;
-      } else {
-        progEl.textContent = `${Math.floor(arena.scrollY)}/${arena.distanceTarget}m`;
-      }
+    if (run.phase === 'climbing' && arena) {
+      const toNext = Math.max(0, Math.ceil(arena.nextCheckpointAt - arena.scrollY));
+      altEl.textContent = `${altitudeMeters(arena)}m · CP ${toNext * CLIMB.metersPerTile}m`;
       threatEl.textContent = `${arena.threatTier.toUpperCase()} ${Math.floor(arena.threat)}`;
       threatEl.className = `threat-pill ${arena.threatTier}`;
+      blockedEl.classList.toggle('hidden', !arena.blocked);
       pauseBtn.classList.toggle('active', arena.paused);
       pauseBtn.textContent = arena.paused ? '▶' : 'II';
       pauseBtn.style.display = '';
     } else {
-      progWrap.style.display = 'none';
-      threatEl.textContent = `ACT ${run.act}`;
-      threatEl.className = 'threat-pill green';
+      altEl.textContent = `${Math.floor(run.altitude * CLIMB.metersPerTile)}m`;
+      blockedEl.classList.add('hidden');
       pauseBtn.style.display = 'none';
     }
 
-    // Bottom bar
-    if (run.phase === 'arena' && arena) {
+    // Bottom bar and squad portraits
+    if (run.phase === 'climbing' && arena) {
       bottomBar.classList.remove('hidden');
-      const barKey = `${run.act}:${run.arenasCleared}:${arena.abilities.map((a) => `${a.slotIndex}:${a.padId}`).join(',')}`;
-      if (barKey !== lastBarKey) {
-        rebuildBottomBar(run, arena);
-      }
-      const buttons = bottomBar.querySelectorAll<HTMLButtonElement>('.cmd-btn');
-      buttons.forEach((btn) => {
-        const slot = Number(btn.dataset['slot']);
-        const ab = arena.abilities.find((a) => a.slotIndex === slot);
-        if (!ab) return;
+      if (barKeyFor(arena) !== lastBarKey) rebuildBars(run, arena);
+
+      bottomBar.querySelectorAll<HTMLButtonElement>('.cmd-btn').forEach((btn) => {
         const pipsEl = btn.querySelector('.pips');
         const subEl = btn.querySelector('.sub');
-        const filled = '●'.repeat(ab.charges);
-        const empty = '○'.repeat(Math.max(0, ab.maxCharges - ab.charges));
-        if (pipsEl) pipsEl.textContent = filled + empty;
-
+        if (btn.dataset['weapon'] !== undefined) {
+          const turret = arena.hq.turrets.find(
+            (t) => t.slotIndex === Number(btn.dataset['weapon']),
+          );
+          if (!turret) return;
+          if (pipsEl) pipsEl.textContent = pips(turret.charges, turret.maxCharges);
+          btn.disabled = turret.charges < 1;
+          if (subEl) {
+            subEl.textContent =
+              turret.charges < turret.maxCharges ? `${Math.ceil(turret.attackCd)}s` : 'READY';
+          }
+          return;
+        }
+        const ab = arena.abilities.find((a) => a.slotIndex === Number(btn.dataset['slot']));
+        if (!ab) return;
+        if (pipsEl) pipsEl.textContent = pips(ab.charges, ab.maxCharges);
         const atCap = ab.activeCap > 0 && ab.activeCount >= ab.activeCap;
-        const healCapped =
-          ab.arenaHealCap > 0 && ab.arenaHealUsed >= ab.arenaHealCap && ab.padId === 'repair_pod';
+        const healCapped = ab.healCap > 0 && ab.healUsed >= ab.healCap;
         btn.disabled = ab.charges < 1 || atCap || healCapped;
         btn.classList.toggle('armed', ui.armedSlot === ab.slotIndex);
-
         if (subEl) {
           if (healCapped) {
             subEl.textContent = 'CAP';
@@ -647,24 +572,38 @@ export function createHud(root: HTMLElement, cb: HudCallbacks): HudController {
           }
         }
       });
+
+      squadBar.querySelectorAll<HTMLButtonElement>('.squad-btn').forEach((btn) => {
+        const slot = Number(btn.dataset['squad']);
+        const squad = arena.squads.find((q) => q.slotIndex === slot);
+        if (!squad) return;
+        const alive = squadMembers(arena, slot).length;
+        const subEl = btn.querySelector('.sub');
+        if (subEl) {
+          subEl.textContent =
+            alive < squad.size
+              ? `${alive}/${squad.size} · +1 in ${Math.ceil(squad.respawnTimer)}s`
+              : `${alive}/${squad.size}`;
+        }
+        btn.disabled = alive === 0;
+        btn.classList.toggle('armed', ui.selectedSquad === slot);
+      });
     } else {
       bottomBar.classList.add('hidden');
+      squadBar.classList.add('hidden');
+      lastBarKey = '';
     }
 
-    // Phase modal (only rebuild DOM when phase/state key changes)
-    const phaseKey = `${run.phase}:${run.act}:${run.bankOre}:${run.hullHp}:${run.pendingOffers.length}:${run.pendingShop.map((s) => s.sold).join('')}`;
+    // Checkpoint and death screens (rebuilt only when their contents change)
+    const phaseKey =
+      run.phase === 'climbing'
+        ? 'climbing'
+        : `${run.phase}:${run.checkpointsReached}:${Math.floor(run.bankOre)}:${run.hullHp}:${run.pendingOffers.length}:${run.pendingShop.map((s) => s.sold).join('')}`;
     if (phaseKey !== lastPhaseKey) {
       lastPhaseKey = phaseKey;
       renderPhaseModal(run);
     }
   };
 
-  return {
-    sync,
-    toggleMap() {
-      mapOpen = !mapOpen;
-      renderMapModal();
-    },
-    isMapOpen: () => mapOpen,
-  };
+  return { sync };
 }

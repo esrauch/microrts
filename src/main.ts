@@ -1,29 +1,17 @@
 /**
- * microrts · Fleeing HQ Walker roguelike entry point.
+ * microrts · the HQ Walker's endless climb: entry point.
  * Draws the 32x50 pixel-art world into an offscreen art buffer, scales it
  * integer-exact onto the viewport, renders crisp labels on top, and drives
- * the full RunState <-> ArenaState <-> Fork-in-the-Road loop.
+ * the climb: one long-lived climb state, paused at each checkpoint for picks
+ * and the shop, until the hull is gone.
  */
 import buildInfo from 'virtual:build-info';
-import { buildForkMap } from './game/arenas';
 import { MAP_HEIGHT, MAP_WIDTH } from './game/defs';
-import {
-  completeArena,
-  createRun,
-  pickForkNode,
-  reachableNextNodes,
-  type RunState,
-} from './game/run';
-import { createArenaState, issueArenaCommand, stepArena } from './game/sim';
+import { createRun, endRun, leaveCheckpoint, reachCheckpoint, type RunState } from './game/run';
+import { applyLoadout, createArenaState, issueArenaCommand, stepArena } from './game/sim';
 import type { ArenaCommand, ArenaState, Vec2 } from './game/types';
 import { TILE_PX } from './render/art';
-import {
-  renderArena,
-  renderArenaOverlay,
-  renderFork,
-  renderForkOverlay,
-  type RenderUiState,
-} from './render/canvas';
+import { renderArena, renderArenaOverlay, type RenderUiState } from './render/canvas';
 import { attachCanvasInput } from './render/input';
 import { loadSprites, type SpriteBank } from './render/sprites';
 import { makePixelLayout, type PixelLayout } from './render/viewport';
@@ -46,17 +34,17 @@ const worldCtx: CanvasRenderingContext2D = rawWorldCtx;
 
 buildStamp.textContent = `microrts · ${buildInfo.commit}${buildInfo.dirty ? '+' : ''}`;
 
-const forkMap = buildForkMap();
-let run: RunState = createRun(Date.now() & 0xffff);
-let arena: ArenaState | null = createArenaState(run);
-let sprites: SpriteBank | null = null;
-let forkAnimTime = 0;
-
-let ui: RenderUiState = {
+const IDLE_UI: RenderUiState = {
   armedSlot: null,
   draggingAbility: false,
   pointerWorld: null,
+  selectedSquad: null,
 };
+
+let run: RunState = createRun(Date.now() & 0xffff);
+let arena: ArenaState = createArenaState(run);
+let sprites: SpriteBank | null = null;
+let ui: RenderUiState = IDLE_UI;
 
 let dpr = 1;
 let layout: PixelLayout = makePixelLayout(MAP_WIDTH, MAP_HEIGHT, 1, 1, 1, TILE_PX);
@@ -79,32 +67,21 @@ const setUi = (patch: Partial<RenderUiState>): void => {
   ui = { ...ui, ...patch };
 };
 
-const syncArenaForPhase = (): void => {
-  if (run.phase === 'arena') {
-    if (!arena) {
-      arena = createArenaState(run);
-    }
-  } else {
-    arena = null;
-    ui = { armedSlot: null, draggingAbility: false, pointerWorld: null };
-  }
-};
-
 const dispatchArena = (cmd: ArenaCommand): void => {
-  if (run.phase !== 'arena' || !arena) return;
+  if (run.phase !== 'climbing') return;
   issueArenaCommand(arena, run, cmd);
 };
 
-const pickFork = (nodeId: string): void => {
-  if (pickForkNode(run, nodeId)) {
-    syncArenaForPhase();
-  }
+const continueClimb = (): void => {
+  if (!leaveCheckpoint(run)) return;
+  applyLoadout(arena, run);
+  ui = IDLE_UI;
 };
 
 const restartRun = (): void => {
   run = createRun((Date.now() ^ 0x5a5a) & 0xffff);
   arena = createArenaState(run);
-  ui = { armedSlot: null, draggingAbility: false, pointerWorld: null };
+  ui = IDLE_UI;
 };
 
 const screenToWorld = (clientX: number, clientY: number): Vec2 => {
@@ -114,12 +91,12 @@ const screenToWorld = (clientX: number, clientY: number): Vec2 => {
 
 const hud = createHud(hudRoot, {
   getRun: () => run,
-  getArena: () => arena,
+  getArena: () => (run.phase === 'climbing' ? arena : null),
   getUi: () => ui,
   setUi,
   screenToWorld,
   dispatchArena,
-  onRunStateChanged: syncArenaForPhase,
+  continueClimb,
   restartRun,
 });
 
@@ -127,11 +104,9 @@ attachCanvasInput(canvas, {
   getViewport: () => layout.css,
   getPhase: () => run.phase,
   getArena: () => arena,
-  getReachableNodes: () => reachableNextNodes(run),
   getUi: () => ui,
   setUi,
   dispatchArena,
-  pickFork,
 });
 
 window.addEventListener('keydown', (e) => {
@@ -139,9 +114,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     dispatchArena({ type: 'togglePause' });
   } else if (e.code === 'Escape') {
-    setUi({ armedSlot: null, draggingAbility: false });
-  } else if (e.code === 'KeyM') {
-    hud.toggleMap();
+    setUi({ armedSlot: null, draggingAbility: false, selectedSquad: null });
   }
 });
 
@@ -157,7 +130,7 @@ function frame(nowMs: number): void {
   const dt = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000));
   lastMs = nowMs;
 
-  if (run.phase === 'arena' && arena) {
+  if (run.phase === 'climbing') {
     acc += dt;
     let steps = 0;
     while (acc >= FIXED_DT && steps < 5 && arena.outcome === 'playing') {
@@ -165,37 +138,21 @@ function frame(nowMs: number): void {
       acc -= FIXED_DT;
       steps++;
     }
-    if (arena.outcome !== 'playing') {
-      completeArena(run, {
-        outcome: arena.outcome,
-        hullHp: arena.hq.hp,
-        bankOreGained: arena.bankOreEarned,
-        totalOreSalvaged: arena.totalOreSalvaged,
-        kills: arena.kills,
-        killsByPadDelta: arena.killsByPad,
-      });
-      syncArenaForPhase();
+    const report = { hullHp: arena.hq.hp, altitude: arena.scrollY };
+    if (arena.outcome === 'checkpoint') {
+      reachCheckpoint(run, report);
+      ui = IDLE_UI;
+    } else if (arena.outcome === 'destroyed') {
+      endRun(run, report);
+      ui = IDLE_UI;
     }
   } else {
     acc = 0;
-    forkAnimTime += dt;
   }
 
-  // Draw pixel-art world buffer
+  // Draw pixel-art world buffer (the climb stays on screen behind the checkpoint and death screens)
   if (sprites) {
-    if (run.phase === 'arena' && arena) {
-      renderArena(worldCtx, layout.art, sprites, arena, run, ui);
-    } else {
-      renderFork(
-        worldCtx,
-        layout.art,
-        sprites,
-        forkMap,
-        reachableNextNodes(run),
-        run,
-        forkAnimTime,
-      );
-    }
+    renderArena(worldCtx, layout.art, sprites, arena, run, ui);
   }
 
   // Blit integer-scaled buffer onto screen canvas
@@ -213,10 +170,8 @@ function frame(nowMs: number): void {
 
   // Crisp text overlay at native DPR
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (run.phase === 'arena' && arena) {
-    renderArenaOverlay(ctx, layout.css, arena);
-  } else if (run.phase === 'fork') {
-    renderForkOverlay(ctx, layout.css, reachableNextNodes(run));
+  if (run.phase === 'climbing') {
+    renderArenaOverlay(ctx, layout.css, arena, ui);
   }
 
   hud.sync();

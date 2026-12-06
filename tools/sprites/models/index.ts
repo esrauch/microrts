@@ -20,6 +20,7 @@ import {
   WPN_MORTAR_MODEL,
   WPN_RAIL_LANCE_MODEL,
 } from './hq_walker';
+import { BARRICADE_MODEL, NEST_MODEL } from './obstacles';
 import {
   BARRAGE_MODEL,
   CORE_MODEL,
@@ -69,6 +70,8 @@ export const ALL_MODELS: readonly SpriteModelSpec[] = [
   BLADE_MODEL,
   PRISM_MODEL,
   BROOD_TYRANT_MODEL,
+  BARRICADE_MODEL,
+  NEST_MODEL,
   HQ_MODEL,
   BARRACKS_MODEL,
   FACTORY_MODEL,

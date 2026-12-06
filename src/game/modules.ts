@@ -55,8 +55,12 @@ export interface WeaponPadDef {
   readonly name: string;
   readonly summary: string;
   readonly spriteId: string;
-  /** True = fired manually by tapping the battlefield; false = independent auto-turret. */
+  /** True = artillery, fired by its button (it aims itself); false = an auto-turret firing on its own. */
   readonly manual: boolean;
+  /** `mount`: fires only within its mount's arc; `any`: fires in every direction. */
+  readonly arc: 'mount' | 'any';
+  /** Stored shots for artillery (auto-turrets ignore this). */
+  readonly maxCharges: number;
   readonly range: number;
   readonly damage: number;
   readonly cooldown: number;
@@ -90,8 +94,8 @@ export interface GeneralPadDef {
   readonly effectRadius: number;
   /** Base damage for strike abilities, or hull heal per cast for `repair_pod`. */
   readonly power: number;
-  /** Max hull HP this module can heal per arena (prevents stalling at low threat). */
-  readonly arenaHealCap: number;
+  /** Max hull HP this module can heal between checkpoints (so damage can't be waited out). */
+  readonly healCap: number;
   readonly shopCost: number;
 }
 
@@ -139,9 +143,11 @@ export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
   mortar: {
     id: 'mortar',
     name: 'Siege Cannon',
-    summary: 'Manual-fire splash cannon. Tap anywhere on the battlefield to shell targets.',
+    summary: 'Artillery: a long-range splash shell that aims itself at the densest pack.',
     spriteId: 'wpn_mortar',
     manual: true,
+    arc: 'mount',
+    maxCharges: 2,
     range: 46.0,
     damage: 58,
     cooldown: 1.75,
@@ -152,9 +158,11 @@ export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
   rail_lance: {
     id: 'rail_lance',
     name: 'Rail Lance',
-    summary: 'Manual-fire hyper-velocity beam. Tap to snipe armoured elites & bosses.',
+    summary: 'Artillery: a piercing beam that aims itself at the toughest or shielded enemy.',
     spriteId: 'wpn_rail_lance',
     manual: true,
+    arc: 'mount',
+    maxCharges: 1,
     range: 48.0,
     damage: 95,
     cooldown: 2.1,
@@ -168,9 +176,11 @@ export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
   autocannon: {
     id: 'autocannon',
     name: 'Auto-Turret',
-    summary: 'Automated rapid-fire turret; independently shreds nearby light enemies.',
+    summary: 'Auto-turret: continuous short-range fire that shreds light enemies closing in.',
     spriteId: 'wpn_autocannon',
     manual: false,
+    arc: 'mount',
+    maxCharges: 0,
     range: 12.5,
     damage: 14,
     cooldown: 0.45,
@@ -183,9 +193,11 @@ export const WEAPON_PAD_DEFS: Record<WeaponPadId, WeaponPadDef> = {
   flak: {
     id: 'flak',
     name: 'Flak Auto-Turret',
-    summary: 'Automated wide shrapnel battery; independently clears air & dense swarms.',
+    summary: 'Auto-turret: wide shrapnel bursts in every direction; clears air and dense swarms.',
     spriteId: 'wpn_flak',
     manual: false,
+    arc: 'any',
+    maxCharges: 0,
     range: 14.5,
     damage: 20,
     cooldown: 0.95,
@@ -203,7 +215,8 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Trooper Bay',
     shortName: 'Troopers',
     category: 'unit',
-    summary: 'Release 2 rifle Troopers from the HQ Walker to march upward.',
+    summary:
+      'A rifle squad of up to 6 Troopers escorting the HQ Walker; losses are replaced over time.',
     spriteId: 'trooper',
     tags: ['bio', 'light'],
     targeted: false,
@@ -213,7 +226,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 2,
     effectRadius: 1.6,
     power: 0,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 50,
   },
   shotgun: {
@@ -221,7 +234,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Breacher Bay',
     shortName: 'Shotgun',
     category: 'unit',
-    summary: 'Release 2 armoured Shotgun breachers from the HQ Walker.',
+    summary: 'Up to 4 armoured Shotgun breachers escorting the HQ Walker; deadly up close.',
     spriteId: 'shotgun',
     tags: ['bio', 'armoured'],
     targeted: false,
@@ -231,7 +244,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 2,
     effectRadius: 1.6,
     power: 0,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 65,
   },
   tank: {
@@ -239,7 +252,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Heavy Tank Bay',
     shortName: 'Tank',
     category: 'unit',
-    summary: 'Roll out 1 heavy splash Tank from the HQ Walker.',
+    summary: 'Up to 2 heavy Tanks escorting the HQ Walker with long-range splash.',
     spriteId: 'tank',
     tags: ['mech', 'armoured'],
     targeted: false,
@@ -249,7 +262,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 1,
     effectRadius: 1.8,
     power: 0,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 85,
   },
   gunship: {
@@ -257,7 +270,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Gunship Hangar',
     shortName: 'Gunship',
     category: 'unit',
-    summary: 'Launch a fast VTOL air raider that ignores terrain.',
+    summary: 'Up to 3 fast air raiders that ignore terrain; ideal for one-command flanking.',
     spriteId: 'gunship',
     tags: ['mech', 'air'],
     targeted: true,
@@ -267,7 +280,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 1,
     effectRadius: 1.7,
     power: 0,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 80,
   },
   medic: {
@@ -275,7 +288,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Field Medics',
     shortName: 'Medic',
     category: 'unit',
-    summary: 'Release a Medic from the HQ Walker to heal advancing bio squads.',
+    summary: 'Up to 2 Medics escorting the HQ Walker, healing nearby bio units.',
     spriteId: 'medic',
     tags: ['bio', 'light'],
     targeted: false,
@@ -285,7 +298,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 1,
     effectRadius: 1.5,
     power: 0,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 65,
   },
   drone: {
@@ -293,7 +306,8 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Repair Drone',
     shortName: 'Drone',
     category: 'unit',
-    summary: 'Deploy a Drone that repairs mech units, turrets, and HQ hull (capped/arena).',
+    summary:
+      'Up to 2 Drones repairing mech units, turrets, and the hull (hull repair capped between checkpoints).',
     spriteId: 'drone',
     tags: ['mech', 'air'],
     targeted: true,
@@ -303,7 +317,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 1,
     effectRadius: 1.5,
     power: 0,
-    arenaHealCap: 70,
+    healCap: 70,
     shopCost: 70,
   },
   spotter: {
@@ -311,7 +325,8 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Recon Spotter',
     shortName: 'Spotter',
     category: 'unit',
-    summary: 'Release a Spotter from the HQ Walker: strikes recharge 35% faster.',
+    summary:
+      'Up to 2 Spotters escorting the HQ Walker: missiles recharge 35% faster while one lives.',
     spriteId: 'spotter',
     tags: ['bio', 'light'],
     targeted: false,
@@ -321,7 +336,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 1,
     effectRadius: 1.5,
     power: 0,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 65,
   },
   bunker_turret: {
@@ -329,7 +344,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Bunker Turret',
     shortName: 'Turret',
     category: 'defense',
-    summary: 'Drop a stationary gun turret (stays planted; left behind on Leave).',
+    summary: 'Drop a stationary gun turret; it stays planted and is left behind as you climb.',
     spriteId: 'tower',
     tags: ['mech', 'armoured'],
     targeted: true,
@@ -339,7 +354,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 1,
     effectRadius: 1.4,
     power: 0,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 65,
   },
   repair_pod: {
@@ -347,7 +362,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     name: 'Repair Pod',
     shortName: 'Repair',
     category: 'utility',
-    summary: 'Restores 55 HQ hull HP on tap (capped at 110 HP per arena).',
+    summary: 'Restores 55 HQ hull HP on tap (up to 110 HP between checkpoints).',
     spriteId: 'repair_pod',
     tags: ['mech'],
     targeted: false,
@@ -357,7 +372,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 0,
     effectRadius: 2.0,
     power: 55,
-    arenaHealCap: 110,
+    healCap: 110,
     shopCost: 70,
   },
   orbital_strike: {
@@ -375,7 +390,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 0,
     effectRadius: 3.0,
     power: 115,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 65,
   },
   barrage: {
@@ -393,7 +408,7 @@ export const GENERAL_PAD_DEFS: Record<GeneralPadId, GeneralPadDef> = {
     squadSize: 0,
     effectRadius: 4.4,
     power: 85,
-    arenaHealCap: 0,
+    healCap: 0,
     shopCost: 80,
   },
 };
@@ -402,7 +417,7 @@ export const REFIT_DEFS: Record<RefitId, RefitDef> = {
   mass_conscription: {
     id: 'mass_conscription',
     name: 'Mass Conscription',
-    summary: 'Cooldown −35% and +2 active cap, but −25% unit HP.',
+    summary: 'Replacements arrive 35% faster and +2 squad size, but −25% unit HP.',
     appliesTo: 'unit',
     shopCost: 45,
   },
@@ -455,7 +470,7 @@ export const EDICT_DEFS: Record<EdictId, EdictDef> = {
   overflow_bays: {
     id: 'overflow_bays',
     name: 'Overflow Bays',
-    summary: '+4 active cap to all unit & turret pads.',
+    summary: '+4 squad size on every unit pad (and +4 turret cap).',
     affinityPads: ['trooper', 'shotgun', 'bunker_turret'],
     shopCost: 80,
   },

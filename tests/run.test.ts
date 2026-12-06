@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CHECKPOINT_PAYOUT } from '../src/game/defs';
 import {
   computeGeneralStats,
   computeWeaponStats,
@@ -7,75 +8,77 @@ import {
 } from '../src/game/modules';
 import { createRng } from '../src/game/rng';
 import {
-  applyRepairBay,
   applyUpgradeOffer,
   buyShopItem,
-  chooseEventOption,
   claimRewardOffer,
-  completeArena,
   crawlSpeedMultiplier,
   createRun,
-  currentNode,
-  generateActRoute,
+  endRun,
   getModContext,
-  pickForkNode,
-  reachableNextNodes,
+  leaveCheckpoint,
+  reachCheckpoint,
 } from '../src/game/run';
 
-describe('RunState & Act Route DAG', () => {
-  it('initializes with starter chassis (Manual Siege Cannon + Trooper + Orbital Strike)', () => {
-    const run = createRun(42);
-    expect(run.phase).toBe('arena');
-    expect(run.weaponPads[0]?.id).toBe('mortar');
-    expect(run.weaponPads[1]).toBeNull();
+describe('RunState and checkpoints', () => {
+  it('starts climbing with the starter kit: Autocannon, Trooper squad and Orbital Strike', () => {
+    const run = createRun(1);
+    expect(run.phase).toBe('climbing');
+    expect(run.weaponPads[0]?.id).toBe('autocannon');
     expect(run.generalPads[0]?.id).toBe('trooper');
     expect(run.generalPads[1]?.id).toBe('orbital_strike');
-    expect(run.generalPads[2]).toBeNull();
-    expect(run.generalPads[3]).toBeNull();
+    expect(run.checkpointsReached).toBe(0);
   });
 
-  it('generates a connected 5-row Act DAG terminating in the Act Boss', () => {
-    const route = generateActRoute(1, 7);
-    expect(route.rows).toBe(5);
-    const boss = route.nodes.find((n) => n.kind === 'boss');
-    expect(boss).toBeDefined();
-    expect(boss?.row).toBe(4);
-    expect(boss?.nextIds).toEqual([]);
+  it('pays out, offers a pick of 3 and stocks the shop at a checkpoint', () => {
+    const run = createRun(3);
+    const ore = run.bankOre;
+    reachCheckpoint(run, { hullHp: 250.6, altitude: 95 });
+    expect(run.phase).toBe('checkpoint');
+    expect(run.checkpointsReached).toBe(1);
+    expect(run.altitude).toBe(95);
+    expect(run.hullHp).toBe(251);
+    expect(run.bankOre).toBe(ore + CHECKPOINT_PAYOUT);
+    expect(run.pendingOffers).toHaveLength(3);
+    expect(run.pendingShop.some((s) => s.kind === 'hull_repair')).toBe(true);
 
-    // Every non-boss node points to valid nodes in the next row.
-    for (const n of route.nodes) {
-      if (n.kind === 'boss') continue;
-      expect(n.nextIds.length).toBeGreaterThanOrEqual(1);
-      for (const nextId of n.nextIds) {
-        const next = route.nodes.find((m) => m.id === nextId);
-        expect(next).toBeDefined();
-        expect(next?.row).toBe(n.row + 1);
-      }
-    }
+    // Reaching a checkpoint again while already paused does nothing.
+    reachCheckpoint(run, { hullHp: 10, altitude: 200 });
+    expect(run.checkpointsReached).toBe(1);
   });
 
-  it('transitions arena -> reward -> fork -> next stop and persists hull & Ore', () => {
-    const run = createRun(11);
-    completeArena(run, {
-      outcome: 'cleared',
-      hullHp: 310,
-      bankOreGained: 45,
-      totalOreSalvaged: 105,
-      kills: 14,
-      killsByPadDelta: { 'g:trooper': 10, 'w:autocannon': 4 },
-    });
-    expect(run.phase).toBe('reward');
-    expect(run.hullHp).toBe(310);
-    expect(run.bankOre).toBe(35 + 45);
-    expect(run.pendingOffers.length).toBe(3);
-
+  it('takes one free pick, sells from the shop, then resumes the climb', () => {
+    const run = createRun(4);
+    reachCheckpoint(run, { hullHp: 200, altitude: 95 });
+    run.pendingOffers = [{ kind: 'edict', id: 'overdrive_servos' }];
     expect(claimRewardOffer(run, 0)).toBe(true);
-    expect(run.phase).toBe('fork');
+    expect(run.edicts).toContain('overdrive_servos');
+    // The pick is one-time.
+    expect(claimRewardOffer(run, 0)).toBe(false);
 
-    const next = reachableNextNodes(run);
-    expect(next.length).toBe(2);
-    expect(pickForkNode(run, next[0]!.id)).toBe(true);
-    expect(currentNode(run).id).toBe(next[0]!.id);
+    run.bankOre = 100;
+    run.pendingShop = [{ id: 'r', kind: 'hull_repair', healAmount: 120, cost: 40, sold: false }];
+    expect(buyShopItem(run, 0)).toBe(true);
+    expect(run.hullHp).toBe(320);
+    expect(run.bankOre).toBe(60);
+    expect(buyShopItem(run, 0)).toBe(false);
+
+    expect(leaveCheckpoint(run)).toBe(true);
+    expect(run.phase).toBe('climbing');
+    expect(run.pendingShop).toHaveLength(0);
+    // No shopping or picking mid-climb.
+    run.pendingShop = [{ id: 'r', kind: 'hull_repair', healAmount: 120, cost: 1, sold: false }];
+    expect(buyShopItem(run, 0)).toBe(false);
+    expect(leaveCheckpoint(run)).toBe(false);
+  });
+
+  it('ends the run when the hull is gone, keeping the highest altitude', () => {
+    const run = createRun(5);
+    reachCheckpoint(run, { hullHp: 300, altitude: 95 });
+    leaveCheckpoint(run);
+    endRun(run, { hullHp: 12, altitude: 140 });
+    expect(run.phase).toBe('gameover');
+    expect(run.hullHp).toBe(0);
+    expect(run.altitude).toBe(140);
   });
 
   it('supports Refit stacking, tag conversion (Cybernetic Augmentation), and Edict multipliers', () => {
@@ -107,54 +110,25 @@ describe('RunState & Act Route DAG', () => {
     expect(gStats.activeCap).toBe(10); // 6 base + 4 Overflow Bays
     expect(gStats.dmgMul).toBeCloseTo(1.1, 4);
 
-    // Weapon pad scaling with Rapid Loader + War Profiteer
+    // Weapon pad scaling with Rapid Loader + War Profiteer (starter Autocannon: 0.45s, 14 damage)
     applyUpgradeOffer(
       run,
       { kind: 'refit', id: 'rapid_loader' },
       { refitTargetKind: 'weapon', refitTargetSlot: 0 },
     );
     const wStats = computeWeaponStats(run.weaponPads[0]!, getModContext(run));
-    expect(wStats.cooldown).toBeLessThan(1.75);
-    expect(wStats.damage).toBeGreaterThan(58);
+    expect(wStats.cooldown).toBeLessThan(0.45);
+    expect(wStats.damage).toBeGreaterThan(14);
   });
 
-  it('applies Mandates, Overdrive Servos, Shop purchases, and Repair Bay', () => {
+  it('speeds up the crawl with Overdrive Servos and never rolls duplicate offers', () => {
     const run = createRun(99);
     const baseSpeed = crawlSpeedMultiplier(run);
     applyUpgradeOffer(run, { kind: 'edict', id: 'overdrive_servos' });
     expect(crawlSpeedMultiplier(run)).toBeGreaterThan(baseSpeed);
 
-    // Test Repair Bay free patch
-    run.hullHp = 200;
-    run.phase = 'repair';
-    expect(applyRepairBay(run, 'free_patch')).toBe(true);
-    expect(run.hullHp).toBeGreaterThan(200);
-    expect(run.phase).toBe('fork');
-
-    // Test Shop hull repair purchase
-    run.hullHp = 250;
-    run.bankOre = 100;
-    run.phase = 'shop';
-    run.pendingShop = [{ id: 'r', kind: 'hull_repair', healAmount: 120, cost: 40, sold: false }];
-    expect(buyShopItem(run, 0)).toBe(true);
-    expect(run.hullHp).toBe(370);
-    expect(run.bankOre).toBe(60);
-
-    // Test Mandate event (Stripped Bulkheads adds a General pad slot & cuts maxHullHp)
-    const prevSlots = run.generalPads.length;
-    const prevMaxHp = run.maxHullHp;
-    run.phase = 'event';
-    run.pendingEvent = {
-      title: 'Test',
-      body: 'Test',
-      choices: [{ label: 'Mandate', detail: '', kind: 'mandate', mandateId: 'stripped_bulkheads' }],
-    };
-    expect(chooseEventOption(run, 0)).toBe(true);
-    expect(run.generalPads.length).toBe(prevSlots + 1);
-    expect(run.maxHullHp).toBeLessThan(prevMaxHp);
-
-    // Offers never roll duplicate Edicts
     const offers = rollUpgradeOffers(run, createRng(123), 3);
     expect(offers.length).toBe(3);
+    expect(new Set(offers.map((o) => `${o.kind}:${o.id}`)).size).toBe(3);
   });
 });

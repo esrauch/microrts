@@ -1,165 +1,160 @@
 import { describe, expect, it } from 'vitest';
-import { applyUpgradeOffer, createRun } from '../src/game/run';
-import { createArenaState, issueArenaCommand, stepArena } from '../src/game/sim';
+import { CLIMB, UNIT_DEFS } from '../src/game/defs';
+import {
+  applyUpgradeOffer,
+  claimRewardOffer,
+  createRun,
+  endRun,
+  leaveCheckpoint,
+  reachCheckpoint,
+  type RunState,
+} from '../src/game/run';
+import {
+  applyLoadout,
+  createArenaState,
+  isBlocked,
+  issueArenaCommand,
+  spawnEnemyUnit,
+  squadMembers,
+  stepArena,
+} from '../src/game/sim';
+import type { ArenaState } from '../src/game/types';
 
-describe('HQ Walker arena simulation', () => {
-  it('marches units upward to capture nodes in sequence and builds Ore Extractors on captured nodes', () => {
-    const run = createRun(7);
-    const arena = createArenaState(run);
-    // Derelicts are ordered bottom-to-top (descending y)
-    const firstNode = arena.derelicts[0]!;
-    const secondNode = arena.derelicts[1]!;
-    expect(firstNode.y).toBeGreaterThan(secondNode.y);
+/** No waves, walls, buildings or capture spots, so a test sees only what it sets up. */
+function quiet(arena: ArenaState): ArenaState {
+  arena.spawnTimer = 1e9;
+  arena.nextObstacleRow = 1e9;
+  arena.derelicts.length = 0;
+  return arena;
+}
 
-    // Release Troopers directly from the HQ Walker (no target coordinates needed!)
-    expect(
-      issueArenaCommand(arena, run, {
-        type: 'useAbility',
-        slotIndex: 0,
-      }),
-    ).toBe(true);
+function stepFor(arena: ArenaState, run: RunState, seconds: number): void {
+  for (let t = 0; t < seconds; t += 0.05) stepArena(arena, run, 0.05);
+}
 
-    // Troopers spawn at the HQ Walker's prow (no drop pod) and march upward to capture node 1!
-    expect(arena.dropPods.length).toBe(0);
-    const spawned = arena.units.filter((u) => u.side === 'player' && u.kind === 'trooper');
-    expect(spawned.length).toBe(2);
-    expect(spawned[0]!.y).toBeGreaterThan(firstNode.y);
+/** A point on the road just ahead of the hull's front edge. */
+function roadAhead(arena: ArenaState): { x: number; y: number } {
+  return { x: arena.hq.x, y: arena.hq.y - arena.hq.halfH - 1 };
+}
 
-    // Step until they run up from the crawler and capture the first node
-    for (let i = 0; i < 320 && firstNode.state !== 'captured'; i++) {
+describe('the climb', () => {
+  it.each(['barricade', 'nest', 'runner'] as const)(
+    'stops while a %s blocks the road and resumes once it is cleared',
+    (kind) => {
+      const run = createRun(2);
+      const arena = quiet(createArenaState(run));
+      stepFor(arena, run, 0.5);
+      expect(arena.blocked).toBe(false);
+
+      const blocker = spawnEnemyUnit(arena, kind, roadAhead(arena));
+      expect(isBlocked(arena)).toBe(true);
+      const y0 = arena.scrollY;
       stepArena(arena, run, 0.05);
-    }
-    expect(firstNode.state).toBe('captured');
+      expect(arena.blocked).toBe(true);
+      expect(arena.scrollY).toBe(y0);
 
-    // Player taps the captured node to build an Ore Collector (Extractor)
-    expect(
-      issueArenaCommand(arena, run, {
-        type: 'buildCollector',
-        derelictId: firstNode.id,
-      }),
-    ).toBe(true);
-    expect(firstNode.state).toBe('building');
-
-    // Step forward: collector finishes building and mines straight into bank Ore, while surviving Troopers march upward!
-    for (let i = 0; i < 160; i++) {
+      blocker.hp = 0;
+      stepArena(arena, run, 0.05); // the dead blocker is cleared
       stepArena(arena, run, 0.05);
-    }
-    expect(['collecting', 'emptied']).toContain(firstNode.state);
-    expect(arena.bankOreEarned).toBeGreaterThan(0);
+      expect(arena.blocked).toBe(false);
+      expect(arena.scrollY).toBeGreaterThan(y0);
+    },
+  );
 
-    // Surviving Troopers automatically march upward toward the next uncaptured node
-    const survivors = arena.units.filter((u) => u.side === 'player' && u.kind === 'trooper');
-    for (const u of survivors) {
-      expect(u.anchor.y).toBeLessThanOrEqual(secondNode.y);
-    }
+  it('burns Ore as fuel, earns it by advancing, and burns the hull when the tank is empty', () => {
+    const run = createRun(4);
+    const arena = quiet(createArenaState(run));
 
-    // Colossal HQ Walker has inline Weapon & General deck bays and completes walk-in!
-    expect(arena.hq.walkInProgress).toBe(1);
-    expect(arena.hq.deckBays.length).toBe(4);
-    expect(arena.hq.deckBays[0]!.padId).toBe('trooper');
-    expect(arena.hq.deckBays[1]!.padId).toBe('orbital_strike');
-    expect(arena.hq.deckBays[2]!.padId).toBeNull();
+    // Moving: earn Ore per tile, burn Ore per second.
+    const ore0 = run.bankOre;
+    stepFor(arena, run, 2);
+    const expected = ore0 + 2 * (CLIMB.crawlSpeed * CLIMB.orePerTile - CLIMB.oreBurnPerSec);
+    expect(run.bankOre).toBeCloseTo(expected, 0);
+
+    // Stalled behind a barricade: only the burn.
+    spawnEnemyUnit(arena, 'barricade', roadAhead(arena));
+    const ore1 = run.bankOre;
+    stepFor(arena, run, 2);
+    expect(run.bankOre).toBeCloseTo(ore1 - 2 * CLIMB.oreBurnPerSec, 0);
+
+    // Out of Ore: the hull burns instead.
+    run.bankOre = 0;
+    const hull = arena.hq.hp;
+    stepFor(arena, run, 2);
+    expect(run.bankOre).toBe(0);
+    expect(arena.hq.hp).toBeCloseTo(hull - 2 * CLIMB.hullBurnPerSec, 0);
   });
 
-  it('clears marching sectors automatically on reaching target distance and halts on Boss arenas', () => {
-    const run = createRun(3);
-    const arena = createArenaState(run);
-    expect(arena.distanceTarget).toBeGreaterThan(0);
-    expect(arena.outcome).toBe('playing');
+  it('mines a claimed capture spot automatically, with no command', () => {
+    const run = createRun(6);
+    const arena = quiet(createArenaState(run));
+    const trooper = squadMembers(arena, 0)[0]!;
+    arena.derelicts.push({
+      id: arena.nextId++,
+      x: trooper.x,
+      y: trooper.y,
+      oreTotal: 15,
+      oreRemaining: 15,
+      state: 'neutral',
+      captureProgress: 0,
+      collectorHp: 0,
+      collectorMaxHp: 180,
+      animTime: 0,
+    });
+    stepFor(arena, run, 6);
+    expect(run.totalOreSalvaged).toBeGreaterThan(0);
+    expect(['collecting', 'emptied']).toContain(arena.derelicts[0]!.state);
+  });
 
-    arena.scrollY = arena.distanceTarget - 0.02;
+  it('pauses at a checkpoint, ranks up surviving squads, and resumes with the new loadout', () => {
+    const run = createRun(8);
+    const arena = quiet(createArenaState(run));
+    arena.scrollY = arena.nextCheckpointAt - 0.01;
     stepArena(arena, run, 0.05);
-    expect(arena.outcome).toBe('cleared');
+    expect(arena.outcome).toBe('checkpoint');
+    expect(squadMembers(arena, 0).every((u) => u.rank === 1)).toBe(true);
 
-    // Boss arena halts the crawler and only clears when Boss is defeated
-    const bossRun = createRun(3);
-    const bossNode = bossRun.route.nodes.find((n) => n.kind === 'boss')!;
-    bossRun.route.currentNodeId = bossNode.id;
-    const bossArena = createArenaState(bossRun);
-    expect(bossArena.bossId).not.toBeNull();
-    expect(bossArena.crawlSpeed).toBe(0);
-    expect(bossArena.distanceTarget).toBe(0);
+    // The sim stays paused while the checkpoint screen is up.
+    const y = arena.scrollY;
+    stepArena(arena, run, 0.05);
+    expect(arena.scrollY).toBe(y);
+
+    reachCheckpoint(run, { hullHp: arena.hq.hp, altitude: arena.scrollY });
+    run.pendingOffers = [{ kind: 'weapon', id: 'mortar' }];
+    claimRewardOffer(run, 0, { replaceSlot: 1 });
+    leaveCheckpoint(run);
+    applyLoadout(arena, run);
+    expect(arena.outcome).toBe('playing');
+    expect(arena.nextCheckpointAt).toBeCloseTo(arena.scrollY + CLIMB.checkpointDistance, 5);
+    expect(arena.hq.turrets.some((t) => t.padId === 'mortar')).toBe(true);
+    // Surviving squads stay on the field across the checkpoint.
+    expect(squadMembers(arena, 0).length).toBeGreaterThan(0);
   });
 
-  it('enforces per-arena hull heal cap on Repair Pod so players cannot stall to 100%', () => {
+  it('enforces the Repair Pod hull heal cap between checkpoints', () => {
     const run = createRun(12);
     applyUpgradeOffer(run, { kind: 'general', id: 'repair_pod' }, { replaceSlot: 2 });
     run.hullHp = 100;
     const arena = createArenaState(run);
     const repairAb = arena.abilities.find((a) => a.padId === 'repair_pod')!;
 
-    // First cast heals 55
     expect(issueArenaCommand(arena, run, { type: 'useAbility', slotIndex: 2 })).toBe(true);
     expect(arena.hq.hp).toBe(155);
-
-    // Second cast heals another 55 -> hits 110 per-arena cap
     repairAb.charges = 1;
     expect(issueArenaCommand(arena, run, { type: 'useAbility', slotIndex: 2 })).toBe(true);
     expect(arena.hq.hp).toBe(210);
-    expect(repairAb.arenaHealUsed).toBe(110);
+    expect(repairAb.healUsed).toBe(110);
 
-    // Third cast is rejected even with a full charge because per-arena heal cap is reached!
+    // Capped, even with a full charge.
     repairAb.charges = 1;
     expect(issueArenaCommand(arena, run, { type: 'useAbility', slotIndex: 2 })).toBe(false);
     expect(arena.hq.hp).toBe(210);
   });
 
-  it('auto-fires HQ Weapon Pads, cycles Psionic shields, and respects charge caps', () => {
-    const run = createRun(19);
-    applyUpgradeOffer(run, { kind: 'edict', id: 'martyr_protocol' });
-    const arena = createArenaState(run);
-
-    // Place an enemy right in front of HQ Walker -> Autocannon should fire & kill it
-    arena.units.push({
-      id: arena.nextId++,
-      side: 'enemy',
-      kind: 'blade',
-      isBoss: false,
-      isStatic: false,
-      isAir: false,
-      sourcePadSlot: null,
-      sourcePadKey: null,
-      penal: false,
-      tags: ['bio', 'armoured'],
-      x: arena.hq.x,
-      y: arena.hq.y - 5,
-      hp: 95,
-      maxHp: 95,
-      shield: 70,
-      maxShield: 70,
-      shieldCycle: 5.4, // About to drop shield!
-      heading: Math.PI / 2,
-      anim: 'walk',
-      animTime: 0,
-      attackCd: 1,
-      anchor: { x: arena.hq.x, y: arena.hq.y },
-      boundDerelictId: null,
-      kills: 0,
-      rank: 0,
-      baseDmgMul: 1,
-    });
-
-    stepArena(arena, run, 0.2);
-    const blade = arena.units.find((u) => u.kind === 'blade');
-    expect(blade).toBeDefined();
-    // Shield dropped during vulnerability window (5.5..9.0s)
-    expect(blade!.shield).toBe(0);
-
-    // Charge cap never exceeds maxCharges over long recharge
-    const strikeAb = arena.abilities.find((a) => a.padId === 'orbital_strike')!;
-    for (let i = 0; i < 600; i++) {
-      stepArena(arena, run, 0.1);
-    }
-    expect(strikeAb.charges).toBeLessThanOrEqual(strikeAb.maxCharges);
-  });
-
-  it('continuously scrolls terrain & objects downward and leaves static turrets behind', () => {
+  it('leaves static defenses behind as the climb scrolls past them', () => {
     const run = createRun(21);
     applyUpgradeOffer(run, { kind: 'general', id: 'bunker_turret' }, { replaceSlot: 2 });
-    const arena = createArenaState(run);
-    expect(arena.crawlSpeed).toBeGreaterThan(0);
-
-    // Drop a Bunker Turret near the bottom of the screen
+    const arena = quiet(createArenaState(run));
     expect(
       issueArenaCommand(arena, run, {
         type: 'useAbility',
@@ -169,106 +164,160 @@ describe('HQ Walker arena simulation', () => {
       }),
     ).toBe(true);
     expect(arena.units.some((u) => u.kind === 'bunker_turret')).toBe(true);
-
-    // Crawl forward ~6 seconds -> scrollY increases and turret scrolls off the bottom!
-    for (let i = 0; i < 120; i++) {
-      stepArena(arena, run, 0.05);
-    }
+    stepFor(arena, run, 6);
     expect(arena.scrollY).toBeGreaterThan(5);
-    expect(arena.scrollRow).toBeGreaterThanOrEqual(5);
     expect(arena.units.some((u) => u.kind === 'bunker_turret')).toBe(false);
+  });
+});
 
-    // Boss arena halts the crawler (`crawlSpeed === 0`)
-    const bossRun = createRun(21);
-    const bossNode = bossRun.route.nodes.find((n) => n.kind === 'boss')!;
-    bossRun.route.currentNodeId = bossNode.id;
-    const bossArena = createArenaState(bossRun);
-    expect(bossArena.crawlSpeed).toBe(0);
+describe('escorting squads', () => {
+  it('escort ahead of the hull and replace a lost member after the pad cooldown', () => {
+    const run = createRun(10);
+    const arena = quiet(createArenaState(run));
+    const squad = arena.squads[0]!;
+    expect(squad.padId).toBe('trooper');
+    const opening = squadMembers(arena, 0).length;
+    expect(opening).toBeGreaterThan(0);
+
+    stepFor(arena, run, 3);
+    for (const u of squadMembers(arena, 0)) {
+      expect(u.y).toBeLessThan(arena.hq.y - arena.hq.halfH);
+    }
+
+    squadMembers(arena, 0)[0]!.hp = 0;
+    stepArena(arena, run, 0.05);
+    expect(squadMembers(arena, 0).length).toBe(opening - 1);
+    stepFor(arena, run, squad.respawnCd + 0.2);
+    expect(squadMembers(arena, 0).length).toBeGreaterThanOrEqual(opening);
   });
 
-  it('fires manual Weapon Pads only on player tap while Auto-Turrets fire independently', () => {
-    const run = createRun(33);
+  it('carry out one move command, hold, then return to escort', () => {
+    const run = createRun(11);
+    const arena = quiet(createArenaState(run));
+    arena.crawlSpeed = 0; // keep the order point still for this test
+    const goal = { x: 6, y: 20 };
+    expect(issueArenaCommand(arena, run, { type: 'orderSquad', slotIndex: 0, ...goal })).toBe(true);
+    const members = squadMembers(arena, 0);
+    expect(members.every((u) => u.order !== null)).toBe(true);
+
+    stepFor(arena, run, 12);
+    expect(members.some((u) => Math.hypot(u.x - goal.x, u.y - goal.y) < 2)).toBe(true);
+    stepFor(arena, run, CLIMB.orderHoldSec + 1);
+    expect(members.every((u) => u.order === null)).toBe(true);
+  });
+});
+
+describe('HQ Walker weapons', () => {
+  it('aims artillery by itself at the densest pack, uses charges, and respects its arc', () => {
+    const run = createRun(15);
+    applyUpgradeOffer(run, { kind: 'weapon', id: 'mortar' }, { replaceSlot: 0 }); // front mount
+    const arena = quiet(createArenaState(run));
+    arena.crawlSpeed = 0;
+    const turret = arena.hq.turrets.find((t) => t.padId === 'mortar')!;
+    expect(turret.charges).toBe(1);
+
+    // A lone wall, and a pack of three elsewhere: the mortar shells the pack.
+    const lone = spawnEnemyUnit(arena, 'barricade', { x: 8, y: 24 });
+    const pack = [0, 1, 2].map((i) => spawnEnemyUnit(arena, 'barricade', { x: 23 + i, y: 12 }));
+    expect(issueArenaCommand(arena, run, { type: 'fireWeapon', slotIndex: 0 })).toBe(true);
+    expect(pack.every((u) => u.hp < u.maxHp)).toBe(true);
+    expect(lone.hp).toBe(lone.maxHp);
+    // Out of charges.
+    expect(issueArenaCommand(arena, run, { type: 'fireWeapon', slotIndex: 0 })).toBe(false);
+
+    // Behind the front mount's arc: nothing to aim at, so it holds its fire.
+    for (const u of [lone, ...pack]) u.hp = 0;
+    stepArena(arena, run, 0.05);
+    spawnEnemyUnit(arena, 'barricade', { x: arena.hq.x - 4.2, y: arena.map.height - 1 });
+    turret.charges = 2;
+    expect(issueArenaCommand(arena, run, { type: 'fireWeapon', slotIndex: 0 })).toBe(false);
+  });
+
+  it('aims the Rail Lance by itself at the toughest enemy', () => {
+    const run = createRun(16);
+    applyUpgradeOffer(run, { kind: 'weapon', id: 'rail_lance' }, { replaceSlot: 0 });
+    const arena = quiet(createArenaState(run));
+    arena.crawlSpeed = 0;
+    const weak = spawnEnemyUnit(arena, 'runner', { x: 10, y: 20 });
+    weak.hp = 10;
+    const tough = spawnEnemyUnit(arena, 'barricade', { x: 22, y: 14 });
+    expect(issueArenaCommand(arena, run, { type: 'fireWeapon', slotIndex: 0 })).toBe(true);
+    expect(tough.hp).toBeLessThan(tough.maxHp);
+    expect(weak.hp).toBe(10);
+  });
+
+  it('fires auto-turrets at the nearest enemy in their arc', () => {
+    const run = createRun(17);
+    const arena = quiet(createArenaState(run));
+    arena.crawlSpeed = 0;
+    const mount = { x: arena.hq.x - 4.2, y: arena.hq.y - 2.35 };
+    const near = spawnEnemyUnit(arena, 'barricade', { x: mount.x, y: mount.y - 5 });
+    const far = spawnEnemyUnit(arena, 'barricade', { x: mount.x + 3, y: mount.y - 10 });
+    // Keep the squad out of it.
+    for (const u of squadMembers(arena, 0)) u.hp = 0;
+    arena.squads.length = 0;
+    stepFor(arena, run, 1);
+    expect(near.hp).toBeLessThan(near.maxHp);
+    expect(far.hp).toBe(far.maxHp);
+  });
+
+  it('lets a nest spawn Runners while it is on screen', () => {
+    const run = createRun(19);
+    const arena = quiet(createArenaState(run));
+    arena.crawlSpeed = 0;
+    spawnEnemyUnit(arena, 'nest', { x: 4, y: 8 });
+    const runners = (): number => arena.units.filter((u) => u.kind === 'runner').length;
+    expect(runners()).toBe(0);
+    stepFor(arena, run, UNIT_DEFS.nest.attackCooldown + 0.5);
+    expect(runners()).toBeGreaterThan(0);
+  });
+});
+
+describe('a whole climb (headless)', () => {
+  /** Climb until the hull is gone (capped at 8 minutes), optionally firing everything when ready. */
+  function climb(seed: number, fireOnReady: boolean): RunState {
+    const run = createRun(seed);
     const arena = createArenaState(run);
-    // Starter slot 0 is manual-fire Siege Cannon (`mortar`).
-    arena.units.push({
-      id: arena.nextId++,
-      side: 'enemy',
-      kind: 'runner',
-      isBoss: false,
-      isStatic: false,
-      isAir: false,
-      sourcePadSlot: null,
-      sourcePadKey: null,
-      penal: false,
-      tags: ['bio', 'light'],
-      x: 16,
-      y: 25,
-      hp: 46,
-      maxHp: 46,
-      shield: 0,
-      maxShield: 0,
-      shieldCycle: 0,
-      heading: Math.PI / 2,
-      anim: 'walk',
-      animTime: 0,
-      attackCd: 1,
-      anchor: { x: 16, y: 42 },
-      boundDerelictId: null,
-      kills: 0,
-      rank: 0,
-      baseDmgMul: 1,
-    });
+    const maxSteps = 8 * 60 * 20;
+    for (let step = 0; step < maxSteps && run.phase !== 'gameover'; step++) {
+      if (fireOnReady) {
+        for (const t of arena.hq.turrets) {
+          issueArenaCommand(arena, run, { type: 'fireWeapon', slotIndex: t.slotIndex });
+        }
+        const enemy = arena.units.find((u) => u.side === 'enemy' && u.hp > 0 && u.y > 0);
+        for (const ab of arena.abilities) {
+          if (ab.charges >= 1 && enemy) {
+            issueArenaCommand(arena, run, {
+              type: 'useAbility',
+              slotIndex: ab.slotIndex,
+              x: enemy.x,
+              y: enemy.y,
+            });
+          }
+        }
+      }
+      stepArena(arena, run, 0.05);
+      const report = { hullHp: arena.hq.hp, altitude: arena.scrollY };
+      if (arena.outcome === 'checkpoint') {
+        reachCheckpoint(run, report);
+        claimRewardOffer(run, fireOnReady ? 0 : -1);
+        leaveCheckpoint(run);
+        applyLoadout(arena, run);
+      } else if (arena.outcome === 'destroyed') {
+        endRun(run, report);
+      }
+    }
+    return run;
+  }
 
-    // Stepping without tapping does NOT auto-fire the manual weapon
-    stepArena(arena, run, 0.2);
-    expect(arena.hq.turrets[0]!.attackCd).toBe(0);
-    const target = arena.units.find((u) => u.kind === 'runner')!;
-    expect(target.hp).toBe(46);
+  it('ends a passive climb (no input at all) by destroying the hull', () => {
+    const run = climb(1, false);
+    expect(run.phase).toBe('gameover');
+    expect(run.altitude).toBeGreaterThan(0);
+  });
 
-    // Tapping the enemy fires the manual Siege Cannon and kills the runner
-    expect(
-      issueArenaCommand(arena, run, {
-        type: 'fireManualWeapon',
-        x: target.x,
-        y: target.y,
-      }),
-    ).toBe(true);
-    expect(arena.hq.turrets[0]!.attackCd).toBeGreaterThan(0);
-    expect(target.hp).toBe(0);
-
-    // Mounting an Auto-Turret (`autocannon`) in slot 1 fires automatically without manual input
-    applyUpgradeOffer(run, { kind: 'weapon', id: 'autocannon' }, { replaceSlot: 1 });
-    const autoArena = createArenaState(run);
-    autoArena.units.push({
-      id: autoArena.nextId++,
-      side: 'enemy',
-      kind: 'runner',
-      isBoss: false,
-      isStatic: false,
-      isAir: false,
-      sourcePadSlot: null,
-      sourcePadKey: null,
-      penal: false,
-      tags: ['bio', 'light'],
-      x: autoArena.hq.x,
-      y: autoArena.hq.y - 6,
-      hp: 46,
-      maxHp: 46,
-      shield: 0,
-      maxShield: 0,
-      shieldCycle: 0,
-      heading: Math.PI / 2,
-      anim: 'walk',
-      animTime: 0,
-      attackCd: 1,
-      anchor: { x: autoArena.hq.x, y: autoArena.hq.y },
-      boundDerelictId: null,
-      kills: 0,
-      rank: 0,
-      baseDmgMul: 1,
-    });
-    for (let i = 0; i < 10; i++) stepArena(autoArena, run, 0.05);
-    const autoRunner = autoArena.units.find((u) => u.kind === 'runner');
-    expect(!autoRunner || autoRunner.hp < 46).toBe(true);
+  it('gets a fire-on-ready climb past at least one checkpoint', () => {
+    const run = climb(2, true);
+    expect(run.checkpointsReached).toBeGreaterThanOrEqual(1);
   });
 });

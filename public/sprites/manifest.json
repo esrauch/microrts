@@ -924,6 +924,64 @@
         }
       }
     },
+    "barricade": {
+      "id": "barricade",
+      "sheet": "barricade.png",
+      "mask": "barricade.mask.png",
+      "frameWidth": 43,
+      "frameHeight": 43,
+      "tiles": 1.9196428571428572,
+      "pivotX": 22,
+      "pivotY": 27,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        },
+        "death": {
+          "col": 4,
+          "rowOffset": 0,
+          "frames": 6,
+          "fps": 10,
+          "loop": false,
+          "directional": false
+        }
+      }
+    },
+    "nest": {
+      "id": "nest",
+      "sheet": "nest.png",
+      "mask": "nest.mask.png",
+      "frameWidth": 45,
+      "frameHeight": 45,
+      "tiles": 2.0089285714285716,
+      "pivotX": 23,
+      "pivotY": 29,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        },
+        "death": {
+          "col": 4,
+          "rowOffset": 0,
+          "frames": 6,
+          "fps": 10,
+          "loop": false,
+          "directional": false
+        }
+      }
+    },
     "hq": {
       "id": "hq",
       "sheet": "hq.png",

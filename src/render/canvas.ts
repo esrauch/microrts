@@ -1,15 +1,15 @@
 /**
- * Retro pixel-art Canvas renderer for the Fleeing HQ Walker roguelike.
- * - `renderArena` / `renderFork` draw the world into the low-resolution art buffer.
- * - `renderArenaOverlay` / `renderForkOverlay` draw crisp screen-space text labels on top.
+ * Retro pixel-art Canvas renderer for the HQ Walker's endless climb.
+ * - `renderArena` draws the world into the low-resolution art buffer.
+ * - `renderArenaOverlay` draws crisp screen-space text labels on top.
  */
 import { UNIT_DEFS, WORLD_SCALE } from '../game/defs';
 import type { GameMap } from '../game/map';
 import { GENERAL_PAD_DEFS, WEAPON_PAD_DEFS, type GeneralPadId } from '../game/modules';
-import type { ActNode, RunState } from '../game/run';
-import { HQ_GENERAL_OFFSETS, HQ_WEAPON_OFFSETS } from '../game/sim';
+import type { RunState } from '../game/run';
+import { HQ_WEAPON_OFFSETS, squadMembers } from '../game/sim';
 import type { ArenaState, Derelict, Unit, Vec2 } from '../game/types';
-import { pixelBar, pixelDisc, pixelLine, pixelRing } from './pixel';
+import { pixelBar, pixelLine, pixelRing } from './pixel';
 import { drawSprite, type SpriteBank } from './sprites';
 import { drawWaterGlints, paintTerrain, paintTerrainRows } from './terrain';
 import type { Viewport } from './viewport';
@@ -21,14 +21,8 @@ export interface RenderUiState {
   readonly draggingAbility: boolean;
   /** Current pointer position in world coordinates. */
   readonly pointerWorld: Vec2 | null;
-}
-
-export function forkSignpostPositions(count: number): Vec2[] {
-  if (count <= 1) return [{ x: 16, y: 16 }];
-  return [
-    { x: 8.5, y: 16 },
-    { x: 23.5, y: 16 },
-  ];
+  /** Squad (unit pad slot) whose portrait was tapped: the next battlefield tap commands it. */
+  readonly selectedSquad: number | null;
 }
 
 interface CachedTerrain {
@@ -102,42 +96,6 @@ function drawTerrainBase(
   drawWaterGlints(ctx, vp, map, time, scrollRow, subPx);
 }
 
-function drawMagmaBasin(ctx: CanvasRenderingContext2D, vp: Viewport, arena: ArenaState): void {
-  if (!arena.magma) return;
-  const { basin, phase } = arena.magma;
-  const tl = vp.worldToScreen(basin.x0, basin.y0);
-  const br = vp.worldToScreen(basin.x1 + 1, basin.y1 + 1);
-  const w = Math.round(br.x - tl.x);
-  const h = Math.round(br.y - tl.y);
-
-  ctx.save();
-  if (phase === 'calm') {
-    ctx.fillStyle = 'rgba(62, 34, 24, 0.35)';
-    ctx.fillRect(Math.round(tl.x), Math.round(tl.y), w, h);
-    ctx.strokeStyle = '#7a442c';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(Math.round(tl.x) + 0.5, Math.round(tl.y) + 0.5, w - 1, h - 1);
-  } else if (phase === 'warning') {
-    const pulse = 0.28 + 0.22 * Math.sin(arena.time * 10);
-    ctx.fillStyle = `rgba(255, 110, 30, ${pulse.toFixed(2)})`;
-    ctx.fillRect(Math.round(tl.x), Math.round(tl.y), w, h);
-    ctx.strokeStyle = '#ff9933';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(Math.round(tl.x) + 1, Math.round(tl.y) + 1, w - 2, h - 2);
-  } else {
-    ctx.fillStyle = 'rgba(255, 76, 18, 0.78)';
-    ctx.fillRect(Math.round(tl.x), Math.round(tl.y), w, h);
-    // Bright lava veins
-    ctx.fillStyle = '#ffe066';
-    for (let i = 0; i < 6; i++) {
-      const rx = Math.round(tl.x + ((i * 53 + arena.time * 12) % Math.max(8, w - 12)));
-      const ry = Math.round(tl.y + ((i * 37) % Math.max(8, h - 4)));
-      ctx.fillRect(rx, ry, 10, 2);
-    }
-  }
-  ctx.restore();
-}
-
 function drawDerelicts(
   ctx: CanvasRenderingContext2D,
   vp: Viewport,
@@ -146,22 +104,12 @@ function drawDerelicts(
 ): void {
   const ts = vp.tileSize * WORLD_SCALE.entity;
 
-  // Subtle sequence line showing the upward capture path
-  for (let i = 0; i < arena.derelicts.length - 1; i++) {
-    const a = arena.derelicts[i];
-    const b = arena.derelicts[i + 1];
-    if (!a || !b) continue;
-    const pa = vp.worldToScreen(a.x, a.y);
-    const pb = vp.worldToScreen(b.x, b.y);
-    pixelLine(ctx, pa.x, pa.y, pb.x, pb.y, 'rgba(255, 210, 77, 0.22)');
-  }
-
   for (const d of arena.derelicts) {
     const pos = vp.worldToScreen(d.x, d.y);
     const r = Math.round(ts * 0.96);
 
     if (d.state === 'neutral' || d.state === 'capturing') {
-      const ringColor = d.state === 'capturing' ? '#66f0ff' : d.nearHq ? '#ffd24d' : '#ff9944';
+      const ringColor = d.state === 'capturing' ? '#66f0ff' : '#ffd24d';
       pixelRing(ctx, pos.x, pos.y, r, ringColor, { dash: [3, 3] });
       if (d.captureProgress > 0.01) {
         pixelRing(ctx, pos.x, pos.y, r + 2, '#66f0ff', { sweep: d.captureProgress });
@@ -176,32 +124,6 @@ function drawDerelicts(
         y: pos.y,
         tileSize: ts,
       });
-    } else if (d.state === 'captured') {
-      const pulse = Math.sin(arena.time * 6) > 0;
-      pixelRing(ctx, pos.x, pos.y, r, pulse ? '#56ff9a' : '#66f0ff');
-      pixelRing(ctx, pos.x, pos.y, r + 2, '#ffffff', { dash: [3, 3] });
-      drawSprite(ctx, sprites, {
-        id: 'derelict',
-        anim: 'salvaging',
-        elapsedSeconds: d.animTime,
-        team: 'player',
-        x: pos.x,
-        y: pos.y,
-        tileSize: ts,
-      });
-    } else if (d.state === 'building') {
-      pixelRing(ctx, pos.x, pos.y, r, '#ffd24d');
-      const stage = Math.min(2, Math.floor(d.buildProgress * 3));
-      drawSprite(ctx, sprites, {
-        id: 'extractor',
-        anim: 'build',
-        elapsedSeconds: stage,
-        team: 'player',
-        x: pos.x,
-        y: pos.y,
-        tileSize: ts * 1.15,
-      });
-      pixelBar(ctx, pos.x, pos.y - ts * 0.85, ts * 1.2, d.buildProgress, '#ffd24d');
     } else if (d.state === 'collecting') {
       const progress = 1 - d.oreRemaining / Math.max(1, d.oreTotal);
       pixelRing(ctx, pos.x, pos.y, r, '#56ff9a');
@@ -263,7 +185,7 @@ function drawHqWalker(
   const drawY = hq.y + walkOffsetY;
   const pos = vp.worldToScreen(hq.x, drawY);
   const ts = vp.tileSize * WORLD_SCALE.entity;
-  const walking = arena.crawlSpeed > 0 || hq.walkInProgress < 1;
+  const walking = !arena.blocked || hq.walkInProgress < 1;
 
   drawSprite(ctx, sprites, {
     id: 'hq_walker',
@@ -304,14 +226,13 @@ function drawHqWalker(
       y: tpos.y,
       tileSize: ts,
     });
-    // Ready / reload ring on manual-fire Weapon Pads
+    // Artillery: a solid ring while a shot is stored, and the reload sweep for the next one
     if (def.manual && turret) {
       const r = Math.round(ts * 0.92);
-      if (turret.attackCd <= 0) {
-        pixelRing(ctx, tpos.x, tpos.y, r, '#ffd24d');
-      } else {
+      if (turret.charges >= 1) pixelRing(ctx, tpos.x, tpos.y, r, '#ffd24d');
+      if (turret.charges < turret.maxCharges) {
         const frac = 1 - turret.attackCd / Math.max(0.05, turret.maxCd);
-        pixelRing(ctx, tpos.x, tpos.y, r, '#ff9a3c', { sweep: frac });
+        pixelRing(ctx, tpos.x, tpos.y, r + 2, '#ff9a3c', { sweep: frac });
       }
     }
   }
@@ -382,10 +303,11 @@ function drawUnitEntity(
     tileSize: ts,
   });
 
-  // HP bar (always for bosses & damaged units)
-  if (u.isBoss || u.hp < u.maxHp || u.shield > 0) {
-    const barW = u.isBoss ? ts * 2.2 : ts * 0.88;
-    const barY = pos.y - ts * (u.isBoss ? 1.4 : 0.62);
+  // HP bar (always for walls & buildings, otherwise once damaged)
+  const blocker = u.isStatic && u.side === 'enemy';
+  if (blocker || u.hp < u.maxHp || u.shield > 0) {
+    const barW = blocker ? ts * 1.5 : ts * 0.88;
+    const barY = pos.y - ts * (blocker ? 0.95 : 0.62);
     pixelBar(
       ctx,
       pos.x,
@@ -415,19 +337,6 @@ function drawEffects(
   arena: ArenaState,
 ): void {
   const ts = vp.tileSize * WORLD_SCALE.entity;
-
-  // Telegraphed enemy hazards (boss slam & acid zones)
-  for (const h of arena.hazards) {
-    const pos = vp.worldToScreen(h.x, h.y);
-    const r = Math.round(h.radius * vp.tileSize);
-    const t = Math.min(1, h.elapsed / Math.max(0.05, h.telegraphSec));
-    if (!h.applied) {
-      pixelRing(ctx, pos.x, pos.y, r, '#ff4d4d');
-      pixelRing(ctx, pos.x, pos.y, Math.max(2, Math.round(r * t)), '#ffaa33');
-    } else {
-      pixelDisc(ctx, pos.x, pos.y, r, h.kind === 'acid' ? '#70ff4d' : '#ff5533');
-    }
-  }
 
   // Drop pods (with launch streak from the inline HQ Walker deck bay!)
   for (const pod of arena.dropPods) {
@@ -520,16 +429,57 @@ function drawTargetingPreview(
   const color = def.category === 'strike' ? '#ff9944' : '#66f0ff';
   pixelRing(ctx, pos.x, pos.y, r, color);
   pixelRing(ctx, pos.x, pos.y, Math.max(2, r - 2), '#ffffff', { dash: [3, 3] });
+}
 
-  // Highlight if hovering a derelict to show bind feedback
-  if (def.category === 'unit') {
-    for (const d of arena.derelicts) {
-      if (d.state === 'emptied') continue;
-      if (Math.hypot(d.x - ui.pointerWorld.x, d.y - ui.pointerWorld.y) <= 4.2) {
-        const dp = vp.worldToScreen(d.x, d.y);
-        pixelRing(ctx, dp.x, dp.y, Math.round(vp.tileSize * 1.4), '#56ff9a');
-      }
+/** Screen y of the next checkpoint line (it scrolls down toward the hull as you climb). */
+function checkpointLineY(arena: ArenaState): number {
+  return arena.hq.y - (arena.nextCheckpointAt - arena.scrollY);
+}
+
+/**
+ * Command and status markers: the next checkpoint line, red chevrons ahead
+ * of the hull while blocked, and the selected squad with its current orders.
+ */
+function drawMarkers(
+  ctx: CanvasRenderingContext2D,
+  vp: Viewport,
+  arena: ArenaState,
+  ui: RenderUiState,
+): void {
+  const mapW = arena.map.width * vp.tileSize;
+
+  const cpY = checkpointLineY(arena);
+  if (cpY > 0 && cpY < arena.map.height) {
+    const p = vp.worldToScreen(0, cpY);
+    for (let x = 0; x < mapW; x += 8) {
+      ctx.fillStyle = '#56ff9a';
+      ctx.fillRect(Math.round(vp.originX + x), Math.round(p.y), 5, 2);
     }
+  }
+
+  if (arena.blocked) {
+    const front = vp.worldToScreen(arena.hq.x, arena.hq.y - arena.hq.halfH - 0.6);
+    const flash = Math.floor(arena.time * 4) % 2 === 0 ? '#ff5f57' : '#ffd24d';
+    for (const dx of [-24, 0, 24]) {
+      pixelLine(ctx, front.x + dx - 5, front.y + 3, front.x + dx, front.y - 2, flash);
+      pixelLine(ctx, front.x + dx, front.y - 2, front.x + dx + 5, front.y + 3, flash);
+    }
+  }
+
+  if (ui.selectedSquad !== null) {
+    for (const u of squadMembers(arena, ui.selectedSquad)) {
+      const p = vp.worldToScreen(u.x, u.y);
+      pixelRing(ctx, p.x, p.y, Math.round(UNIT_DEFS[u.kind].radius * vp.tileSize * 1.6), '#66f0ff');
+    }
+  }
+
+  // Squads carrying out a command: a line to where they're headed.
+  for (const u of arena.units) {
+    if (u.side !== 'player' || !u.order) continue;
+    const from = vp.worldToScreen(u.x, u.y);
+    const to = vp.worldToScreen(u.order.x, u.order.y);
+    pixelLine(ctx, from.x, from.y, to.x, to.y, '#66f0ff');
+    pixelRing(ctx, to.x, to.y, 4, '#66f0ff', { dash: [2, 2] });
   }
 }
 
@@ -543,7 +493,6 @@ export function renderArena(
 ): void {
   ctx.clearRect(0, 0, vp.screenWidth, vp.screenHeight);
   drawTerrainBase(ctx, vp, arena.map, arena.time, arena.scrollRow, arena.scrollTileAccum);
-  drawMagmaBasin(ctx, vp, arena);
   drawDerelicts(ctx, vp, sprites, arena);
 
   // Y-sorted renderables: HQ Walker + all units
@@ -563,18 +512,8 @@ export function renderArena(
   for (const item of items) item.draw();
 
   drawEffects(ctx, vp, sprites, arena);
+  drawMarkers(ctx, vp, arena, ui);
   drawTargetingPreview(ctx, vp, arena, run, ui);
-
-  // Day/Night lighting tint
-  if (arena.dayNight?.phase === 'night') {
-    ctx.fillStyle = 'rgba(12, 22, 48, 0.32)';
-    ctx.fillRect(
-      vp.originX,
-      vp.originY,
-      arena.map.width * vp.tileSize,
-      arena.map.height * vp.tileSize,
-    );
-  }
 }
 
 function drawBadge(
@@ -601,25 +540,23 @@ export function renderArenaOverlay(
   ctx: CanvasRenderingContext2D,
   vp: Viewport,
   arena: ArenaState,
+  ui: RenderUiState,
 ): void {
   for (const d of arena.derelicts) {
     drawDerelictLabel(ctx, vp, d);
   }
-  if (arena.bossProfile && arena.bossId !== null) {
-    const boss = arena.units.find((u) => u.id === arena.bossId);
-    if (boss) {
-      const p = vp.worldToScreen(boss.x, boss.y - 2.3);
-      drawBadge(ctx, p.x, p.y, `${arena.bossProfile.name.toUpperCase()}`, '#ff7675');
-    }
+  const cpY = checkpointLineY(arena);
+  if (cpY > 0 && cpY < arena.map.height) {
+    const p = vp.worldToScreen(arena.map.width / 2, cpY);
+    drawBadge(ctx, p.x, p.y - 10, 'CHECKPOINT', '#0b1810', '#56ff9a');
   }
-  if (arena.magma && arena.magma.phase !== 'calm') {
-    const b = arena.magma.basin;
-    const p = vp.worldToScreen((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
-    const label =
-      arena.magma.phase === 'warning'
-        ? `MAGMA SURGE IN ${Math.ceil(arena.magma.phaseTimeLeft)}s`
-        : 'MAGMA SURGING!';
-    drawBadge(ctx, p.x, p.y, label, '#ffe066', 'rgba(140, 28, 12, 0.88)');
+  if (arena.blocked) {
+    const p = vp.worldToScreen(arena.hq.x, arena.hq.y - arena.hq.halfH - 2.2);
+    drawBadge(ctx, p.x, p.y, 'BLOCKED — CLEAR THE ROAD', '#ffffff', 'rgba(150, 30, 24, 0.9)');
+  }
+  if (ui.selectedSquad !== null) {
+    const p = vp.worldToScreen(arena.map.width / 2, 4);
+    drawBadge(ctx, p.x, p.y, 'TAP WHERE THE SQUAD SHOULD GO', '#66f0ff');
   }
 }
 
@@ -627,14 +564,6 @@ function drawDerelictLabel(ctx: CanvasRenderingContext2D, vp: Viewport, d: Derel
   if (d.state === 'emptied') return;
   const p = vp.worldToScreen(d.x, d.y + 1.55);
   const ore = Math.ceil(d.oreRemaining);
-  if (d.state === 'captured') {
-    drawBadge(ctx, p.x, p.y, `TAP: BUILD RIG (${ore})`, '#0b1810', '#56ff9a');
-    return;
-  }
-  if (d.state === 'building') {
-    drawBadge(ctx, p.x, p.y, `BUILDING ${Math.round(d.buildProgress * 100)}%`, '#ffd24d');
-    return;
-  }
   if (d.state === 'collecting') {
     drawBadge(ctx, p.x, p.y, `MINING ${ore} ORE`, '#56ff9a');
     return;
@@ -643,120 +572,5 @@ function drawDerelictLabel(ctx: CanvasRenderingContext2D, vp: Viewport, d: Derel
     drawBadge(ctx, p.x, p.y, `CAPTURING ${Math.round(d.captureProgress * 100)}%`, '#66f0ff');
     return;
   }
-  const color = d.nearHq ? '#ffd24d' : '#ffaa55';
-  drawBadge(ctx, p.x, p.y, `CAPTURE · ${ore} ORE`, color);
-}
-
-/**
- * Render the physical Fork in the Road (`phase === 'fork'`) into the art buffer.
- */
-export function renderFork(
-  ctx: CanvasRenderingContext2D,
-  vp: Viewport,
-  sprites: SpriteBank,
-  forkMap: GameMap,
-  nextNodes: readonly ActNode[],
-  run: RunState,
-  animTime: number,
-): void {
-  ctx.clearRect(0, 0, vp.screenWidth, vp.screenHeight);
-  drawTerrainBase(ctx, vp, forkMap, animTime);
-
-  const ts = vp.tileSize * WORLD_SCALE.entity;
-  const hqPos = vp.worldToScreen(16, 36);
-  const positions = forkSignpostPositions(nextNodes.length);
-
-  // Dashed lane arrows from HQ Walker to each fork signpost
-  for (const sp of positions) {
-    const p = vp.worldToScreen(sp.x, sp.y);
-    pixelLine(ctx, hqPos.x, hqPos.y - 16, p.x, p.y + 18, '#ffd24d');
-    pixelRing(ctx, p.x, p.y, Math.round(ts * 1.15), '#ffd24d');
-    pixelDisc(ctx, p.x, p.y, Math.round(ts * 0.95), '#1c2433');
-  }
-
-  // Animated walking HQ Walker approaching the fork
-  drawSprite(ctx, sprites, {
-    id: 'hq_walker',
-    anim: 'walk',
-    elapsedSeconds: animTime,
-    team: 'player',
-    x: hqPos.x,
-    y: hqPos.y,
-    tileSize: ts,
-  });
-
-  // Mounted Weapon Pad turrets & inline General Pad bays riding on the HQ Walker
-  for (let i = 0; i < run.weaponPads.length; i++) {
-    const pad = run.weaponPads[i];
-    const off = HQ_WEAPON_OFFSETS[i % HQ_WEAPON_OFFSETS.length] ?? [0, -2.35];
-    const tp = vp.worldToScreen(16 + off[0], 36 + off[1]);
-    drawSprite(ctx, sprites, {
-      id: pad ? WEAPON_PAD_DEFS[pad.id].spriteId : 'pad_empty',
-      anim: 'idle',
-      elapsedSeconds: animTime,
-      heading: -Math.PI / 2,
-      team: pad ? 'player' : 'neutral',
-      x: tp.x,
-      y: tp.y,
-      tileSize: ts,
-    });
-  }
-  for (let i = 0; i < run.generalPads.length; i++) {
-    const pad = run.generalPads[i];
-    const off = HQ_GENERAL_OFFSETS[i % HQ_GENERAL_OFFSETS.length] ?? [0, 0.35];
-    const bp = vp.worldToScreen(16 + off[0], 36 + off[1]);
-    drawSprite(ctx, sprites, {
-      id: deckBaySpriteId(pad ? pad.id : null),
-      anim: 'idle',
-      elapsedSeconds: animTime,
-      team: pad ? 'player' : 'neutral',
-      x: bp.x,
-      y: bp.y,
-      tileSize: ts,
-    });
-  }
-}
-
-function nodeColor(kind: ActNode['kind']): string {
-  switch (kind) {
-    case 'boss':
-      return '#ff5f57';
-    case 'elite':
-      return '#ff9f43';
-    case 'shop':
-      return '#54a0ff';
-    case 'repair':
-      return '#56ff9a';
-    case 'event':
-      return '#c56cf0';
-    default:
-      return '#ffd24d';
-  }
-}
-
-export function renderForkOverlay(
-  ctx: CanvasRenderingContext2D,
-  vp: Viewport,
-  nextNodes: readonly ActNode[],
-): void {
-  const positions = forkSignpostPositions(nextNodes.length);
-  const titlePos = vp.worldToScreen(16, 5.5);
-  drawBadge(
-    ctx,
-    titlePos.x,
-    titlePos.y,
-    nextNodes.length > 1 ? 'FORK IN THE ROAD — TAP A LANE' : 'NEXT STOP — TAP TO ADVANCE',
-    '#ffffff',
-    'rgba(12, 16, 24, 0.9)',
-  );
-
-  for (let i = 0; i < nextNodes.length; i++) {
-    const node = nextNodes[i];
-    const sp = positions[i];
-    if (!node || !sp) continue;
-    const p = vp.worldToScreen(sp.x, sp.y);
-    const color = nodeColor(node.kind);
-    drawBadge(ctx, p.x, p.y - 10, node.kind.toUpperCase(), color, 'rgba(14, 18, 28, 0.92)');
-    drawBadge(ctx, p.x, p.y + 10, node.label, '#f0f4f8', 'rgba(14, 18, 28, 0.92)');
-  }
+  drawBadge(ctx, p.x, p.y, `CAPTURE · ${ore} ORE`, '#ffd24d');
 }

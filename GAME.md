@@ -4,7 +4,7 @@ A roguelike action-RTS for the phone, and a homage to StarCraft's three-faction
 sci-fi warfare, shrunk to fit one hand. You command a colossal **HQ Walker** on
 an endless climb through enemy territory. Its mounted weapons aim themselves
 and you choose when to fire; its unit pads release squads that push ahead, and
-you can take one in hand to flank or chase a priority target. Ore is both your
+you can send one to flank or to grab a capture spot. Ore is both your
 fuel and your money: it burns every second, comes in mostly by moving forward,
 and every stall costs you. The climb never ends, it only gets harder; how far
 you get depends on the build you assemble at checkpoints along the way, in the
@@ -62,9 +62,11 @@ not a parody.
   - **Artillery** reaches further, with longer cooldowns, and fires when you
     press its button.
   - **Missile pads** work like the Orbital Strike: you aim them at a spot.
-- **Tap an enemy to make it the priority target.** Weapons switch to it (and so
-  does a squad you've just ordered to attack it), so you can kill the shielded
-  elite instead of the nearest runner.
+- **No manual targeting** (2026-12-06). You can't tap an enemy to target it:
+  auto-turrets shoot the nearest enemy in their arc, artillery picks its own
+  target (splash weapons the densest pack, the Rail Lance the toughest or
+  shielded enemy), and squad commands are moves. Your choices are which
+  weapons you mount and when you fire them.
 - **A rotation, with timing as the skill.** Fire buttons recharge on cooldowns
   and store **1–2 charges**; letting one stack to 2 and releasing both is part
   of the skill. Enemies make timing pay off: Swarm waves clump at chokes,
@@ -81,10 +83,10 @@ not a parody.
 - **Unit pads release squads that push ahead.** Each pad fields one unit or
   small squad, on simple AI: march up the screen and fight whatever is in front.
 - **One command at a time.** Tap a squad's portrait, then tap the screen to
-  give it a single command (move there, or attack what you tapped). The squad
-  then goes back to its own AI. A controlled squad's value is flanking and
-  priorities: going around a wall, or killing the spitter nest the others walk
-  past.
+  give it a single command: move there and hold for a while, fighting whatever
+  comes in range. The squad then goes back to its own AI. A commanded squad's
+  value is position: going around a wall, guarding a flank, or claiming a
+  capture spot the others walk past.
 - **Squad portraits sit above the fire buttons.**
 - **Veterans.** Squads that survive to a checkpoint board the HQ Walker, gain a
   rank, and carry over; keeping a squad alive is worth a command.
@@ -167,8 +169,8 @@ runs, upgrade pools and builds work.
 - **Squad caps** per pad and squad sizes.
 - How the timing hooks (Swarm clumping, telegraphs, Psionic shields) map onto
   each weapon type, and which of them appear in the first minutes of a climb.
-- **Tap load.** One command per portrait tap, while also firing up to 4 weapons
-  and tapping priority targets, may overload one thumb during an ambush. If
+- **Tap load.** One command per portrait tap, while also firing up to 4 weapons,
+  may overload one thumb during an ambush. If
   playtests show it, sticky squad selection is the fallback.
 - **Setpieces in an endless climb.** Whether occasional halts (a Last Stand, a
   boss-like elite, a magma surge) survive as events between checkpoints, and

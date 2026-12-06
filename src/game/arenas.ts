@@ -1,29 +1,18 @@
 /**
- * 32x50 portrait arena generators for the Fleeing HQ Walker:
- * - Standard Salvage Arena (HQ at bottom, guaranteed >= N fuel near HQ + risky outer derelicts)
- * - Last Stand Arena (HQ centered in a 4-front fortress)
- * - Day/Night Siege Arena
- * - Magma Surge Arena (central low basin periodically warns & floods)
- * - Act Boss Arena (exit locked until Boss defeated)
+ * The 32x50 portrait opening screen of a climb: the HQ Walker near the bottom,
+ * a couple of rock/water chokes ahead, capture spots, and the spawn points
+ * waves arrive from. New rows are generated as the climb scrolls (`sim.ts`).
  */
 import { MAP_HEIGHT, MAP_WIDTH } from './defs';
 import type { GameMap, Terrain } from './map';
-import type { ArenaGimmick } from './run';
-import type { RectZone, Vec2 } from './types';
-
-export interface DerelictSeed {
-  readonly x: number;
-  readonly y: number;
-  readonly oreTotal: number;
-  readonly nearHq: boolean;
-}
+import type { Vec2 } from './types';
 
 export interface ArenaLayout {
   readonly map: GameMap;
   readonly hqPos: Vec2;
-  readonly derelicts: readonly DerelictSeed[];
+  /** Capture spot positions on the opening screen. */
+  readonly spots: readonly Vec2[];
   readonly spawnPoints: readonly Vec2[];
-  readonly magmaBasin: RectZone | null;
 }
 
 function setRect(
@@ -48,105 +37,22 @@ function setRect(
 }
 
 /**
- * Generate a 32x50 sector layout for the given gimmick.
- * Guarantees all capture nodes, HQ Walker, and spawn points sit on walkable grass.
+ * The opening screen for a climb. Guarantees the HQ Walker, capture spots and
+ * spawn points sit on walkable grass.
  */
-export function buildArenaLayout(gimmick: ArenaGimmick, seed: number): ArenaLayout {
+export function buildClimbLayout(seed: number): ArenaLayout {
   const w = MAP_WIDTH; // 32
   const h = MAP_HEIGHT; // 50
   const tiles: Terrain[] = new Array<Terrain>(w * h).fill('grass');
 
-  const nearEach = 35;
-  const outerEach = 45;
-
-  if (gimmick === 'last-stand') {
-    // Center fortress with wide clearance for the half-screen HQ Walker (x = 16, y = 25).
-    setRect(tiles, w, h, 0, 14, 2, 35, 'rock');
-    setRect(tiles, w, h, 0, 16, 1, 33, 'water');
-    setRect(tiles, w, h, 29, 14, 31, 35, 'rock');
-    setRect(tiles, w, h, 30, 16, 31, 33, 'water');
-    setRect(tiles, w, h, 3, 14, 6, 15, 'rock');
-    setRect(tiles, w, h, 25, 14, 28, 15, 'rock');
-    setRect(tiles, w, h, 3, 34, 6, 35, 'rock');
-    setRect(tiles, w, h, 25, 34, 28, 35, 'rock');
-
-    return {
-      map: { width: w, height: h, tiles },
-      hqPos: { x: 16, y: 25 },
-      derelicts: [
-        { x: 10.5, y: 18.5, oreTotal: nearEach, nearHq: true },
-        { x: 21.5, y: 15.5, oreTotal: nearEach, nearHq: true },
-        { x: 16, y: 8.5, oreTotal: outerEach + 15, nearHq: false },
-      ],
-      spawnPoints: [
-        { x: 8, y: 2.5 },
-        { x: 24, y: 2.5 },
-        { x: 8, y: 47.5 },
-        { x: 24, y: 47.5 },
-      ],
-      magmaBasin: null,
-    };
-  }
-
-  if (gimmick === 'magma-surge') {
-    // Central low magma basin (y = 16..27, x = 6..25) with high-ground ridges on flanks.
-    setRect(tiles, w, h, 0, 17, 2, 27, 'rock');
-    setRect(tiles, w, h, 29, 17, 31, 27, 'rock');
-    setRect(tiles, w, h, 13, 9, 18, 11, 'rock');
-
-    return {
-      map: { width: w, height: h, tiles },
-      hqPos: { x: 16, y: 42.2 },
-      derelicts: [
-        { x: 9.0, y: 33.0, oreTotal: nearEach, nearHq: true },
-        { x: 23.0, y: 29.5, oreTotal: nearEach, nearHq: true },
-        // Risky basin nodes (big Ore payout, but magma floods the basin!)
-        { x: 11.5, y: 21.5, oreTotal: outerEach + 15, nearHq: false },
-        { x: 20.5, y: 12.5, oreTotal: outerEach + 20, nearHq: false },
-      ],
-      spawnPoints: [
-        { x: 6, y: 3 },
-        { x: 16, y: 2.5 },
-        { x: 26, y: 3 },
-      ],
-      magmaBasin: { x0: 6, y0: 16, x1: 25, y1: 27 },
-    };
-  }
-
-  if (gimmick === 'boss') {
-    // Open boss arena with two flank cover pillars.
-    setRect(tiles, w, h, 0, 19, 3, 27, 'rock');
-    setRect(tiles, w, h, 28, 19, 31, 27, 'rock');
-    setRect(tiles, w, h, 0, 21, 1, 25, 'water');
-    setRect(tiles, w, h, 30, 21, 31, 25, 'water');
-
-    return {
-      map: { width: w, height: h, tiles },
-      hqPos: { x: 16, y: 42.2 },
-      derelicts: [
-        // Optional bonus salvage wrecks during Boss fight
-        { x: 7.5, y: 31, oreTotal: 30, nearHq: true },
-        { x: 24.5, y: 31, oreTotal: 30, nearHq: true },
-      ],
-      spawnPoints: [
-        { x: 6, y: 4 },
-        { x: 16, y: 4 },
-        { x: 26, y: 4 },
-      ],
-      magmaBasin: null,
-    };
-  }
-
-  // Standard & Day/Night arenas: varied rock/water chokes with clear lanes.
-  const variant = Math.abs(seed) % 2;
-  if (variant === 0) {
-    // Asymmetric twin chokepoints
+  if (Math.abs(seed) % 2 === 0) {
+    // Asymmetric twin chokepoints on the flanks.
     setRect(tiles, w, h, 0, 23, 9, 25, 'rock');
     setRect(tiles, w, h, 1, 24, 7, 24, 'water');
     setRect(tiles, w, h, 22, 13, 31, 15, 'rock');
     setRect(tiles, w, h, 24, 14, 30, 14, 'water');
   } else {
-    // Center island rock with dual side valleys
+    // A rock island ahead with side valleys.
     setRect(tiles, w, h, 12, 17, 19, 21, 'rock');
     setRect(tiles, w, h, 14, 18, 17, 20, 'water');
     setRect(tiles, w, h, 0, 28, 4, 30, 'rock');
@@ -156,35 +62,15 @@ export function buildArenaLayout(gimmick: ArenaGimmick, seed: number): ArenaLayo
   return {
     map: { width: w, height: h, tiles },
     hqPos: { x: 16, y: 42.2 },
-    derelicts: [
-      { x: 9.0, y: 33.5, oreTotal: nearEach, nearHq: true },
-      { x: 23.0, y: 28.0, oreTotal: nearEach, nearHq: true },
-      { x: 10.5, y: 19.5, oreTotal: outerEach + 10, nearHq: false },
-      { x: 22.0, y: 10.5, oreTotal: outerEach + 15, nearHq: false },
+    spots: [
+      { x: 9.0, y: 33.5 },
+      { x: 23.0, y: 28.0 },
+      { x: 10.5, y: 10.5 },
     ],
     spawnPoints: [
       { x: 6, y: 3 },
       { x: 16, y: 2.5 },
       { x: 26, y: 3 },
     ],
-    magmaBasin: null,
   };
-}
-
-/**
- * Generate a 32x50 physical Y-fork terrain for the in-universe route choice screen.
- */
-export function buildForkMap(): GameMap {
-  const w = MAP_WIDTH;
-  const h = MAP_HEIGHT;
-  const tiles: Terrain[] = new Array<Terrain>(w * h).fill('grass');
-  // Canyon walls along edges and a rock wedge splitting the road into Left & Right lanes.
-  setRect(tiles, w, h, 0, 0, 3, h - 1, 'rock');
-  setRect(tiles, w, h, w - 4, 0, w - 1, h - 1, 'rock');
-  setRect(tiles, w, h, 0, 0, 1, h - 1, 'water');
-  setRect(tiles, w, h, w - 2, 0, w - 1, h - 1, 'water');
-  // Central Y-fork rock island splitting the north lanes (y = 2..20, x = 13..18).
-  setRect(tiles, w, h, 13, 2, 18, 20, 'rock');
-  setRect(tiles, w, h, 14, 4, 17, 17, 'water');
-  return { width: w, height: h, tiles };
 }

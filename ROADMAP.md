@@ -29,7 +29,7 @@ Convert the prototype to the loop in `GAME.md`.
 - **Checkpoints every ~90 seconds:** a guaranteed Ore payout, surviving squads board and gain a rank, a free pick of 3 (reusing `rollUpgradeOffers` and `claimRewardOffer`), and a small shop (reusing `buyShopItem`) that shows remaining fuel as seconds of burn.
 - **Ore as fuel.** Ore drains continuously and comes in automatically as the Walker advances; at 0 Ore the hull burns instead. Remove tap-to-build Ore Extractors.
 - **Blocked means stopped.** The Walker halts while its path is blocked (settling GAME.md's open question of what counts as blocked: enemies in front, obstacles, or both).
-- **Weapons:** auto-turrets fire continuously; artillery fires on its button; missile pads are aimed at a spot like the Orbital Strike. Up to 4 fire buttons with 1–2 charges, mount arcs shown when installing, and **tap an enemy** to make it every weapon's priority target.
+- **Weapons:** auto-turrets fire continuously; artillery fires on its button; missile pads are aimed at a spot like the Orbital Strike. Up to 4 fire buttons with 1–2 charges, mount arcs shown when installing, and no manual targeting: weapons aim themselves.
 - **Squads:** one squad per unit pad on simple push-up AI; **tap a portrait, then the screen** for one command.
 - **Threats:** waves from ahead, flank ambushes, occasional rear attacks, with difficulty rising by altitude.
 - **Run end:** a death screen with altitude, kills and best-altitude record.
@@ -39,18 +39,18 @@ Convert the prototype to the loop in `GAME.md`.
 - **Run saves.** Save `RunState` (plain JSON-serializable data) to `localStorage` at each checkpoint, with a schema version and migrations (new `src/game/save.ts`). Resume from the last checkpoint on load; on a corrupt save, offer to abandon the run instead of crashing. Saving between checkpoints isn't needed, since they're ~90 seconds apart.
 - **Title screen and pause menu.** A minimal title screen (Continue / New Climb / Settings) and an in-run pause menu (Resume / Settings / Abandon Run).
 - **Settings store:** volumes, screen shake, text size, colour-blind palette.
-- **Balance bot** (new `tools/sim/autoplay.ts`). Plays headless climbs through the sim with policies `passive`, `fire-on-ready`, and `fire-on-ready + priority taps`. Reports altitude reached, time stalled, time at 0 Ore, hull at each checkpoint, and cause of death. Runs with `npm run sim -- --runs 200 --seed …`.
+- **Balance bot** (new `tools/sim/autoplay.ts`). Plays headless climbs through the sim with policies `passive`, `fire-on-ready`, and `fire-on-ready + squad commands`. Reports altitude reached, time stalled, time at 0 Ore, hull at each checkpoint, and cause of death. Runs with `npm run sim -- --runs 200 --seed …`.
 - **Performance budget.** Measure sim and render time at peak unit counts while scrolling, including spawning ahead and cleaning up behind. Target locked 60 fps on iOS Safari and a 3-year-old mid-range Android phone; replace per-unit BFS in `src/game/path.ts` with a flow field if over budget.
 - **Gate:** saves survive a reload mid-climb; the bot produces a deterministic report; 60 fps holds at peak unit count.
 
 ### M2: Fun gate (3 weeks)
 - **Tune** the Ore burn rate, Ore from advancing, the checkpoint payout floor, difficulty ramp and cooldowns (`src/game/defs.ts`) with the bot. Targets, from GAME.md's run length:
   - `passive` dies within about 2 minutes.
-  - `fire-on-ready` dies around 3–4 minutes, so timing and priority taps are worth something.
+  - `fire-on-ready` dies around 3–4 minutes, so timing and squad commands are worth something.
   - An average human run ends around 5 minutes; a strong build reaches 10–15.
   - No build-independent stall deaths: every starting kit can clear a blocked road (the UPGRADES.md guardrail).
 - **Make timing matter early:** Swarm waves that clump at chokes, telegraphed elite attacks and Psionic shield windows in the first minutes of a climb.
-- **Measure tap load:** taps per minute during ambushes. If one thumb can't keep up with fire buttons, priority taps and squad commands, switch squad selection to sticky (the fallback in GAME.md).
+- **Measure tap load:** taps per minute during ambushes. If one thumb can't keep up with fire buttons and squad commands, switch squad selection to sticky (the fallback in GAME.md).
 - **Settle the open design questions in code:** whether there's a pursuer behind or the Ore burn is enough, and squad caps per pad.
 - **Baseline playtest feel:** placeholder Web Audio synth (shots, missiles, checkpoint, Ore low, hull burning) and white hit flashes, so testers feel the combat rhythm before full audio and effects work.
 - **Playtest:** 5–8 external testers on the web build (phone and desktop), with a short survey: did you want another climb, what confused you.
@@ -98,7 +98,7 @@ All work is in the bake pipeline (`tools/sprites/`) and the renderer (`src/rende
 - **Gate:** every gameplay event has crisp, non-fatiguing sound; zero clipping or iOS Safari audio dropouts over a 15-minute climb.
 
 ### M6: Onboarding, UX & Mobile Polish (4 weeks)
-- **First-climb tutorial**, with guided steps: fire artillery, tap a priority target, give a squad a command, reach the first checkpoint and make a pick.
+- **First-climb tutorial**, with guided steps: fire artillery, give a squad a command, reach the first checkpoint and make a pick.
 - **Codex** describing every pad, Refit, Edict, Mandate and enemy, with inline keyword tooltips in the pick and shop modals.
 - **Accessibility:** text size scaling, colour-blind palette, reduced shake and flashes, and prominent tactical pause.
 - **iOS / mobile web polish:**

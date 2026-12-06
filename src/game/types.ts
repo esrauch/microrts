@@ -1,17 +1,17 @@
 /**
- * Pure simulation types for the HQ Walker roguelike arena.
+ * Pure simulation types for the HQ Walker's endless climb.
  * Zero Canvas, DOM, or rendering imports.
  */
 import type { GameMap } from './map';
 import type { GeneralPadId, UnitTag, WeaponPadId } from './modules';
-import type { ActNode, ArenaGimmick, BossProfile } from './run';
 
 export type Side = 'player' | 'enemy';
 
 export type PlayerUnitKind =
   'trooper' | 'shotgun' | 'tank' | 'gunship' | 'medic' | 'drone' | 'spotter' | 'bunker_turret';
 
-export type EnemyUnitKind = 'runner' | 'spitter' | 'blade' | 'prism' | 'brood_tyrant';
+/** `barricade` (a wall) and `nest` (a Swarm building) are static: they block the road until destroyed. */
+export type EnemyUnitKind = 'runner' | 'spitter' | 'blade' | 'prism' | 'barricade' | 'nest';
 
 export type UnitKind = PlayerUnitKind | EnemyUnitKind;
 
@@ -19,19 +19,16 @@ export type UnitAnimState = 'idle' | 'walk' | 'attack';
 
 export type ThreatTier = 'green' | 'amber' | 'red';
 
-export type ArenaOutcome = 'playing' | 'cleared' | 'boss_killed' | 'destroyed';
+/** `checkpoint`: the climb paused at a checkpoint; `destroyed`: the hull is gone. */
+export type ArenaOutcome = 'playing' | 'checkpoint' | 'destroyed';
 
 export interface Vec2 {
   readonly x: number;
   readonly y: number;
 }
 
-export interface RectZone {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-}
+/** Which way a mount's firing arc points: up the screen (front) or out to one side. */
+export type MountFacing = 'front' | 'left' | 'right';
 
 export interface WeaponTurretState {
   readonly slotIndex: number;
@@ -39,9 +36,14 @@ export interface WeaponTurretState {
   /** Offset from HQ Walker center in tiles. */
   readonly offsetX: number;
   readonly offsetY: number;
+  readonly facing: MountFacing;
   heading: number;
+  /** Auto-turrets: time to the next shot. Artillery: time to the next charge. */
   attackCd: number;
   maxCd: number;
+  /** Stored shots for artillery (fired by its button); auto-turrets don't use charges. */
+  charges: number;
+  maxCharges: number;
   animTime: number;
 }
 
@@ -62,15 +64,16 @@ export interface HqWalkerState {
   readonly halfW: number;
   readonly halfH: number;
   hp: number;
-  readonly maxHp: number;
+  maxHp: number;
   readonly radius: number;
-  /** `0..1`: HQ Walker stomps in from below during opening 1.5s, then halts. */
+  /** `0..1`: HQ Walker stomps in from below during the opening 1.4s. */
   walkInProgress: number;
   animTime: number;
-  readonly turrets: WeaponTurretState[];
-  readonly deckBays: DeckBayState[];
+  turrets: WeaponTurretState[];
+  deckBays: DeckBayState[];
 }
 
+/** A bar ability: a missile pad (`strike`), static defense drop, or utility like the Repair Pod. */
 export interface AbilitySlotState {
   readonly slotIndex: number;
   readonly padId: GeneralPadId;
@@ -80,36 +83,56 @@ export interface AbilitySlotState {
   readonly cooldown: number;
   readonly activeCap: number;
   activeCount: number;
-  arenaHealUsed: number;
-  readonly arenaHealCap: number;
+  /** Hull healed since the last checkpoint (capped so you can't wait out damage). */
+  healUsed: number;
+  readonly healCap: number;
 }
 
-export type DerelictState =
-  'neutral' | 'capturing' | 'captured' | 'building' | 'collecting' | 'emptied';
+/**
+ * A unit pad's escorting squad. It keeps `size` units on the field; each one
+ * lost is replaced at the HQ Walker's prow after `respawnCd` seconds.
+ */
+export interface SquadSlotState {
+  readonly slotIndex: number;
+  readonly padId: GeneralPadId;
+  readonly size: number;
+  readonly respawnCd: number;
+  respawnTimer: number;
+  /** Formation x offset from the HQ Walker's center (squads spread across the road). */
+  readonly formationX: number;
+  /** Hull healed by this squad (Drones) since the last checkpoint. */
+  healUsed: number;
+  readonly healCap: number;
+}
 
+export type DerelictState = 'neutral' | 'capturing' | 'collecting' | 'emptied';
+
+/** A capture spot: once player units claim it, it mines Ore automatically until it scrolls away. */
 export interface Derelict {
   readonly id: number;
   readonly x: number;
   y: number;
   readonly oreTotal: number;
   oreRemaining: number;
-  /** Whether this node is part of the guaranteed near-HQ fuel budget. */
-  readonly nearHq: boolean;
   state: DerelictState;
-  /** `0..1` capture progress by advancing player units. */
+  /** `0..1` capture progress by nearby player units. */
   captureProgress: number;
-  /** `0..1` Extractor construction progress once player taps a captured node. */
-  buildProgress: number;
   collectorHp: number;
   readonly collectorMaxHp: number;
   animTime: number;
+}
+
+/** A squad's one command: move to a point and hold for a while (fighting whatever comes in range). */
+export interface SquadOrder {
+  readonly x: number;
+  readonly y: number;
+  holdLeft: number;
 }
 
 export interface Unit {
   readonly id: number;
   readonly side: Side;
   readonly kind: UnitKind;
-  readonly isBoss: boolean;
   readonly isStatic: boolean;
   readonly isAir: boolean;
   /** General pad slot index that spawned this player unit (null for penal/enemy). */
@@ -130,11 +153,12 @@ export interface Unit {
   heading: number;
   anim: UnitAnimState;
   animTime: number;
+  /** Time to the next attack (for a `nest`, to the next spawn). */
   attackCd: number;
-  /** Position this squad holds/defends. */
+  /** Where this unit returns to when idle (its escort formation spot, or its spawn spot). */
   anchor: Vec2;
-  /** Derelict id this squad is currently salvaging (auto-falls back to HQ when emptied). */
-  boundDerelictId: number | null;
+  /** The squad's current command, or null to follow its own AI. */
+  order: SquadOrder | null;
   kills: number;
   rank: number;
   /** Base damage multiplier from Refits & Edicts at spawn time. */
@@ -188,78 +212,44 @@ export interface DeathEffect {
   readonly duration: number;
 }
 
-export interface HazardZone {
-  readonly id: number;
-  readonly kind: 'boss_slam' | 'acid';
-  readonly x: number;
-  y: number;
-  readonly radius: number;
-  readonly damage: number;
-  elapsed: number;
-  readonly telegraphSec: number;
-  readonly duration: number;
-  applied: boolean;
-}
-
-export interface DayNightState {
-  phase: 'day' | 'night';
-  phaseTimeLeft: number;
-  cycle: number;
-  warning: boolean;
-}
-
-export interface MagmaState {
-  readonly basin: RectZone;
-  phase: 'calm' | 'warning' | 'surging';
-  phaseTimeLeft: number;
-  tickTimer: number;
-}
-
 export interface ArenaState {
   readonly map: GameMap;
-  readonly node: ActNode;
-  readonly gimmick: ArenaGimmick;
-  readonly bossProfile: BossProfile | null;
   readonly hq: HqWalkerState;
   readonly spawnPoints: readonly Vec2[];
-  readonly abilities: AbilitySlotState[];
+  abilities: AbilitySlotState[];
+  squads: SquadSlotState[];
   readonly derelicts: Derelict[];
   readonly units: Unit[];
   readonly tracers: Tracer[];
   readonly strikes: StrikeEffect[];
   readonly dropPods: DropPodEffect[];
   readonly deaths: DeathEffect[];
-  readonly hazards: HazardZone[];
-  readonly dayNight: DayNightState | null;
-  readonly magma: MagmaState | null;
-  /** Distance in tiles required to clear this marching sector (`0` for Last Stand / Boss). */
-  readonly distanceTarget: number;
-  /** Seconds to survive on a halted Last Stand sector (`0` otherwise). */
-  readonly surviveTargetSec: number;
-  /** Ore earned into the run bank during this sector. */
-  bankOreEarned: number;
   totalOreSalvaged: number;
-  /** Uncapped threat meter (0..100 green, 100..180 amber, 180+ red). */
+  /** Uncapped difficulty (0..100 green, 100..180 amber, 180+ red), driven by altitude. */
   threat: number;
   threatTier: ThreatTier;
-  /** Continuous upward crawl speed in tiles/sec (`0` when halted on Last Stand / Boss). */
+  /** Upward crawl speed in tiles/sec while the road is clear. */
   crawlSpeed: number;
-  /** Total distance crawled upward in tiles. */
+  /** True while an enemy, wall or building blocks the road ahead of the hull. */
+  blocked: boolean;
+  timeStalled: number;
+  /** Total distance crawled upward in tiles (the altitude). */
   scrollY: number;
   /** Sub-tile scroll accumulator in `[0, 1)` for smooth pixel-level rendering. */
   scrollTileAccum: number;
   /** Integer count of map rows scrolled in so far (drives incremental terrain rendering). */
   scrollRow: number;
+  /** Altitude (tiles) of the next checkpoint. */
+  nextCheckpointAt: number;
   time: number;
   paused: boolean;
   outcome: ArenaOutcome;
   nextId: number;
   rngState: number;
   spawnTimer: number;
-  bossHazardTimer: number;
-  bossId: number | null;
+  /** Map row (`scrollRow`) at which the next wall or building may appear. */
+  nextObstacleRow: number;
   kills: number;
-  readonly killsByPad: Record<string, number>;
   friendlyDeaths: number;
   victoryBroadcastKills: number;
   victoryBroadcastStacks: number;
@@ -274,6 +264,11 @@ export type ArenaCommand =
       readonly x?: number;
       readonly y?: number;
     }
-  | { readonly type: 'fireManualWeapon'; readonly x: number; readonly y: number }
-  | { readonly type: 'buildCollector'; readonly derelictId: number }
+  | { readonly type: 'fireWeapon'; readonly slotIndex: number }
+  | {
+      readonly type: 'orderSquad';
+      readonly slotIndex: number;
+      readonly x: number;
+      readonly y: number;
+    }
   | { readonly type: 'togglePause' };
