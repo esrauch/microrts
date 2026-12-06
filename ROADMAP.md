@@ -82,16 +82,16 @@ Converted the prototype to the loop in `GAME.md`: the route layer is gone (takin
 - **Gate:** the bot reaches the target altitudes at tier 0, and a 1,000-run sweep (or forced-loadout sweep) confirms every pad appears in at least one strong build.
 
 ### M4: Art direction, procedural (8 weeks; can overlap the end of M3)
-All work is in the bake pipeline (`tools/sprites/`) and the renderer (`src/render/`).
-- **Shared palette** of 48–64 colours across all sprites and terrain (`rampColor` in `rasterizer.ts`).
+Detailed visual target and baking spec in `ART.md` (StarCraft: Remastered–grade HD-2D cliffs, terrain materiality, and consistent upper-left lighting). All work is in the offline bake pipelines (`tools/sprites/`, new `tools/terrain/`) and the renderer (`src/render/`).
+- **Resolution upgrade (`32px/tile`) & shared palette:** move from `16px/tile` to crisp `32px/tile` HD-2D pre-renders with a unified muted military-ground palette and high-contrast unit accents.
   - **Team colours by palette swap:** reserved team-ramp entries swapped at load, replacing the mask-and-brightness tinting in `getTeamSheet` (`src/render/sprites.ts`).
   - A colour-blind-friendly alternative palette.
-- **Model pass for readability at phone size:** clear silhouettes, oversized weapons and heads, team-colour patches, distinct elite models, and finished barricade and nest models (M0's are placeholders). Expand animation frames (walk 8, attack 4, death 6–8) and **baked effects sprites**: muzzle flashes, explosions, shield shimmer, missile trails, artillery shells.
-- **Terrain** (`src/render/terrain.ts`, building on the world-anchored incremental repaint):
-  - A tileset per altitude band, with auto-tiled shorelines and cliffs.
-  - Height and cliff shading.
-  - Palette-cycled water and lava.
-  - Small decorative props, and obstacles that clearly read as "this blocks the road".
+- **Model pass for readability at phone size:** clear silhouettes, baked contact AO, metallic specular highlights, distinct elite models, and finished barricade and nest models (M0's are placeholders). Expand animation frames (walk 8, attack 4, death 6–8) and **baked effects sprites**: muzzle flashes, explosions, shield shimmer, missile trails, artillery shells.
+- **SC:R-grade terrain & cliffs** (new `tools/terrain/` baker + `src/render/terrain.ts`, keeping world-anchored incremental scrolling):
+  - Pre-baked seamless ground material atlases (4–8 variants per surface) with alpha-masked organic transitions per altitude band.
+  - Sculpted 3D-to-2D autotiled cliff mesas with stratified sedimentary faces, fractures, base talus rubble, and deep ambient-occlusion cast shadows.
+  - Stepped eroded shorelines with multi-frame animated foam and caustics.
+  - Baked ground doodad & decal atlas (bushes, craters, boulders, weathered steel deck plates, wreckage ribs).
 - **Pixel UI skin:** bevelled metal panels, icons and squad portraits baked from the models, and an open-licence pixel font applied to the DOM HUD (`index.html` CSS, `hud.ts`).
 - **Commercial-iOS game feel:**
   - Screen shake, hit flashes, and brief hitstop on heavy impacts.

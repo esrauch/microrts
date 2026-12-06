@@ -31,5 +31,6 @@ Pushing to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`).
 
 - `GAME.md`: game design decisions and open questions.
 - `UPGRADES.md`: upgrade layers, roster pitch and build archetypes.
+- `ART.md`: SC:R-style art direction, terrain/cliff baking spec, and visual quality bar.
 - `ROADMAP.md`: milestones from the prototype to a commercial release.
 - `AGENTS.md`: contributor and agent guidelines.
