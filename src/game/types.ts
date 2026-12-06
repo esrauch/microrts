@@ -89,7 +89,7 @@ export type DerelictState =
 export interface Derelict {
   readonly id: number;
   readonly x: number;
-  readonly y: number;
+  y: number;
   readonly oreTotal: number;
   oreRemaining: number;
   /** Whether this node is part of the guaranteed near-HQ fuel budget. */
@@ -143,9 +143,9 @@ export interface Unit {
 export interface Tracer {
   readonly id: number;
   readonly x1: number;
-  readonly y1: number;
+  y1: number;
   readonly x2: number;
-  readonly y2: number;
+  y2: number;
   readonly color: string;
   ttl: number;
   readonly maxTtl: number;
@@ -158,7 +158,7 @@ export interface StrikeEffect {
   readonly sourcePadKey: string | null;
   readonly slotIndex: number | null;
   readonly x: number;
-  readonly y: number;
+  y: number;
   readonly radius: number;
   readonly damage: number;
   elapsed: number;
@@ -172,7 +172,7 @@ export interface DropPodEffect {
   readonly fromX: number;
   readonly fromY: number;
   readonly x: number;
-  readonly y: number;
+  y: number;
   elapsed: number;
   readonly duration: number;
 }
@@ -182,7 +182,7 @@ export interface DeathEffect {
   readonly spriteId: string;
   readonly side: Side;
   readonly x: number;
-  readonly y: number;
+  y: number;
   elapsed: number;
   readonly duration: number;
 }
@@ -191,7 +191,7 @@ export interface HazardZone {
   readonly id: number;
   readonly kind: 'boss_slam' | 'acid';
   readonly x: number;
-  readonly y: number;
+  y: number;
   readonly radius: number;
   readonly damage: number;
   elapsed: number;
@@ -240,6 +240,14 @@ export interface ArenaState {
   /** Uncapped threat meter (0..100 green, 100..180 amber, 180+ red). */
   threat: number;
   threatTier: ThreatTier;
+  /** Continuous upward crawl speed in tiles/sec (`0` when halted on Last Stand / Boss). */
+  crawlSpeed: number;
+  /** Total distance crawled upward in tiles. */
+  scrollY: number;
+  /** Sub-tile scroll accumulator in `[0, 1)` for smooth pixel-level rendering. */
+  scrollTileAccum: number;
+  /** Integer count of map rows scrolled in so far (drives incremental terrain rendering). */
+  scrollRow: number;
   time: number;
   paused: boolean;
   outcome: ArenaOutcome;

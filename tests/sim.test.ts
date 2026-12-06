@@ -153,4 +153,37 @@ describe('HQ Walker arena simulation', () => {
     }
     expect(strikeAb.charges).toBeLessThanOrEqual(strikeAb.maxCharges);
   });
+
+  it('continuously scrolls terrain & objects downward and leaves static turrets behind', () => {
+    const run = createRun(21);
+    applyUpgradeOffer(run, { kind: 'general', id: 'bunker_turret' }, { replaceSlot: 2 });
+    const arena = createArenaState(run);
+    expect(arena.crawlSpeed).toBeGreaterThan(0);
+
+    // Drop a Bunker Turret near the bottom of the screen
+    expect(
+      issueArenaCommand(arena, run, {
+        type: 'useAbility',
+        slotIndex: 2,
+        x: 16,
+        y: arena.map.height - 2,
+      }),
+    ).toBe(true);
+    expect(arena.units.some((u) => u.kind === 'bunker_turret')).toBe(true);
+
+    // Crawl forward ~6 seconds -> scrollY increases and turret scrolls off the bottom!
+    for (let i = 0; i < 120; i++) {
+      stepArena(arena, run, 0.05);
+    }
+    expect(arena.scrollY).toBeGreaterThan(5);
+    expect(arena.scrollRow).toBeGreaterThanOrEqual(5);
+    expect(arena.units.some((u) => u.kind === 'bunker_turret')).toBe(false);
+
+    // Boss arena halts the crawler (`crawlSpeed === 0`)
+    const bossRun = createRun(21);
+    const bossNode = bossRun.route.nodes.find((n) => n.kind === 'boss')!;
+    bossRun.route.currentNodeId = bossNode.id;
+    const bossArena = createArenaState(bossRun);
+    expect(bossArena.crawlSpeed).toBe(0);
+  });
 });

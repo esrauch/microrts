@@ -31,19 +31,24 @@ export function forkSignpostPositions(count: number): Vec2[] {
   ];
 }
 
-const terrainCache = new WeakMap<GameMap, HTMLCanvasElement>();
+interface CachedTerrain {
+  canvas: HTMLCanvasElement;
+  scrollRow: number;
+}
 
-function terrainLayer(map: GameMap, tilePx: number): HTMLCanvasElement {
+const terrainCache = new WeakMap<GameMap, CachedTerrain>();
+
+function terrainLayer(map: GameMap, tilePx: number, scrollRow = 0): HTMLCanvasElement {
   const cached = terrainCache.get(map);
-  if (cached) return cached;
-  const canvas = document.createElement('canvas');
+  if (cached && cached.scrollRow === scrollRow) return cached.canvas;
+  const canvas = cached?.canvas ?? document.createElement('canvas');
   canvas.width = map.width * tilePx;
   canvas.height = map.height * tilePx;
   const tctx = canvas.getContext('2d');
   if (tctx) {
     tctx.putImageData(new ImageData(paintTerrain(map, tilePx), canvas.width, canvas.height), 0, 0);
   }
-  terrainCache.set(map, canvas);
+  terrainCache.set(map, { canvas, scrollRow });
   return canvas;
 }
 
@@ -52,11 +57,29 @@ function drawTerrainBase(
   vp: Viewport,
   map: GameMap,
   time: number,
+  scrollRow = 0,
+  scrollTileAccum = 0,
 ): void {
   const ts = vp.tileSize;
+  const mapW = map.width * ts;
+  const mapH = map.height * ts;
   ctx.fillStyle = '#141820';
-  ctx.fillRect(vp.originX - 2, vp.originY - 2, map.width * ts + 4, map.height * ts + 4);
-  ctx.drawImage(terrainLayer(map, ts), vp.originX, vp.originY);
+  ctx.fillRect(vp.originX - 2, vp.originY - 2, mapW + 4, mapH + 4);
+
+  const layer = terrainLayer(map, ts, scrollRow);
+  const subPx = Math.floor(scrollTileAccum * ts);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(vp.originX, vp.originY, mapW, mapH);
+  ctx.clip();
+  // Repeat the top row seamlessly into the 0..ts pixel gap while scrolling
+  if (subPx > 0) {
+    ctx.drawImage(layer, 0, 0, mapW, ts, vp.originX, vp.originY + subPx - ts, mapW, ts);
+  }
+  ctx.drawImage(layer, vp.originX, vp.originY + subPx);
+  ctx.restore();
+
   drawWaterGlints(ctx, vp, map, time);
 }
 
@@ -221,11 +244,11 @@ function drawHqWalker(
   const drawY = hq.y + walkOffsetY;
   const pos = vp.worldToScreen(hq.x, drawY);
   const ts = vp.tileSize * WORLD_SCALE.entity;
-  const walkingIn = hq.walkInProgress < 1;
+  const walking = arena.crawlSpeed > 0 || hq.walkInProgress < 1;
 
   drawSprite(ctx, sprites, {
     id: 'hq_walker',
-    anim: walkingIn ? 'walk' : 'idle',
+    anim: walking ? 'walk' : 'idle',
     elapsedSeconds: hq.animTime,
     team: 'player',
     x: pos.x,
@@ -490,7 +513,7 @@ export function renderArena(
   ui: RenderUiState,
 ): void {
   ctx.clearRect(0, 0, vp.screenWidth, vp.screenHeight);
-  drawTerrainBase(ctx, vp, arena.map, arena.time);
+  drawTerrainBase(ctx, vp, arena.map, arena.time, arena.scrollRow, arena.scrollTileAccum);
   drawMagmaBasin(ctx, vp, arena);
   drawDerelicts(ctx, vp, sprites, arena);
 

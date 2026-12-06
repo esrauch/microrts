@@ -33,6 +33,7 @@ const DERELICT_CAPTURE_RADIUS = 4.4;
 const COLLECTOR_BUILD_SEC = 2.0;
 const COLLECTOR_MAX_HP = 180;
 const BASE_SALVAGE_ORE_PER_SEC = 6.0;
+const DEFAULT_CRAWL_SPEED = 1.05;
 const HQ_HALF_W = 6.8;
 const HQ_HALF_H = 3.1;
 const HQ_RADIUS = 4.2;
@@ -226,6 +227,10 @@ export function createArenaState(run: RunState): ArenaState {
     totalOreSalvaged: 0,
     threat: node.kind === 'elite' ? 30 : 0,
     threatTier: 'green',
+    crawlSpeed: node.gimmick === 'last-stand' || node.gimmick === 'boss' ? 0 : DEFAULT_CRAWL_SPEED,
+    scrollY: 0,
+    scrollTileAccum: 0,
+    scrollRow: 0,
     time: 0,
     paused: false,
     outcome: 'playing',
@@ -1524,6 +1529,136 @@ function stepEffects(arena: ArenaState, dt: number): void {
   }
 }
 
+function scrollMapDownOneRow(arena: ArenaState): void {
+  const { width, height, tiles } = arena.map;
+  // Shift all existing rows down by 1 (bottom row scrolls off screen).
+  for (let y = height - 1; y >= 1; y--) {
+    const dst = y * width;
+    const src = (y - 1) * width;
+    for (let x = 0; x < width; x++) {
+      tiles[dst + x] = tiles[src + x] ?? 'grass';
+    }
+  }
+  // Generate a clean top row with occasional scenic rock/water ridges on the far flanks
+  // while keeping the central crawler highway (x = 5..26) clear and walkable.
+  const row = arena.scrollRow;
+  const waveL = Math.sin(row * 0.23) > 0.35;
+  const waveR = Math.cos(row * 0.19 + 1.2) > 0.35;
+  for (let x = 0; x < width; x++) {
+    if (x <= 1 && waveL) tiles[x] = 'water';
+    else if (x <= 3 && waveL) tiles[x] = 'rock';
+    else if (x >= width - 2 && waveR) tiles[x] = 'water';
+    else if (x >= width - 4 && waveR) tiles[x] = 'rock';
+    else tiles[x] = 'grass';
+  }
+}
+
+function stepContinuousCrawl(arena: ArenaState, run: RunState, dt: number): void {
+  if (arena.crawlSpeed <= 0) return;
+  const dy = arena.crawlSpeed * dt;
+  arena.scrollY += dy;
+  arena.scrollTileAccum += dy;
+
+  while (arena.scrollTileAccum >= 1) {
+    arena.scrollTileAccum -= 1;
+    arena.scrollRow += 1;
+    scrollMapDownOneRow(arena);
+  }
+
+  const bottomCutoff = arena.map.height + 2.5;
+
+  // Scroll derelicts / built Extractors downward; leave behind those that pass off-screen.
+  for (let i = arena.derelicts.length - 1; i >= 0; i--) {
+    const d = arena.derelicts[i];
+    if (!d) continue;
+    d.y += dy;
+    if (d.y > bottomCutoff) {
+      arena.derelicts.splice(i, 1);
+    }
+  }
+
+  // Spawn fresh capture nodes ahead near the top as the crawler advances!
+  let minDerelictY = Infinity;
+  for (const d of arena.derelicts) {
+    if (d.y < minDerelictY) minDerelictY = d.y;
+  }
+  if (minDerelictY > 11.5 && arena.derelicts.length < 5) {
+    const rng = nextRng(arena);
+    const laneX = arena.scrollRow % 2 === 0 ? 9 + rng.next() * 5 : 18 + rng.next() * 5;
+    const pos = nearestWalkable(arena.map, laneX, 3.0);
+    arena.derelicts.push({
+      id: arena.nextId++,
+      x: pos.x,
+      y: pos.y,
+      oreTotal: 45,
+      oreRemaining: 45,
+      nearHq: false,
+      state: 'neutral',
+      captureProgress: 0,
+      buildProgress: 0,
+      collectorHp: 0,
+      collectorMaxHp: COLLECTOR_MAX_HP,
+      animTime: 0,
+    });
+    // Keep derelicts sorted bottom-to-top (descending y) for sequential capture.
+    arena.derelicts.sort((a, b) => b.y - a.y);
+  }
+
+  // Scroll units downward; static defenses (Bunker Turrets) get left behind off the bottom!
+  for (let i = arena.units.length - 1; i >= 0; i--) {
+    const u = arena.units[i];
+    if (!u) continue;
+    u.y += dy;
+    u.anchor = { x: u.anchor.x, y: u.anchor.y + dy };
+
+    if (u.isStatic && u.y > bottomCutoff) {
+      if (run.edicts.includes('salvage_scuttling')) {
+        applySplashDamage(
+          arena,
+          run,
+          'player',
+          u.x,
+          arena.map.height - 1,
+          3.4,
+          85,
+          u.sourcePadKey,
+          null,
+        );
+      }
+      arena.units.splice(i, 1);
+      continue;
+    }
+    if (u.side === 'enemy' && u.y > bottomCutoff) {
+      arena.units.splice(i, 1);
+      continue;
+    }
+    // Keep living mobile friendly units on-screen with the crawler.
+    if (u.side === 'player' && !u.isStatic && u.y > arena.map.height - 1.2) {
+      u.y = arena.map.height - 1.2;
+    }
+  }
+
+  // Scroll transient VFX with the ground
+  for (const t of arena.tracers) {
+    t.y1 += dy;
+    t.y2 += dy;
+  }
+  for (const s of arena.strikes) {
+    if (s.kind !== 'repair_pod') {
+      s.y += dy;
+    }
+  }
+  for (const p of arena.dropPods) {
+    p.y += dy;
+  }
+  for (const d of arena.deaths) {
+    d.y += dy;
+  }
+  for (const h of arena.hazards) {
+    h.y += dy;
+  }
+}
+
 export function stepArena(arena: ArenaState, run: RunState, dt: number): void {
   if (arena.paused || arena.outcome !== 'playing') return;
   const clampedDt = Math.min(0.1, Math.max(0, dt));
@@ -1535,6 +1670,8 @@ export function stepArena(arena: ArenaState, run: RunState, dt: number): void {
   for (const bay of arena.hq.deckBays) {
     if (bay.fireFlash > 0) bay.fireFlash = Math.max(0, bay.fireFlash - clampedDt);
   }
+
+  stepContinuousCrawl(arena, run, clampedDt);
 
   if (arena.victoryBroadcastTimer > 0) {
     arena.victoryBroadcastTimer -= clampedDt;
