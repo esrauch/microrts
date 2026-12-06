@@ -6,20 +6,19 @@
  * into `public/sprites/`.
  *
  * Two styles: `pixel` (the default, what the game draws) bakes retro pixel art
- * at its final on-screen size of `TILE_PX` pixels per map tile; `cartoon`
+ * at its final on-screen size of `ENTITY_PX` pixels per map tile; `cartoon`
  * (`--cartoon`) bakes the earlier large, anti-aliased, cel-shaded frames.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { WORLD_SCALE } from '../../src/game/defs';
+import { ENTITY_PX, TILE_PX } from '../../src/render/art';
 import { ALL_MODELS } from './models/index';
 import type { SpriteModelSpec } from './models/types';
 import { blitFrame, encodePng } from './png';
 import { renderFrame, renderPixelFrame } from './rasterizer';
 
 export type SpriteStyle = 'pixel' | 'cartoon';
-
-/** Art pixels per map tile in the pixel style; the game draws its world at this size. */
-export const TILE_PX = 16;
 
 export interface ManifestAnim {
   readonly col: number;
@@ -36,7 +35,7 @@ export interface ManifestSprite {
   readonly mask?: string;
   readonly frameWidth: number;
   readonly frameHeight: number;
-  /** How wide the frame is drawn, in map tiles (in the pixel style, `frameWidth / tilePx`). */
+  /** How wide the frame is drawn, in map tiles (in the pixel style, `frameWidth / (tilePx * entityScale)`). */
   readonly tiles: number;
   readonly pivotX: number;
   readonly pivotY: number;
@@ -47,8 +46,10 @@ export interface ManifestSprite {
 export interface SpriteManifest {
   readonly version: number;
   readonly style: SpriteStyle;
-  /** Art pixels per map tile the pixel sheets were baked for. */
+  /** Art pixels per map tile of the terrain grid the pixel sheets were baked for. */
   readonly tilePx: number;
+  /** How much larger than the terrain grid sprites are drawn (`WORLD_SCALE.entity` at bake time). */
+  readonly entityScale: number;
   readonly cameraElevationDeg: number;
   readonly totalDirections: 32;
   readonly storedDirections: 17;
@@ -57,7 +58,7 @@ export interface SpriteManifest {
 
 function bakeModel(model: SpriteModelSpec, outDir: string, style: SpriteStyle): ManifestSprite {
   // The pixel style bakes each frame at exactly the size it is drawn, so it needs no scaling.
-  const size = style === 'pixel' ? Math.max(8, Math.round(model.tiles * TILE_PX)) : model.size;
+  const size = style === 'pixel' ? Math.max(8, Math.round(model.tiles * ENTITY_PX)) : model.size;
   const spec: SpriteModelSpec = {
     ...model,
     size,
@@ -166,7 +167,7 @@ function bakeModel(model: SpriteModelSpec, outDir: string, style: SpriteStyle): 
     ...(maskFile ? { mask: maskFile } : {}),
     frameWidth: spec.size,
     frameHeight: spec.size,
-    tiles: style === 'pixel' ? spec.size / TILE_PX : spec.tiles,
+    tiles: style === 'pixel' ? spec.size / ENTITY_PX : spec.tiles,
     pivotX: Math.round(spec.size * 0.5),
     pivotY: Math.round(spec.size * spec.pivotYFrac),
     directions: spec.directions,
@@ -356,6 +357,7 @@ export function bakeAll(
     version: 2,
     style,
     tilePx: TILE_PX,
+    entityScale: WORLD_SCALE.entity,
     cameraElevationDeg: 60,
     totalDirections: 32,
     storedDirections: 17,

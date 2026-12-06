@@ -35,8 +35,10 @@ export interface ManifestSprite {
 export interface SpriteManifest {
   readonly version: number;
   readonly style: 'pixel' | 'cartoon';
-  /** Art pixels per map tile the pixel sheets were baked for. */
+  /** Art pixels per map tile of the terrain grid the pixel sheets were baked for. */
   readonly tilePx: number;
+  /** How much larger than the terrain grid sprites are drawn (`WORLD_SCALE.entity` at bake time). */
+  readonly entityScale: number;
   readonly cameraElevationDeg: number;
   readonly totalDirections: 32;
   readonly storedDirections: 17;
@@ -199,7 +201,9 @@ export function drawSprite(
   const facing = anim.directional ? angleToDirection(spec.heading ?? -Math.PI / 2) : null;
   const srcCol = anim.col + frame;
   const srcRow = facing ? anim.rowOffset + facing.row : anim.rowOffset;
-  const scale = (spec.tileSize * entry.meta.tiles) / entry.meta.frameWidth;
+  const raw = (spec.tileSize * entry.meta.tiles) / entry.meta.frameWidth;
+  // Sheets are baked to draw at exactly 1:1; don't let floating-point dust (0.9999…) resample them.
+  const scale = Math.abs(raw - Math.round(raw)) < 1e-6 ? Math.round(raw) : raw;
   const sheet = getTeamSheet(entry, spec.team ?? 'player');
 
   ctx.save();

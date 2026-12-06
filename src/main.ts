@@ -8,6 +8,7 @@ import { applyCommand, createMission, stepMission } from './game/sim';
 import type { Command, MissionId } from './game/types';
 import { type RenderUiState, renderGame, renderOverlay } from './render/canvas';
 import { attachCanvasInput } from './render/input';
+import { TILE_PX } from './render/art';
 import { type SpriteBank, loadSprites } from './render/sprites';
 import { type PixelLayout, makePixelLayout } from './render/viewport';
 import { createHud } from './ui/hud';
@@ -22,8 +23,6 @@ const rawCtx = canvas.getContext('2d');
 if (!rawCtx) throw new Error('2D canvas context unavailable');
 const ctx: CanvasRenderingContext2D = rawCtx;
 
-/** Art pixels per map tile (`16` -> 384x640 art pixels on a 24x40 map, crisp at 1x/2x/3x DPR). */
-const TILE_PX = 16;
 const world = document.createElement('canvas');
 const rawWorldCtx = world.getContext('2d');
 if (!rawWorldCtx) throw new Error('2D canvas context unavailable');

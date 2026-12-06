@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { WORLD_SCALE } from '../src/game/defs';
+import { ENTITY_PX, TILE_PX } from '../src/render/art';
 import { type SpriteManifest, angleToDirection, sampleAnimFrame } from '../src/render/sprites';
 import { TROOPER_MODEL } from '../tools/sprites/models/trooper';
 import { encodePng } from '../tools/sprites/png';
@@ -67,6 +69,9 @@ describe('PNG encoder and baked manifest', () => {
     expect(manifest.totalDirections).toBe(32);
     expect(manifest.storedDirections).toBe(17);
     expect(manifest.style).toBe('pixel');
+    // Baked for the current scale: if this fails, run `npm run bake:sprites`.
+    expect(manifest.tilePx).toBe(TILE_PX);
+    expect(manifest.entityScale).toBe(WORLD_SCALE.entity);
 
     const ids = Object.keys(manifest.sprites);
     expect(ids).toContain('trooper');
@@ -84,7 +89,10 @@ describe('PNG encoder and baked manifest', () => {
       }
       expect(sprite.frameHeight).toBe(sprite.frameWidth);
       // Pixel sheets are baked at the size they're drawn, so the game never rescales them.
-      expect(sprite.tiles * manifest.tilePx).toBeCloseTo(sprite.frameWidth, 6);
+      expect(sprite.tiles * manifest.tilePx * manifest.entityScale).toBeCloseTo(
+        sprite.frameWidth,
+        6,
+      );
     }
   });
 });
@@ -92,10 +100,12 @@ describe('PNG encoder and baked manifest', () => {
 describe('pixel-art bake', () => {
   it('draws hard pixels: every pixel is empty, a translucent shadow, or fully opaque', () => {
     const scene = TROOPER_MODEL.build('walk', 0, 8);
+    // The size the baker uses, so this checks the trooper as the game draws it.
+    const size = Math.round(TROOPER_MODEL.tiles * ENTITY_PX);
     for (const direction of [0, 5, 8, 16]) {
       const frame = renderPixelFrame(scene, {
-        size: 18,
-        pixelsPerUnit: (TROOPER_MODEL.pixelsPerUnit * 18) / TROOPER_MODEL.size,
+        size,
+        pixelsPerUnit: (TROOPER_MODEL.pixelsPerUnit * size) / TROOPER_MODEL.size,
         pivotYFrac: TROOPER_MODEL.pivotYFrac,
         direction,
       });
@@ -107,7 +117,7 @@ describe('pixel-art bake', () => {
         if (a === 255) opaque++;
       }
       expect([...alphas].every((a) => a === 0 || a === 255 || a === 82)).toBe(true);
-      // A trooper is a figure, not a speck: enough pixels to read at 16px tiles.
+      // A trooper is a figure, not a speck: enough pixels to read at its drawn size.
       expect(opaque).toBeGreaterThan(40);
     }
   });
