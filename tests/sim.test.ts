@@ -61,6 +61,41 @@ describe('the climb', () => {
     },
   );
 
+  it('stops on flank enemies too and never lets enemies end up behind the walker', () => {
+    const run = createRun(3);
+    const arena = quiet(createArenaState(run));
+    const front = arena.hq.y - arena.hq.halfH;
+
+    // An enemy on the far flank still stops the walker (give it high HP so it survives 2s of fire).
+    const flanker = spawnEnemyUnit(arena, 'runner', { x: 2.0, y: front - 1.5 });
+    flanker.hp = 5000;
+    flanker.maxHp = 5000;
+    expect(isBlocked(arena)).toBe(true);
+    const y0 = arena.scrollY;
+    stepFor(arena, run, 2.0);
+    expect(arena.scrollY).toBe(y0);
+    // Even after walking for 2s, no living enemy is behind the walker's front edge.
+    for (const e of arena.units) {
+      if (e.side === 'enemy' && e.hp > 0) {
+        expect(e.y).toBeLessThanOrEqual(front);
+      }
+    }
+    flanker.hp = 0;
+
+    // Over a live climb with waves and obstacles, no enemy ever ends up behind the walker.
+    const liveRun = createRun(7);
+    const liveArena = createArenaState(liveRun);
+    for (let i = 0; i < 600 && liveArena.outcome === 'playing'; i++) {
+      stepArena(liveArena, liveRun, 0.05);
+      const hqFront = liveArena.hq.y - liveArena.hq.halfH;
+      for (const e of liveArena.units) {
+        if (e.side === 'enemy' && e.hp > 0) {
+          expect(e.y).toBeLessThanOrEqual(hqFront + 0.01);
+        }
+      }
+    }
+  });
+
   it('burns Ore as fuel, earns it by advancing, and burns the hull when the tank is empty', () => {
     const run = createRun(4);
     const arena = quiet(createArenaState(run));
@@ -91,8 +126,8 @@ describe('the climb', () => {
     const trooper = squadMembers(arena, 0)[0]!;
     arena.derelicts.push({
       id: arena.nextId++,
-      x: trooper.x,
-      y: trooper.y,
+      x: trooper.anchor.x,
+      y: trooper.anchor.y - 2,
       oreTotal: 15,
       oreRemaining: 15,
       state: 'neutral',
@@ -180,9 +215,13 @@ describe('escorting squads', () => {
     expect(opening).toBeGreaterThan(0);
 
     stepFor(arena, run, 3);
-    for (const u of squadMembers(arena, 0)) {
+    const members = squadMembers(arena, 0);
+    for (const u of members) {
       expect(u.y).toBeLessThan(arena.hq.y - arena.hq.halfH);
     }
+    // Escort members spread out horizontally across the front of the walker.
+    const xs = members.map((u) => u.x).sort((a, b) => a - b);
+    expect(xs[xs.length - 1]! - xs[0]!).toBeGreaterThanOrEqual(4);
 
     squadMembers(arena, 0)[0]!.hp = 0;
     stepArena(arena, run, 0.05);

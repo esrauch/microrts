@@ -117,8 +117,8 @@ export function nearestWalkable(map: GameMap, x: number, y: number): Vec2 {
 }
 
 function guardPosNearHq(arena: ArenaState, idx: number): Vec2 {
-  const spreadX = -5.5 + (idx % 5) * 2.75;
-  const frontY = arena.hq.y - arena.hq.halfH - 2.4 - (idx % 2) * 1.1;
+  const spreadX = -8.0 + (idx % 5) * 4.0;
+  const frontY = arena.hq.y - arena.hq.halfH - 3.2 - (idx % 2) * 1.2;
   return nearestWalkable(arena.map, arena.hq.x + spreadX, frontY);
 }
 
@@ -376,14 +376,47 @@ function broadcastDamageMul(arena: ArenaState): number {
   return 1 + arena.victoryBroadcastStacks * 0.2;
 }
 
-/** Where a squad's escort formation sits, ahead of the hull. */
-function formationSpot(arena: ArenaState, squad: SquadSlotState, memberIdx: number): Vec2 {
-  const ox = (memberIdx % 3) - 1;
-  const oy = Math.floor(memberIdx / 3);
-  return {
-    x: arena.hq.x + squad.formationX + ox * 1.0,
-    y: arena.hq.y - arena.hq.halfH - 3.0 - oy * 1.1,
-  };
+/**
+ * Spread-out escort formation ahead of the HQ Walker's front edge.
+ * Frontline combat squads fan out across the full width of the walker in a
+ * gentle forward arc; support healers sit just behind them, still ahead of the prow.
+ */
+function escortFormationSpot(arena: ArenaState, u: Unit): Vec2 {
+  const isHealer = UNIT_DEFS[u.kind].isHealer !== undefined;
+  const group = arena.units
+    .filter(
+      (m) =>
+        m.side === 'player' &&
+        m.hp > 0 &&
+        !m.isStatic &&
+        m.sourcePadSlot !== null &&
+        (UNIT_DEFS[m.kind].isHealer !== undefined) === isHealer,
+    )
+    .sort((a, b) => (a.sourcePadSlot ?? 0) - (b.sourcePadSlot ?? 0) || a.id - b.id);
+
+  const idx = Math.max(
+    0,
+    group.findIndex((m) => m.id === u.id),
+  );
+  const total = Math.max(1, group.length);
+  const maxPerRow = isHealer ? 5 : 6;
+  const row = Math.floor(idx / maxPerRow);
+  const col = idx % maxPerRow;
+  const rowCount = Math.min(maxPerRow, total - row * maxPerRow);
+
+  const maxSpan = isHealer ? 15.0 : 19.0;
+  const spacing = isHealer ? 4.0 : 4.6;
+  const span = Math.min(maxSpan, Math.max(0, (rowCount - 1) * spacing));
+  const offsetX = rowCount <= 1 ? 0 : -span / 2 + (col / (rowCount - 1)) * span;
+
+  const front = arena.hq.y - arena.hq.halfH;
+  const baseY = isHealer ? front - 2.3 : front - 4.0;
+  const normX = span > 0 ? offsetX / (span / 2) : 0;
+  const arcForward = isHealer ? 0 : (1 - normX * normX) * 1.1;
+
+  const x = arena.hq.x + offsetX;
+  const y = baseY - row * 2.2 - arcForward;
+  return u.isAir ? { x, y } : nearestWalkable(arena.map, x, y);
 }
 
 function spawnPlayerUnit(
@@ -445,17 +478,17 @@ function spawnPlayerUnit(
   return unit;
 }
 
-/** One new squad member, out of the HQ Walker's prow. */
+/** One new squad member, out of the HQ Walker's prow into its spread-out formation lane. */
 function spawnSquadUnit(arena: ArenaState, run: RunState, squad: SquadSlotState): Unit | null {
   const pad = run.generalPads[squad.slotIndex];
   if (!pad) return null;
   const stats = computeGeneralStats(pad, getModContext(run));
-  return spawnPlayerUnit(
+  const unit = spawnPlayerUnit(
     arena,
     run,
     pad.id as PlayerUnitKind,
-    arena.hq.x + squad.formationX,
-    arena.hq.y - arena.hq.halfH - 0.9,
+    arena.hq.x,
+    arena.hq.y - arena.hq.halfH - 1.2,
     {
       slotIndex: squad.slotIndex,
       padKey: `g:${pad.id}`,
@@ -465,6 +498,14 @@ function spawnSquadUnit(arena: ArenaState, run: RunState, squad: SquadSlotState)
       penal: false,
     },
   );
+  const spot = escortFormationSpot(arena, unit);
+  const prowPos = unit.isAir
+    ? { x: spot.x, y: arena.hq.y - arena.hq.halfH - 1.2 }
+    : nearestWalkable(arena.map, spot.x, arena.hq.y - arena.hq.halfH - 1.2);
+  unit.x = prowPos.x;
+  unit.y = prowPos.y;
+  unit.anchor = spot;
+  return unit;
 }
 
 export function spawnEnemyUnit(arena: ArenaState, kind: EnemyUnitKind, pos: Vec2): Unit {
@@ -1105,18 +1146,14 @@ function stepHqWeapons(arena: ArenaState, run: RunState, dt: number): void {
   }
 }
 
-/** Where the next wave arrives: usually ahead, sometimes a flank ambush, rarely from behind. */
+/** Where the next wave arrives: ahead of the walker or from upper flanks, never behind it. */
 function waveOrigin(arena: ArenaState, rng: ReturnType<typeof createRng>): Vec2 {
   const flankChance = Math.min(0.35, 0.1 + arena.scrollY / 1000);
-  const rearChance = Math.min(0.1, arena.scrollY / 3000);
-  const r = rng.next();
-  if (r < rearChance) {
-    const side = rng.next() < 0.5 ? -1 : 1;
-    return { x: arena.hq.x + side * (arena.hq.halfW + 3), y: arena.map.height - 2 };
-  }
-  if (r < rearChance + flankChance) {
-    const x = rng.next() < 0.5 ? 1.5 : arena.map.width - 1.5;
-    return { x, y: 8 + rng.next() * (arena.hq.y - 16) };
+  const front = arena.hq.y - arena.hq.halfH;
+  if (rng.next() < flankChance) {
+    const x = rng.next() < 0.5 ? 2.5 : arena.map.width - 2.5;
+    const maxFlankY = Math.max(8, front - 10);
+    return { x, y: 4 + rng.next() * (maxFlankY - 4) };
   }
   return rng.pick(arena.spawnPoints);
 }
@@ -1184,7 +1221,8 @@ function placeObstacles(arena: ArenaState): void {
   } else {
     const inRoad = rng.next() < 0.35 + band * 0.05;
     const side = rng.next() < 0.5 ? -1 : 1;
-    const x = inRoad ? arena.hq.x + side * 2.5 : arena.hq.x + side * (arena.hq.halfW + 3.5);
+    const rawX = inRoad ? arena.hq.x + side * 2.5 : arena.hq.x + side * 10.5;
+    const x = Math.max(4.5, Math.min(arena.map.width - 4.5, rawX));
     spawnEnemyUnit(arena, 'nest', { x, y });
   }
 
@@ -1271,13 +1309,10 @@ function stepUnits(arena: ArenaState, run: RunState, dt: number): void {
   }
 }
 
-/** A squad member's anchor is its formation spot ahead of the hull (penal troopers hold where they are). */
+/** A squad member's anchor is its spread-out formation spot ahead of the hull (penal troopers hold where they are). */
 function refreshEscortAnchor(arena: ArenaState, u: Unit): void {
   if (u.sourcePadSlot === null) return;
-  const squad = arena.squads.find((q) => q.slotIndex === u.sourcePadSlot);
-  if (!squad) return;
-  const idx = squadMembers(arena, squad.slotIndex).findIndex((m) => m.id === u.id);
-  u.anchor = formationSpot(arena, squad, Math.max(0, idx));
+  u.anchor = escortFormationSpot(arena, u);
 }
 
 function stepHealerUnit(arena: ArenaState, u: Unit, mode: 'bio' | 'mech', dt: number): void {
@@ -1359,7 +1394,7 @@ function stepHealerUnit(arena: ArenaState, u: Unit, mode: 'bio' | 'mech', dt: nu
   }
 
   // Otherwise hold the formation spot.
-  if (dist(u.x, u.y, u.anchor.x, u.anchor.y) > 1.2) {
+  if (dist(u.x, u.y, u.anchor.x, u.anchor.y) > 0.5) {
     moveUnitToward(arena.map, u, u.anchor, def.speed * dt);
   } else {
     u.anim = 'idle';
@@ -1537,7 +1572,7 @@ function stepPlayerCombatUnit(
     attackUnit(arena, run, u, inRange, trooperCount, turretCount, bMul);
     return;
   }
-  if (dist(u.x, u.y, u.anchor.x, u.anchor.y) > 1.2) {
+  if (dist(u.x, u.y, u.anchor.x, u.anchor.y) > 0.5) {
     moveUnitToward(arena.map, u, u.anchor, def.speed * dt);
   } else {
     u.anim = 'idle';
@@ -1551,7 +1586,8 @@ function stepEnemyUnit(arena: ArenaState, run: RunState, u: Unit, dt: number): v
     // A nest spawns Runners while it's on screen; a barricade just stands in the way.
     if (u.kind === 'nest' && u.y > 0 && u.y < arena.map.height && u.attackCd <= 0) {
       u.attackCd = def.attackCooldown;
-      spawnEnemyUnit(arena, 'runner', { x: u.x, y: u.y + 1.6 });
+      const front = arena.hq.y - arena.hq.halfH;
+      spawnEnemyUnit(arena, 'runner', { x: u.x, y: Math.min(u.y + 1.6, front - 0.5) });
     }
     return;
   }
@@ -1671,6 +1707,9 @@ function stepEnemyUnit(arena: ArenaState, run: RunState, u: Unit, dt: number): v
 
   const goal = targetUnit ?? targetCollector ?? hullPt;
   moveUnitToward(arena.map, u, goal, def.speed * dt);
+  // Enemies can never walk past the walker's front edge or end up behind it.
+  const maxEnemyY = arena.hq.y - arena.hq.halfH - def.radius * 0.5;
+  if (u.y > maxEnemyY) u.y = maxEnemyY;
 }
 
 function moveUnitToward(map: GameMap, u: Unit, goal: Vec2, stepDist: number): void {
@@ -1748,15 +1787,17 @@ function scrollMapDownOneRow(arena: ArenaState): void {
   }
 }
 
-/** Whether an enemy, wall or building stands in the road just ahead of the armored prow. */
+/**
+ * Whether any living enemy, wall or building has reached the blocking zone ahead
+ * of the HQ Walker. Any enemy anywhere across the map stops the walker so no
+ * enemy is ever scrolled past or left behind it.
+ */
 export function isBlocked(arena: ArenaState): boolean {
   const front = arena.hq.y - arena.hq.halfH;
-  const prowHalfW = Math.max(4.5, arena.hq.halfW - 2.2);
   for (const u of arena.units) {
     if (u.side !== 'enemy' || u.hp <= 0) continue;
     const r = UNIT_DEFS[u.kind].radius;
-    if (Math.abs(u.x - arena.hq.x) > prowHalfW + r) continue;
-    if (u.y >= front - CLIMB.blockBand - r && u.y <= front + 0.5) return true;
+    if (u.y >= front - CLIMB.blockBand - r) return true;
   }
   return false;
 }
