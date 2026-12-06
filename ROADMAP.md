@@ -1,17 +1,25 @@
 # microrts: Roadmap
 
-From the playable prototype to a commercial-iOS-quality web game (updated 2026-12-06 for the endless-climb action redesign). The design itself is in `GAME.md`; the upgrade pool is in `UPGRADES.md`.
+From the playable prototype to a commercial-iOS-quality web game (updated 2026-12-06: M0 done; next is M1). The design itself is in `GAME.md`; the upgrade pool is in `UPGRADES.md`.
 
 ## Context
 
 The design has shifted from fuel arenas on a route map to an **endless climb**: the HQ Walker crawls upward and stops only while blocked, Ore burns as fuel, weapons aim themselves while you choose when to fire, you give squads one command at a time, and checkpoints every ~90 seconds pay out, rank up survivors, and offer picks and a shop.
 
-The prototype is partway there:
-- **Already built for the new design:** the colossal half-screen HQ Walker with inline pads (`01f586e`), the always-advancing crawl (`525c2ae`), manual-fire weapon pads plus auto-turrets (`0d5e308`), and smooth scrolling terrain (`7cffc5d`).
-- **Still from the old design:** the branching route map, forks and Act Bosses (`generateActRoute`, `ACT_BOSSES`, `pickForkNode` in `src/game/run.ts`; `renderFork` in `src/render/canvas.ts`), and tap-to-build Ore Extractors on capture spots.
-- **Reusable as-is:** the upgrade pool (`src/game/modules.ts`), shops and offers (`buyShopItem`, `claimRewardOffer` in `run.ts`), the headless sim (`src/game/sim.ts`), seeded randomness (`src/game/rng.ts`), the sprite pipeline, and 43+ tests.
+**Where it stands (M0 done, `24923ff` and `9398484`):** the prototype now plays the endless climb end to end.
+- **The climb:** one continuous run scored by altitude, with checkpoints every ~950 m (Ore payout, squad rank-ups, a free pick of 3, a shop showing fuel as seconds of burn) and a death screen with a best-altitude record.
+- **Ore as fuel:** earned per tile climbed and from capture spots that mine automatically once claimed, burned every second; at 0 Ore the hull burns.
+- **Blocking:** enemies, barricades and Swarm nests in front of the hull stop the crawl.
+- **Weapons aim themselves** (no manual targeting): auto-turrets, button-fired artillery with charges, and aimed missiles, with mount arcs.
+- **Escorting squads** that replace losses over time and defend the hull; tap a portrait, then the battlefield, to move one.
+- **Tooling:** 55 tests, including a headless climb with `passive` and `fire-on-ready` policies (`tests/sim.test.ts`), the seed of M1's balance bot.
 
-What's missing beyond the conversion is everything that brings it to commercial iOS game quality: saves, title and pause menus, audio, onboarding, settings, tactile game feel, meta-progression, balance tooling, content depth (4 regular enemy types), and finished art direction.
+**Known gaps carried forward:**
+- **Balance is rough.** Bots die at about 2–2.5 minutes, from hull damage while Ore sits at 100–250, so Ore isn't yet the pressure GAME.md wants (M2).
+- **Squads rank up in place** at a checkpoint rather than boarding the Walker (animation in M4).
+- **Setpieces** (Last Stand, Day/Night, Magma, bosses) were removed with the route layer; they return in M3 if GAME.md keeps them.
+
+What's missing is everything that brings it to commercial iOS game quality: saves, title and pause menus, audio, onboarding, settings, tactile game feel, meta-progression, balance tooling, content depth (4 regular enemy types), and finished art direction.
 
 **Choices this plan is built on:**
 - **Platform:** web tech only (Canvas 2D + DOM HUD + Web Audio, installable PWA), targeting phone-first portrait quality on iOS Safari and Android Chrome (plus desktop browser).
@@ -23,31 +31,32 @@ What's missing beyond the conversion is everything that brings it to commercial 
 
 Each milestone has a **gate**. Don't move to the next phase until the gate passes.
 
-### M0: The endless climb (3 weeks)
-Convert the prototype to the loop in `GAME.md`.
-- **Remove the route layer.** Delete the act route, forks, Act Bosses and the fork screen (`generateActRoute`, `ACT_BOSSES`, `pickForkNode`, `renderFork`, `renderForkOverlay`); the climb is one continuous run scored by altitude.
-- **Checkpoints every ~90 seconds:** a guaranteed Ore payout, surviving squads board and gain a rank, a free pick of 3 (reusing `rollUpgradeOffers` and `claimRewardOffer`), and a small shop (reusing `buyShopItem`) that shows remaining fuel as seconds of burn.
-- **Ore as fuel.** Ore drains continuously and comes in automatically as the Walker advances; at 0 Ore the hull burns instead. Remove tap-to-build Ore Extractors.
-- **Blocked means stopped.** The Walker halts while its path is blocked (settling GAME.md's open question of what counts as blocked: enemies in front, obstacles, or both).
-- **Weapons:** auto-turrets fire continuously; artillery fires on its button; missile pads are aimed at a spot like the Orbital Strike. Up to 4 fire buttons with 1–2 charges, mount arcs shown when installing, and no manual targeting: weapons aim themselves.
-- **Squads:** one squad per unit pad on simple push-up AI; **tap a portrait, then the screen** for one command.
-- **Threats:** waves from ahead, flank ambushes, occasional rear attacks, with difficulty rising by altitude.
-- **Run end:** a death screen with altitude, kills and best-altitude record.
-- **Gate:** a climb plays cleanly from start to death on a phone, through several checkpoints, with no leftover route or fork code.
+### M0: The endless climb ✅ Done (`24923ff`, `9398484`)
+Converted the prototype to the loop in `GAME.md`: the route layer is gone (taking the StarCraft-named bosses with it), and the climb, checkpoints, Ore-as-fuel, blocking, auto-aiming weapons, escorting squads and the death screen are in, as summarised under Where it stands.
+
+**Changes from the plan, found while building it:**
+- **Firing arcs are ±100°, not ±70°.** With ±70° the starting Autocannon couldn't reach enemies attacking the hull's sides and scored no kills.
+- **Escorts also defend the hull.** Otherwise they ignored enemies on the far side of it.
+- **No manual targeting.** Tapping an enemy was dropped during M0 (GAME.md, 2026-12-06), so squad commands are moves only.
+- **Starting tuning** moved off the plan's values (0.7 Ore per tile against 1.2 Ore/s burn, 15-Ore capture spots at least 18 tiles apart, a slower threat ramp, gentler early waves). M2 retunes all of it.
+
+**Gate status:** met in code: a climb plays cleanly from start to death on a phone, through checkpoints, with no route or fork code left. "Several checkpoints" isn't shown yet: bots reach one. That moves into M2's targets.
 
 ### M1: Foundations (2 weeks)
-- **Run saves.** Save `RunState` (plain JSON-serializable data) to `localStorage` at each checkpoint, with a schema version and migrations (new `src/game/save.ts`). Resume from the last checkpoint on load; on a corrupt save, offer to abandon the run instead of crashing. Saving between checkpoints isn't needed, since they're ~90 seconds apart.
+- **Run saves.** At each checkpoint, save `RunState` **and the climb state** (`ArenaState`: map rows, units, capture spots, scroll and altitude; all plain JSON-serializable data) to `localStorage`, with a schema version and migrations (new `src/game/save.ts`). Since M0 the climb is one long-lived state, so `RunState` alone can't restore the field. Resume on the checkpoint screen; on a corrupt save, offer to abandon the run instead of crashing. Saving between checkpoints isn't needed, since they're ~90 seconds apart.
 - **Title screen and pause menu.** A minimal title screen (Continue / New Climb / Settings) and an in-run pause menu (Resume / Settings / Abandon Run).
 - **Settings store:** volumes, screen shake, text size, colour-blind palette.
-- **Balance bot** (new `tools/sim/autoplay.ts`). Plays headless climbs through the sim with policies `passive`, `fire-on-ready`, and `fire-on-ready + squad commands`. Reports altitude reached, time stalled, time at 0 Ore, hull at each checkpoint, and cause of death. Runs with `npm run sim -- --runs 200 --seed …`.
+- **Balance bot** (new `tools/sim/autoplay.ts`, growing out of the headless climb in `tests/sim.test.ts`). Plays headless climbs through the sim with policies `passive`, `fire-on-ready`, and `fire-on-ready + squad commands`. Reports altitude reached, time stalled, time at 0 Ore, hull at each checkpoint, and cause of death. Runs with `npm run sim -- --runs 200 --seed …`.
 - **Performance budget.** Measure sim and render time at peak unit counts while scrolling, including spawning ahead and cleaning up behind. Target locked 60 fps on iOS Safari and a 3-year-old mid-range Android phone; replace per-unit BFS in `src/game/path.ts` with a flow field if over budget.
 - **Gate:** saves survive a reload mid-climb; the bot produces a deterministic report; 60 fps holds at peak unit count.
 
 ### M2: Fun gate (3 weeks)
-- **Tune** the Ore burn rate, Ore from advancing, the checkpoint payout floor, difficulty ramp and cooldowns (`src/game/defs.ts`) with the bot. Targets, from GAME.md's run length:
+- **Tune** the Ore burn rate, Ore from advancing, the checkpoint payout floor, difficulty ramp and cooldowns (`CLIMB` and `THREAT_TUNING` in `src/game/defs.ts`) with the bot. Starting point from M0: bots die at about 2–2.5 minutes from hull damage while Ore piles up, so the hull needs to last longer and Ore needs to bite. Targets, from GAME.md's run length:
   - `passive` dies within about 2 minutes.
   - `fire-on-ready` dies around 3–4 minutes, so timing and squad commands are worth something.
   - An average human run ends around 5 minutes; a strong build reaches 10–15.
+  - A typical run passes several checkpoints (M0's remaining gate item).
+  - Stalls and running dry actually cost runs: some deaths should come from an empty tank, not only from hull damage in combat.
   - No build-independent stall deaths: every starting kit can clear a blocked road (the UPGRADES.md guardrail).
 - **Make timing matter early:** Swarm waves that clump at chokes, telegraphed elite attacks and Psionic shield windows in the first minutes of a climb.
 - **Measure tap load:** taps per minute during ambushes. If one thumb can't keep up with fire buttons and squad commands, switch squad selection to sticky (the fallback in GAME.md).
@@ -77,7 +86,7 @@ All work is in the bake pipeline (`tools/sprites/`) and the renderer (`src/rende
 - **Shared palette** of 48–64 colours across all sprites and terrain (`rampColor` in `rasterizer.ts`).
   - **Team colours by palette swap:** reserved team-ramp entries swapped at load, replacing the mask-and-brightness tinting in `getTeamSheet` (`src/render/sprites.ts`).
   - A colour-blind-friendly alternative palette.
-- **Model pass for readability at phone size:** clear silhouettes, oversized weapons and heads, team-colour patches, and distinct elite models. Expand animation frames (walk 8, attack 4, death 6–8) and **baked effects sprites**: muzzle flashes, explosions, shield shimmer, missile trails, artillery shells.
+- **Model pass for readability at phone size:** clear silhouettes, oversized weapons and heads, team-colour patches, distinct elite models, and finished barricade and nest models (M0's are placeholders). Expand animation frames (walk 8, attack 4, death 6–8) and **baked effects sprites**: muzzle flashes, explosions, shield shimmer, missile trails, artillery shells.
 - **Terrain** (`src/render/terrain.ts`, building on the world-anchored incremental repaint):
   - A tileset per altitude band, with auto-tiled shorelines and cliffs.
   - Height and cliff shading.
@@ -86,7 +95,7 @@ All work is in the bake pipeline (`tools/sprites/`) and the renderer (`src/rende
 - **Pixel UI skin:** bevelled metal panels, icons and squad portraits baked from the models, and an open-licence pixel font applied to the DOM HUD (`index.html` CSS, `hud.ts`).
 - **Commercial-iOS game feel:**
   - Screen shake, hit flashes, and brief hitstop on heavy impacts.
-  - Smooth spring/easing animations on modals, cards, charge pips and checkpoint arrivals.
+  - Smooth spring/easing animations on modals, cards, charge pips and checkpoint arrivals, including surviving squads boarding the HQ Walker at a checkpoint.
   - Missile and artillery impact flourishes.
   - Unmistakable "Ore low", "hull burning", "blocked" and "checkpoint" moments.
   - All intensity effects gated by the M1 accessibility settings.
@@ -113,7 +122,7 @@ All work is in the bake pipeline (`tools/sprites/`) and the renderer (`src/rende
 
 | Milestone | Weeks |
 |---|---|
-| M0 The endless climb | 3 |
+| M0 The endless climb | ✅ done |
 | M1 Foundations | 2 |
 | M2 Fun gate | 3 |
 | M3 Content | 8 |
@@ -121,11 +130,11 @@ All work is in the bake pipeline (`tools/sprites/`) and the renderer (`src/rende
 | M5 Audio (parallel with M4) | 4 |
 | M6 Onboarding, UX & Mobile Polish | 4 |
 
-About 28–32 weeks including buffer (overlapping M3/M4 and M4/M5).
+About 25–29 weeks remaining, including buffer (overlapping M3/M4 and M4/M5).
 
 ## Code that's reused, not rewritten
-- **Headless sim** (`stepArena`, `issueArenaCommand`, `createArenaState` in `src/game/sim.ts`): the climb, the bot and saves build on it directly (renaming "arena" to "climb" can come with M0).
-- **Run logic** (`createRun`, `rollUpgradeOffers`, `claimRewardOffer`, `buyShopItem` in `src/game/run.ts` and `modules.ts`): becomes the checkpoint picks and shop once the route layer is removed.
+- **Headless climb sim** (`createArenaState`, `stepArena`, `issueArenaCommand`, `applyLoadout`, `spawnEnemyUnit` in `src/game/sim.ts`): the bot and saves build on it directly. Renaming "arena" to "climb" is a mechanical cleanup for whenever it's convenient.
+- **Run logic** (`createRun`, `reachCheckpoint`, `leaveCheckpoint`, `endRun`, `claimRewardOffer`, `buyShopItem` in `src/game/run.ts`; `rollUpgradeOffers` and the pad stats in `modules.ts`): saves serialise this `RunState`.
 - **Seeded randomness** (`src/game/rng.ts`): deterministic climbs make bot reports and bug reproduction possible.
 - **Sprite pipeline** (`tools/sprites/bake.ts`, `rasterizer.ts`, `ENTITY_PX` in `src/render/art.ts`): M4 extends it rather than replacing it.
 - **Pixel layout and terrain** (`makePixelLayout` in `src/render/viewport.ts`, `src/render/pixel.ts`, the incremental terrain repaint in `src/render/terrain.ts`): all world rendering stays on whole-number scaling.
@@ -133,6 +142,6 @@ About 28–32 weeks including buffer (overlapping M3/M4 and M4/M5).
 ## Verification
 - **Every change:** `npm run check` (lint, format, typecheck, tests), as `AGENTS.md` requires.
 - **Balance:** a bot report (`npm run sim`) committed with each tuning change, with the M2 targets as regression thresholds in CI.
-- **Saves:** tests that round-trip `RunState` through save and load at a checkpoint, and load older-version fixtures.
+- **Saves:** tests that round-trip `RunState` and the climb state through save and load at a checkpoint (the resumed climb steps identically to the original), and load older-version fixtures.
 - **Look and feel:** phone-size viewport checks (375×812) and real iOS Safari / Android Chrome testing at each visual milestone.
 - **People:** external playtests at the M2, M4 and M6 gates.
