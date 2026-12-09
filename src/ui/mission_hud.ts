@@ -60,17 +60,21 @@ const ABILITY_ICON: Record<string, string> = {
 export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): MissionHudController {
   root.innerHTML = `
     <div id="top-bar">
-      <div class="top-group">
-        <span class="stat-pill"><span class="dot hull"></span><span id="hud-hp">220</span></span>
-        <span class="stat-pill"><span class="dot energy"></span><span id="hud-energy">120</span></span>
-        <span class="cloak-pill cloaked" id="hud-cloak">CLOAKED</span>
+      <div class="top-row">
+        <div class="top-group">
+          <span class="stat-pill"><span class="dot hull"></span><span id="hud-hp">220</span></span>
+          <span class="stat-pill"><span class="dot energy"></span><span id="hud-energy">120</span></span>
+          <span class="cloak-pill cloaked" id="hud-cloak">CLOAKED</span>
+        </div>
+        <div class="top-group">
+          <button class="pill-btn hidden" id="hud-armory-btn" title="Armory Box">⚙</button>
+          <button class="pill-btn" id="hud-snap-btn" title="Snap camera (Space)">◎</button>
+          <button class="pill-btn" id="hud-pause-btn" title="Pause (P)">II</button>
+        </div>
       </div>
-      <div class="top-group">
-        <span class="stat-pill" id="hud-obj">OP 0/2</span>
+      <div class="top-row sub-row">
+        <span class="stat-pill" id="hud-obj">OUTPOSTS 0/2 · CELLS 0/2</span>
         <span class="stat-pill" id="hud-wave">WAVE 22s</span>
-        <button class="pill-btn hidden" id="hud-armory-btn">⚙</button>
-        <button class="pill-btn" id="hud-snap-btn" title="Snap camera (Space)">◎</button>
-        <button class="pill-btn" id="hud-pause-btn" title="Pause (P)">II</button>
       </div>
     </div>
     <div id="banner-toast" class="hidden"></div>
@@ -287,18 +291,18 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const ui = cb.getUi();
     const hero = getHero(m);
 
-    // Top bar
-    const hpText = hero ? `${Math.ceil(hero.hp)}/${hero.maxHp}` : '0';
-    hpEl.textContent = hero && hero.shield > 0 ? `${hpText} (+${Math.ceil(hero.shield)})` : hpText;
-    energyEl.textContent = `${Math.floor(m.hero.energy)}/${m.hero.maxEnergy}`;
+    // Top bar (compact numbers so nothing ever overflows a 375px phone)
+    const hpText = hero ? `${Math.ceil(hero.hp)}` : '0';
+    hpEl.textContent = hero && hero.shield > 0 ? `${hpText}+${Math.ceil(hero.shield)}` : hpText;
+    energyEl.textContent = `${Math.floor(m.hero.energy)}E`;
 
     cloakEl.textContent = m.hero.detected ? 'DETECTED!' : 'CLOAKED';
     cloakEl.className = `cloak-pill ${m.hero.detected ? 'detected' : 'cloaked'}`;
 
     const opsDone = m.outposts.filter((o) => o.captured).length;
     const cellsDone = m.cells.filter((c) => c.freed).length;
-    objEl.textContent = `OP ${opsDone}/${m.outposts.length} · CELL ${cellsDone}/${m.cells.length}`;
-    waveEl.textContent = `WAVE ${Math.ceil(m.waveTimer)}s`;
+    objEl.textContent = `OUTPOSTS ${opsDone}/${m.outposts.length} · CELLS ${cellsDone}/${m.cells.length}`;
+    waveEl.textContent = `ALLY WAVE ${Math.ceil(m.waveTimer)}s`;
 
     const nearArmory = isNearArmoryBox(m);
     armoryBtn.classList.toggle('hidden', !nearArmory);

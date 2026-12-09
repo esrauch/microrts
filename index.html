@@ -42,13 +42,11 @@
         top: max(6px, env(safe-area-inset-top));
         left: 50%;
         transform: translateX(-50%);
-        width: min(97vw, 560px);
-        min-height: 40px;
+        width: min(96vw, 480px);
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        padding: 4px 8px;
+        flex-direction: column;
+        gap: 3px;
+        padding: 5px 8px 4px;
         background: rgba(14, 18, 26, 0.92);
         border: 2px solid #090c12;
         border-radius: 12px;
@@ -56,11 +54,27 @@
         font-weight: 700;
         font-size: 11px;
         box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+        overflow: hidden;
+      }
+      .top-row {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+      }
+      .top-row.sub-row {
+        padding-top: 3px;
+        border-top: 1px solid rgba(130, 175, 225, 0.16);
+        font-size: 10px;
+        color: #b4c8e0;
       }
       .top-group {
         display: flex;
         align-items: center;
         gap: 6px;
+        min-width: 0;
       }
       .stat-pill {
         display: flex;
@@ -124,7 +138,7 @@
       }
       #banner-toast {
         position: fixed;
-        top: calc(max(6px, env(safe-area-inset-top)) + 48px);
+        top: calc(max(6px, env(safe-area-inset-top)) + 66px);
         left: 50%;
         transform: translateX(-50%);
         max-width: min(92vw, 460px);

@@ -1136,8 +1136,9 @@ function stepAllyUnit(mission: MissionState, u: MissionUnit, dt: number): void {
       }
       return;
     }
-    const nearby = findNearestEnemy(mission, u.x, u.y, Math.max(def.range + 2.5, 9.5));
-    if (nearby) {
+    // Keep autonomous lane waves focused on the road (don't wander off into side Cell Blocks).
+    const nearby = findNearestEnemy(mission, u.x, u.y, Math.max(def.range + 1.2, 6.2));
+    if (nearby && Math.abs(nearby.x - 18) <= 6.5) {
       moveUnit(mission.map, u, nearby, def.speed * dt);
       return;
     }
@@ -1165,15 +1166,30 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
   const def = MISSION_UNIT_DEFS[u.kind];
   const dmgScale = DIFFICULTY_SCALE[mission.difficulty].dmg;
 
-  // Enemy production structures periodically reinforce their outpost (capped locally)
+  // Enemy production structures reinforce their garrison AND repair nearby outpost fortifications
+  // while intact — creating a true deadlock that unassisted allied waves cannot chip away.
   if (u.kind === 'barracks' || u.kind === 'factory') {
+    for (const ally of mission.units) {
+      if (
+        ally.side !== 'enemy' ||
+        ally.hp <= 0 ||
+        ally.hp >= ally.maxHp ||
+        ally.id === u.id ||
+        ally.empTimer > 0
+      ) {
+        continue;
+      }
+      if ((ally.isStructure || ally.kind === 'tank') && dist(ally.x, ally.y, u.x, u.y) <= 10) {
+        ally.hp = Math.min(ally.maxHp, ally.hp + 10 * dt);
+      }
+    }
     u.spawnTimer -= dt;
     if (u.spawnTimer <= 0) {
-      u.spawnTimer = u.kind === 'barracks' ? 18 : 22;
+      u.spawnTimer = u.kind === 'barracks' ? 14 : 18;
       const nearbyDefenders = mission.units.filter(
         (e) => e.side === 'enemy' && !e.isStructure && e.hp > 0 && dist(e.x, e.y, u.x, u.y) <= 10,
       ).length;
-      if (nearbyDefenders < 4) {
+      if (nearbyDefenders < 5) {
         spawnUnit(mission, {
           side: 'enemy',
           kind: u.kind === 'barracks' ? 'trooper' : 'walker',
@@ -1233,7 +1249,8 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
       }
       return;
     }
-    if (!u.isStatic && dist(u.x, u.y, u.guardPos.x, u.guardPos.y) <= 8.5) {
+    const leash = u.kind === 'tank' ? 3.5 : 7.0;
+    if (!u.isStatic && dist(u.x, u.y, u.guardPos.x, u.guardPos.y) <= leash) {
       moveUnit(mission.map, u, target, def.speed * dt);
       return;
     }

@@ -202,4 +202,17 @@ describe('Mission 2: Prison Break (Breakout vertical slice)', () => {
     stepMission(m, 0.05);
     expect(m.outcome).toBe('victory');
   });
+
+  it('deadlocks allied waves at Outpost Alpha on Standard when the hero stays idle for 12 minutes', () => {
+    const m = createPrisonBreakMission('standard');
+    // Step 12 full minutes (720s) with zero hero input
+    for (let i = 0; i < 720 * 20; i++) {
+      stepMission(m, 0.05);
+    }
+    expect(m.outcome).toBe('playing');
+    expect(m.outposts[0]!.captured).toBe(false);
+    expect(m.outposts[1]!.captured).toBe(false);
+    expect(m.cells[0]!.freed).toBe(false);
+    expect(m.cells[1]!.freed).toBe(false);
+  });
 });

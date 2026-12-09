@@ -35,6 +35,16 @@ interface TerrainCache {
 }
 
 let terrainCache: TerrainCache | null = null;
+let detectorMask: HTMLCanvasElement | null = null;
+
+function getDetectorMask(w: number, h: number): HTMLCanvasElement {
+  if (!detectorMask) detectorMask = document.createElement('canvas');
+  if (detectorMask.width !== w || detectorMask.height !== h) {
+    detectorMask.width = w;
+    detectorMask.height = h;
+  }
+  return detectorMask;
+}
 
 function ensureTerrainCanvas(mission: MissionState, tilePx: number): HTMLCanvasElement {
   const key = `${mission.id}:${mission.map.width}x${mission.map.height}:${tilePx}`;
@@ -188,20 +198,48 @@ function drawGroundOverlays(
     }
   }
 
-  // Detector Radii (Sensor Towers & Patrolling Recon Drones)
+  // Detector Radii (Sensor Towers & Patrolling Recon Drones):
+  // Single non-stacking faint union wash + crisp perimeter edges + live radar sweep arm
+  // so overlapping detectors never turn outposts into a muddy red wash.
+  const activeDetectors: { x: number; y: number; r: number; phase: number }[] = [];
   for (const u of mission.units) {
     if (u.side !== 'enemy' || u.hp <= 0 || u.detectRadius <= 0) continue;
     const p = vp.worldToScreen(u.x, u.y);
     const r = Math.round(u.detectRadius * vp.tileSize);
-    const disabled = u.empTimer > 0;
-    if (!disabled) {
-      ctx.fillStyle = 'rgba(255, 64, 56, 0.11)';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      pixelRing(ctx, p.x, p.y, r, '#ff594f', { dash: [4, 4] });
-    } else {
+    if (u.empTimer > 0) {
       pixelRing(ctx, p.x, p.y, r, '#5ce8ff', { dash: [2, 5] });
+    } else {
+      activeDetectors.push({ x: p.x, y: p.y, r, phase: mission.time * 1.4 + u.id * 1.1 });
+    }
+  }
+
+  if (activeDetectors.length > 0) {
+    const mask = getDetectorMask(vp.screenWidth, vp.screenHeight);
+    const mctx = mask.getContext('2d');
+    if (mctx) {
+      mctx.clearRect(0, 0, mask.width, mask.height);
+      mctx.fillStyle = '#ff463c';
+      for (const d of activeDetectors) {
+        mctx.beginPath();
+        mctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        mctx.fill();
+      }
+      const prevA = ctx.globalAlpha;
+      ctx.globalAlpha = 0.065;
+      ctx.drawImage(mask, 0, 0);
+      ctx.globalAlpha = prevA;
+    }
+    for (const d of activeDetectors) {
+      pixelRing(ctx, d.x, d.y, d.r, '#ff645a', { dash: [4, 4] });
+      // Subtle rotating radar sweep line so active detectors read as live scanners
+      const sx = d.x + Math.cos(d.phase) * d.r;
+      const sy = d.y + Math.sin(d.phase) * d.r;
+      ctx.strokeStyle = 'rgba(255, 110, 96, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(sx, sy);
+      ctx.stroke();
     }
   }
 }
@@ -217,16 +255,36 @@ function drawUnit(
   const p = vp.worldToScreen(u.x, u.y);
   const ts = vp.tileSize * WORLD_SCALE.entity;
 
-  // Hero stealth shimmer or detected alert ring
+  // Hero: unmistakable bold ground marker, rotating reticle ticks & cloak shimmer
   if (u.isHero) {
-    const r = Math.round(def.radius * vp.tileSize * 1.45);
-    if (mission.hero.detected) {
-      pixelRing(ctx, p.x, p.y, r + 2, '#ff4d4d');
-    } else {
-      pixelRing(ctx, p.x, p.y, r, '#66f0ff', { dash: [2, 2] });
+    const r = Math.round(def.radius * vp.tileSize * 1.9);
+    const detected = mission.hero.detected;
+    const ringColor = detected ? '#ff4444' : '#52ffff';
+
+    // Glowing under-disc so hero pops out of dense blue allied waves instantly
+    ctx.fillStyle = detected ? 'rgba(255, 68, 68, 0.28)' : 'rgba(82, 255, 255, 0.22)';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // High-contrast dark border + bright solid hero ring
+    pixelRing(ctx, p.x, p.y, r + 1, '#080c12');
+    pixelRing(ctx, p.x, p.y, r, ringColor);
+
+    // 4 rotating compass ticks around hero
+    const rot = mission.time * 1.8;
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = 1.5;
+    for (let k = 0; k < 4; k++) {
+      const a = rot + (k * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(a) * (r + 1), p.y + Math.sin(a) * (r + 1));
+      ctx.lineTo(p.x + Math.cos(a) * (r + 4), p.y + Math.sin(a) * (r + 4));
+      ctx.stroke();
     }
+
     if (u.shield > 0) {
-      pixelRing(ctx, p.x, p.y, r + 4, '#56d8ff');
+      pixelRing(ctx, p.x, p.y, r + 5, '#8be8ff');
     }
   } else if (u.hacked) {
     const r = Math.round(def.radius * vp.tileSize * 1.35);
@@ -241,21 +299,30 @@ function drawUnit(
 
   const prevAlpha = ctx.globalAlpha;
   if (u.isHero && !mission.hero.detected) {
-    ctx.globalAlpha = 0.56;
+    // Readable stealth translucency (never invisible!)
+    ctx.globalAlpha = 0.84;
   }
 
-  const scaleMul = u.kind === 'prison_hq' || u.kind === 'ally_hq' ? 1.25 : 1.0;
+  const scaleMul = u.isHero ? 1.45 : u.kind === 'prison_hq' || u.kind === 'ally_hq' ? 1.25 : 1.0;
   drawSprite(ctx, sprites, {
     id: def.spriteId,
     anim: u.anim,
     elapsedSeconds: u.animTime,
     heading: u.heading,
-    team: u.side,
+    // Distinct gold-trimmed Spec-Ops palette for the hero so it never blends into blue Troopers
+    team: u.isHero ? 'neutral' : u.side,
     x: p.x,
     y: p.y,
     tileSize: ts * scaleMul,
   });
   ctx.globalAlpha = prevAlpha;
+
+  // Animated cyan cloak shimmer band sweeping vertically across cloaked hero
+  if (u.isHero && !mission.hero.detected) {
+    const sweep = ((mission.time * 1.1) % 1) * 18 - 9;
+    ctx.fillStyle = 'rgba(130, 255, 255, 0.62)';
+    ctx.fillRect(Math.round(p.x - 6), Math.round(p.y + sweep), 12, 2);
+  }
 
   // EMP stun ring on disabled enemies
   if (u.empTimer > 0) {
@@ -447,11 +514,11 @@ export function renderMissionWorld(
   drawVfx(ctx, vp, sprites, mission, ui);
 }
 
-/** Compute crisp top-right minimap rectangle in CSS pixels. */
+/** Compute crisp top-right minimap rectangle in CSS pixels (clears the 2-row top HUD). */
 export function getMinimapRect(screenW: number): MinimapRect {
   const w = Math.min(72, Math.max(54, Math.round(screenW * 0.16)));
   const h = Math.round((w * 96) / 36);
-  return { x: screenW - w - 10, y: 54, w, h };
+  return { x: screenW - w - 10, y: 74, w, h };
 }
 
 /** Draw crisp high-DPI text labels (outpost/cell names, DETECTED!, countdowns) + corner minimap. */
@@ -499,8 +566,29 @@ export function renderMissionOverlay(
   if (hq) label(hq.x, hq.y - 2.8, 'MAIN PRISON HQ', '#ff6b5e');
 
   const hero = getHero(mission);
-  if (hero && mission.hero.detected) {
-    label(hero.x, hero.y - 1.8, '! DETECTED !', '#ff4d4d');
+  if (hero) {
+    if (mission.hero.detected) {
+      label(hero.x, hero.y - 2.1, '! DETECTED !', '#ff4d4d');
+    } else {
+      const hp = vp.worldToScreen(hero.x, hero.y - 1.75);
+      // Crisp bright cyan overhead diamond beacon so the hero is always effortless to track
+      ctx.fillStyle = '#081018';
+      ctx.beginPath();
+      ctx.moveTo(hp.x, hp.y - 7);
+      ctx.lineTo(hp.x + 6, hp.y - 1);
+      ctx.lineTo(hp.x, hp.y + 5);
+      ctx.lineTo(hp.x - 6, hp.y - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#52ffff';
+      ctx.beginPath();
+      ctx.moveTo(hp.x, hp.y - 5);
+      ctx.lineTo(hp.x + 4, hp.y - 1);
+      ctx.lineTo(hp.x, hp.y + 3);
+      ctx.lineTo(hp.x - 4, hp.y - 1);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
   for (const s of mission.pendingStrikes) {
     const left = Math.max(0, s.delay - s.elapsed).toFixed(1);

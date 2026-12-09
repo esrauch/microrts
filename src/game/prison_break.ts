@@ -200,18 +200,19 @@ export function buildPrisonBreakLayout(): PrisonBreakLayout {
     { side: 'player', kind: 'barracks', x: 13.5, y: 89.5 },
     { side: 'player', kind: 'barracks', x: 22.5, y: 89.5 },
 
-    // --- Opening Approach Encounter (y=72..77) ---
-    { side: 'enemy', kind: 'trooper', x: 16.5, y: 76.5 },
-    { side: 'enemy', kind: 'trooper', x: 19.5, y: 76.5 },
-    { side: 'enemy', kind: 'sensor_tower', x: 18, y: 73.5 },
-    { side: 'enemy', kind: 'tank', x: 16, y: 71.5 },
+    // --- Opening Approach Encounter (y=69..75) ---
+    { side: 'enemy', kind: 'trooper', x: 16.5, y: 74.5 },
+    { side: 'enemy', kind: 'trooper', x: 19.5, y: 74.5 },
+    { side: 'enemy', kind: 'sensor_tower', x: 18, y: 72 },
+    { side: 'enemy', kind: 'tank', x: 16, y: 69.5 },
 
-    // --- Forward Outpost 1 (y=56..64) ---
+    // --- Forward Outpost 1 (y=56..64) — fortified deadlock requiring hero intervention ---
     { side: 'enemy', kind: 'bunker', x: 15, y: 63.5, outpostId: 'outpost_1' },
     { side: 'enemy', kind: 'bunker', x: 21, y: 63.5, outpostId: 'outpost_1' },
     { side: 'enemy', kind: 'sensor_tower', x: 14.5, y: 60.5, outpostId: 'outpost_1' },
     { side: 'enemy', kind: 'sensor_tower', x: 21.5, y: 60.5, outpostId: 'outpost_1' },
-    { side: 'enemy', kind: 'tank', x: 18, y: 59, outpostId: 'outpost_1' },
+    { side: 'enemy', kind: 'tank', x: 15.8, y: 59.2, outpostId: 'outpost_1' },
+    { side: 'enemy', kind: 'tank', x: 20.2, y: 59.2, outpostId: 'outpost_1' },
     { side: 'enemy', kind: 'barracks', x: 18, y: 56.5, outpostId: 'outpost_1' },
     { side: 'enemy', kind: 'trooper', x: 16.5, y: 58, outpostId: 'outpost_1' },
     { side: 'enemy', kind: 'trooper', x: 19.5, y: 58, outpostId: 'outpost_1' },
@@ -331,7 +332,7 @@ export function buildPrisonBreakLayout(): PrisonBreakLayout {
 
   return {
     map,
-    heroSpawn: { x: 18, y: 84 },
+    heroSpawn: { x: 15.5, y: 86 },
     laneWaypoints,
     outposts,
     cells,
