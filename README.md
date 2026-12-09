@@ -1,8 +1,12 @@
 # microrts
 
-A roguelike action-RTS for the browser: an HQ Walker's endless climb through
-enemy territory, in top-down 2D pixel art, built with TypeScript, HTML5 Canvas
-and Vite.
+A **single-player sneaky-hero RTS campaign** for phone and desktop, in top-down
+2D pixel art, built with TypeScript, HTML5 Canvas, and Vite.
+
+You control one perma-cloaked Spec-Ops Hero infiltrating fortified bases,
+disabling detection grids, hijacking enemy war machines, and painting allied
+support strikes — while your autonomous AI Allied Base pushes waves down the
+lanes.
 
 ```sh
 npm install
@@ -14,23 +18,26 @@ Pushing to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`).
 
 ## Layout
 
-- `src/game/`: the game's rules and state, plain data with no Canvas or DOM, so
-  it can be tested and run headless: the climb sim (`sim.ts`), the run and its
-  checkpoints (`run.ts`), and the upgrade pool (`modules.ts`).
-- `src/render/`: the Canvas 2D view of the game in retro pixel art: the world
-  is drawn at 16 art pixels per tile and scaled up by a whole number (renderer,
-  scrolling terrain, screen layout and pointer/touch input).
-- `src/ui/`: the DOM HUD: top bar, fire buttons, squad portraits, and the
-  checkpoint and death screens.
-- `tools/sprites/`: the offline sprite baker, which renders the procedural 3D
-  models into pixel-art spritesheets in `public/sprites/`
-  (`npm run bake:sprites`; `-- --cartoon` for the earlier smooth style).
-- `tests/`: Vitest tests.
+- `src/game/`: pure headless simulation and campaign data (zero Canvas or DOM):
+  mission types (`mission_types.ts`), 3-slot Spec-Ops loadouts (`loadout.ts`),
+  handcrafted mission builders (`prison_break.ts`), stealth/ability/AI-wave sim
+  (`mission_sim.ts`), tile grid (`map.ts`), and bounded pathfinding (`path.ts`).
+- `src/render/`: the Canvas 2D pixel-art renderer (`mission_canvas.ts`),
+  normal-mapped terrain & stratified cliffs (`terrain.ts`), sprite bank
+  (`sprites.ts`), hero-following viewport (`viewport.ts`), and touch/mouse input
+  (`mission_input.ts`).
+- `src/ui/`: the phone-first DOM HUD (`mission_hud.ts`) — objective bar,
+  cloak/detection indicator, 4 thumb ability buttons + calldown button, Armory
+  Box loadout switcher, and checkpoint/debrief modals.
+- `tools/sprites/`: offline 3D-to-pixel sprite baker (`npm run bake:sprites` →
+  `public/sprites/`).
+- `tests/`: Vitest unit and headless mission tests.
 
 ## Docs
 
-- `GAME.md`: game design decisions and open questions.
-- `UPGRADES.md`: upgrade layers, roster pitch and build archetypes.
-- `ART.md`: SC:R-style art direction, terrain/cliff baking spec, and visual quality bar.
-- `ROADMAP.md`: milestones from the prototype to a commercial release.
+- `GAME.md`: core sneaky-hero campaign design and decisions.
+- `UPGRADES.md`: 3-slot Spec-Ops loadout catalog, calldowns, and ally wave upgrades.
+- `SOLO_RTS_INSPIRATION_AUDIT.md`: audit of 243 single-hero & small-squad missions across SC2, RA3, C&C3, and WC3.
+- `ART.md`: SC:R-style HD-2D art direction and baking spec.
+- `ROADMAP.md`: milestones from the "Prison Break" vertical slice to a 10-mission release.
 - `AGENTS.md`: contributor and agent guidelines.

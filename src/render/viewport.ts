@@ -135,3 +135,58 @@ export function makePixelLayout(
     deviceY: mapDeviceY - PIXEL_MARGIN * scale,
   };
 }
+
+/**
+ * Scrollable pixel-art camera layout for large handcrafted campaign maps:
+ * picks a crisp integer device-pixel scale so sprites stay readable on phone
+ * and desktop, and centers a clamped world window on `(camX, camY)`.
+ */
+export function makeCameraLayout(
+  mapWidth: number,
+  mapHeight: number,
+  screenWidth: number,
+  screenHeight: number,
+  devicePixelRatio: number,
+  tilePx: number,
+  camX: number,
+  camY: number,
+): PixelLayout {
+  const dpr = Math.max(0.5, devicePixelRatio);
+  const safeW = Math.max(1, screenWidth);
+  const safeH = Math.max(1, screenHeight);
+  const devW = Math.max(1, Math.round(safeW * dpr));
+  const devH = Math.max(1, Math.round(safeH * dpr));
+
+  // Target ~21 tiles across on portrait phone (~340 art px), wider on desktop.
+  const targetArtW = safeW < safeH ? 340 : 540;
+  const scale = Math.max(1, Math.floor(devW / targetArtW));
+  const bufW = Math.max(1, Math.ceil(devW / scale));
+  const bufH = Math.max(1, Math.ceil(devH / scale));
+
+  const viewTilesW = bufW / tilePx;
+  const viewTilesH = bufH / tilePx;
+
+  const clampedCamX =
+    viewTilesW >= mapWidth
+      ? mapWidth / 2
+      : Math.max(viewTilesW / 2, Math.min(mapWidth - viewTilesW / 2, camX));
+  const clampedCamY =
+    viewTilesH >= mapHeight
+      ? mapHeight / 2
+      : Math.max(viewTilesH / 2, Math.min(mapHeight - viewTilesH / 2, camY));
+
+  const originArtX = Math.round(bufW / 2 - clampedCamX * tilePx);
+  const originArtY = Math.round(bufH / 2 - clampedCamY * tilePx);
+
+  const art = viewportAt(mapWidth, mapHeight, bufW, bufH, tilePx, originArtX, originArtY);
+  const css = viewportAt(
+    mapWidth,
+    mapHeight,
+    safeW,
+    safeH,
+    (tilePx * scale) / dpr,
+    (originArtX * scale) / dpr,
+    (originArtY * scale) / dpr,
+  );
+  return { art, css, scale, deviceX: 0, deviceY: 0 };
+}

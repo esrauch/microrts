@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildClimbLayout } from '../src/game/arenas';
 import { terrainAt, testMap, walkable } from '../src/game/map';
+import { buildPrisonBreakLayout } from '../src/game/prison_break';
 
 describe('the test map', () => {
   it('is the same for the same seed', () => {
@@ -39,18 +39,24 @@ describe('the test map', () => {
   });
 });
 
-describe('climb opening layout', () => {
-  it.each([1, 2, 3])(
-    'places the HQ, capture spots, and spawns on walkable grass (seed %i)',
-    (seed) => {
-      const layout = buildClimbLayout(seed);
-      expect(walkable(layout.map, layout.hqPos.x, layout.hqPos.y)).toBe(true);
-      for (const spot of layout.spots) {
-        expect(walkable(layout.map, spot.x, spot.y)).toBe(true);
-      }
-      for (const sp of layout.spawnPoints) {
-        expect(walkable(layout.map, sp.x, sp.y)).toBe(true);
-      }
-    },
-  );
+describe('Prison Break handcrafted layout', () => {
+  it('places the hero spawn, lane waypoints, outposts, cells, armory, and pickups on walkable ground', () => {
+    const layout = buildPrisonBreakLayout();
+    expect(walkable(layout.map, layout.heroSpawn.x, layout.heroSpawn.y)).toBe(true);
+    for (const wp of layout.laneWaypoints) {
+      expect(walkable(layout.map, wp.x, wp.y)).toBe(true);
+    }
+    for (const op of layout.outposts) {
+      expect(walkable(layout.map, op.x, op.y)).toBe(true);
+    }
+    for (const cell of layout.cells) {
+      expect(walkable(layout.map, cell.x, cell.y)).toBe(true);
+    }
+    for (const box of layout.armoryBoxes) {
+      expect(walkable(layout.map, box.x, box.y)).toBe(true);
+    }
+    for (const crate of layout.pickups) {
+      expect(walkable(layout.map, crate.x, crate.y)).toBe(true);
+    }
+  });
 });

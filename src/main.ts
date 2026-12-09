@@ -1,28 +1,36 @@
 /**
- * microrts · the HQ Walker's endless climb: entry point.
- * Draws the 32x50 pixel-art world into an offscreen art buffer, scales it
- * integer-exact onto the viewport, renders crisp labels on top, and drives
- * the climb: one long-lived climb state, paused at each checkpoint for picks
- * and the shop, until the hull is gone.
+ * microrts · Sneaky-Hero Single-Player RTS Campaign (Mission 2: "Prison Break").
+ * Renders the handcrafted 36x96 pixel-art canyon with a smooth hero-following
+ * camera, crisp detector radii, autonomous Allied waves, and phone + desktop
+ * controls.
  */
 import buildInfo from 'virtual:build-info';
-import { MAP_HEIGHT, MAP_WIDTH } from './game/defs';
-import { createRun, endRun, leaveCheckpoint, reachCheckpoint, type RunState } from './game/run';
-import { applyLoadout, createArenaState, issueArenaCommand, stepArena } from './game/sim';
-import type { ArenaCommand, ArenaState, Vec2 } from './game/types';
+import {
+  createPrisonBreakMission,
+  getHackedUnit,
+  getHero,
+  issueMissionCommand,
+  stepMission,
+} from './game/mission_sim';
+import type { Difficulty, MissionCommand, MissionState } from './game/mission_types';
 import { TILE_PX } from './render/art';
-import { renderArena, renderArenaOverlay, type RenderUiState } from './render/canvas';
-import { attachCanvasInput } from './render/input';
+import {
+  renderMissionOverlay,
+  renderMissionWorld,
+  type MissionUiState,
+} from './render/mission_canvas';
+import { attachMissionInput } from './render/mission_input';
 import { loadSprites, type SpriteBank } from './render/sprites';
-import { makePixelLayout, type PixelLayout } from './render/viewport';
-import { createHud } from './ui/hud';
+import { makeCameraLayout, type PixelLayout } from './render/viewport';
+import { createMissionHud } from './ui/mission_hud';
 
-const canvas = document.querySelector<HTMLCanvasElement>('#game');
+const rawCanvas = document.querySelector<HTMLCanvasElement>('#game');
 const hudRoot = document.querySelector<HTMLDivElement>('#hud-root');
 const buildStamp = document.querySelector<HTMLDivElement>('#build-stamp');
-if (!canvas || !hudRoot || !buildStamp) {
+if (!rawCanvas || !hudRoot || !buildStamp) {
   throw new Error('index.html is missing #game, #hud-root, or #build-stamp');
 }
+const canvas: HTMLCanvasElement = rawCanvas;
 const rawCtx = canvas.getContext('2d');
 if (!rawCtx) throw new Error('2D canvas context unavailable');
 const ctx: CanvasRenderingContext2D = rawCtx;
@@ -34,88 +42,139 @@ const worldCtx: CanvasRenderingContext2D = rawWorldCtx;
 
 buildStamp.textContent = `microrts · ${buildInfo.commit}${buildInfo.dirty ? '+' : ''}`;
 
-const IDLE_UI: RenderUiState = {
-  armedSlot: null,
-  draggingAbility: false,
+const IDLE_UI: MissionUiState = {
+  armed: null,
   pointerWorld: null,
-  selectedSquad: null,
+  armoryOpen: false,
+  cameraFree: false,
 };
 
-let run: RunState = createRun(Date.now() & 0xffff);
-let arena: ArenaState = createArenaState(run);
+let mission: MissionState = createPrisonBreakMission('standard');
 let sprites: SpriteBank | null = null;
-let ui: RenderUiState = IDLE_UI;
+let ui: MissionUiState = IDLE_UI;
 
 let dpr = 1;
-let layout: PixelLayout = makePixelLayout(MAP_WIDTH, MAP_HEIGHT, 1, 1, 1, TILE_PX);
+let cssW = 1;
+let cssH = 1;
+let layout: PixelLayout = makeCameraLayout(
+  mission.map.width,
+  mission.map.height,
+  1,
+  1,
+  1,
+  TILE_PX,
+  mission.camera.x,
+  mission.camera.y,
+);
+
+const syncLayout = (): void => {
+  layout = makeCameraLayout(
+    mission.map.width,
+    mission.map.height,
+    cssW,
+    cssH,
+    dpr,
+    TILE_PX,
+    mission.camera.x,
+    mission.camera.y,
+  );
+  if (world.width !== layout.art.screenWidth || world.height !== layout.art.screenHeight) {
+    world.width = layout.art.screenWidth;
+    world.height = layout.art.screenHeight;
+    worldCtx.imageSmoothingEnabled = false;
+  }
+};
 
 const resize = (): void => {
   dpr = window.devicePixelRatio || 1;
-  const w = Math.max(1, canvas.clientWidth);
-  const h = Math.max(1, canvas.clientHeight);
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  layout = makePixelLayout(MAP_WIDTH, MAP_HEIGHT, w, h, dpr, TILE_PX);
-  world.width = layout.art.screenWidth;
-  world.height = layout.art.screenHeight;
-  worldCtx.imageSmoothingEnabled = false;
+  cssW = Math.max(1, canvas.clientWidth);
+  cssH = Math.max(1, canvas.clientHeight);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  syncLayout();
 };
 window.addEventListener('resize', resize);
 resize();
 
-const setUi = (patch: Partial<RenderUiState>): void => {
+const setUi = (patch: Partial<MissionUiState>): void => {
   ui = { ...ui, ...patch };
 };
 
-const dispatchArena = (cmd: ArenaCommand): void => {
-  if (run.phase !== 'climbing') return;
-  issueArenaCommand(arena, run, cmd);
+const dispatch = (cmd: MissionCommand): void => {
+  issueMissionCommand(mission, cmd);
 };
 
-const continueClimb = (): void => {
-  if (!leaveCheckpoint(run)) return;
-  applyLoadout(arena, run);
+const snapCamera = (): void => {
+  const hero = getHero(mission);
+  if (hero) {
+    mission.camera = { x: hero.x, y: hero.y - 3 };
+  }
+  setUi({ cameraFree: false });
+};
+
+const restartMission = (difficulty: Difficulty): void => {
+  mission = createPrisonBreakMission(difficulty, mission.loadout);
   ui = IDLE_UI;
+  syncLayout();
 };
 
-const restartRun = (): void => {
-  run = createRun((Date.now() ^ 0x5a5a) & 0xffff);
-  arena = createArenaState(run);
-  ui = IDLE_UI;
+const panCamera = (dx: number, dy: number): void => {
+  mission.camera = {
+    x: Math.max(0, Math.min(mission.map.width, mission.camera.x + dx)),
+    y: Math.max(0, Math.min(mission.map.height, mission.camera.y + dy)),
+  };
 };
 
-const screenToWorld = (clientX: number, clientY: number): Vec2 => {
-  const rect = canvas.getBoundingClientRect();
-  return layout.css.screenToWorld(clientX - rect.left, clientY - rect.top);
+const setCamera = (x: number, y: number): void => {
+  mission.camera = {
+    x: Math.max(0, Math.min(mission.map.width, x)),
+    y: Math.max(0, Math.min(mission.map.height, y)),
+  };
 };
 
-const hud = createHud(hudRoot, {
-  getRun: () => run,
-  getArena: () => (run.phase === 'climbing' ? arena : null),
-  getViewport: () => layout.css,
+const hud = createMissionHud(hudRoot, {
+  getMission: () => mission,
   getUi: () => ui,
   setUi,
-  screenToWorld,
-  dispatchArena,
-  continueClimb,
-  restartRun,
+  dispatch,
+  restartMission,
+  snapCamera,
 });
 
-attachCanvasInput(canvas, {
+attachMissionInput(canvas, {
   getViewport: () => layout.css,
-  getPhase: () => run.phase,
-  getArena: () => arena,
+  getMission: () => mission,
   getUi: () => ui,
   setUi,
-  dispatchArena,
+  dispatch,
+  panCamera,
+  setCamera,
 });
 
+// Desktop hotkeys: Q/W/E/R abilities, F calldown, Tab hacked unit, Space snap camera, P pause, Esc cancel
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space') {
+  if (e.code === 'Escape') {
+    setUi({ armed: null, armoryOpen: false });
+  } else if (e.code === 'Space') {
     e.preventDefault();
-    dispatchArena({ type: 'togglePause' });
-  } else if (e.code === 'Escape') {
-    setUi({ armedSlot: null, draggingAbility: false, selectedSquad: null });
+    snapCamera();
+  } else if (e.code === 'KeyP') {
+    dispatch({ type: 'togglePause' });
+  } else if (e.code === 'KeyQ') {
+    setUi({ armed: ui.armed === 0 ? null : 0 });
+  } else if (e.code === 'KeyW') {
+    setUi({ armed: ui.armed === 1 ? null : 1 });
+  } else if (e.code === 'KeyE') {
+    setUi({ armed: ui.armed === 2 ? null : 2 });
+  } else if (e.code === 'KeyR') {
+    setUi({ armed: ui.armed === 3 ? null : 3 });
+  } else if (e.code === 'KeyF') {
+    setUi({ armed: ui.armed === 'calldown' ? null : 'calldown' });
+  } else if (e.code === 'Tab') {
+    e.preventDefault();
+    if (getHackedUnit(mission)) {
+      setUi({ armed: ui.armed === 'orderHacked' ? null : 'orderHacked' });
+    }
   }
 });
 
@@ -131,51 +190,55 @@ function frame(nowMs: number): void {
   const dt = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000));
   lastMs = nowMs;
 
-  if (run.phase === 'climbing') {
+  if (mission.outcome === 'playing' && !mission.paused && !ui.armoryOpen) {
     acc += dt;
     let steps = 0;
-    while (acc >= FIXED_DT && steps < 5 && arena.outcome === 'playing') {
-      stepArena(arena, run, FIXED_DT);
+    while (acc >= FIXED_DT && steps < 5 && mission.outcome === 'playing') {
+      stepMission(mission, FIXED_DT);
       acc -= FIXED_DT;
       steps++;
-    }
-    const report = { hullHp: arena.hq.hp, altitude: arena.scrollY };
-    if (arena.outcome === 'checkpoint') {
-      reachCheckpoint(run, report);
-      ui = IDLE_UI;
-    } else if (arena.outcome === 'destroyed') {
-      endRun(run, report);
-      ui = IDLE_UI;
     }
   } else {
     acc = 0;
   }
 
-  // Draw pixel-art world buffer (the climb stays on screen behind the checkpoint and death screens)
+  // Smooth hero-following camera (slightly biased north so you see ahead)
+  if (!ui.cameraFree) {
+    const hero = getHero(mission);
+    if (hero) {
+      const targetX = hero.x;
+      const targetY = hero.y - 3.5;
+      const lerp = 1 - Math.exp(-dt * 7.5);
+      mission.camera = {
+        x: mission.camera.x + (targetX - mission.camera.x) * lerp,
+        y: mission.camera.y + (targetY - mission.camera.y) * lerp,
+      };
+    }
+  }
+  syncLayout();
+
   if (sprites) {
-    renderArena(worldCtx, layout.art, sprites, arena, run, ui);
+    renderMissionWorld(worldCtx, layout.art, sprites, mission, ui);
   }
 
-  // Blit integer-scaled buffer onto screen canvas
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#0c1016';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = '#141a14';
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.drawImage(
     world,
+    0,
+    0,
+    world.width,
+    world.height,
     layout.deviceX,
     layout.deviceY,
     world.width * layout.scale,
     world.height * layout.scale,
   );
-
-  // Crisp text overlay at native DPR
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (run.phase === 'climbing') {
-    renderArenaOverlay(ctx, layout.css, arena, ui);
-  }
-
+  renderMissionOverlay(ctx, layout.css, mission, dpr);
   hud.sync();
+
   requestAnimationFrame(frame);
 }
 
