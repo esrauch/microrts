@@ -10,29 +10,33 @@ An audit of **243 campaign missions** in `inspiration/` across **StarCraft II** 
 | --- | :---: | --- | --- |
 | **SC2: Wings of Liberty** | 29 | *Liberation Day*, *Breakout*, *Ghost of a Chance*, *Piercing the Shroud*, *Whispers of Doom*, *Belly of the Beast* | **Gold standard** for "1 Hero + AI Ally Base" (*Breakout*) and Domination/Stealth (*Ghost of a Chance*). |
 | **SC2: Heart of the Swarm** | 20 | *Back in the Saddle*, *Enemy Within*, *Supreme*, *Conviction* | **Solo Boss Gauntlet** (*Supreme*) and **1-unit-to-micro-swarm** evolution (*Enemy Within*). |
-| **SC2: Legacy of the Void** | 25 | *Evil Awoken*, *The Infinite Cycle*, *Rak'Shir*, *Templar's Return* | **2–4 Hero ability synergy** (*Infinite Cycle*, *Templar's Return*) and **Hero Tug-of-War** (*Rak'Shir*). |
+| **SC2: Legacy of the Void** | 25 | *Evil Awoken*, *The Infinite Cycle*, *Templar's Return* | **2–4 Hero ability synergy** (*Infinite Cycle*, *Templar's Return*) and solo stealth/dungeon (*Evil Awoken*). |
 | **SC2: Nova Covert Ops** | 9 | *The Escape*, *Enemy Intelligence*, *In the Enemy's Shadow* | **Mid-mission Loadout Swaps** (Armory boxes), laser/sensor stealth puzzles, and hero-vs-hero duels (*Stone*). |
 | **Red Alert 3** | 27 | *The Famous Liberation*, *The Shark and the Lure*, *The Shrike and the Thorn*, *The Last Red Blossom Trembled* | **AI Co-Commander** with high-level stance/target orders across the entire campaign, plus Commando rescue/infiltration openers. |
-| **C&C 3: Tiberium Wars** | 40 | *Hampton Roads* (GDI & Nod), *Stuttgart* (GDI), *Slovenia* (Nod) | **Commando Sabotage** — 1 unit dismantling power/anti-air/ports to unlock an allied landing or activate a base. |
-| **Warcraft III (RoC + TFT)** | 93 | *Daughters of the Moon*, *Tomb of Sargeras*, *Wrath of the Betrayer*, *Flight from Lordaeron*, *Shadow Web / Forgotten Ones / Ascent*, *Founding of Durotar* (3 acts) | **Dungeon Crawls**, **Escape/Countdown**, **Decaying Hero**, and **RPG-RTS Hub** (*Founding of Durotar* — Rexxar + AI allied city & recruitable factions). |
+| **C&C 3: Tiberium Wars** | 40 | *Hampton Roads* (GDI & Nod), *Stuttgart* (GDI) | **Commando Sabotage** — 1 unit using crates, garrisons, and red barrels to unlock reinforcements (or solo the whole map), or reactivate an abandoned base (*Stuttgart*). |
+| **Warcraft III (RoC + TFT)** | 93 | *Daughters of the Moon*, *Tomb of Sargeras*, *Wrath of the Betrayer*, *Flight from Lordaeron*, *Shadow Web / Forgotten Ones / Ascent*, *Founding of Durotar* (3 acts) | **Dungeon Crawls**, **City Escape / Troop Gathering**, **Escape/Countdown**, and **RPG-RTS Hub** (*Founding of Durotar* — Rexxar + AI allied city & recruitable factions). |
 
 ---
 
 ## 2. The 6 Mission Archetypes
 
 ### Archetype A: Solo Hero + Autonomous Allied Base (*"The Breakout Formula"*)
-- **Flagship examples**: *Breakout* (WoL), *Rak'Shir* (LotV), *Founding of Durotar* siege finale (WC3), *RA3* Co-Commander missions.
+- **Flagship examples**: *Breakout* (WoL), *Founding of Durotar* siege finale (WC3), *RA3* Co-Commander missions.
 - **Core loop**: You control **only one hero**. An AI-controlled allied base builds an army and sends periodic attack waves down lanes. On their own, the AI waves get ground down by hard-counter enemy fortifications (Siege Tanks, Bunkers, Turrets, heavy artillery). Your hero darts ahead, flanks, disables counters, and clears bottlenecks so your ally's wave breaks through.
 - **Why it feels like an RTS**: You still feel the scale of a real war (armies clashing, bases advancing, tech escalating), while 100% of your attention stays on tactical hero play instead of worker/macro chores.
+- *(Note on LotV's **Rak'Shir**: that mission is a full base-building mission built around Dark Archon Mind Control, with the inverse dynamic — your full army supports an uncontrolled NPC hero duel between Alarak and Ma'lash.)*
 
 ### Archetype B: Commando Sabotage & Infiltration (*"One Unit vs. a Fortress"*)
-- **Flagship examples**: *Ghost of a Chance* (WoL), *In the Enemy's Shadow* (NCO), *Hampton Roads* & *Stuttgart* (C&C3), *Daughters of the Moon* (WC3).
-- **Core loop**: A fragile specialist hero penetrates a heavily fortified base that would annihilate them in a straight fight. You read **detection zones** (patrolling Ravens/Sensor Drones, Missile Turrets, laser tripwires), cut **infrastructure** (Power Plants to shut down turrets, Starports to stop detector production, Gate Controls), or **unlock an allied reinforcement drop** once AA/harbor defenses fall.
-- **Key twist**: *C&C3 Hampton Roads* & *Stuttgart* use the solo commando as **Phase 1** (sabotage AA / power) to trigger **Phase 2** (allied fleet/base activation).
+- **Flagship examples**: *Ghost of a Chance* (WoL), *In the Enemy's Shadow* (NCO), *Hampton Roads* (GDI & Nod, C&C3), *Stuttgart* Phase 1 (C&C3), *Daughters of the Moon* (WC3).
+- **Core loop**: A fragile specialist hero penetrates a heavily fortified base that would annihilate them in a straight fight. You read **detection zones** (patrolling Ravens/Sensor Drones, Missile Turrets, laser tripwires), exploit **garrisonable civilian buildings, explosive red barrels, and Veterancy/Healing crates** (*Hampton Roads*), cut **infrastructure** (Power Plants to shut down defenses, Operations Center to halt Flame Tank production, Starports to stop detector production), or **unlock a non-base reinforcement drop** once key defenses fall.
+- **Key twists verified in C&C3**:
+  - *Hampton Roads (GDI)* has no base at all and includes a **Bonus Objective to complete the entire mission using only the Commando**; destroying the Air Tower otherwise brings in Battleships + Sniper/APC/Missile Squad reinforcements.
+  - *Hampton Roads (Nod)* smuggles 1 Commando in via container to sink the *GDS Pathe* carrier (unlocking Venom/Fanatic reinforcements) and lets a rescued Saboteur capture the GDI Command Post for a free **Orca Strike** support power.
+  - *Stuttgart (GDI)* uses a solo Heroic Commando (Lt. Fullerton) with no radar in Phase 1 to rescue Engineers and stranded squads and capture Power Plants to **reactivate an abandoned GDI forward base, Command Post, Armory, and Sonic Emitters** (transitioning into base-building in Phase 2, or skipping the base by capturing Scrin Tripod husks with Engineers).
 
 ### Archetype C: Installation / Dungeon Crawl (*"No Economy, Finite Attrition"*)
-- **Flagship examples**: *Piercing the Shroud* (WoL), *Belly of the Beast* (WoL), *The Infinite Cycle* (LotV), *Templar's Return* (LotV), *Tomb of Sargeras* & *The Forgotten Ones* (WC3).
-- **Core loop**: Linear or branching corridor map with **no base and no economy**. Health and energy are precious resources replenished only by **medkits, healing fountains, supply crates, or rescued prisoners**. Combines tactical pack-pulls, environmental switches (bridges, locked doors, destructible walls), optional treasure/secret rooms, and a multi-phase boss at the end.
+- **Flagship examples**: *Piercing the Shroud* (WoL), *Whispers of Doom* (WoL), *Belly of the Beast* (WoL), *The Infinite Cycle* (LotV), *Templar's Return* (LotV), *Tomb of Sargeras*, *The Flight from Lordaeron*, & *The Forgotten Ones* (WC3).
+- **Core loop**: Linear or branching corridor/city map with **no base and no economy**. Health and energy are precious resources replenished only by **medkits, healing fountains, supply crates, or rescued/loyal troops**. Combines tactical pack-pulls (e.g. *Whispers of Doom* luring enemies into Zeratul + Stalkers and blinking across chasms), environmental switches or armory raids (e.g. *The Flight from Lordaeron* gathering scattered loyal undead and raiding an armory for 2 Meat Wagons to break the city gate towers and defeat Bloodfeast), optional sidequests, and a final boss or extraction sprint (like *Whispers of Doom*'s closing blink-escape past destructible rocks to the Void Seeker).
 
 ### Archetype D: Solo Evolution / Boss Gauntlet (*"Action-RPG Micro"*)
 - **Flagship examples**: *Supreme* (HotS), *Enemy Within* (HotS).
@@ -40,9 +44,9 @@ An audit of **243 campaign missions** in `inspiration/` across **StarCraft II** 
   - *Supreme*: Pure 1-hero boss rush (Kerrigan vs. 4 distinct Primal Pack Leaders + Zurvan), each with telegraphed attacks (charge lines, leap slams, acid pools, add waves) requiring movement and cooldown timing.
   - *Enemy Within*: You start as **one tiny parasite (Niadra)**, eat neutral critters to grow biomass, evolve into a broodmother, and spawn a **personal temporary micro-swarm** directly from your hero — turning 1 unit into a self-contained mobile hive.
 
-### Archetype E: Escape / Chase / Countdown (*"High-Tempo Survival"*)
-- **Flagship examples**: *Whispers of Doom* (WoL), *The Escape* (NCO), *Wrath of the Betrayer* (WC3), *The Flight from Lordaeron* (WC3).
-- **Core loop**: An overwhelming threat chases you from behind (Kerrigan's swarm, Naga armies, collapsing tomb, or *Arthas losing hero levels over time* in *Flight from Lordaeron*). You use **mobility skills** (Blink, Cliff-Jump, Speed Boost) to bypass fights you can't win, snatch optional objectives under time pressure, and reach an extraction point or allied perimeter.
+### Archetype E: Escape / Extraction (*"High-Tempo Survival"*)
+- **Flagship examples**: *The Escape* (NCO), *Wrath of the Betrayer* (WC3), *The Flight from Lordaeron* (WC3 — city breakout), and the closing sprint of *Whispers of Doom* (WoL).
+- **Core loop**: You are trapped behind enemy lines or racing out of a collapsing/hostile zone. You use **mobility skills** (Blink, Cliff-Jump, Speed Boost) or **rescued pockets of allies** to break through blockades, bypass fights you can't win, snatch optional objectives along the route, and reach an extraction point or allied perimeter.
 
 ### Archetype F: Open-Zone Hero Hub + Ally Faction Building (*"Founding of Durotar"*)
 - **Flagship examples**: *To Tame a Land*, *Old Hatreds*, *A Blaze of Glory* (WC3 Bonus Orc Campaign).
@@ -82,7 +86,7 @@ Since you specifically flagged *"you will primarily control one unit, with allie
 | --- | --- | --- | --- |
 | **1. Forward Outpost Capture** | *Breakout* (WoL) | Clear an enemy forward base → AI ally automatically claims it, moves its spawn point forward, and **upgrades wave tech** (adds Marauders/Medics). | **Best feeling of territorial progress.** Zero UI needed; the map visually shifts from enemy to ally. |
 | **2. Rescue / Side-Quest Wave Upgrades** | *Breakout* (WoL), *Founding of Durotar* (WC3) | Freeing Cell Block A/B or completing a faction quest permanently adds **new unit types** (Diamondbacks, Siege Tanks, Tauren) to every future AI wave. | **Huge motivation to explore flanks** while your AI ally holds the main lane. |
-| **3. Symbiotic Hero ↔ Ally Interactions** | *Breakout* (WoL), *Rak'Shir* (LotV) | Allied Medics heal your hero; Tosh's *Consumption* siphons ally HP for hero energy; standing near your ally in *Rak'Shir* empowers their push. | Makes your AI ally feel like a **living partner**, not background scenery. |
+| **3. Symbiotic Hero ↔ Ally Interactions** | *Breakout* (WoL) | Allied Medics heal your hero; Tosh's *Consumption* siphons ally HP for hero energy. | Makes your AI ally feel like a **living partner**, not background scenery. |
 | **4. High-Level Co-Commander Pings** | *Red Alert 3* | 3–4 simple map pings for the AI ally: **Attack Here / Hold Here / Follow Me / Co-op Strike**. | Gives tactical agency on 1 tap. **Pitfall from RA3**: never require the AI to execute finicky synchronized timings — keep AI jobs simple and readable. |
 | **5. Strategic Investment / Tech Directives** | *Founding of Durotar* / Hybrid | Hero brings back salvaged Intel/Ore or captures a Supply Depot → player chooses what the AI base builds next (e.g. *Anti-Air*, *Siege Tanks*, *Medics*, or *Fortify*). | Turns the hero into a **field commander** steering the AI base's macro strategy without building a single worker. |
 | **6. Calldown / Support Requests** | *Liberation Day* (WoL), *Breakout* (Nukes), *C&C3* | AI base periodically charges **support powers** (Nuke, Drop Pod, Artillery Barrage, Recon Scan) that **only the hero can paint/target** on the frontline. | Gives the hero huge payoff moments tied directly to keeping the AI base alive and upgraded. |
