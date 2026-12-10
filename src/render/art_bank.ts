@@ -2,15 +2,32 @@
  * Runtime loader for our Hybrid HD 2.5D Art Pipeline (`public/art/` + `public/sprites/hd/`):
  * - Painted seamless terrain & lava textures (`terrain_steel_deck`, `terrain_volcanic_ash`, `terrain_lava`).
  * - Painted 60° 2.5D static structures (`prison_hq`, `ally_hq`, `bunker`, `bunker_player`, `factory`, `starport`).
+ * - Painted SC1-Remastered raster VFX flipbooks & battle-scar decal sheets (`public/art/vfx/`).
  * - Textured HD 32-direction 3D-baked unit spritesheet bank (`./sprites/hd/manifest.json`).
  */
 import { loadSprites, type SpriteBank } from './sprites';
+
+export interface VfxArtSheets {
+  /** 4x2 (8-frame) volumetric fiery explosion flipbook */
+  readonly explosion: HTMLImageElement | null;
+  /** 4x2 (8-frame) towering tactical nuclear mushroom cloud flipbook */
+  readonly nuke: HTMLImageElement | null;
+  /** 2x2 (4-frame) horizontal roaring Hellion flamethrower jet flipbook */
+  readonly flamethrower: HTMLImageElement | null;
+  /** 2x2 attack sheet: [0]=ballistic muzzle, [1]=cyan plasma muzzle, [2]=armor sparks, [3]=psionic violet burst */
+  readonly muzzleHit: HTMLImageElement | null;
+  /** 2x2 organic dark billowing smoke puffs */
+  readonly smoke: HTMLImageElement | null;
+  /** 2x2 top-down ground decals: [0]=tank crater, [1]=nuke crater, [2]=burn scorch, [3]=charred wreckage */
+  readonly craters: HTMLImageElement | null;
+}
 
 export interface PaintedArtBank {
   readonly terrainSteel: HTMLImageElement | null;
   readonly terrainAsh: HTMLImageElement | null;
   readonly terrainLava: HTMLImageElement | null;
   readonly structures: Readonly<Record<string, HTMLImageElement>>;
+  readonly vfx: VfxArtSheets;
   readonly hdSprites: SpriteBank | null;
   readonly version: number;
 }
@@ -29,11 +46,19 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
   terrainAsh: null,
   terrainLava: null,
   structures: {},
+  vfx: {
+    explosion: null,
+    nuke: null,
+    flamethrower: null,
+    muzzleHit: null,
+    smoke: null,
+    craters: null,
+  },
   hdSprites: null,
   version: 0,
 };
 
-/** Load all painted textures, painted structures, and HD 3D-baked unit spritesheets. */
+/** Load all painted textures, painted structures, VFX flipbooks, and HD 3D-baked unit spritesheets. */
 export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
   const [
     terrainSteel,
@@ -45,6 +70,12 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     bunkerPlayer,
     factory,
     starport,
+    vfxExplosion,
+    vfxNuke,
+    vfxFlamethrower,
+    vfxMuzzleHit,
+    vfxSmoke,
+    vfxCraters,
     hdSprites,
   ] = await Promise.all([
     tryLoadImage('./art/terrain_steel_deck.png'),
@@ -56,6 +87,12 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/struct_bunker_player.png'),
     tryLoadImage('./art/struct_factory.png'),
     tryLoadImage('./art/struct_starport.png'),
+    tryLoadImage('./art/vfx/vfx_explosion_fire.png'),
+    tryLoadImage('./art/vfx/vfx_nuke_blast.png'),
+    tryLoadImage('./art/vfx/vfx_flamethrower.png'),
+    tryLoadImage('./art/vfx/vfx_muzzle_and_hit.png'),
+    tryLoadImage('./art/vfx/vfx_smoke_plume.png'),
+    tryLoadImage('./art/vfx/vfx_crater_decal.png'),
     loadSprites('./sprites/hd').catch(() => null),
   ]);
 
@@ -72,6 +109,14 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     terrainAsh,
     terrainLava,
     structures,
+    vfx: {
+      explosion: vfxExplosion,
+      nuke: vfxNuke,
+      flamethrower: vfxFlamethrower,
+      muzzleHit: vfxMuzzleHit,
+      smoke: vfxSmoke,
+      craters: vfxCraters,
+    },
     hdSprites,
     version: 1,
   };

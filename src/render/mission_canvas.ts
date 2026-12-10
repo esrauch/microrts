@@ -299,8 +299,8 @@ export function renderMissionFrame(
   // 1. Live scrolling AI-painted lava + textured 3D-extruded New Folsom steel architecture & props
   drawNewFolsomTerrain(ctx, vp, mission, art);
 
-  // 2. Persistent scorch craters, fading metallic wreckage husks & dynamic ground flash lights
-  vfx.drawDecalsAndLights(ctx, vp);
+  // 2. Persistent painted scorch craters, twisted wreckage decals & dynamic ground flash lights
+  vfx.drawDecalsAndLights(ctx, vp, art);
 
   // 3. Tactical overlays & non-stacking radar-sweeping detector rings
   drawGroundOverlays(ctx, vp, mission);
@@ -330,8 +330,8 @@ export function renderMissionFrame(
   // 5. Armed spell aim reticle
   drawArmedSpellPreview(ctx, vp, mission, ui);
 
-  // 6. Glowing tracers, explosions, Nuke spectacle, particles, embers & floating callouts
-  vfx.drawForeground(ctx, vp, mission);
+  // 6. Painted raster flipbooks (explosions, nukes, Hellion flames, muzzles, psionics) & smoke
+  vfx.drawForeground(ctx, vp, mission, art);
 
   ctx.restore(); // end shake transform
 
