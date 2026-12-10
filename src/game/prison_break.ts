@@ -206,6 +206,8 @@ export function buildPrisonBreakLayout(): PrisonBreakLayout {
     { side: 'enemy', kind: 'siege_tank', x: 23.0, y: 61.5, outpostId: 'base_1' },
     { side: 'enemy', kind: 'hellion', x: 21.0, y: 58.5, outpostId: 'base_1' },
     { side: 'enemy', kind: 'marine', x: 19.0, y: 63.0, outpostId: 'base_1' },
+    { side: 'enemy', kind: 'scv', x: 18.0, y: 64.5, outpostId: 'base_1' },
+    { side: 'enemy', kind: 'scv', x: 22.0, y: 64.5, outpostId: 'base_1' },
     { side: 'enemy', kind: 'factory', x: 20.0, y: 57.5, outpostId: 'base_1' },
 
     // --- Beat 3: Dominion Ghost EMP Ambush + Mid-Bridge + Cell Block A ---
@@ -228,6 +230,8 @@ export function buildPrisonBreakLayout(): PrisonBreakLayout {
     { side: 'enemy', kind: 'siege_tank', x: 17.5, y: 39.0, outpostId: 'base_2' },
     { side: 'enemy', kind: 'siege_tank', x: 24.5, y: 37.0, outpostId: 'base_2' },
     { side: 'enemy', kind: 'hellion', x: 20.5, y: 37.5, outpostId: 'base_2' },
+    { side: 'enemy', kind: 'scv', x: 18.5, y: 41.5, outpostId: 'base_2' },
+    { side: 'enemy', kind: 'scv', x: 22.5, y: 41.5, outpostId: 'base_2' },
     { side: 'enemy', kind: 'factory', x: 20.5, y: 35.0, outpostId: 'base_2' },
     {
       side: 'enemy',
@@ -280,8 +284,8 @@ export function buildPrisonBreakLayout(): PrisonBreakLayout {
     { side: 'enemy', kind: 'starport', x: 33.0, y: 9.5 },
 
     // Inner plaza: Mercenary Battlecruiser, Turrets, patrolling Ravens & Main Prison HQ!
-    { side: 'enemy', kind: 'turret', x: 15.5, y: 12.5 },
-    { side: 'enemy', kind: 'turret', x: 24.5, y: 12.5 },
+    { side: 'enemy', kind: 'turret', x: 16.5, y: 13.0 },
+    { side: 'enemy', kind: 'turret', x: 23.5, y: 13.0 },
     { side: 'enemy', kind: 'battlecruiser', x: 20.0, y: 12.0 },
     { side: 'enemy', kind: 'marine', x: 18.0, y: 10.5 },
     { side: 'enemy', kind: 'marine', x: 22.0, y: 10.5 },

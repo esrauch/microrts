@@ -163,11 +163,11 @@ function drawGroundOverlays(
     );
   }
 
-  // Subtle Siege Tank deadzone ring when Tosh is close (teaches the classic SC2 deadzone dive!)
+  // Subtle Siege Tank deadzone ring when Tosh is close to a deployed (sieged) Tank
   const hero = getHero(mission);
   if (hero) {
     for (const u of mission.units) {
-      if (u.side !== 'enemy' || u.hp <= 0 || u.minRange <= 0) continue;
+      if (u.side !== 'enemy' || u.hp <= 0 || u.minRange <= 0 || !u.sieged) continue;
       if (Math.hypot(u.x - hero.x, u.y - hero.y) > 12) continue;
       const p = vp.worldToScreen(u.x, u.y);
       pixelRing(ctx, p.x, p.y, Math.round(u.minRange * vp.tileSize), 'rgba(255, 210, 80, 0.35)', {
@@ -302,6 +302,13 @@ function drawUnit(
     ctx.fillRect(Math.round(p.x - 6), Math.round(p.y + sweep), 12, 2);
   }
 
+  // Deployed Siege Mode brace indicator on sieged Tanks
+  if (u.kind === 'siege_tank' && u.sieged) {
+    pixelRing(ctx, p.x, p.y, Math.round(def.radius * vp.tileSize * 1.15), '#ffaa44', {
+      dash: [3, 2],
+    });
+  }
+
   // Mind Blast stun indicator on stunned enemies/turrets/Ravens
   if (u.stunTimer > 0) {
     pixelRing(ctx, p.x, p.y, Math.round(def.radius * vp.tileSize * 1.35), '#d480ff', {
@@ -353,18 +360,13 @@ function drawVfx(
     ctx.stroke();
   }
 
-  // Pending telegraphed strikes (Tactical Nuke, Ghost EMP, Dodgeable Siege Tank shells!)
+  // Pending telegraphed strikes (Tactical Nuke & Dominion Ghost EMP)
   for (const s of mission.pendingStrikes) {
     const p = vp.worldToScreen(s.x, s.y);
     const frac = Math.min(1, s.elapsed / Math.max(0.05, s.delay));
     const fullR = Math.round(s.radius * vp.tileSize);
-    const color = s.kind === 'nuke' ? '#ff3b30' : s.kind === 'ghost_emp' ? '#c86bff' : '#ff8c38';
-    ctx.fillStyle =
-      s.kind === 'nuke'
-        ? 'rgba(255, 59, 48, 0.16)'
-        : s.kind === 'ghost_emp'
-          ? 'rgba(200, 107, 255, 0.2)'
-          : 'rgba(255, 140, 56, 0.16)';
+    const color = s.kind === 'nuke' ? '#ff3b30' : '#c86bff';
+    ctx.fillStyle = s.kind === 'nuke' ? 'rgba(255, 59, 48, 0.16)' : 'rgba(200, 107, 255, 0.2)';
     ctx.beginPath();
     ctx.arc(p.x, p.y, fullR, 0, Math.PI * 2);
     ctx.fill();

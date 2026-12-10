@@ -37,8 +37,8 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     <div id="top-bar">
       <div class="top-row">
         <div class="top-group">
-          <span class="stat-pill"><span class="dot hull"></span><span id="hud-hp">240</span></span>
-          <span class="stat-pill"><span class="dot energy"></span><span id="hud-energy">140E</span></span>
+          <span class="stat-pill"><span class="dot hull"></span><span id="hud-hp">300</span></span>
+          <span class="stat-pill"><span class="dot energy"></span><span id="hud-energy">150E</span></span>
           <span class="cloak-pill cloaked" id="hud-cloak">CLOAKED</span>
         </div>
         <div class="top-group">
@@ -56,7 +56,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       <div id="ability-bar">
         <button class="ab-btn" data-slot="0"><span class="hk">Q</span><span class="ic">✦</span><span class="nm">BLAST</span><span class="cd">50E</span></button>
         <button class="ab-btn" data-slot="1"><span class="hk">W</span><span class="ic">🛡</span><span class="nm">SHIELD</span><span class="cd">30E</span></button>
-        <button class="ab-btn" data-slot="2"><span class="hk">E</span><span class="ic">⚡</span><span class="nm">SIPHON</span><span class="cd">+90E</span></button>
+        <button class="ab-btn" data-slot="2"><span class="hk">E</span><span class="ic">⚡</span><span class="nm">SIPHON</span><span class="cd">2×E</span></button>
         <button class="ab-btn calldown nuke-mode" data-slot="3"><span class="hk">R</span><span class="ic">☢</span><span class="nm">NUKE</span><span class="cd">LOCK</span></button>
       </div>
     </div>
@@ -200,7 +200,10 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       bannerEl.classList.add('hidden');
     }
 
-    const canConsume = findConsumptionTarget(m) !== null;
+    const consumeTarget = findConsumptionTarget(m);
+    const consumeGain = consumeTarget
+      ? Math.min(Math.floor(consumeTarget.hp * 0.5), consumeTarget.hp - 10) * 2
+      : 0;
     abBtns.forEach((btn) => {
       const slot = Number(btn.dataset['slot']) as SpellSlot;
       const spec = BREAKOUT_SPELLS[slot];
@@ -229,16 +232,22 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
         btn.disabled = !ready;
         btn.classList.toggle('armed', ui.armed === 3);
         if (nmEl) nmEl.textContent = `NUKE ×${m.hero.nukeCharges}`;
-        if (cdEl) cdEl.textContent = m.hero.nukeCharges > 0 ? 'READY' : 'EMPTY';
+        if (cdEl) {
+          cdEl.textContent =
+            cd > 0 ? `${Math.ceil(cd)}s` : m.hero.nukeCharges > 0 ? 'READY' : 'EMPTY';
+        }
         return;
       }
 
       if (slot === 2) {
-        const ready = cd <= 0 && canConsume && m.outcome === 'playing';
+        const ready = cd <= 0 && consumeGain > 0 && m.outcome === 'playing';
         btn.disabled = !ready;
         btn.classList.toggle('siphon-ready', ready);
         if (nmEl) nmEl.textContent = spec.shortName;
-        if (cdEl) cdEl.textContent = cd > 0 ? `${Math.ceil(cd)}s` : canConsume ? '+90E' : 'NO ALLY';
+        if (cdEl) {
+          cdEl.textContent =
+            cd > 0 ? `${Math.ceil(cd)}s` : consumeGain > 0 ? `+${consumeGain}E` : 'NO ALLY';
+        }
         return;
       }
 

@@ -11,11 +11,14 @@ export type Side = 'player' | 'enemy';
 
 export type Difficulty = 'standard' | 'hard' | 'brutal';
 
+export type ArmorClass = 'light' | 'armored' | 'none';
+
 export type MissionUnitKind =
   | 'hero'
   | 'marine'
   | 'marauder'
   | 'medic'
+  | 'scv'
   | 'hellion'
   | 'diamondback'
   | 'siege_tank'
@@ -60,8 +63,12 @@ export interface MissionUnit {
   stunTimer: number;
   /** Detection radius in tiles (`0` for non-detectors). */
   readonly detectRadius: number;
-  /** Minimum firing range in tiles (Siege Tanks cannot shoot inside their deadzone!). */
+  /** Minimum firing range in tiles (Siege Tanks in Siege Mode cannot shoot inside their deadzone!). */
   readonly minRange: number;
+  /** True when a Siege Tank is deployed in immobile Siege Mode. */
+  sieged: boolean;
+  /** Remaining deploy/undeploy transition time for Siege Tanks. */
+  siegeTransition: number;
   /** Optional back-and-forth patrol waypoints for Ravens. */
   patrol?: readonly Vec2[];
   patrolIndex: number;
@@ -73,7 +80,7 @@ export interface MissionUnit {
   targetId: number | null;
   /** Current lane waypoint index for autonomous AI Allied waves. */
   laneIndex: number;
-  /** Enemy production building spawn timer (Factory -> Hellions, Starport -> Ravens). */
+  /** Enemy production building spawn timer (Factory -> Hellions/SCVs, Starport -> Ravens). */
   spawnTimer: number;
   /** Guard leash anchor so garrisoned enemies hold their positions. */
   readonly guardPos: Vec2;
@@ -128,12 +135,13 @@ export interface MissionEffect {
 
 export interface PendingStrike {
   readonly id: number;
-  readonly kind: 'nuke' | 'tank_shell' | 'ghost_emp';
+  readonly kind: 'nuke' | 'ghost_emp';
   readonly attackerSide: Side;
   readonly x: number;
   readonly y: number;
   readonly radius: number;
   readonly damage: number;
+  readonly bonusStructure: number;
   elapsed: number;
   readonly delay: number;
 }
@@ -170,7 +178,7 @@ export interface HeroRuntimeState {
   /** Remaining nuke charges (4 unlocked upon capturing Base 2). */
   nukeCharges: number;
   maxNukeCharges: number;
-  /** Lowest HP Tosh reached (for the "Cool Hand" achievement!). */
+  /** Lowest HP Tosh reached (for the "Cool Hand Tosh" achievement!). */
   lowestHp: number;
 }
 

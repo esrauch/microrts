@@ -1,17 +1,20 @@
 /**
- * Exact SC2 "Breakout" unit stat tables & Tosh's 4-spell specifications.
+ * Authentic SC2 Wings of Liberty "Breakout" unit stat tables & Tosh's 4-spell specifications.
  * Pure data (zero Canvas/DOM imports).
  *
- * Key mechanical invariants copied from Breakout:
- * - Hero rifle range (5.8) < Missile Turret detection radius (8.2): you CANNOT
- *   lazily outrange turrets; you must dive with Psi Shield, stun with Mind Blast,
- *   or time attacks with Raynor's wave drawing fire.
- * - Siege Tanks have a 3.2-tile MINIMUM range deadzone: diving right next to a
- *   Tank with Psi Shield renders it unable to shoot you!
- * - Passive energy regen is intentionally slow (2.2/s): Consumption on Raynor's
- *   healthy Marauders/Marines is your primary energy battery!
+ * Faithful mechanical invariants:
+ * - Missile Turrets are AIR-ONLY + pure detector (0 ground attack!).
+ * - Marauders, Hellions, Diamondbacks, and Siege Tanks are GROUND-ONLY.
+ * - Armor reduction + Light / Armored / Structure bonus damage preserve SC2 counters.
+ * - Siege Tanks are immobile (0 speed) in Siege Mode with instant 60-dmg splash + 2.4 minRange deadzone.
+ * - Hellions fire a straight line flame (+6 vs Light); Diamondbacks fire while moving (+20 vs Armored).
+ * - Dominion Ghosts have NO passive detection (only reveal Tosh via EMP).
+ * - Bunkers pop out 3 Marines when destroyed; SCVs repair Base 1 & 2 defenses.
+ * - Tosh's Psi Shield has an 18s cooldown (10s duration -> true dive window, no chaining!),
+ *   Mind Blast deals 35 dmg + 2.5s stun, Consumption drains half HP for 2x Energy (10s cd),
+ *   and Tactical Nukes drop in 4.5s for 750 (+200 vs structures).
  */
-import type { MissionUnitKind, SpellSlot } from './mission_types';
+import type { ArmorClass, MissionUnitKind, SpellSlot } from './mission_types';
 
 export interface SpellSpec {
   readonly slot: SpellSlot;
@@ -38,10 +41,10 @@ export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSp
     icon: '✦',
     energyCost: 50,
     cooldown: 3.0,
-    range: 8.8,
+    range: 8.6,
     radius: 2.5,
     instant: false,
-    desc: '65 AoE dmg + 2.5s stun on units, Tanks, Ravens & Turrets (stops detection!).',
+    desc: '35 AoE dmg + 2.5s stun on units, Tanks, Ravens & Turrets (disables detection!).',
   },
   {
     slot: 1,
@@ -51,11 +54,11 @@ export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSp
     hotkey: 'W',
     icon: '🛡',
     energyCost: 30,
-    cooldown: 6.0,
+    cooldown: 18.0,
     range: 0,
     radius: 0,
     instant: true,
-    desc: 'Instant 300-HP shield for 10s. Dive into turrets & inside Tank deadzones!',
+    desc: 'Instant 300-HP shield for 10s (18s cd). Time your dive into turrets & Tank deadzones!',
   },
   {
     slot: 2,
@@ -65,11 +68,11 @@ export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSp
     hotkey: 'E',
     icon: '⚡',
     energyCost: 0,
-    cooldown: 4.0,
+    cooldown: 10.0,
     range: 7.5,
     radius: 0,
     instant: true,
-    desc: 'Drains HP from nearest healthy ally bio unit (non-lethal) for +90 Energy.',
+    desc: 'Drains half of nearest healthy bio ally HP (non-lethal) for 2× Energy (10s cd).',
   },
   {
     slot: 3,
@@ -79,11 +82,11 @@ export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSp
     hotkey: 'R',
     icon: '☢',
     energyCost: 0,
-    cooldown: 2.0,
-    range: 13.5,
+    cooldown: 5.0,
+    range: 12.0,
     radius: 5.8,
     instant: false,
-    desc: 'Fast 2.0s nuclear strike dealing 600 massive AoE damage (4 charges).',
+    desc: '4.5s nuclear strike dealing 750 dmg (+200 vs structures) in a massive radius (4 charges).',
   },
 ];
 
@@ -92,22 +95,33 @@ export interface MissionUnitDef {
   readonly name: string;
   readonly spriteId: string;
   readonly hp: number;
+  readonly armor: number;
+  readonly armorClass: ArmorClass;
   readonly speed: number;
   readonly range: number;
   readonly minRange?: number;
   readonly damage: number;
+  readonly bonusLight?: number;
+  readonly bonusArmored?: number;
+  readonly bonusStructure?: number;
   readonly splashRadius: number;
   readonly attackCooldown: number;
   readonly radius: number;
   readonly tracerColor: string;
+  readonly canHitGround: boolean;
+  readonly canHitAir: boolean;
   readonly isStatic?: boolean;
   readonly isAir?: boolean;
   readonly isStructure?: boolean;
   readonly isBio?: boolean;
+  readonly isMech?: boolean;
   readonly isHealer?: boolean;
+  readonly isRepairer?: boolean;
   readonly detectRadius?: number;
-  /** True for Siege Tanks firing telegraphed dodgeable artillery shells. */
-  readonly telegraphedArtillery?: boolean;
+  /** Straight flame line attack (Hellion). */
+  readonly lineSplash?: boolean;
+  /** Can fire while continuing to move (Diamondback). */
+  readonly fireWhileMoving?: boolean;
 }
 
 export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
@@ -115,195 +129,281 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     kind: 'hero',
     name: 'Tosh (Spectre)',
     spriteId: 'spotter',
-    hp: 240,
-    speed: 4.8,
-    // Intentionally shorter than Turret detectRadius (8.2) so you MUST use Psi Shield,
-    // Mind Blast, flank alleys, or Raynor's wave diversion!
-    range: 5.8,
-    damage: 34,
+    hp: 300,
+    armor: 2,
+    armorClass: 'none',
+    speed: 3.4, // ~1.25x Marine speed (SC2 Spectre 2.75 vs Marine 2.25)
+    // Strictly shorter than Turret/Raven detectRadius (8.4) so you can't lazily outrange detectors!
+    range: 5.4,
+    damage: 35,
     splashRadius: 0,
-    attackCooldown: 0.56,
+    attackCooldown: 0.95, // ~36.8 DPS (faithful to SC2 Tosh 35 DPS)
     radius: 0.48,
     tracerColor: '#8cf5ff',
+    canHitGround: true,
+    canHitAir: true,
     isBio: true,
   },
   marine: {
     kind: 'marine',
     name: 'Marine',
     spriteId: 'trooper',
-    hp: 65,
-    speed: 3.2,
-    range: 5.2,
-    damage: 10,
+    hp: 55, // Combat Shield WoL campaign Marine
+    armor: 0,
+    armorClass: 'light',
+    speed: 2.7,
+    range: 5.0,
+    damage: 6,
     splashRadius: 0,
-    attackCooldown: 0.62,
-    radius: 0.44,
+    attackCooldown: 0.72, // ~8.3 DPS
+    radius: 0.42,
     tracerColor: '#ffe066',
+    canHitGround: true,
+    canHitAir: true,
     isBio: true,
   },
   marauder: {
     kind: 'marauder',
     name: 'Marauder',
     spriteId: 'shotgun',
-    hp: 155,
-    speed: 3.0,
-    range: 5.4,
-    damage: 20,
+    hp: 125,
+    armor: 1,
+    armorClass: 'armored',
+    speed: 2.7,
+    range: 5.8,
+    damage: 10,
+    bonusArmored: 10, // 20 vs Armored!
     splashRadius: 0,
-    attackCooldown: 0.95,
-    radius: 0.54,
+    attackCooldown: 1.25,
+    radius: 0.52,
     tracerColor: '#ffaa55',
+    canHitGround: true,
+    canHitAir: false,
     isBio: true,
   },
   medic: {
     kind: 'medic',
     name: 'Medic',
     spriteId: 'medic',
-    hp: 85,
-    speed: 3.1,
-    range: 4.5,
-    damage: 22, // heal per tick
+    hp: 60,
+    armor: 1,
+    armorClass: 'light',
+    speed: 2.7,
+    range: 2.8,
+    damage: 12, // ~12.6 HP/s heal (faithful to SC2 WoL Medic!)
     splashRadius: 0,
-    attackCooldown: 0.75,
-    radius: 0.45,
+    attackCooldown: 0.95,
+    radius: 0.44,
     tracerColor: '#56ff9a',
+    canHitGround: false,
+    canHitAir: false,
     isBio: true,
     isHealer: true,
+  },
+  scv: {
+    kind: 'scv',
+    name: 'SCV',
+    spriteId: 'worker',
+    hp: 45,
+    armor: 0,
+    armorClass: 'light',
+    speed: 2.8,
+    range: 2.2,
+    damage: 14, // repair HP per tick (~17.5 HP/s)
+    splashRadius: 0,
+    attackCooldown: 0.8,
+    radius: 0.44,
+    tracerColor: '#ffd24c',
+    canHitGround: false,
+    canHitAir: false,
+    isBio: true,
+    isMech: true,
+    isRepairer: true,
   },
   hellion: {
     kind: 'hellion',
     name: 'Hellion',
     spriteId: 'worker',
-    hp: 110,
-    speed: 4.3,
-    range: 4.6,
-    damage: 18,
-    splashRadius: 1.4,
-    attackCooldown: 1.15,
-    radius: 0.54,
+    hp: 90,
+    armor: 0,
+    armorClass: 'light',
+    speed: 4.5, // Fastest ground unit!
+    range: 5.0,
+    damage: 8,
+    bonusLight: 6, // 14 vs Light (melts Marines/Medics in a straight line!)
+    splashRadius: 0.85, // half-width of line flame
+    attackCooldown: 2.0,
+    radius: 0.52,
     tracerColor: '#ff6b26',
+    canHitGround: true,
+    canHitAir: false,
+    isMech: true,
+    lineSplash: true,
   },
   diamondback: {
     kind: 'diamondback',
     name: 'Diamondback',
     spriteId: 'walker',
-    hp: 225,
-    speed: 3.7,
-    range: 6.4,
-    damage: 26,
+    hp: 175,
+    armor: 1,
+    armorClass: 'armored',
+    speed: 3.5,
+    range: 6.2,
+    damage: 20,
+    bonusArmored: 20, // 40 vs Armored (shreds Tanks, Bunkers & Thors while moving!)
     splashRadius: 0,
-    attackCooldown: 0.78,
-    radius: 0.68,
+    attackCooldown: 1.7,
+    radius: 0.66,
     tracerColor: '#66e0ff',
+    canHitGround: true,
+    canHitAir: false,
+    isMech: true,
+    fireWhileMoving: true,
   },
   siege_tank: {
     kind: 'siege_tank',
     name: 'Siege Tank',
     spriteId: 'tank',
-    hp: 220,
-    speed: 2.2,
-    range: 10.5,
-    minRange: 3.2, // Classic SC2 deadzone: dive right next to it with Psi Shield!
-    damage: 58,
-    splashRadius: 2.1,
-    attackCooldown: 1.85,
-    radius: 0.78,
+    hp: 160,
+    armor: 1,
+    armorClass: 'armored',
+    speed: 2.2, // 0 while sieged!
+    range: 11.5, // Siege Mode range (Tank Mode = 6.8)
+    minRange: 2.4, // Siege Mode deadzone (dive right next to it with Psi Shield!)
+    damage: 60, // WoL campaign Siege Mode flat 60 dmg (instant hitscan + splash falloff!)
+    splashRadius: 1.5,
+    attackCooldown: 2.8,
+    radius: 0.76,
     tracerColor: '#ff7033',
-    telegraphedArtillery: true,
+    canHitGround: true,
+    canHitAir: false,
+    isMech: true,
   },
   thor: {
     kind: 'thor',
     name: 'Thor',
     spriteId: 'brood_tyrant',
-    hp: 460,
+    hp: 400,
+    armor: 1,
+    armorClass: 'armored',
     speed: 2.0,
-    range: 7.4,
-    damage: 42,
-    splashRadius: 1.3,
-    attackCooldown: 1.25,
+    range: 7.0,
+    damage: 60, // 30x2 Thor's Hammer single-target ground attack!
+    splashRadius: 0,
+    attackCooldown: 1.28,
     radius: 1.0,
     tracerColor: '#ff8a3d',
+    canHitGround: true,
+    canHitAir: true,
+    isMech: true,
   },
   battlecruiser: {
     kind: 'battlecruiser',
     name: 'Battlecruiser',
     spriteId: 'gunship',
-    hp: 520,
-    speed: 2.4,
-    range: 7.8,
-    damage: 26,
+    hp: 550,
+    armor: 3, // High 3 armor shrugs off Marines (6 - 3 = 3 dmg)!
+    armorClass: 'armored',
+    speed: 2.0,
+    range: 6.2,
+    damage: 10, // Rapid ATS laser battery (41.7 DPS!)
     splashRadius: 0,
-    attackCooldown: 0.45,
+    attackCooldown: 0.24,
     radius: 1.05,
     tracerColor: '#66f0ff',
+    canHitGround: true,
+    canHitAir: true,
     isAir: true,
+    isMech: true,
   },
   ghost: {
     kind: 'ghost',
     name: 'Dominion Ghost',
     spriteId: 'prism',
-    hp: 130,
-    speed: 3.4,
-    range: 6.8,
-    damage: 18,
+    hp: 100,
+    armor: 0,
+    armorClass: 'light',
+    speed: 2.8,
+    range: 6.0,
+    damage: 10,
+    bonusLight: 10, // 20 vs Light
     splashRadius: 0,
-    attackCooldown: 0.85,
+    attackCooldown: 1.4,
     radius: 0.5,
     tracerColor: '#c48bff',
+    canHitGround: true,
+    canHitAir: true,
     isBio: true,
-    detectRadius: 4.5, // Spots Tosh up close & fires a telegraphed EMP!
+    // Faithful SC2: Ghosts are NOT passive detectors — only EMP reveals Tosh!
   },
   raven: {
     kind: 'raven',
     name: 'Raven',
     spriteId: 'drone',
-    hp: 120,
-    speed: 3.3,
+    hp: 140,
+    armor: 1,
+    armorClass: 'light',
+    speed: 2.8,
     range: 0,
     damage: 0,
     splashRadius: 0,
     attackCooldown: 1.0,
     radius: 0.5,
     tracerColor: '#ff594f',
+    canHitGround: false,
+    canHitAir: false,
     isAir: true,
-    detectRadius: 7.2,
+    isMech: true,
+    detectRadius: 8.4,
   },
   turret: {
     kind: 'turret',
     name: 'Missile Turret',
     spriteId: 'tower',
-    hp: 175,
+    hp: 250,
+    armor: 0,
+    armorClass: 'armored',
     speed: 0,
-    range: 7.6,
-    damage: 20,
+    range: 7.0,
+    damage: 24, // 12x2 anti-air only!
     splashRadius: 0,
-    attackCooldown: 0.62,
+    attackCooldown: 0.86,
     radius: 0.78,
     tracerColor: '#ff594f',
+    canHitGround: false, // Faithful SC2: Missile Turrets CANNOT shoot ground units!
+    canHitAir: true,
     isStatic: true,
     isStructure: true,
-    detectRadius: 8.2, // Strictly larger than Hero's 5.8 rifle range!
+    isMech: true,
+    detectRadius: 8.4, // Strictly larger than Hero's 5.4 rifle range!
   },
   bunker: {
     kind: 'bunker',
     name: 'Bunker',
     spriteId: 'barricade',
-    hp: 300,
+    hp: 400,
+    armor: 1,
+    armorClass: 'armored',
     speed: 0,
-    range: 6.8,
-    damage: 24,
+    range: 6.0, // Marine 5 + 1 Bunker bonus
+    damage: 24, // 4 garrisoned Marines firing bursts (pops out 3 Marines when destroyed!)
     splashRadius: 0,
-    attackCooldown: 0.5,
+    attackCooldown: 0.72,
     radius: 0.9,
     tracerColor: '#ff9642',
+    canHitGround: true,
+    canHitAir: true,
     isStatic: true,
     isStructure: true,
+    isMech: true,
   },
   factory: {
     kind: 'factory',
     name: 'Factory',
     spriteId: 'factory',
-    hp: 380,
+    hp: 1000,
+    armor: 1,
+    armorClass: 'armored',
     speed: 0,
     range: 0,
     damage: 0,
@@ -311,14 +411,19 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     attackCooldown: 1.0,
     radius: 1.2,
     tracerColor: '#ff594f',
+    canHitGround: false,
+    canHitAir: false,
     isStatic: true,
     isStructure: true,
+    isMech: true,
   },
   starport: {
     kind: 'starport',
     name: 'Starport',
     spriteId: 'barracks',
-    hp: 360,
+    hp: 850,
+    armor: 1,
+    armorClass: 'armored',
     speed: 0,
     range: 0,
     damage: 0,
@@ -326,37 +431,50 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     attackCooldown: 1.0,
     radius: 1.2,
     tracerColor: '#ff594f',
+    canHitGround: false,
+    canHitAir: false,
     isStatic: true,
     isStructure: true,
+    isMech: true,
   },
   prison_hq: {
     kind: 'prison_hq',
     name: 'Main Prison Base',
     spriteId: 'hq',
-    hp: 950,
+    hp: 1500,
+    armor: 1,
+    armorClass: 'armored',
     speed: 0,
-    range: 7.8,
-    damage: 26,
+    range: 0, // Faithful SC2 Command Center: 0 weapon attack, protected by its garrison!
+    damage: 0,
     splashRadius: 0,
-    attackCooldown: 0.7,
+    attackCooldown: 1.0,
     radius: 1.65,
     tracerColor: '#ff4b4b',
+    canHitGround: false,
+    canHitAir: false,
     isStatic: true,
     isStructure: true,
+    isMech: true,
   },
   ally_hq: {
     kind: 'ally_hq',
     name: "Raynor's Base",
     spriteId: 'hq',
-    hp: 2500,
+    hp: 1500,
+    armor: 1,
+    armorClass: 'armored',
     speed: 0,
-    range: 8.0,
-    damage: 24,
+    range: 0, // Faithful SC2 Command Center: guarded by Bunkers + waves!
+    damage: 0,
     splashRadius: 0,
-    attackCooldown: 0.65,
+    attackCooldown: 1.0,
     radius: 1.65,
     tracerColor: '#66e0ff',
+    canHitGround: false,
+    canHitAir: false,
     isStatic: true,
     isStructure: true,
+    isMech: true,
   },
 };
