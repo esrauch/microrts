@@ -33,6 +33,7 @@ interface TerrainCache {
 }
 
 let terrainCache: TerrainCache | null = null;
+let minimapTerrainCache: TerrainCache | null = null;
 let detectorMask: HTMLCanvasElement | null = null;
 
 function getDetectorMask(w: number, h: number): HTMLCanvasElement {
@@ -45,41 +46,70 @@ function getDetectorMask(w: number, h: number): HTMLCanvasElement {
 }
 
 /**
- * Recolor `water` tiles into volcanic New Folsom lava/magma chasms (dark basalt
- * crust with glowing orange-gold molten fissures), matching Breakout's look.
+ * Style the New Folsom Prison terrain directly after SC2's Breakout:
+ * - `water` -> glowing orange-gold magma veins over cooled basalt crust.
+ * - `grass` -> dark industrial steel prison deck plating (SE landing plateau = volcanic ash earth).
  */
-function styleVolcanicLava(rgba: Uint8ClampedArray, mission: MissionState, tilePx: number): void {
+function styleNewFolsomTerrain(
+  rgba: Uint8ClampedArray,
+  mission: MissionState,
+  tilePx: number,
+): void {
   const { width, height, tiles } = mission.map;
   const imgW = width * tilePx;
   for (let py = 0; py < height * tilePx; py++) {
     const ty = Math.floor(py / tilePx);
+    const localY = py % tilePx;
     for (let px = 0; px < imgW; px++) {
       const tx = Math.floor(px / tilePx);
-      if (tiles[ty * width + tx] !== 'water') continue;
+      const localX = px % tilePx;
+      const t = tiles[ty * width + tx];
       const o = (py * imgW + px) * 4;
-      // Deterministic organic magma vein pattern
-      const v1 = Math.sin(px * 0.065 + Math.cos(py * 0.05) * 2.2);
-      const v2 = Math.cos(py * 0.075 - Math.sin(px * 0.045) * 2.0);
-      const heat = Math.max(0, Math.min(1, 0.5 + 0.32 * v1 + 0.28 * v2));
-      if (heat > 0.72) {
-        // Bright molten gold-orange fissure
-        rgba[o] = 248;
-        rgba[o + 1] = Math.round(135 + (heat - 0.72) * 320);
-        rgba[o + 2] = 32;
-      } else if (heat > 0.44) {
-        // Deep glowing magma red-orange
-        const t = (heat - 0.44) / 0.28;
-        rgba[o] = Math.round(115 + t * 125);
-        rgba[o + 1] = Math.round(28 + t * 88);
-        rgba[o + 2] = 14;
-      } else {
-        // Cooled dark volcanic basalt crust
-        const t = heat / 0.44;
-        rgba[o] = Math.round(32 + t * 48);
-        rgba[o + 1] = Math.round(18 + t * 14);
-        rgba[o + 2] = Math.round(18 + t * 8);
+
+      if (t === 'water') {
+        const v1 = Math.sin(px * 0.065 + Math.cos(py * 0.05) * 2.2);
+        const v2 = Math.cos(py * 0.075 - Math.sin(px * 0.045) * 2.0);
+        const heat = Math.max(0, Math.min(1, 0.5 + 0.32 * v1 + 0.28 * v2));
+        if (heat > 0.72) {
+          rgba[o] = 248;
+          rgba[o + 1] = Math.round(135 + (heat - 0.72) * 320);
+          rgba[o + 2] = 32;
+        } else if (heat > 0.44) {
+          const k = (heat - 0.44) / 0.28;
+          rgba[o] = Math.round(115 + k * 125);
+          rgba[o + 1] = Math.round(28 + k * 88);
+          rgba[o + 2] = 14;
+        } else {
+          const k = heat / 0.44;
+          rgba[o] = Math.round(32 + k * 48);
+          rgba[o + 1] = Math.round(18 + k * 14);
+          rgba[o + 2] = Math.round(18 + k * 8);
+        }
+        rgba[o + 3] = 255;
+      } else if (t === 'grass') {
+        const isRaynorBeach = tx >= 74 && ty >= 45;
+        const hash = ((px * 374761393 + py * 668265263) ^ (tx * 17 + ty * 31)) & 255;
+        const grain = ((hash % 15) - 7) * 1.1;
+        if (isRaynorBeach) {
+          // Dark volcanic ash & basalt dirt for Raynor's SE landing plateau
+          rgba[o] = Math.max(0, Math.min(255, Math.round(62 + grain)));
+          rgba[o + 1] = Math.max(0, Math.min(255, Math.round(52 + grain)));
+          rgba[o + 2] = Math.max(0, Math.min(255, Math.round(48 + grain)));
+        } else {
+          // Industrial steel-deck prison flooring with subtle panel seams & walkway edges
+          const isSeam = localX === 0 || localY === 0;
+          const isRim =
+            (tx > 0 && tiles[ty * width + (tx - 1)] === 'water' && localX < 2) ||
+            (tx < width - 1 && tiles[ty * width + (tx + 1)] === 'water' && localX >= tilePx - 2) ||
+            (ty > 0 && tiles[(ty - 1) * width + tx] === 'water' && localY < 2) ||
+            (ty < height - 1 && tiles[(ty + 1) * width + tx] === 'water' && localY >= tilePx - 2);
+          const base = isRim ? 92 : isSeam ? 46 : 64;
+          rgba[o] = Math.max(0, Math.min(255, Math.round(base - 4 + grain * 0.6)));
+          rgba[o + 1] = Math.max(0, Math.min(255, Math.round(base + 2 + grain * 0.6)));
+          rgba[o + 2] = Math.max(0, Math.min(255, Math.round(base + 8 + grain * 0.6)));
+        }
+        rgba[o + 3] = 255;
       }
-      rgba[o + 3] = 255;
     }
   }
 }
@@ -96,10 +126,47 @@ function ensureTerrainCanvas(mission: MissionState, tilePx: number): HTMLCanvasE
   const tctx = canvas.getContext('2d');
   if (tctx) {
     const rgba = paintTerrain(mission.map, tilePx, 0);
-    styleVolcanicLava(rgba, mission, tilePx);
+    styleNewFolsomTerrain(rgba, mission, tilePx);
     tctx.putImageData(new ImageData(rgba, w, h), 0, 0);
   }
   terrainCache = { key, canvas };
+  return canvas;
+}
+
+function ensureMinimapTerrain(mission: MissionState): HTMLCanvasElement {
+  const { width, height, tiles } = mission.map;
+  const key = `mm:${mission.id}:${width}x${height}`;
+  if (minimapTerrainCache?.key === key) return minimapTerrainCache.canvas;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const mctx = canvas.getContext('2d');
+  if (mctx) {
+    const img = mctx.createImageData(width, height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const t = tiles[y * width + x];
+        const o = (y * width + x) * 4;
+        if (t === 'water') {
+          img.data[o] = 66;
+          img.data[o + 1] = 22;
+          img.data[o + 2] = 14;
+        } else if (t === 'rock') {
+          img.data[o] = 34;
+          img.data[o + 1] = 38;
+          img.data[o + 2] = 44;
+        } else {
+          img.data[o] = 84;
+          img.data[o + 1] = 94;
+          img.data[o + 2] = 104;
+        }
+        img.data[o + 3] = 235;
+      }
+    }
+    mctx.putImageData(img, 0, 0);
+  }
+  minimapTerrainCache = { key, canvas };
   return canvas;
 }
 
@@ -442,8 +509,8 @@ export function renderMissionWorld(
 }
 
 export function getMinimapRect(screenW: number): MinimapRect {
-  const w = Math.min(72, Math.max(54, Math.round(screenW * 0.16)));
-  const h = Math.round((w * 104) / 40);
+  const w = Math.min(138, Math.max(96, Math.round(screenW * 0.24)));
+  const h = Math.round((w * 64) / 96);
   return { x: screenW - w - 10, y: 74, w, h };
 }
 
@@ -520,11 +587,12 @@ export function renderMissionOverlay(
     }
   }
 
-  // Corner Minimap
+  // Corner Minimap (shows authentic New Folsom steel islands over lava!)
   const mm = getMinimapRect(vp.screenWidth);
-  ctx.fillStyle = 'rgba(18, 10, 10, 0.86)';
-  ctx.fillRect(mm.x, mm.y, mm.w, mm.h);
-  ctx.strokeStyle = 'rgba(210, 145, 110, 0.5)';
+  const mmTerrain = ensureMinimapTerrain(mission);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(mmTerrain, mm.x, mm.y, mm.w, mm.h);
+  ctx.strokeStyle = 'rgba(210, 145, 110, 0.55)';
   ctx.lineWidth = 1;
   ctx.strokeRect(mm.x + 0.5, mm.y + 0.5, mm.w - 1, mm.h - 1);
 

@@ -251,6 +251,9 @@ export function createPrisonBreakMission(difficulty: Difficulty = 'standard'): M
     difficulty,
     map: layout.map,
     laneWaypoints: layout.laneWaypoints,
+    psiShieldTrigger: layout.psiShieldTrigger,
+    consumptionTrigger: layout.consumptionTrigger,
+    fortressRect: layout.fortressRect,
     hero: {
       energy: 150,
       maxEnergy: 250,
@@ -278,7 +281,7 @@ export function createPrisonBreakMission(difficulty: Difficulty = 'standard'): M
     waveTimer: 22,
     waveInterval: 24,
     waveCount: 0,
-    camera: { x: layout.heroSpawn.x, y: layout.heroSpawn.y - 5 },
+    camera: { x: layout.heroSpawn.x - 2, y: layout.heroSpawn.y - 2 },
     time: 0,
     kills: 0,
     nukeKills: 0,
@@ -326,7 +329,7 @@ function spawnAlliedWave(mission: MissionState): void {
       spawnLane = op.spawnLaneIndex;
     }
   }
-  const origin = mission.laneWaypoints[spawnLane] ?? { x: 20, y: 92 };
+  const origin = mission.laneWaypoints[spawnLane] ?? { x: 81, y: 52 };
   const hasBase1 = mission.outposts[0]?.captured ?? false;
   const freedA = mission.cells.find((c) => c.id === 'cell_a')?.freed ?? false;
   const freedB = mission.cells.find((c) => c.id === 'cell_b')?.freed ?? false;
@@ -828,7 +831,11 @@ function fireAttack(
 }
 
 function checkProgressiveUnlocks(mission: MissionState, hero: MissionUnit): void {
-  if (!mission.hero.unlocked.psiShield && hero.y <= 75.5) {
+  const psi = mission.psiShieldTrigger;
+  if (
+    !mission.hero.unlocked.psiShield &&
+    (dist(hero.x, hero.y, psi.x, psi.y) <= psi.radius || mission.outposts[0]?.captured)
+  ) {
     mission.hero.unlocked.psiShield = true;
     setBanner(
       mission,
@@ -837,7 +844,11 @@ function checkProgressiveUnlocks(mission: MissionState, hero: MissionUnit): void
       5.5,
     );
   }
-  if (!mission.hero.unlocked.consumption && (hero.y <= 55.0 || mission.outposts[0]?.captured)) {
+  const con = mission.consumptionTrigger;
+  if (
+    !mission.hero.unlocked.consumption &&
+    (dist(hero.x, hero.y, con.x, con.y) <= con.radius || mission.outposts[0]?.captured)
+  ) {
     mission.hero.unlocked.consumption = true;
     setBanner(
       mission,
@@ -1016,10 +1027,10 @@ function stepAllyUnit(mission: MissionState, u: MissionUnit, dt: number): void {
       return;
     }
 
-    // Keep Raynor's lane waves focused on the main road (don't wander off into Cell Blocks A/B!)
+    // Keep Raynor's lane waves focused on the main road (don't wander off into optional Cell Blocks A/B!)
     if (!(u.kind === 'siege_tank' && u.sieged)) {
       const nearby = findNearestEnemy(mission, u.x, u.y, Math.max(r + 1.0, 6.4), 0, u);
-      if (nearby && Math.abs(nearby.x - 20) <= 6.8) {
+      if (nearby && nearby.cellId === null) {
         const dToNearby = dist(u.x, u.y, nearby.x, nearby.y);
         // Diamondbacks smoothly close to ~3.5 tiles while firing on the move!
         if (!def.fireWhileMoving || dToNearby > 3.5) {
@@ -1106,8 +1117,16 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     u.spawnTimer -= dt;
     if (u.spawnTimer <= 0) {
       u.spawnTimer = 26;
+      const f = mission.fortressRect;
       const fortressRavens = mission.units.filter(
-        (e) => e.side === 'enemy' && e.kind === 'raven' && e.hp > 0 && e.y <= 22,
+        (e) =>
+          e.side === 'enemy' &&
+          e.kind === 'raven' &&
+          e.hp > 0 &&
+          e.x >= f.x0 &&
+          e.x <= f.x1 &&
+          e.y >= f.y0 &&
+          e.y <= f.y1,
       ).length;
       if (fortressRavens < 2) {
         spawnUnit(mission, {
@@ -1116,8 +1135,8 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
           x: u.x,
           y: u.y + 1.5,
           patrol: [
-            { x: 12, y: u.y + 2 },
-            { x: 28, y: u.y + 2 },
+            { x: 10, y: 15 },
+            { x: 24, y: 15 },
           ],
         });
       }
@@ -1238,10 +1257,10 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     }
   }
 
-  // Dominion Ghost EMP Ambush! Not a passive detector — fires EMP if Tosh walks down the center road!
+  // Dominion Ghost EMP Ambush! Not a passive detector — fires EMP if Tosh walks down the center road (hugging the south wall avoids it!)
   if (u.kind === 'ghost' && u.specialCd <= 0) {
     const hero = getHero(mission);
-    if (hero && dist(u.x, u.y, hero.x, hero.y) <= 5.6 && Math.abs(hero.x - u.x) <= 4.5) {
+    if (hero && dist(u.x, u.y, hero.x, hero.y) <= 5.6) {
       u.specialCd = 14.0;
       u.heading = Math.atan2(hero.y - u.y, hero.x - u.x);
       mission.pendingStrikes.push({
@@ -1386,7 +1405,7 @@ function checkObjectives(mission: MissionState): void {
     );
     if (!guardsLeft) {
       cell.freed = true;
-      const laneIdx = cell.id === 'cell_a' ? 3 : 5;
+      const laneIdx = cell.id === 'cell_a' ? 4 : 6;
       for (let k = 0; k < 2; k++) {
         spawnUnit(mission, {
           side: 'player',

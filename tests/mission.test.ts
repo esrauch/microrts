@@ -91,17 +91,18 @@ describe('Mission: Breakout (SC2 WoL faithful mechanics)', () => {
     expect(tank.y).toBe(tankY0);
     expect(hero.hp).toBe(heroHp0); // Tank cannot shoot inside deadzone!
 
-    // Unlock Psi Shield (18s cooldown!) and Consumption (10s cd, half HP -> 2x Energy!)
+    // Unlock Psi Shield (18s cooldown!) at approach Tank & Consumption (10s cd, half HP -> 2x Energy!) at mid-road
     m.hero.empRevealTimer = 0;
-    hero.x = 20;
-    hero.y = 75.0;
+    hero.x = m.psiShieldTrigger.x;
+    hero.y = m.psiShieldTrigger.y;
     stepMission(m, 0.05);
     expect(m.hero.unlocked.psiShield).toBe(true);
     expect(issueMissionCommand(m, { type: 'castPsiShield' })).toBe(true);
     expect(hero.shield).toBe(300);
     expect(m.hero.cooldowns[1]).toBeGreaterThanOrEqual(17.5); // 18s cooldown prevents permanent chaining!
 
-    hero.y = 54.0;
+    hero.x = m.consumptionTrigger.x;
+    hero.y = m.consumptionTrigger.y;
     stepMission(m, 0.05);
     expect(m.hero.unlocked.consumption).toBe(true);
     const ally = m.units.find((u) => u.side === 'player' && !u.isHero && u.isBio && u.hp > 25)!;
@@ -216,11 +217,15 @@ describe('Mission: Breakout (SC2 WoL faithful mechanics)', () => {
     expect(m.hero.unlocked.nuke).toBe(true);
     expect(m.hero.nukeCharges).toBe(4);
 
-    // Sneak onto the west side-galley (x=8.5, y=8.5 -> 11.5 tiles <= 12.0 range, outside plaza turrets!) and Nuke HQ!
+    // Sneak onto the SW side-galley (x=6.5, y=14.5 -> 7.5 tiles <= 12.0 range, outside plaza turrets!) and Nuke HQ!
     const hero = getHero(m)!;
     const hq = m.units.find((u) => u.kind === 'prison_hq')!;
-    hero.x = 8.5;
-    hero.y = 8.5;
+    // Clear SW galley marines so Tosh stands cleanly in the cleared SW galley bay
+    for (const u of m.units) {
+      if (u.side === 'enemy' && u.x < 10 && u.y > 12 && u.y < 23) u.hp = 0;
+    }
+    hero.x = 6.5;
+    hero.y = 14.5;
     const hqHp0 = hq.hp;
     expect(issueMissionCommand(m, { type: 'castNuke', x: hq.x, y: hq.y })).toBe(true);
     expect(m.hero.nukeCharges).toBe(3);

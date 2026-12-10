@@ -201,6 +201,14 @@ export interface MissionState {
   readonly difficulty: Difficulty;
   readonly map: GameMap;
   readonly laneWaypoints: readonly Vec2[];
+  readonly psiShieldTrigger: { readonly x: number; readonly y: number; readonly radius: number };
+  readonly consumptionTrigger: { readonly x: number; readonly y: number; readonly radius: number };
+  readonly fortressRect: {
+    readonly x0: number;
+    readonly y0: number;
+    readonly x1: number;
+    readonly y1: number;
+  };
   hero: HeroRuntimeState;
   units: MissionUnit[];
   outposts: OutpostState[];
