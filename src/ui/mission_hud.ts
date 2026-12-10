@@ -32,10 +32,23 @@ function req<T extends Element>(root: ParentNode, sel: string): T {
   return el;
 }
 
+/** Update text in-place on the existing Text node without ever replacing DOM nodes. */
 function setText(el: Element | null, next: string): void {
-  if (el && el.textContent !== next) {
-    el.textContent = next;
+  if (!el) return;
+  const first = el.firstChild;
+  if (first && first.nodeType === Node.TEXT_NODE && el.childNodes.length === 1) {
+    if (first.nodeValue !== next) first.nodeValue = next;
+    return;
   }
+  if (el.textContent !== next) el.textContent = next;
+}
+
+function setDisabled(btn: HTMLButtonElement, disabled: boolean): void {
+  if (btn.disabled !== disabled) btn.disabled = disabled;
+}
+
+function setClass(el: Element, cls: string, on: boolean): void {
+  if (el.classList.contains(cls) !== on) el.classList.toggle(cls, on);
 }
 
 export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): MissionHudController {
@@ -77,31 +90,24 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
   const snapBtn = req<HTMLButtonElement>(root, '#hud-snap-btn');
   const pauseBtn = req<HTMLButtonElement>(root, '#hud-pause-btn');
   const bannerEl = req<HTMLDivElement>(root, '#banner-toast');
-  const abBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.ab-btn[data-slot]'));
+  const abSlots = Array.from(root.querySelectorAll<HTMLButtonElement>('.ab-btn[data-slot]')).map(
+    (btn) => ({
+      btn,
+      slot: Number(btn.dataset['slot']) as SpellSlot,
+      nmEl: btn.querySelector('.nm'),
+      cdEl: btn.querySelector('.cd'),
+    }),
+  );
   const phaseModal = req<HTMLDivElement>(root, '#phase-modal');
 
   let lastModalKey = '';
 
-  snapBtn.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    cb.snapCamera();
-  });
-  pauseBtn.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    cb.dispatch({ type: 'togglePause' });
-  });
+  snapBtn.addEventListener('click', () => cb.snapCamera());
+  pauseBtn.addEventListener('click', () => cb.dispatch({ type: 'togglePause' }));
 
-  // Trigger on pointerdown (never dropped by 60fps DOM updates or slight touch/mouse drift!)
-  abBtns.forEach((btn) => {
-    const slot = Number(btn.dataset['slot']) as SpellSlot;
-    btn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || btn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
+  for (const { btn, slot } of abSlots) {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
       if (slot === 1) {
         cb.dispatch({ type: 'castPsiShield' });
         cb.setUi({ armed: null });
@@ -115,7 +121,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       const ui = cb.getUi();
       cb.setUi({ armed: ui.armed === slot ? null : slot });
     });
-  });
+  }
 
   const renderDefeatModal = (m: MissionState, card: HTMLDivElement): void => {
     const h = document.createElement('h2');
@@ -209,16 +215,15 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     setText(objEl, `BASES ${opsDone}/${m.outposts.length} · CELLS ${cellsDone}/${m.cells.length}`);
     setText(waveEl, `RAYNOR ${Math.ceil(m.waveTimer)}s`);
 
-    pauseBtn.classList.toggle('active', m.paused);
+    setClass(pauseBtn, 'active', m.paused);
     setText(pauseBtn, m.paused ? '▶' : 'II');
-    snapBtn.classList.toggle('active', ui.cameraFree);
+    setClass(snapBtn, 'active', ui.cameraFree);
 
     if (m.banner) {
-      bannerEl.classList.remove('hidden');
       const bCls = `banner-${m.banner.tone}`;
       if (bannerEl.className !== bCls) bannerEl.className = bCls;
       setText(bannerEl, m.banner.text);
-    } else {
+    } else if (!bannerEl.classList.contains('hidden')) {
       bannerEl.classList.add('hidden');
     }
 
@@ -226,8 +231,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const consumeGain = consumeTarget
       ? Math.min(Math.floor(consumeTarget.hp * 0.5), consumeTarget.hp - 10) * 2
       : 0;
-    abBtns.forEach((btn) => {
-      const slot = Number(btn.dataset['slot']) as SpellSlot;
+    for (const { btn, slot, nmEl, cdEl } of abSlots) {
       const spec = BREAKOUT_SPELLS[slot];
       const unlocked =
         slot === 0
@@ -238,22 +242,21 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
               ? m.hero.unlocked.consumption
               : m.hero.unlocked.nuke;
       const cd = m.hero.cooldowns[slot] ?? 0;
-      const nmEl = btn.querySelector('.nm');
-      const cdEl = btn.querySelector('.cd');
 
       if (!unlocked) {
-        btn.disabled = true;
-        btn.classList.remove('armed', 'siphon-ready');
+        setDisabled(btn, true);
+        setClass(btn, 'armed', false);
+        setClass(btn, 'siphon-ready', false);
         setText(nmEl, spec.shortName);
         setText(cdEl, 'LOCK');
-        return;
+        continue;
       }
 
       if (slot === 3) {
         const ready = m.hero.nukeCharges > 0 && cd <= 0 && m.outcome === 'playing';
-        btn.disabled = !ready;
+        setDisabled(btn, !ready);
         const armed = ui.armed === 3 && ready;
-        btn.classList.toggle('armed', armed);
+        setClass(btn, 'armed', armed);
         setText(nmEl, `NUKE ×${m.hero.nukeCharges}`);
         setText(
           cdEl,
@@ -265,25 +268,25 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
                 ? 'READY'
                 : 'EMPTY',
         );
-        return;
+        continue;
       }
 
       if (slot === 2) {
         const ready = cd <= 0 && consumeGain > 0 && m.outcome === 'playing';
-        btn.disabled = !ready;
-        btn.classList.toggle('siphon-ready', ready);
+        setDisabled(btn, !ready);
+        setClass(btn, 'siphon-ready', ready);
         setText(nmEl, spec.shortName);
         setText(
           cdEl,
           cd > 0 ? `${Math.ceil(cd)}s` : consumeGain > 0 ? `+${consumeGain}E` : 'NO ALLY',
         );
-        return;
+        continue;
       }
 
       const ready = cd <= 0 && m.hero.energy >= spec.energyCost && m.outcome === 'playing';
-      btn.disabled = !ready;
+      setDisabled(btn, !ready);
       const armed = ui.armed === slot && ready;
-      btn.classList.toggle('armed', armed);
+      setClass(btn, 'armed', armed);
       setText(
         nmEl,
         slot === 1 && m.hero.psiShieldTimer > 0
@@ -291,7 +294,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
           : spec.shortName,
       );
       setText(cdEl, armed ? 'TAP MAP' : cd > 0 ? `${Math.ceil(cd)}s` : `${spec.energyCost}E`);
-    });
+    }
 
     const modalMode = m.outcome !== 'playing' ? m.outcome : 'none';
     const modalKey = `${modalMode}:${m.checkpoint?.label ?? ''}:${m.kills}`;
