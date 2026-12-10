@@ -1,5 +1,5 @@
 /**
- * microrts · Authentic SC2 "Breakout" Mechanical Prototype entry point.
+ * microrts · Authentic SC2 "Breakout" Mechanical Prototype entry point (Native-HD Renderer).
  */
 import buildInfo from 'virtual:build-info';
 import {
@@ -9,15 +9,10 @@ import {
   stepMission,
 } from './game/mission_sim';
 import type { Difficulty, MissionCommand, MissionState } from './game/mission_types';
-import { TILE_PX } from './render/art';
-import {
-  renderMissionOverlay,
-  renderMissionWorld,
-  type MissionUiState,
-} from './render/mission_canvas';
+import { renderMissionFrame, type MissionUiState } from './render/mission_canvas';
 import { attachMissionInput } from './render/mission_input';
-import { loadSprites, type SpriteBank } from './render/sprites';
-import { makeCameraLayout, type PixelLayout } from './render/viewport';
+import { VfxEngine } from './render/vfx';
+import { viewportAt, type Viewport } from './render/viewport';
 import { createMissionHud } from './ui/mission_hud';
 
 const rawCanvas = document.querySelector<HTMLCanvasElement>('#game');
@@ -31,11 +26,6 @@ const rawCtx = canvas.getContext('2d');
 if (!rawCtx) throw new Error('2D canvas context unavailable');
 const ctx: CanvasRenderingContext2D = rawCtx;
 
-const world = document.createElement('canvas');
-const rawWorldCtx = world.getContext('2d');
-if (!rawWorldCtx) throw new Error('2D canvas context unavailable');
-const worldCtx: CanvasRenderingContext2D = rawWorldCtx;
-
 buildStamp.textContent = `microrts · ${buildInfo.commit}${buildInfo.dirty ? '+' : ''}`;
 
 const IDLE_UI: MissionUiState = {
@@ -45,43 +35,49 @@ const IDLE_UI: MissionUiState = {
 };
 
 let mission: MissionState = createPrisonBreakMission('standard');
-let sprites: SpriteBank | null = null;
 let ui: MissionUiState = IDLE_UI;
+const vfx = new VfxEngine();
 
 let dpr = 1;
 let cssW = 1;
 let cssH = 1;
-let layout: PixelLayout = makeCameraLayout(
-  mission.map.width,
-  mission.map.height,
-  1,
-  1,
-  1,
-  TILE_PX,
-  mission.camera.x,
-  mission.camera.y,
-);
+let zoom = 1.0;
 
-const syncLayout = (): void => {
-  layout = makeCameraLayout(
+function makeHdCameraViewport(): Viewport {
+  // Show ~30 tiles across on desktop (~42 px/tile), ~17 tiles across on portrait phone (~23 px/tile)
+  const baseTilesW = cssW < cssH ? 17.5 : 30.5;
+  const tileSize = Math.max(16, (cssW / baseTilesW) * zoom);
+  const viewTilesW = cssW / tileSize;
+  const viewTilesH = cssH / tileSize;
+
+  const clampedX =
+    viewTilesW >= mission.map.width
+      ? mission.map.width / 2
+      : Math.max(viewTilesW / 2, Math.min(mission.map.width - viewTilesW / 2, mission.camera.x));
+  const clampedY =
+    viewTilesH >= mission.map.height
+      ? mission.map.height / 2
+      : Math.max(viewTilesH / 2, Math.min(mission.map.height - viewTilesH / 2, mission.camera.y));
+
+  return viewportAt(
     mission.map.width,
     mission.map.height,
     cssW,
     cssH,
-    dpr,
-    TILE_PX,
-    mission.camera.x,
-    mission.camera.y,
+    tileSize,
+    cssW / 2 - clampedX * tileSize,
+    cssH / 2 - clampedY * tileSize,
   );
-  if (world.width !== layout.art.screenWidth || world.height !== layout.art.screenHeight) {
-    world.width = layout.art.screenWidth;
-    world.height = layout.art.screenHeight;
-    worldCtx.imageSmoothingEnabled = false;
-  }
+}
+
+let viewport: Viewport = makeHdCameraViewport();
+
+const syncLayout = (): void => {
+  viewport = makeHdCameraViewport();
 };
 
 const resize = (): void => {
-  dpr = window.devicePixelRatio || 1;
+  dpr = Math.min(2.5, window.devicePixelRatio || 1);
   cssW = Math.max(1, canvas.clientWidth);
   cssH = Math.max(1, canvas.clientHeight);
   canvas.width = Math.round(cssW * dpr);
@@ -90,6 +86,18 @@ const resize = (): void => {
 };
 window.addEventListener('resize', resize);
 resize();
+
+// Smooth mouse-wheel tactical zoom on desktop
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    zoom = Math.max(0.65, Math.min(1.65, zoom * factor));
+    syncLayout();
+  },
+  { passive: false },
+);
 
 const setUi = (patch: Partial<MissionUiState>): void => {
   ui = { ...ui, ...patch };
@@ -102,7 +110,7 @@ const dispatch = (cmd: MissionCommand): void => {
 const snapCamera = (): void => {
   const hero = getHero(mission);
   if (hero) {
-    mission.camera = { x: hero.x, y: hero.y - 3 };
+    mission.camera = { x: hero.x - 1.5, y: hero.y - 1.5 };
   }
   setUi({ cameraFree: false });
 };
@@ -110,6 +118,7 @@ const snapCamera = (): void => {
 const restartMission = (difficulty: Difficulty): void => {
   mission = createPrisonBreakMission(difficulty);
   ui = IDLE_UI;
+  vfx.reset();
   syncLayout();
 };
 
@@ -137,7 +146,7 @@ const hud = createMissionHud(hudRoot, {
 });
 
 attachMissionInput(canvas, {
-  getViewport: () => layout.css,
+  getViewport: () => viewport,
   getMission: () => mission,
   getUi: () => ui,
   setUi,
@@ -168,10 +177,6 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-void loadSprites('./sprites').then((bank) => {
-  sprites = bank;
-});
-
 const FIXED_DT = 0.05;
 let acc = 0;
 let lastMs = performance.now();
@@ -188,6 +193,7 @@ function frame(nowMs: number): void {
       acc -= FIXED_DT;
       steps++;
     }
+    vfx.update(mission, dt);
   } else {
     acc = 0;
   }
@@ -195,8 +201,8 @@ function frame(nowMs: number): void {
   if (!ui.cameraFree) {
     const hero = getHero(mission);
     if (hero) {
-      const targetX = hero.x;
-      const targetY = hero.y - 3.5;
+      const targetX = hero.x - 1.5;
+      const targetY = hero.y - 1.5;
       const lerp = 1 - Math.exp(-dt * 7.5);
       mission.camera = {
         x: mission.camera.x + (targetX - mission.camera.x) * lerp,
@@ -206,26 +212,8 @@ function frame(nowMs: number): void {
   }
   syncLayout();
 
-  if (sprites) {
-    renderMissionWorld(worldCtx, layout.art, sprites, mission, ui);
-  }
-
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#180c0a';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(
-    world,
-    0,
-    0,
-    world.width,
-    world.height,
-    layout.deviceX,
-    layout.deviceY,
-    world.width * layout.scale,
-    world.height * layout.scale,
-  );
-  renderMissionOverlay(ctx, layout.css, mission, dpr);
+  renderMissionFrame(ctx, viewport, mission, ui, vfx, dpr);
   hud.sync();
 
   requestAnimationFrame(frame);
