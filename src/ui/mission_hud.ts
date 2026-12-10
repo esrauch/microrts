@@ -32,6 +32,12 @@ function req<T extends Element>(root: ParentNode, sel: string): T {
   return el;
 }
 
+function setText(el: Element | null, next: string): void {
+  if (el && el.textContent !== next) {
+    el.textContent = next;
+  }
+}
+
 export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): MissionHudController {
   root.innerHTML = `
     <div id="top-bar">
@@ -76,12 +82,26 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
 
   let lastModalKey = '';
 
-  snapBtn.addEventListener('click', () => cb.snapCamera());
-  pauseBtn.addEventListener('click', () => cb.dispatch({ type: 'togglePause' }));
+  snapBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cb.snapCamera();
+  });
+  pauseBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cb.dispatch({ type: 'togglePause' });
+  });
 
+  // Trigger on pointerdown (never dropped by 60fps DOM updates or slight touch/mouse drift!)
   abBtns.forEach((btn) => {
     const slot = Number(btn.dataset['slot']) as SpellSlot;
-    btn.addEventListener('click', () => {
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || btn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
       if (slot === 1) {
         cb.dispatch({ type: 'castPsiShield' });
         cb.setUi({ armed: null });
@@ -177,25 +197,27 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const hero = getHero(m);
 
     const hpText = hero ? `${Math.ceil(hero.hp)}` : '0';
-    hpEl.textContent = hero && hero.shield > 0 ? `${hpText}+${Math.ceil(hero.shield)}` : hpText;
-    energyEl.textContent = `${Math.floor(m.hero.energy)}E`;
+    setText(hpEl, hero && hero.shield > 0 ? `${hpText}+${Math.ceil(hero.shield)}` : hpText);
+    setText(energyEl, `${Math.floor(m.hero.energy)}E`);
 
-    cloakEl.textContent = m.hero.detected ? 'DETECTED!' : 'CLOAKED';
-    cloakEl.className = `cloak-pill ${m.hero.detected ? 'detected' : 'cloaked'}`;
+    setText(cloakEl, m.hero.detected ? 'DETECTED!' : 'CLOAKED');
+    const cloakCls = `cloak-pill ${m.hero.detected ? 'detected' : 'cloaked'}`;
+    if (cloakEl.className !== cloakCls) cloakEl.className = cloakCls;
 
     const opsDone = m.outposts.filter((o) => o.captured).length;
     const cellsDone = m.cells.filter((c) => c.freed).length;
-    objEl.textContent = `BASES ${opsDone}/${m.outposts.length} · CELLS ${cellsDone}/${m.cells.length}`;
-    waveEl.textContent = `RAYNOR ${Math.ceil(m.waveTimer)}s`;
+    setText(objEl, `BASES ${opsDone}/${m.outposts.length} · CELLS ${cellsDone}/${m.cells.length}`);
+    setText(waveEl, `RAYNOR ${Math.ceil(m.waveTimer)}s`);
 
     pauseBtn.classList.toggle('active', m.paused);
-    pauseBtn.textContent = m.paused ? '▶' : 'II';
+    setText(pauseBtn, m.paused ? '▶' : 'II');
     snapBtn.classList.toggle('active', ui.cameraFree);
 
     if (m.banner) {
       bannerEl.classList.remove('hidden');
-      bannerEl.className = `banner-${m.banner.tone}`;
-      bannerEl.textContent = m.banner.text;
+      const bCls = `banner-${m.banner.tone}`;
+      if (bannerEl.className !== bCls) bannerEl.className = bCls;
+      setText(bannerEl, m.banner.text);
     } else {
       bannerEl.classList.add('hidden');
     }
@@ -222,20 +244,27 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       if (!unlocked) {
         btn.disabled = true;
         btn.classList.remove('armed', 'siphon-ready');
-        if (nmEl) nmEl.textContent = spec.shortName;
-        if (cdEl) cdEl.textContent = 'LOCK';
+        setText(nmEl, spec.shortName);
+        setText(cdEl, 'LOCK');
         return;
       }
 
       if (slot === 3) {
         const ready = m.hero.nukeCharges > 0 && cd <= 0 && m.outcome === 'playing';
         btn.disabled = !ready;
-        btn.classList.toggle('armed', ui.armed === 3);
-        if (nmEl) nmEl.textContent = `NUKE ×${m.hero.nukeCharges}`;
-        if (cdEl) {
-          cdEl.textContent =
-            cd > 0 ? `${Math.ceil(cd)}s` : m.hero.nukeCharges > 0 ? 'READY' : 'EMPTY';
-        }
+        const armed = ui.armed === 3 && ready;
+        btn.classList.toggle('armed', armed);
+        setText(nmEl, `NUKE ×${m.hero.nukeCharges}`);
+        setText(
+          cdEl,
+          armed
+            ? 'TAP MAP'
+            : cd > 0
+              ? `${Math.ceil(cd)}s`
+              : m.hero.nukeCharges > 0
+                ? 'READY'
+                : 'EMPTY',
+        );
         return;
       }
 
@@ -243,24 +272,25 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
         const ready = cd <= 0 && consumeGain > 0 && m.outcome === 'playing';
         btn.disabled = !ready;
         btn.classList.toggle('siphon-ready', ready);
-        if (nmEl) nmEl.textContent = spec.shortName;
-        if (cdEl) {
-          cdEl.textContent =
-            cd > 0 ? `${Math.ceil(cd)}s` : consumeGain > 0 ? `+${consumeGain}E` : 'NO ALLY';
-        }
+        setText(nmEl, spec.shortName);
+        setText(
+          cdEl,
+          cd > 0 ? `${Math.ceil(cd)}s` : consumeGain > 0 ? `+${consumeGain}E` : 'NO ALLY',
+        );
         return;
       }
 
       const ready = cd <= 0 && m.hero.energy >= spec.energyCost && m.outcome === 'playing';
       btn.disabled = !ready;
-      btn.classList.toggle('armed', ui.armed === slot);
-      if (nmEl) {
-        nmEl.textContent =
-          slot === 1 && m.hero.psiShieldTimer > 0
-            ? `SHLD ${Math.ceil(m.hero.psiShieldTimer)}s`
-            : spec.shortName;
-      }
-      if (cdEl) cdEl.textContent = cd > 0 ? `${Math.ceil(cd)}s` : `${spec.energyCost}E`;
+      const armed = ui.armed === slot && ready;
+      btn.classList.toggle('armed', armed);
+      setText(
+        nmEl,
+        slot === 1 && m.hero.psiShieldTimer > 0
+          ? `SHLD ${Math.ceil(m.hero.psiShieldTimer)}s`
+          : spec.shortName,
+      );
+      setText(cdEl, armed ? 'TAP MAP' : cd > 0 ? `${Math.ceil(cd)}s` : `${spec.energyCost}E`);
     });
 
     const modalMode = m.outcome !== 'playing' ? m.outcome : 'none';

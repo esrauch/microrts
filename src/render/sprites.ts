@@ -194,7 +194,7 @@ export function drawSprite(
 ): void {
   const entry = bank.sprites[spec.id];
   if (!entry) return;
-  const anim = entry.meta.animations[spec.anim];
+  const anim = entry.meta.animations[spec.anim] ?? entry.meta.animations['idle'];
   if (!anim) return;
 
   const frame = sampleAnimFrame(anim, spec.elapsedSeconds);

@@ -208,10 +208,10 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     armor: 0,
     armorClass: 'light',
     speed: 2.8,
-    range: 2.2,
-    damage: 14, // repair HP per tick (~17.5 HP/s)
+    range: 1.8,
+    damage: 6, // repair HP per tick (~7.1 HP/s, authentic SC2 repair rate)
     splashRadius: 0,
-    attackCooldown: 0.8,
+    attackCooldown: 0.85,
     radius: 0.44,
     tracerColor: '#ffd24c',
     canHitGround: false,
@@ -232,7 +232,7 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     damage: 8,
     bonusLight: 6, // 14 vs Light (melts Marines/Medics in a straight line!)
     splashRadius: 0.85, // half-width of line flame
-    attackCooldown: 2.0,
+    attackCooldown: 2.5, // Authentic SC2 WoL 2.5s cooldown
     radius: 0.52,
     tracerColor: '#ff6b26',
     canHitGround: true,

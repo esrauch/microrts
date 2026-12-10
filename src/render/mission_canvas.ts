@@ -303,10 +303,17 @@ export function renderMissionFrame(
   // 3. Tactical overlays & non-stacking radar-sweeping detector rings
   drawGroundOverlays(ctx, vp, mission);
 
-  // 4. Y-sorted HD animated units & structures (ground/structures first, airborne units on top!)
+  // 4. Layered Y-sorted HD units: structures first (0) -> mobile ground units (1) -> air units (2)
+  // Ensures SCVs repairing behind Bunkers/Factories/Turrets are NEVER hidden underneath buildings!
+  const layerOf = (u: { isAir: boolean; isStructure: boolean }): number =>
+    u.isAir ? 2 : u.isStructure ? 0 : 1;
   const sorted = [...mission.units]
     .filter((u) => u.hp > 0)
-    .sort((a, b) => (a.isAir === b.isAir ? a.y - b.y : a.isAir ? 1 : -1));
+    .sort((a, b) => {
+      const la = layerOf(a);
+      const lb = layerOf(b);
+      return la === lb ? a.y - b.y : la - lb;
+    });
   for (const u of sorted) {
     drawHdUnit(ctx, vp, mission, u, vfx.getHitFlash(u.id));
   }

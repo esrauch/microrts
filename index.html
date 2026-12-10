@@ -222,6 +222,9 @@
         cursor: pointer;
         padding: 2px;
       }
+      .ab-btn > * {
+        pointer-events: none;
+      }
       .ab-btn.calldown {
         border-color: #7c4d1e;
         background: linear-gradient(180deg, #3c2614 0%, #24160b 100%);
@@ -234,6 +237,11 @@
         border-color: #66f5ff;
         box-shadow: 0 0 0 2px rgba(102, 245, 255, 0.55);
         background: #1b4354;
+      }
+      .ab-btn.nuke-mode.armed {
+        border-color: #ffe066;
+        box-shadow: 0 0 0 2px rgba(255, 224, 102, 0.75);
+        background: linear-gradient(180deg, #8c2218 0%, #52110b 100%);
       }
       .ab-btn:disabled {
         opacity: 0.42;

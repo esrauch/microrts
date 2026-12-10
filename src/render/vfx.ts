@@ -622,11 +622,28 @@ export class VfxEngine {
 
   /** Draw glowing tracers, spell effects, particles, floating callouts & ambient embers (ABOVE units). */
   public drawForeground(ctx: CanvasRenderingContext2D, vp: Viewport, mission: MissionState): void {
-    // 1. Crisp glowing weapon tracers (skip Hellion line flames — volumetric particles render them!)
+    // 1. Crisp glowing weapon tracers (skip Hellion line flames & SCV welding arcs — rendered as particles/sparks!)
     ctx.save();
     ctx.lineCap = 'round';
     for (const tr of mission.tracers) {
       if (tr.color === '#ff6b26' && tr.width >= 4) continue;
+      if (tr.color === '#ffd24c') {
+        // Subtle flickering SCV welding arc (clearly distinct from weapon lasers!)
+        const p1 = vp.worldToScreen(tr.x1, tr.y1);
+        const p2 = vp.worldToScreen(tr.x2, tr.y2);
+        const alpha = Math.max(0, Math.min(1, tr.ttl / Math.max(0.01, tr.maxTtl)));
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#ffcf54';
+        ctx.globalAlpha = alpha * 0.65;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        continue;
+      }
       const p1 = vp.worldToScreen(tr.x1, tr.y1);
       const p2 = vp.worldToScreen(tr.x2, tr.y2);
       const alpha = Math.max(0, Math.min(1, tr.ttl / Math.max(0.01, tr.maxTtl)));

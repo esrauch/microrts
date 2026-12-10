@@ -74,6 +74,19 @@ export function attachMissionInput(
       return;
     }
 
+    // Fire armed aimed spells (Mind Blast / Tactical Nuke) immediately on left pointerdown!
+    const ui = cb.getUi();
+    const m = cb.getMission();
+    if (e.button === 0 && m.outcome === 'playing' && (ui.armed === 0 || ui.armed === 3)) {
+      if (ui.armed === 0) {
+        cb.dispatch({ type: 'castMindBlast', x: world.x, y: world.y });
+      } else {
+        cb.dispatch({ type: 'castNuke', x: world.x, y: world.y });
+      }
+      cb.setUi({ armed: null });
+      return;
+    }
+
     downId = e.pointerId;
     startX = local.x;
     startY = local.y;
