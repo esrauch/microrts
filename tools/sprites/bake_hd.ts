@@ -1,0 +1,114 @@
+/**
+ * Offline HD Gritty Industrial 3D Spritesheet Baker (`public/sprites/hd/`).
+ * Bakes all 13 animated/rotating Breakout unit models at 64–136px with 2x2 SSAA,
+ * object-space brushed metal weathering, cavity SSAO, warm lava rim-bounce,
+ * soft shadows, and team-color masks.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ManifestAnim, ManifestSprite, SpriteManifest } from './bake';
+import { renderHdFrame } from './hd_rasterizer';
+import { BREAKOUT_HD_MODELS } from './models/breakout_hd';
+import type { SpriteModelSpec } from './models/types';
+import { blitFrame, encodePng } from './png';
+
+function bakeHdModel(model: SpriteModelSpec, outDir: string): ManifestSprite {
+  const animations: Record<string, ManifestAnim> = {};
+  let dirCol = 0;
+
+  for (const anim of model.animations) {
+    const directional = model.directions > 1 && !anim.singleDirection;
+    animations[anim.name] = {
+      col: dirCol,
+      rowOffset: 0,
+      frames: anim.frames,
+      fps: anim.fps,
+      loop: anim.loop,
+      directional,
+    };
+    dirCol += anim.frames;
+  }
+
+  const cols = Math.max(1, dirCol);
+  const rows = model.directions;
+  const sheetW = cols * model.size;
+  const sheetH = rows * model.size;
+  const rgbaSheet = new Uint8ClampedArray(sheetW * sheetH * 4);
+  const maskSheet = model.hasTeamColor ? new Uint8ClampedArray(sheetW * sheetH * 4) : null;
+
+  for (const anim of model.animations) {
+    const meta = animations[anim.name];
+    if (!meta) continue;
+    const dirCount = meta.directional ? model.directions : 1;
+    for (let f = 0; f < anim.frames; f++) {
+      const scene = model.build(anim.name, f, anim.frames);
+      for (let d = 0; d < dirCount; d++) {
+        const rendered = renderHdFrame(scene, {
+          size: model.size,
+          pixelsPerUnit: model.pixelsPerUnit,
+          pivotYFrac: model.pivotYFrac,
+          direction: d,
+        });
+        const col = meta.col + f;
+        const row = meta.rowOffset + d;
+        blitFrame(rgbaSheet, sheetW, rendered.rgba, model.size, model.size, col, row);
+        if (maskSheet) {
+          blitFrame(maskSheet, sheetW, rendered.mask, model.size, model.size, col, row);
+        }
+      }
+    }
+  }
+
+  const sheetName = `${model.id}.png`;
+  writeFileSync(join(outDir, sheetName), encodePng(sheetW, sheetH, rgbaSheet));
+
+  let maskName: string | undefined;
+  if (maskSheet) {
+    maskName = `${model.id}.mask.png`;
+    writeFileSync(join(outDir, maskName), encodePng(sheetW, sheetH, maskSheet));
+  }
+
+  return {
+    id: model.id,
+    sheet: sheetName,
+    ...(maskName ? { mask: maskName } : {}),
+    frameWidth: model.size,
+    frameHeight: model.size,
+    tiles: model.tiles,
+    pivotX: Math.round(model.size * 0.5),
+    pivotY: Math.round(model.size * model.pivotYFrac),
+    directions: model.directions,
+    animations,
+  };
+}
+
+function main(): void {
+  const outDir = join(process.cwd(), 'public', 'sprites', 'hd');
+  mkdirSync(outDir, { recursive: true });
+  const t0 = performance.now();
+  const sprites: Record<string, ManifestSprite> = {};
+
+  for (const model of BREAKOUT_HD_MODELS) {
+    const s0 = performance.now();
+    sprites[model.id] = bakeHdModel(model, outDir);
+    const ms = Math.round(performance.now() - s0);
+    console.log(`  baked hd/${model.id} (${model.size}px, ${model.directions} dirs) in ${ms}ms`);
+  }
+
+  const manifest: SpriteManifest = {
+    version: 3,
+    style: 'cartoon',
+    tilePx: 32,
+    entityScale: 1,
+    cameraElevationDeg: 60,
+    totalDirections: 32,
+    storedDirections: 17,
+    sprites,
+  };
+  writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  console.log(
+    `Baked ${BREAKOUT_HD_MODELS.length} HD Breakout spritesheets in ${((performance.now() - t0) / 1000).toFixed(2)}s`,
+  );
+}
+
+main();

@@ -13,6 +13,7 @@
 import { BREAKOUT_SPELLS } from '../game/loadout';
 import { getHero } from '../game/mission_sim';
 import type { MissionState, SpellSlot, Vec2 } from '../game/mission_types';
+import type { PaintedArtBank } from './art_bank';
 import { drawNewFolsomTerrain } from './new_folsom_terrain';
 import { drawHdUnit } from './unit_renderer';
 import type { VfxEngine } from './vfx';
@@ -282,6 +283,7 @@ export function renderMissionFrame(
   mission: MissionState,
   ui: MissionUiState,
   vfx: VfxEngine,
+  art: PaintedArtBank,
   dpr: number,
 ): void {
   ctx.save();
@@ -294,17 +296,16 @@ export function renderMissionFrame(
   ctx.save();
   ctx.translate(shakeX, shakeY);
 
-  // 1. Live scrolling lava + 3D-extruded New Folsom steel architecture
-  drawNewFolsomTerrain(ctx, vp, mission);
+  // 1. Live scrolling AI-painted lava + textured 3D-extruded New Folsom steel architecture & props
+  drawNewFolsomTerrain(ctx, vp, mission, art);
 
-  // 2. Persistent scorch craters & battle scars
-  vfx.drawDecals(ctx, vp);
+  // 2. Persistent scorch craters, fading metallic wreckage husks & dynamic ground flash lights
+  vfx.drawDecalsAndLights(ctx, vp);
 
   // 3. Tactical overlays & non-stacking radar-sweeping detector rings
   drawGroundOverlays(ctx, vp, mission);
 
   // 4. Layered Y-sorted HD units: structures first (0) -> mobile ground units (1) -> air units (2)
-  // Ensures SCVs repairing behind Bunkers/Factories/Turrets are NEVER hidden underneath buildings!
   const layerOf = (u: { isAir: boolean; isStructure: boolean }): number =>
     u.isAir ? 2 : u.isStructure ? 0 : 1;
   const sorted = [...mission.units]
@@ -315,7 +316,15 @@ export function renderMissionFrame(
       return la === lb ? a.y - b.y : la - lb;
     });
   for (const u of sorted) {
-    drawHdUnit(ctx, vp, mission, u, vfx.getHitFlash(u.id));
+    drawHdUnit(
+      ctx,
+      vp,
+      mission,
+      u,
+      art,
+      vfx.getHitFlash(u.id),
+      vfx.getDisplayHeading(u.id, u.heading),
+    );
   }
 
   // 5. Armed spell aim reticle

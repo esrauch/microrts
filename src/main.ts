@@ -9,6 +9,7 @@ import {
   stepMission,
 } from './game/mission_sim';
 import type { Difficulty, MissionCommand, MissionState } from './game/mission_types';
+import { EMPTY_ART_BANK, loadPaintedArtBank, type PaintedArtBank } from './render/art_bank';
 import { renderMissionFrame, type MissionUiState } from './render/mission_canvas';
 import { attachMissionInput } from './render/mission_input';
 import { VfxEngine } from './render/vfx';
@@ -36,7 +37,12 @@ const IDLE_UI: MissionUiState = {
 
 let mission: MissionState = createPrisonBreakMission('standard');
 let ui: MissionUiState = IDLE_UI;
+let art: PaintedArtBank = EMPTY_ART_BANK;
 const vfx = new VfxEngine();
+
+void loadPaintedArtBank().then((loaded) => {
+  art = loaded;
+});
 
 let dpr = 1;
 let cssW = 1;
@@ -213,7 +219,7 @@ function frame(nowMs: number): void {
   syncLayout();
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  renderMissionFrame(ctx, viewport, mission, ui, vfx, dpr);
+  renderMissionFrame(ctx, viewport, mission, ui, vfx, art, dpr);
   hud.sync();
 
   requestAnimationFrame(frame);

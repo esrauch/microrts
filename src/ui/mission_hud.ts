@@ -1,12 +1,8 @@
 /**
- * Phone-first + desktop DOM HUD for the authentic Breakout prototype:
- * - Compact 2-row top HUD (fits 375px phone with >100px spare width).
- * - 4 crisp Tosh spell buttons:
- *     Q Mind Blast (aimed AoE stun)
- *     W Psi Shield (1-tap instant 300-HP shield)
- *     E Consumption (1-tap instant ally HP -> +90 Energy siphon)
- *     R Tactical Nuke (aimed fast 2.0s nuclear strike x4)
- * - Checkpoint Reload & Breakout Debrief (including Cool Hand & Love the Bomb stats).
+ * Compact Terran Industrial Console HUD (Phase 2):
+ * - Chamfered gunmetal console chrome (375px phone-safe).
+ * - Painted HD ability icons (`./art/icons/*.png`) with smooth radial cooldown sweeps.
+ * - Zero DOM thrashing: mutates existing Text nodes in-place and skips unchanged attributes.
  */
 import { BREAKOUT_SPELLS } from '../game/loadout';
 import { findConsumptionTarget, getHero } from '../game/mission_sim';
@@ -25,6 +21,13 @@ export interface MissionHudCallbacks {
 export interface MissionHudController {
   sync(): void;
 }
+
+const SPELL_ICONS: readonly [string, string, string, string] = [
+  './art/icons/icon_mind_blast.png',
+  './art/icons/icon_psi_shield.png',
+  './art/icons/icon_consumption.png',
+  './art/icons/icon_nuke.png',
+];
 
 function req<T extends Element>(root: ParentNode, sel: string): T {
   const el = root.querySelector<T>(sel);
@@ -51,6 +54,14 @@ function setClass(el: Element, cls: string, on: boolean): void {
   if (el.classList.contains(cls) !== on) el.classList.toggle(cls, on);
 }
 
+function setSweep(el: HTMLElement | null, frac: number): void {
+  if (!el) return;
+  const deg = `${Math.round(Math.max(0, Math.min(1, frac)) * 360)}deg`;
+  if (el.style.getPropertyValue('--cd-deg') !== deg) {
+    el.style.setProperty('--cd-deg', deg);
+  }
+}
+
 export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): MissionHudController {
   root.innerHTML = `
     <div id="top-bar">
@@ -73,10 +84,10 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     <div id="banner-toast" class="hidden"></div>
     <div id="bottom-controls">
       <div id="ability-bar">
-        <button class="ab-btn" data-slot="0"><span class="hk">Q</span><span class="ic">✦</span><span class="nm">BLAST</span><span class="cd">50E</span></button>
-        <button class="ab-btn" data-slot="1"><span class="hk">W</span><span class="ic">🛡</span><span class="nm">SHIELD</span><span class="cd">30E</span></button>
-        <button class="ab-btn" data-slot="2"><span class="hk">E</span><span class="ic">⚡</span><span class="nm">SIPHON</span><span class="cd">2×E</span></button>
-        <button class="ab-btn calldown nuke-mode" data-slot="3"><span class="hk">R</span><span class="ic">☢</span><span class="nm">NUKE</span><span class="cd">LOCK</span></button>
+        <button class="ab-btn" data-slot="0"><img class="ic-img" src="${SPELL_ICONS[0]}" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">Q</span><span class="nm">BLAST</span><span class="cd">50E</span></button>
+        <button class="ab-btn" data-slot="1"><img class="ic-img" src="${SPELL_ICONS[1]}" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">W</span><span class="nm">SHIELD</span><span class="cd">30E</span></button>
+        <button class="ab-btn" data-slot="2"><img class="ic-img" src="${SPELL_ICONS[2]}" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">E</span><span class="nm">SIPHON</span><span class="cd">2×E</span></button>
+        <button class="ab-btn calldown nuke-mode" data-slot="3"><img class="ic-img" src="${SPELL_ICONS[3]}" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">R</span><span class="nm">NUKE</span><span class="cd">LOCK</span></button>
       </div>
     </div>
     <div id="phase-modal" class="modal-backdrop hidden"></div>
@@ -96,6 +107,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       slot: Number(btn.dataset['slot']) as SpellSlot,
       nmEl: btn.querySelector('.nm'),
       cdEl: btn.querySelector('.cd'),
+      sweepEl: btn.querySelector<HTMLElement>('.cd-sweep'),
     }),
   );
   const phaseModal = req<HTMLDivElement>(root, '#phase-modal');
@@ -231,7 +243,8 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const consumeGain = consumeTarget
       ? Math.min(Math.floor(consumeTarget.hp * 0.5), consumeTarget.hp - 10) * 2
       : 0;
-    for (const { btn, slot, nmEl, cdEl } of abSlots) {
+
+    for (const { btn, slot, nmEl, cdEl, sweepEl } of abSlots) {
       const spec = BREAKOUT_SPELLS[slot];
       const unlocked =
         slot === 0
@@ -242,15 +255,19 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
               ? m.hero.unlocked.consumption
               : m.hero.unlocked.nuke;
       const cd = m.hero.cooldowns[slot] ?? 0;
+      const cdFrac = spec.cooldown > 0 ? cd / spec.cooldown : 0;
 
       if (!unlocked) {
         setDisabled(btn, true);
         setClass(btn, 'armed', false);
         setClass(btn, 'siphon-ready', false);
+        setSweep(sweepEl, 0);
         setText(nmEl, spec.shortName);
         setText(cdEl, 'LOCK');
         continue;
       }
+
+      setSweep(sweepEl, cdFrac);
 
       if (slot === 3) {
         const ready = m.hero.nukeCharges > 0 && cd <= 0 && m.outcome === 'playing';
