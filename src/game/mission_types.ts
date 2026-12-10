@@ -1,5 +1,5 @@
 /**
- * Pure simulation types for the sneaky-hero single-player RTS campaign.
+ * Pure simulation types for the exact SC2 "Breakout" mechanical prototype.
  * Zero Canvas, DOM, or rendering imports.
  */
 import type { GameMap } from './map';
@@ -11,31 +11,24 @@ export type Side = 'player' | 'enemy';
 
 export type Difficulty = 'standard' | 'hard' | 'brutal';
 
-export type WeaponGearId = 'canister_rifle' | 'mono_blade' | 'plasma_rail';
-export type SuitGearId = 'shadow_cloak' | 'turbo_jump' | 'psi_barrier';
-export type GadgetGearId = 'neural_emp' | 'c4_flash';
-
-export interface HeroLoadout {
-  weapon: WeaponGearId;
-  suit: SuitGearId;
-  gadget: GadgetGearId;
-}
-
 export type MissionUnitKind =
   | 'hero'
-  | 'trooper'
-  | 'shotgun'
+  | 'marine'
+  | 'marauder'
   | 'medic'
-  | 'walker'
-  | 'tank'
-  | 'recon_drone'
-  | 'sensor_tower'
+  | 'hellion'
+  | 'diamondback'
+  | 'siege_tank'
+  | 'thor'
+  | 'battlecruiser'
+  | 'ghost'
+  | 'raven'
+  | 'turret'
   | 'bunker'
-  | 'barracks'
   | 'factory'
+  | 'starport'
   | 'prison_hq'
-  | 'ally_hq'
-  | 'cell_gate';
+  | 'ally_hq';
 
 export type UnitAnimState = 'idle' | 'walk' | 'attack';
 
@@ -46,15 +39,12 @@ export interface MissionUnit {
   readonly isStatic: boolean;
   readonly isAir: boolean;
   readonly isStructure: boolean;
-  /** True for the player's primary sneaky Spec-Ops hero. */
+  readonly isBio: boolean;
   readonly isHero: boolean;
-  /** True when currently hijacked via Hack/Dominate. */
-  hacked: boolean;
-  /** True for AI-controlled autonomous allied base wave units. */
   readonly isAllyWave: boolean;
-  /** Outpost ID this enemy unit/structure defends (null if not tied to an outpost). */
+  /** Base/Outpost ID this enemy unit or structure belongs to (`base_1`, `base_2`, or null). */
   readonly outpostId: string | null;
-  /** Cell Block ID this enemy unit/gate guards (null if not tied to a cell). */
+  /** Cell Block ID this enemy guard belongs to (`cell_a`, `cell_b`, or null). */
   readonly cellId: string | null;
   x: number;
   y: number;
@@ -66,35 +56,29 @@ export interface MissionUnit {
   anim: UnitAnimState;
   animTime: number;
   attackCd: number;
-  /** Remaining stun/EMP disable duration in seconds (disables attacks AND detection!). */
-  empTimer: number;
-  /** Detection radius in tiles (0 for non-detectors). */
+  /** Remaining Mind Blast stun duration in seconds (disables attacks AND detection!). */
+  stunTimer: number;
+  /** Detection radius in tiles (`0` for non-detectors). */
   readonly detectRadius: number;
-  /** Optional back-and-forth patrol waypoints for patrolling Recon Drones / guards. */
+  /** Minimum firing range in tiles (Siege Tanks cannot shoot inside their deadzone!). */
+  readonly minRange: number;
+  /** Optional back-and-forth patrol waypoints for Ravens. */
   patrol?: readonly Vec2[];
   patrolIndex: number;
-  /** Manual move/attack waypoint for Hero or Hacked unit. */
+  /** Flee timer when a Raven takes damage (forces Mind Blast stun to finish it!). */
+  fleeTimer: number;
+  /** Manual move destination for Hero. */
   moveGoal: Vec2 | null;
-  /** Locked target unit ID (for Hero tap-to-attack or Hacked unit focus). */
+  /** Locked enemy target ID for Hero. */
   targetId: number | null;
   /** Current lane waypoint index for autonomous AI Allied waves. */
   laneIndex: number;
-  /** Enemy production building spawn timer (seconds). */
+  /** Enemy production building spawn timer (Factory -> Hellions, Starport -> Ravens). */
   spawnTimer: number;
-  /** Guard leash anchor so garrisoned enemies don't wander across the whole map. */
+  /** Guard leash anchor so garrisoned enemies hold their positions. */
   readonly guardPos: Vec2;
-}
-
-export interface LaserGate {
-  readonly id: string;
-  readonly x1: number;
-  readonly y1: number;
-  readonly x2: number;
-  readonly y2: number;
-  /** Remaining EMP disable seconds (`> 0` means safe to walk through). */
-  disabledTimer: number;
-  /** Cooldown before triggering another alarm burst. */
-  alarmCd: number;
+  /** Special ability cooldown (e.g. Dominion Ghost EMP ambush). */
+  specialCd: number;
 }
 
 export interface OutpostState {
@@ -104,10 +88,8 @@ export interface OutpostState {
   readonly y: number;
   readonly radius: number;
   captured: boolean;
-  /** Waypoint index where allied waves spawn once this outpost is captured. */
   readonly spawnLaneIndex: number;
-  readonly waveBonusLabel: string;
-  /** If true, capturing this outpost unlocks Tactical Nukes on the Calldown slot. */
+  readonly rewardLabel: string;
   readonly unlocksNukes: boolean;
 }
 
@@ -116,25 +98,9 @@ export interface PrisonCellState {
   readonly name: string;
   readonly x: number;
   readonly y: number;
-  readonly rewardUnit: 'walker' | 'tank';
+  readonly rewardUnit: 'diamondback' | 'siege_tank';
   readonly rewardLabel: string;
   freed: boolean;
-}
-
-export interface ArmoryBoxState {
-  readonly id: string;
-  readonly x: number;
-  readonly y: number;
-  readonly radius: number;
-}
-
-export interface PickupCrate {
-  readonly id: number;
-  readonly kind: 'medkit' | 'energy';
-  readonly x: number;
-  readonly y: number;
-  readonly amount: number;
-  collected: boolean;
 }
 
 export interface MissionTracer {
@@ -151,7 +117,8 @@ export interface MissionTracer {
 
 export interface MissionEffect {
   readonly id: number;
-  readonly kind: 'emp' | 'blink' | 'nuke_blast' | 'orbital' | 'c4' | 'heal' | 'hack' | 'alarm';
+  readonly kind:
+    'mind_blast' | 'psi_shield' | 'consumption' | 'nuke_blast' | 'ghost_emp' | 'tank_shell';
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -161,7 +128,8 @@ export interface MissionEffect {
 
 export interface PendingStrike {
   readonly id: number;
-  readonly kind: 'orbital' | 'nuke' | 'c4';
+  readonly kind: 'nuke' | 'tank_shell' | 'ghost_emp';
+  readonly attackerSide: Side;
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -180,27 +148,30 @@ export interface MissionDeath {
   readonly duration: number;
 }
 
+export interface SpellUnlocks {
+  mindBlast: boolean;
+  psiShield: boolean;
+  consumption: boolean;
+  nuke: boolean;
+}
+
 export interface HeroRuntimeState {
   energy: number;
   maxEnergy: number;
-  /** Cooldowns in seconds for slots 0..3 (`Q/W/E/R`). */
+  /** Remaining Psi Shield duration (up to 10s, absorbs up to 300 dmg). */
+  psiShieldTimer: number;
+  /** Cooldowns in seconds for Q (Mind Blast), W (Psi Shield), E (Consumption), R (Nuke). */
   cooldowns: [number, number, number, number];
-  /** Temporary shield timer (e.g. Psi-Barrier Blink). */
-  shieldTimer: number;
-  /** True while inside an active detector radius or alarm reveal window. */
+  unlocked: SpellUnlocks;
+  /** True while inside an active detector radius or revealed by a Ghost EMP. */
   detected: boolean;
-  /** Remaining reveal seconds from tripping a laser gate or EMP trap. */
-  revealTimer: number;
-  /** Currently dominated enemy unit ID (at most 1 at a time). */
-  hackedUnitId: number | null;
-}
-
-export interface CalldownState {
-  kind: 'orbital' | 'nuke';
-  charges: number;
-  maxCharges: number;
-  cdTimer: number;
-  cooldown: number;
+  /** Remaining decloak seconds from a Dominion Ghost EMP hit. */
+  empRevealTimer: number;
+  /** Remaining nuke charges (4 unlocked upon capturing Base 2). */
+  nukeCharges: number;
+  maxNukeCharges: number;
+  /** Lowest HP Tosh reached (for the "Cool Hand" achievement!). */
+  lowestHp: number;
 }
 
 export type MissionOutcome = 'playing' | 'victory' | 'defeat';
@@ -222,58 +193,36 @@ export interface MissionState {
   readonly difficulty: Difficulty;
   readonly map: GameMap;
   readonly laneWaypoints: readonly Vec2[];
-  loadout: HeroLoadout;
   hero: HeroRuntimeState;
-  calldown: CalldownState;
   units: MissionUnit[];
-  laserGates: LaserGate[];
   outposts: OutpostState[];
   cells: PrisonCellState[];
-  armoryBoxes: ArmoryBoxState[];
-  pickups: PickupCrate[];
   tracers: MissionTracer[];
   effects: MissionEffect[];
   pendingStrikes: PendingStrike[];
   deaths: MissionDeath[];
-  /** Seconds until the next autonomous Allied wave spawns. */
   waveTimer: number;
   readonly waveInterval: number;
   waveCount: number;
-  /** Current camera center in world tiles (smoothly tracks hero unless panned). */
   camera: Vec2;
-  /** Hero stats & debrief counters. */
   time: number;
   kills: number;
   nukeKills: number;
-  hackKills: number;
   paused: boolean;
   outcome: MissionOutcome;
   nextId: number;
-  rngState: number;
   banner: BannerNotice | null;
-  /** Most recent checkpoint snapshot (JSON-serialized MissionState without nested snapshot). */
   checkpoint: MissionSnapshot | null;
 }
 
-export type AbilitySlot = 0 | 1 | 2 | 3;
+export type SpellSlot = 0 | 1 | 2 | 3;
 
 export type MissionCommand =
   | { readonly type: 'moveHero'; readonly x: number; readonly y: number }
   | { readonly type: 'attackTarget'; readonly targetId: number }
-  | {
-      readonly type: 'useAbility';
-      readonly slot: AbilitySlot;
-      readonly x: number;
-      readonly y: number;
-      readonly targetId?: number;
-    }
-  | { readonly type: 'calldown'; readonly x: number; readonly y: number }
-  | {
-      readonly type: 'orderHacked';
-      readonly x: number;
-      readonly y: number;
-      readonly targetId?: number;
-    }
-  | { readonly type: 'swapLoadout'; readonly loadout: HeroLoadout }
+  | { readonly type: 'castMindBlast'; readonly x: number; readonly y: number }
+  | { readonly type: 'castPsiShield' }
+  | { readonly type: 'castConsumption'; readonly targetId?: number }
+  | { readonly type: 'castNuke'; readonly x: number; readonly y: number }
   | { readonly type: 'togglePause' }
   | { readonly type: 'reloadCheckpoint' };

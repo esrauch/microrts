@@ -1,12 +1,11 @@
 /**
- * Phone-first touch + desktop mouse input for the sneaky-hero campaign.
- * - Tap ground: move hero (or fire armed ability / order hacked unit).
- * - Tap enemy: attack target (or fire armed targeted ability on it).
- * - Tap Armory Box: open loadout swap drawer when nearby (or walk to it).
- * - Tap/drag corner minimap: peek anywhere along the map.
- * - Drag battlefield (> 18px): pan camera ahead to scout.
+ * Phone-first touch + desktop mouse input for the Breakout prototype.
+ * - Tap ground: move Tosh (or cast armed Mind Blast / Tactical Nuke).
+ * - Tap enemy: focus-attack with Tosh (or cast armed Mind Blast / Nuke there).
+ * - Tap/drag corner minimap: peek anywhere along the prison bridges.
+ * - Drag battlefield (> 18px) when no spell is armed: pan camera to scout.
  */
-import { findNearestEnemy, isNearArmoryBox } from '../game/mission_sim';
+import { findNearestEnemy } from '../game/mission_sim';
 import type { MissionCommand, MissionState, Vec2 } from '../game/mission_types';
 import { getMinimapRect, type MissionUiState } from './mission_canvas';
 import type { Viewport } from './viewport';
@@ -66,11 +65,10 @@ export function attachMissionInput(
       return;
     }
 
-    // Desktop right-click: always move/attack hero directly (cancel armed ability)
     if (e.button === 2) {
       cb.setUi({ armed: null, cameraFree: false });
       const m = cb.getMission();
-      const enemy = findNearestEnemy(m, world.x, world.y, 1.4);
+      const enemy = findNearestEnemy(m, world.x, world.y, 1.5);
       if (enemy) cb.dispatch({ type: 'attackTarget', targetId: enemy.id });
       else cb.dispatch({ type: 'moveHero', x: world.x, y: world.y });
       return;
@@ -96,8 +94,7 @@ export function attachMissionInput(
       return;
     }
 
-    const ui = cb.getUi();
-    if (ui.armed !== null) return;
+    if (cb.getUi().armed !== null) return;
 
     const totalDist = Math.hypot(local.x - startX, local.y - startY);
     if (totalDist > 18) dragging = true;
@@ -126,46 +123,19 @@ export function attachMissionInput(
     const world = cb.getViewport().screenToWorld(local.x, local.y);
     const ui = cb.getUi();
 
-    // 1. Fire armed ability / calldown / hacked unit order
-    if (ui.armed !== null) {
-      if (ui.armed === 'calldown') {
-        cb.dispatch({ type: 'calldown', x: world.x, y: world.y });
-      } else if (ui.armed === 'orderHacked') {
-        const enemy = findNearestEnemy(m, world.x, world.y, 1.8);
-        cb.dispatch({
-          type: 'orderHacked',
-          x: world.x,
-          y: world.y,
-          ...(enemy ? { targetId: enemy.id } : {}),
-        });
-      } else {
-        const enemy = findNearestEnemy(m, world.x, world.y, 2.2);
-        cb.dispatch({
-          type: 'useAbility',
-          slot: ui.armed,
-          x: world.x,
-          y: world.y,
-          ...(enemy ? { targetId: enemy.id } : {}),
-        });
-      }
+    // 1. Cast armed Mind Blast (0) or Tactical Nuke (3)
+    if (ui.armed === 0) {
+      cb.dispatch({ type: 'castMindBlast', x: world.x, y: world.y });
+      cb.setUi({ armed: null });
+      return;
+    }
+    if (ui.armed === 3) {
+      cb.dispatch({ type: 'castNuke', x: world.x, y: world.y });
       cb.setUi({ armed: null });
       return;
     }
 
-    // 2. Tapping an Armory Box opens loadout swap if nearby, else walks to it
-    for (const box of m.armoryBoxes) {
-      if (Math.hypot(box.x - world.x, box.y - world.y) <= 2.1) {
-        if (isNearArmoryBox(m)) {
-          cb.setUi({ armoryOpen: true });
-        } else {
-          cb.dispatch({ type: 'moveHero', x: box.x, y: box.y + 1.2 });
-          cb.setUi({ cameraFree: false });
-        }
-        return;
-      }
-    }
-
-    // 3. Tap enemy to attack, or tap ground to move hero
+    // 2. Tap enemy to attack, or tap ground to move Tosh
     const enemy = findNearestEnemy(m, world.x, world.y, 1.5);
     cb.setUi({ cameraFree: false });
     if (enemy) {

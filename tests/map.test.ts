@@ -39,8 +39,8 @@ describe('the test map', () => {
   });
 });
 
-describe('Prison Break handcrafted layout', () => {
-  it('places the hero spawn, lane waypoints, outposts, cells, armory, and pickups on walkable ground', () => {
+describe('Prison Break (Breakout) handcrafted layout', () => {
+  it('places the hero spawn, lane waypoints, outposts, and cell blocks on walkable ground', () => {
     const layout = buildPrisonBreakLayout();
     expect(walkable(layout.map, layout.heroSpawn.x, layout.heroSpawn.y)).toBe(true);
     for (const wp of layout.laneWaypoints) {
@@ -51,12 +51,6 @@ describe('Prison Break handcrafted layout', () => {
     }
     for (const cell of layout.cells) {
       expect(walkable(layout.map, cell.x, cell.y)).toBe(true);
-    }
-    for (const box of layout.armoryBoxes) {
-      expect(walkable(layout.map, box.x, box.y)).toBe(true);
-    }
-    for (const crate of layout.pickups) {
-      expect(walkable(layout.map, crate.x, crate.y)).toBe(true);
     }
   });
 });

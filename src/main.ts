@@ -1,13 +1,9 @@
 /**
- * microrts · Sneaky-Hero Single-Player RTS Campaign (Mission 2: "Prison Break").
- * Renders the handcrafted 36x96 pixel-art canyon with a smooth hero-following
- * camera, crisp detector radii, autonomous Allied waves, and phone + desktop
- * controls.
+ * microrts · Authentic SC2 "Breakout" Mechanical Prototype entry point.
  */
 import buildInfo from 'virtual:build-info';
 import {
   createPrisonBreakMission,
-  getHackedUnit,
   getHero,
   issueMissionCommand,
   stepMission,
@@ -45,7 +41,6 @@ buildStamp.textContent = `microrts · ${buildInfo.commit}${buildInfo.dirty ? '+'
 const IDLE_UI: MissionUiState = {
   armed: null,
   pointerWorld: null,
-  armoryOpen: false,
   cameraFree: false,
 };
 
@@ -113,7 +108,7 @@ const snapCamera = (): void => {
 };
 
 const restartMission = (difficulty: Difficulty): void => {
-  mission = createPrisonBreakMission(difficulty, mission.loadout);
+  mission = createPrisonBreakMission(difficulty);
   ui = IDLE_UI;
   syncLayout();
 };
@@ -151,30 +146,25 @@ attachMissionInput(canvas, {
   setCamera,
 });
 
-// Desktop hotkeys: Q/W/E/R abilities, F calldown, Tab hacked unit, Space snap camera, P pause, Esc cancel
+// Desktop hotkeys: Q Mind Blast, W instant Psi Shield, E instant Consumption, R Nuke, Space snap, P pause
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
-    setUi({ armed: null, armoryOpen: false });
+    setUi({ armed: null });
   } else if (e.code === 'Space') {
     e.preventDefault();
     snapCamera();
   } else if (e.code === 'KeyP') {
     dispatch({ type: 'togglePause' });
-  } else if (e.code === 'KeyQ') {
+  } else if (e.code === 'KeyQ' && mission.hero.unlocked.mindBlast) {
     setUi({ armed: ui.armed === 0 ? null : 0 });
   } else if (e.code === 'KeyW') {
-    setUi({ armed: ui.armed === 1 ? null : 1 });
+    dispatch({ type: 'castPsiShield' });
+    setUi({ armed: null });
   } else if (e.code === 'KeyE') {
-    setUi({ armed: ui.armed === 2 ? null : 2 });
-  } else if (e.code === 'KeyR') {
+    dispatch({ type: 'castConsumption' });
+    setUi({ armed: null });
+  } else if (e.code === 'KeyR' && mission.hero.unlocked.nuke) {
     setUi({ armed: ui.armed === 3 ? null : 3 });
-  } else if (e.code === 'KeyF') {
-    setUi({ armed: ui.armed === 'calldown' ? null : 'calldown' });
-  } else if (e.code === 'Tab') {
-    e.preventDefault();
-    if (getHackedUnit(mission)) {
-      setUi({ armed: ui.armed === 'orderHacked' ? null : 'orderHacked' });
-    }
   }
 });
 
@@ -182,7 +172,7 @@ void loadSprites('./sprites').then((bank) => {
   sprites = bank;
 });
 
-const FIXED_DT = 0.05; // 20 Hz deterministic simulation
+const FIXED_DT = 0.05;
 let acc = 0;
 let lastMs = performance.now();
 
@@ -190,7 +180,7 @@ function frame(nowMs: number): void {
   const dt = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000));
   lastMs = nowMs;
 
-  if (mission.outcome === 'playing' && !mission.paused && !ui.armoryOpen) {
+  if (mission.outcome === 'playing' && !mission.paused) {
     acc += dt;
     let steps = 0;
     while (acc >= FIXED_DT && steps < 5 && mission.outcome === 'playing') {
@@ -202,7 +192,6 @@ function frame(nowMs: number): void {
     acc = 0;
   }
 
-  // Smooth hero-following camera (slightly biased north so you see ahead)
   if (!ui.cameraFree) {
     const hero = getHero(mission);
     if (hero) {
@@ -222,7 +211,7 @@ function frame(nowMs: number): void {
   }
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#0c1016';
+  ctx.fillStyle = '#180c0a';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(

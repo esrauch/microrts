@@ -1,264 +1,91 @@
 /**
- * 3-Slot Spec-Ops Hero Loadout catalog & mission unit stat tables.
+ * Exact SC2 "Breakout" unit stat tables & Tosh's 4-spell specifications.
  * Pure data (zero Canvas/DOM imports).
+ *
+ * Key mechanical invariants copied from Breakout:
+ * - Hero rifle range (5.8) < Missile Turret detection radius (8.2): you CANNOT
+ *   lazily outrange turrets; you must dive with Psi Shield, stun with Mind Blast,
+ *   or time attacks with Raynor's wave drawing fire.
+ * - Siege Tanks have a 3.2-tile MINIMUM range deadzone: diving right next to a
+ *   Tank with Psi Shield renders it unable to shoot you!
+ * - Passive energy regen is intentionally slow (2.2/s): Consumption on Raynor's
+ *   healthy Marauders/Marines is your primary energy battery!
  */
-import type {
-  AbilitySlot,
-  GadgetGearId,
-  HeroLoadout,
-  MissionUnitKind,
-  SuitGearId,
-  WeaponGearId,
-} from './mission_types';
+import type { MissionUnitKind, SpellSlot } from './mission_types';
 
-export interface AbilitySpec {
-  readonly id: string;
+export interface SpellSpec {
+  readonly slot: SpellSlot;
+  readonly id: 'mind_blast' | 'psi_shield' | 'consumption' | 'nuke';
   readonly name: string;
   readonly shortName: string;
   readonly hotkey: string;
+  readonly icon: string;
   readonly energyCost: number;
   readonly cooldown: number;
   readonly range: number;
   readonly radius: number;
-  readonly targeting: 'enemy' | 'point' | 'self';
+  readonly instant: boolean;
   readonly desc: string;
 }
 
-export interface WeaponGearDef {
-  readonly id: WeaponGearId;
-  readonly name: string;
-  readonly summary: string;
-  readonly attackDamage: number;
-  readonly attackRange: number;
-  readonly attackCooldown: number;
-  readonly tracerColor: string;
-  readonly ability: AbilitySpec;
-}
-
-export interface SuitGearDef {
-  readonly id: SuitGearId;
-  readonly name: string;
-  readonly summary: string;
-  readonly maxHp: number;
-  readonly moveSpeed: number;
-  readonly energyRegen: number;
-  readonly blinkShield: number;
-  readonly ability: AbilitySpec;
-}
-
-export interface GadgetGearDef {
-  readonly id: GadgetGearId;
-  readonly name: string;
-  readonly summary: string;
-  readonly ability2: AbilitySpec;
-  readonly ability3: AbilitySpec;
-}
-
-export const DEFAULT_LOADOUT: HeroLoadout = {
-  weapon: 'canister_rifle',
-  suit: 'shadow_cloak',
-  gadget: 'neural_emp',
-};
-
-export const WEAPON_GEAR_DEFS: Record<WeaponGearId, WeaponGearDef> = {
-  canister_rifle: {
-    id: 'canister_rifle',
-    name: 'Canister Rifle',
-    summary: 'Long-range precision rifle. Q: Snipe deals 160 instant damage.',
-    attackDamage: 24,
-    attackRange: 6.4,
-    attackCooldown: 0.72,
-    tracerColor: '#8cf5ff',
-    ability: {
-      id: 'snipe',
-      name: 'Snipe',
-      shortName: 'SNIPE',
-      hotkey: 'Q',
-      energyCost: 35,
-      cooldown: 4.5,
-      range: 11.5,
-      radius: 0,
-      targeting: 'enemy',
-      desc: 'Precision 160-dmg shot; deletes Recon Drones, Medics & Tanks.',
-    },
+export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec] = [
+  {
+    slot: 0,
+    id: 'mind_blast',
+    name: 'Mind Blast',
+    shortName: 'BLAST',
+    hotkey: 'Q',
+    icon: '✦',
+    energyCost: 50,
+    cooldown: 3.0,
+    range: 8.8,
+    radius: 2.5,
+    instant: false,
+    desc: '65 AoE dmg + 2.5s stun on units, Tanks, Ravens & Turrets (stops detection!).',
   },
-  mono_blade: {
-    id: 'mono_blade',
-    name: 'Monomolecular Blade',
-    summary: 'High-DPS melee blade. Q: Blade Dash cleaves through enemies for 125 dmg.',
-    attackDamage: 46,
-    attackRange: 2.1,
-    attackCooldown: 0.55,
-    tracerColor: '#66f0ff',
-    ability: {
-      id: 'blade_dash',
-      name: 'Blade Dash',
-      shortName: 'SLASH',
-      hotkey: 'Q',
-      energyCost: 30,
-      cooldown: 4.0,
-      range: 7.5,
-      radius: 2.2,
-      targeting: 'point',
-      desc: 'Dash to target point, slashing all enemies along the path for 125 dmg.',
-    },
+  {
+    slot: 1,
+    id: 'psi_shield',
+    name: 'Psi Shield',
+    shortName: 'SHIELD',
+    hotkey: 'W',
+    icon: '🛡',
+    energyCost: 30,
+    cooldown: 6.0,
+    range: 0,
+    radius: 0,
+    instant: true,
+    desc: 'Instant 300-HP shield for 10s. Dive into turrets & inside Tank deadzones!',
   },
-  plasma_rail: {
-    id: 'plasma_rail',
-    name: 'Plasma Railgun',
-    summary: 'Heavy armor-piercing rifle. Q: Rail Pierce slices a 155-dmg beam through a line.',
-    attackDamage: 34,
-    attackRange: 7.0,
-    attackCooldown: 1.05,
-    tracerColor: '#66e0ff',
-    ability: {
-      id: 'rail_pierce',
-      name: 'Rail Pierce',
-      shortName: 'RAIL',
-      hotkey: 'Q',
-      energyCost: 40,
-      cooldown: 5.5,
-      range: 12.0,
-      radius: 1.2,
-      targeting: 'point',
-      desc: 'Fires a piercing plasma beam dealing 155 damage to every enemy in line.',
-    },
+  {
+    slot: 2,
+    id: 'consumption',
+    name: 'Consumption',
+    shortName: 'SIPHON',
+    hotkey: 'E',
+    icon: '⚡',
+    energyCost: 0,
+    cooldown: 4.0,
+    range: 7.5,
+    radius: 0,
+    instant: true,
+    desc: 'Drains HP from nearest healthy ally bio unit (non-lethal) for +90 Energy.',
   },
-};
-
-export const SUIT_GEAR_DEFS: Record<SuitGearId, SuitGearDef> = {
-  shadow_cloak: {
-    id: 'shadow_cloak',
-    name: 'Shadow Cloak Rig',
-    summary: 'Perma-cloak outside detector radii. R: Blink across cliffs & laser gates.',
-    maxHp: 220,
-    moveSpeed: 4.6,
-    energyRegen: 8.5,
-    blinkShield: 0,
-    ability: {
-      id: 'blink',
-      name: 'Phase Blink',
-      shortName: 'BLINK',
-      hotkey: 'R',
-      energyCost: 20,
-      cooldown: 5.5,
-      range: 8.5,
-      radius: 0,
-      targeting: 'point',
-      desc: 'Instant teleport across cliffs, chasms, and laser gates.',
-    },
+  {
+    slot: 3,
+    id: 'nuke',
+    name: 'Tactical Nuke',
+    shortName: 'NUKE',
+    hotkey: 'R',
+    icon: '☢',
+    energyCost: 0,
+    cooldown: 2.0,
+    range: 13.5,
+    radius: 5.8,
+    instant: false,
+    desc: 'Fast 2.0s nuclear strike dealing 600 massive AoE damage (4 charges).',
   },
-  turbo_jump: {
-    id: 'turbo_jump',
-    name: 'Turbo Jumpsuit',
-    summary: '+25% speed & longer, faster Blink for rapid flank rotations.',
-    maxHp: 200,
-    moveSpeed: 5.75,
-    energyRegen: 9.0,
-    blinkShield: 0,
-    ability: {
-      id: 'blink',
-      name: 'Phase Jump',
-      shortName: 'JUMP',
-      hotkey: 'R',
-      energyCost: 18,
-      cooldown: 3.8,
-      range: 10.5,
-      radius: 0,
-      targeting: 'point',
-      desc: 'Extended low-cooldown teleport across cliffs and laser gates.',
-    },
-  },
-  psi_barrier: {
-    id: 'psi_barrier',
-    name: 'Psi-Barrier Frame',
-    summary: '+60 HP & faster regen. R: Aegis Blink grants a 120-HP shield for 5s.',
-    maxHp: 280,
-    moveSpeed: 4.4,
-    energyRegen: 10.5,
-    blinkShield: 120,
-    ability: {
-      id: 'blink',
-      name: 'Aegis Blink',
-      shortName: 'AEGIS',
-      hotkey: 'R',
-      energyCost: 25,
-      cooldown: 6.0,
-      range: 7.5,
-      radius: 0,
-      targeting: 'point',
-      desc: 'Teleport and gain a 120-HP Psi Shield for 5s to survive detection.',
-    },
-  },
-};
-
-export const GADGET_GEAR_DEFS: Record<GadgetGearId, GadgetGearDef> = {
-  neural_emp: {
-    id: 'neural_emp',
-    name: 'Neural Visor + EMP',
-    summary: 'W: Hack 1 enemy unit to fight for you. E: EMP disables detectors & stuns 4.5s.',
-    ability2: {
-      id: 'hack',
-      name: 'Hack / Dominate',
-      shortName: 'HACK',
-      hotkey: 'W',
-      energyCost: 45,
-      cooldown: 8.0,
-      range: 9.5,
-      radius: 0,
-      targeting: 'enemy',
-      desc: 'Hijack 1 enemy unit (Tank, Walker, Drone, or Trooper) to fight for you.',
-    },
-    ability3: {
-      id: 'emp',
-      name: 'EMP Blast',
-      shortName: 'EMP',
-      hotkey: 'E',
-      energyCost: 30,
-      cooldown: 7.5,
-      range: 10.5,
-      radius: 3.8,
-      targeting: 'point',
-      desc: 'Stuns enemies and disables Sensor Towers, Drones & Laser Gates for 4.5s.',
-    },
-  },
-  c4_flash: {
-    id: 'c4_flash',
-    name: 'Sabotage C4 + Flashbang',
-    summary: 'W: Plant 340-dmg C4 on structures/tanks. E: Wide Flashbang stuns & blinds.',
-    ability2: {
-      id: 'c4',
-      name: 'Sabotage C4',
-      shortName: 'C4',
-      hotkey: 'W',
-      energyCost: 40,
-      cooldown: 7.0,
-      range: 5.0,
-      radius: 2.4,
-      targeting: 'point',
-      desc: 'Plants a timed 1.5s C4 charge dealing 340 AoE demolition damage.',
-    },
-    ability3: {
-      id: 'emp',
-      name: 'Flashbang',
-      shortName: 'FLASH',
-      hotkey: 'E',
-      energyCost: 25,
-      cooldown: 6.0,
-      range: 10.5,
-      radius: 4.5,
-      targeting: 'point',
-      desc: 'Wide flash-EMP disabling detectors, turrets, and infantry for 4.5s.',
-    },
-  },
-};
-
-export function getAbilitySpec(loadout: HeroLoadout, slot: AbilitySlot): AbilitySpec {
-  if (slot === 0) return WEAPON_GEAR_DEFS[loadout.weapon].ability;
-  if (slot === 1) return GADGET_GEAR_DEFS[loadout.gadget].ability2;
-  if (slot === 2) return GADGET_GEAR_DEFS[loadout.gadget].ability3;
-  return SUIT_GEAR_DEFS[loadout.suit].ability;
-}
+];
 
 export interface MissionUnitDef {
   readonly kind: MissionUnitKind;
@@ -267,6 +94,7 @@ export interface MissionUnitDef {
   readonly hp: number;
   readonly speed: number;
   readonly range: number;
+  readonly minRange?: number;
   readonly damage: number;
   readonly splashRadius: number;
   readonly attackCooldown: number;
@@ -275,52 +103,57 @@ export interface MissionUnitDef {
   readonly isStatic?: boolean;
   readonly isAir?: boolean;
   readonly isStructure?: boolean;
+  readonly isBio?: boolean;
   readonly isHealer?: boolean;
   readonly detectRadius?: number;
-  readonly hackable?: boolean;
+  /** True for Siege Tanks firing telegraphed dodgeable artillery shells. */
+  readonly telegraphedArtillery?: boolean;
 }
 
 export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
   hero: {
     kind: 'hero',
-    name: 'Spectre',
+    name: 'Tosh (Spectre)',
     spriteId: 'spotter',
-    hp: 220,
-    speed: 4.6,
-    range: 6.4,
-    damage: 24,
+    hp: 240,
+    speed: 4.8,
+    // Intentionally shorter than Turret detectRadius (8.2) so you MUST use Psi Shield,
+    // Mind Blast, flank alleys, or Raynor's wave diversion!
+    range: 5.8,
+    damage: 34,
     splashRadius: 0,
-    attackCooldown: 0.72,
+    attackCooldown: 0.56,
     radius: 0.48,
     tracerColor: '#8cf5ff',
+    isBio: true,
   },
-  trooper: {
-    kind: 'trooper',
-    name: 'Trooper',
+  marine: {
+    kind: 'marine',
+    name: 'Marine',
     spriteId: 'trooper',
-    hp: 68,
-    speed: 3.1,
+    hp: 65,
+    speed: 3.2,
     range: 5.2,
     damage: 10,
     splashRadius: 0,
-    attackCooldown: 0.65,
-    radius: 0.46,
+    attackCooldown: 0.62,
+    radius: 0.44,
     tracerColor: '#ffe066',
-    hackable: true,
+    isBio: true,
   },
-  shotgun: {
-    kind: 'shotgun',
-    name: 'Breacher',
+  marauder: {
+    kind: 'marauder',
+    name: 'Marauder',
     spriteId: 'shotgun',
-    hp: 135,
-    speed: 2.9,
-    range: 4.2,
-    damage: 18,
+    hp: 155,
+    speed: 3.0,
+    range: 5.4,
+    damage: 20,
     splashRadius: 0,
-    attackCooldown: 0.85,
-    radius: 0.52,
+    attackCooldown: 0.95,
+    radius: 0.54,
     tracerColor: '#ffaa55',
-    hackable: true,
+    isBio: true,
   },
   medic: {
     kind: 'medic',
@@ -328,129 +161,184 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     spriteId: 'medic',
     hp: 85,
     speed: 3.1,
-    range: 4.2,
-    damage: 18, // heal per tick
-    splashRadius: 0,
-    attackCooldown: 0.85,
-    radius: 0.45,
-    tracerColor: '#56ff9a',
-    isHealer: true,
-  },
-  walker: {
-    kind: 'walker',
-    name: 'Assault Walker',
-    spriteId: 'walker',
-    hp: 210,
-    speed: 3.4,
-    range: 6.2,
-    damage: 22,
+    range: 4.5,
+    damage: 22, // heal per tick
     splashRadius: 0,
     attackCooldown: 0.75,
-    radius: 0.68,
-    tracerColor: '#ff9d42',
-    hackable: true,
+    radius: 0.45,
+    tracerColor: '#56ff9a',
+    isBio: true,
+    isHealer: true,
   },
-  tank: {
-    kind: 'tank',
+  hellion: {
+    kind: 'hellion',
+    name: 'Hellion',
+    spriteId: 'worker',
+    hp: 110,
+    speed: 4.3,
+    range: 4.6,
+    damage: 18,
+    splashRadius: 1.4,
+    attackCooldown: 1.15,
+    radius: 0.54,
+    tracerColor: '#ff6b26',
+  },
+  diamondback: {
+    kind: 'diamondback',
+    name: 'Diamondback',
+    spriteId: 'walker',
+    hp: 225,
+    speed: 3.7,
+    range: 6.4,
+    damage: 26,
+    splashRadius: 0,
+    attackCooldown: 0.78,
+    radius: 0.68,
+    tracerColor: '#66e0ff',
+  },
+  siege_tank: {
+    kind: 'siege_tank',
     name: 'Siege Tank',
     spriteId: 'tank',
-    hp: 310,
-    speed: 2.3,
-    range: 9.6,
-    damage: 56,
-    splashRadius: 2.2,
-    attackCooldown: 1.65,
+    hp: 220,
+    speed: 2.2,
+    range: 10.5,
+    minRange: 3.2, // Classic SC2 deadzone: dive right next to it with Psi Shield!
+    damage: 58,
+    splashRadius: 2.1,
+    attackCooldown: 1.85,
     radius: 0.78,
     tracerColor: '#ff7033',
-    hackable: true,
+    telegraphedArtillery: true,
   },
-  recon_drone: {
-    kind: 'recon_drone',
-    name: 'Recon Drone',
+  thor: {
+    kind: 'thor',
+    name: 'Thor',
+    spriteId: 'brood_tyrant',
+    hp: 460,
+    speed: 2.0,
+    range: 7.4,
+    damage: 42,
+    splashRadius: 1.3,
+    attackCooldown: 1.25,
+    radius: 1.0,
+    tracerColor: '#ff8a3d',
+  },
+  battlecruiser: {
+    kind: 'battlecruiser',
+    name: 'Battlecruiser',
+    spriteId: 'gunship',
+    hp: 520,
+    speed: 2.4,
+    range: 7.8,
+    damage: 26,
+    splashRadius: 0,
+    attackCooldown: 0.45,
+    radius: 1.05,
+    tracerColor: '#66f0ff',
+    isAir: true,
+  },
+  ghost: {
+    kind: 'ghost',
+    name: 'Dominion Ghost',
+    spriteId: 'prism',
+    hp: 130,
+    speed: 3.4,
+    range: 6.8,
+    damage: 18,
+    splashRadius: 0,
+    attackCooldown: 0.85,
+    radius: 0.5,
+    tracerColor: '#c48bff',
+    isBio: true,
+    detectRadius: 4.5, // Spots Tosh up close & fires a telegraphed EMP!
+  },
+  raven: {
+    kind: 'raven',
+    name: 'Raven',
     spriteId: 'drone',
-    hp: 95,
-    speed: 3.0,
+    hp: 120,
+    speed: 3.3,
     range: 0,
     damage: 0,
     splashRadius: 0,
     attackCooldown: 1.0,
-    radius: 0.48,
-    tracerColor: '#ff5f57',
+    radius: 0.5,
+    tracerColor: '#ff594f',
     isAir: true,
-    detectRadius: 6.2,
-    hackable: true,
+    detectRadius: 7.2,
   },
-  sensor_tower: {
-    kind: 'sensor_tower',
-    name: 'Sensor Turret',
+  turret: {
+    kind: 'turret',
+    name: 'Missile Turret',
     spriteId: 'tower',
-    hp: 210,
+    hp: 175,
     speed: 0,
-    range: 7.4,
-    damage: 18,
+    range: 7.6,
+    damage: 20,
     splashRadius: 0,
-    attackCooldown: 0.65,
-    radius: 0.82,
-    tracerColor: '#ff5f57',
+    attackCooldown: 0.62,
+    radius: 0.78,
+    tracerColor: '#ff594f',
     isStatic: true,
     isStructure: true,
-    detectRadius: 7.4,
+    detectRadius: 8.2, // Strictly larger than Hero's 5.8 rifle range!
   },
   bunker: {
     kind: 'bunker',
     name: 'Bunker',
     spriteId: 'barricade',
-    hp: 340,
+    hp: 300,
     speed: 0,
     range: 6.8,
-    damage: 22,
+    damage: 24,
     splashRadius: 0,
     attackCooldown: 0.5,
     radius: 0.9,
-    tracerColor: '#ff8a4d',
-    isStatic: true,
-    isStructure: true,
-  },
-  barracks: {
-    kind: 'barracks',
-    name: 'Barracks',
-    spriteId: 'barracks',
-    hp: 420,
-    speed: 0,
-    range: 0,
-    damage: 0,
-    splashRadius: 0,
-    attackCooldown: 1.0,
-    radius: 1.15,
-    tracerColor: '#ff5f57',
+    tracerColor: '#ff9642',
     isStatic: true,
     isStructure: true,
   },
   factory: {
     kind: 'factory',
-    name: 'War Factory',
+    name: 'Factory',
     spriteId: 'factory',
-    hp: 520,
+    hp: 380,
     speed: 0,
     range: 0,
     damage: 0,
     splashRadius: 0,
     attackCooldown: 1.0,
     radius: 1.2,
-    tracerColor: '#ff5f57',
+    tracerColor: '#ff594f',
+    isStatic: true,
+    isStructure: true,
+  },
+  starport: {
+    kind: 'starport',
+    name: 'Starport',
+    spriteId: 'barracks',
+    hp: 360,
+    speed: 0,
+    range: 0,
+    damage: 0,
+    splashRadius: 0,
+    attackCooldown: 1.0,
+    radius: 1.2,
+    tracerColor: '#ff594f',
     isStatic: true,
     isStructure: true,
   },
   prison_hq: {
     kind: 'prison_hq',
-    name: 'Main Prison HQ',
+    name: 'Main Prison Base',
     spriteId: 'hq',
-    hp: 1100,
+    hp: 950,
     speed: 0,
-    range: 7.5,
-    damage: 24,
+    range: 7.8,
+    damage: 26,
     splashRadius: 0,
-    attackCooldown: 0.75,
+    attackCooldown: 0.7,
     radius: 1.65,
     tracerColor: '#ff4b4b',
     isStatic: true,
@@ -458,31 +346,16 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
   },
   ally_hq: {
     kind: 'ally_hq',
-    name: 'Allied Base',
+    name: "Raynor's Base",
     spriteId: 'hq',
     hp: 2500,
     speed: 0,
     range: 8.0,
-    damage: 22,
+    damage: 24,
     splashRadius: 0,
-    attackCooldown: 0.7,
+    attackCooldown: 0.65,
     radius: 1.65,
     tracerColor: '#66e0ff',
-    isStatic: true,
-    isStructure: true,
-  },
-  cell_gate: {
-    kind: 'cell_gate',
-    name: 'Cell Gate',
-    spriteId: 'barricade',
-    hp: 180,
-    speed: 0,
-    range: 0,
-    damage: 0,
-    splashRadius: 0,
-    attackCooldown: 1.0,
-    radius: 0.9,
-    tracerColor: '#ffd24d',
     isStatic: true,
     isStructure: true,
   },
