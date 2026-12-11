@@ -10,7 +10,8 @@ import type { MissionState } from '../game/mission_types';
 import type { PaintedArtBank } from './art_bank';
 import type { Viewport } from './viewport';
 
-const BAKE_TILE_PX = 32;
+/** Exact 1:1 parity with our 22 px/tile retro framebuffer and rebaked pixel sprites! */
+const BAKE_TILE_PX = 22;
 const LAVA_FALLBACK_TILE = 256;
 
 interface StaticLayerCache {
@@ -162,6 +163,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
   canvas.height = height * s;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
+  ctx.imageSmoothingEnabled = false;
 
   const at = (tx: number, ty: number): string => {
     if (tx < 0 || ty < 0 || tx >= width || ty >= height) return 'water';
@@ -269,8 +271,8 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
   const steelPattern = art.terrainSteel ? ctx.createPattern(art.terrainSteel, 'repeat') : null;
   const ashPattern = art.terrainAsh ? ctx.createPattern(art.terrainAsh, 'repeat') : null;
 
-  // Scale 512px seamless texture cleanly to ~6 world tiles (192px) so rivets & grit read at crisp HD!
-  const texScale = 0.42;
+  // Rebaked retro 132x132 textures are already exact 1:1 (6 x 22 px/tile) -> zero rescaling!
+  const texScale = 1.0;
   const applyPattern = (pat: CanvasPattern | null, fallbackColor: string): void => {
     if (pat) {
       pat.setTransform(new DOMMatrix().scale(texScale, texScale));

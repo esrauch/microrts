@@ -1,7 +1,7 @@
 {
-  "version": 3,
-  "style": "cartoon",
-  "tilePx": 32,
+  "version": 4,
+  "style": "pixel",
+  "tilePx": 22,
   "entityScale": 1,
   "cameraElevationDeg": 60,
   "totalDirections": 32,
@@ -10,11 +10,11 @@
     "hero": {
       "id": "hero",
       "sheet": "hero.png",
-      "frameWidth": 72,
-      "frameHeight": 72,
+      "frameWidth": 34,
+      "frameHeight": 34,
       "tiles": 1.55,
-      "pivotX": 36,
-      "pivotY": 49,
+      "pivotX": 17,
+      "pivotY": 23,
       "directions": 17,
       "animations": {
         "idle": {
@@ -47,11 +47,11 @@
       "id": "marine",
       "sheet": "marine.png",
       "mask": "marine.mask.png",
-      "frameWidth": 64,
-      "frameHeight": 64,
+      "frameWidth": 28,
+      "frameHeight": 28,
       "tiles": 1.25,
-      "pivotX": 32,
-      "pivotY": 44,
+      "pivotX": 14,
+      "pivotY": 19,
       "directions": 17,
       "animations": {
         "idle": {
@@ -84,11 +84,11 @@
       "id": "marauder",
       "sheet": "marauder.png",
       "mask": "marauder.mask.png",
-      "frameWidth": 72,
-      "frameHeight": 72,
+      "frameWidth": 32,
+      "frameHeight": 32,
       "tiles": 1.45,
-      "pivotX": 36,
-      "pivotY": 49,
+      "pivotX": 16,
+      "pivotY": 22,
       "directions": 17,
       "animations": {
         "idle": {
@@ -121,11 +121,11 @@
       "id": "medic",
       "sheet": "medic.png",
       "mask": "medic.mask.png",
-      "frameWidth": 64,
-      "frameHeight": 64,
+      "frameWidth": 26,
+      "frameHeight": 26,
       "tiles": 1.2,
-      "pivotX": 32,
-      "pivotY": 44,
+      "pivotX": 13,
+      "pivotY": 18,
       "directions": 17,
       "animations": {
         "idle": {
@@ -158,11 +158,11 @@
       "id": "scv",
       "sheet": "scv.png",
       "mask": "scv.mask.png",
-      "frameWidth": 64,
-      "frameHeight": 64,
+      "frameWidth": 28,
+      "frameHeight": 28,
       "tiles": 1.25,
-      "pivotX": 32,
-      "pivotY": 44,
+      "pivotX": 14,
+      "pivotY": 19,
       "directions": 17,
       "animations": {
         "idle": {
@@ -195,11 +195,11 @@
       "id": "hellion",
       "sheet": "hellion.png",
       "mask": "hellion.mask.png",
-      "frameWidth": 84,
-      "frameHeight": 84,
+      "frameWidth": 39,
+      "frameHeight": 39,
       "tiles": 1.75,
-      "pivotX": 42,
-      "pivotY": 52,
+      "pivotX": 20,
+      "pivotY": 24,
       "directions": 17,
       "animations": {
         "idle": {
@@ -232,11 +232,11 @@
       "id": "diamondback",
       "sheet": "diamondback.png",
       "mask": "diamondback.mask.png",
-      "frameWidth": 88,
-      "frameHeight": 88,
+      "frameWidth": 42,
+      "frameHeight": 42,
       "tiles": 1.9,
-      "pivotX": 44,
-      "pivotY": 56,
+      "pivotX": 21,
+      "pivotY": 27,
       "directions": 17,
       "animations": {
         "idle": {
@@ -269,11 +269,11 @@
       "id": "siege_tank",
       "sheet": "siege_tank.png",
       "mask": "siege_tank.mask.png",
-      "frameWidth": 108,
-      "frameHeight": 108,
+      "frameWidth": 55,
+      "frameHeight": 55,
       "tiles": 2.5,
-      "pivotX": 54,
-      "pivotY": 65,
+      "pivotX": 28,
+      "pivotY": 33,
       "directions": 17,
       "animations": {
         "idle": {
@@ -322,11 +322,11 @@
       "id": "thor",
       "sheet": "thor.png",
       "mask": "thor.mask.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
+      "frameWidth": 58,
+      "frameHeight": 58,
       "tiles": 2.65,
-      "pivotX": 56,
-      "pivotY": 76,
+      "pivotX": 29,
+      "pivotY": 39,
       "directions": 17,
       "animations": {
         "idle": {
@@ -359,11 +359,11 @@
       "id": "battlecruiser",
       "sheet": "battlecruiser.png",
       "mask": "battlecruiser.mask.png",
-      "frameWidth": 136,
-      "frameHeight": 136,
+      "frameWidth": 75,
+      "frameHeight": 75,
       "tiles": 3.4,
-      "pivotX": 68,
-      "pivotY": 87,
+      "pivotX": 38,
+      "pivotY": 48,
       "directions": 17,
       "animations": {
         "idle": {
@@ -396,11 +396,11 @@
       "id": "ghost",
       "sheet": "ghost.png",
       "mask": "ghost.mask.png",
-      "frameWidth": 64,
-      "frameHeight": 64,
+      "frameWidth": 28,
+      "frameHeight": 28,
       "tiles": 1.25,
-      "pivotX": 32,
-      "pivotY": 44,
+      "pivotX": 14,
+      "pivotY": 19,
       "directions": 17,
       "animations": {
         "idle": {
@@ -433,11 +433,11 @@
       "id": "raven",
       "sheet": "raven.png",
       "mask": "raven.mask.png",
-      "frameWidth": 84,
-      "frameHeight": 84,
+      "frameWidth": 40,
+      "frameHeight": 40,
       "tiles": 1.8,
-      "pivotX": 42,
-      "pivotY": 55,
+      "pivotX": 20,
+      "pivotY": 26,
       "directions": 17,
       "animations": {
         "idle": {
@@ -462,11 +462,11 @@
       "id": "turret",
       "sheet": "turret.png",
       "mask": "turret.mask.png",
-      "frameWidth": 80,
-      "frameHeight": 80,
+      "frameWidth": 39,
+      "frameHeight": 39,
       "tiles": 1.75,
-      "pivotX": 40,
-      "pivotY": 51,
+      "pivotX": 20,
+      "pivotY": 25,
       "directions": 1,
       "animations": {
         "idle": {
@@ -490,11 +490,11 @@
     "nova": {
       "id": "nova",
       "sheet": "nova.png",
-      "frameWidth": 72,
-      "frameHeight": 72,
+      "frameWidth": 34,
+      "frameHeight": 34,
       "tiles": 1.55,
-      "pivotX": 36,
-      "pivotY": 49,
+      "pivotX": 17,
+      "pivotY": 23,
       "directions": 17,
       "animations": {
         "idle": {
@@ -527,11 +527,11 @@
       "id": "spectre",
       "sheet": "spectre.png",
       "mask": "spectre.mask.png",
-      "frameWidth": 68,
-      "frameHeight": 68,
+      "frameWidth": 31,
+      "frameHeight": 31,
       "tiles": 1.4,
-      "pivotX": 34,
-      "pivotY": 46,
+      "pivotX": 16,
+      "pivotY": 21,
       "directions": 17,
       "animations": {
         "idle": {
@@ -564,11 +564,11 @@
       "id": "reaper",
       "sheet": "reaper.png",
       "mask": "reaper.mask.png",
-      "frameWidth": 64,
-      "frameHeight": 64,
+      "frameWidth": 28,
+      "frameHeight": 28,
       "tiles": 1.25,
-      "pivotX": 32,
-      "pivotY": 44,
+      "pivotX": 14,
+      "pivotY": 19,
       "directions": 17,
       "animations": {
         "idle": {
@@ -601,11 +601,11 @@
       "id": "viking",
       "sheet": "viking.png",
       "mask": "viking.mask.png",
-      "frameWidth": 96,
-      "frameHeight": 96,
+      "frameWidth": 46,
+      "frameHeight": 46,
       "tiles": 2.1,
-      "pivotX": 48,
-      "pivotY": 61,
+      "pivotX": 23,
+      "pivotY": 29,
       "directions": 17,
       "animations": {
         "idle": {
@@ -638,11 +638,11 @@
       "id": "banshee",
       "sheet": "banshee.png",
       "mask": "banshee.mask.png",
-      "frameWidth": 96,
-      "frameHeight": 96,
+      "frameWidth": 46,
+      "frameHeight": 46,
       "tiles": 2.1,
-      "pivotX": 48,
-      "pivotY": 61,
+      "pivotX": 23,
+      "pivotY": 29,
       "directions": 17,
       "animations": {
         "idle": {
@@ -675,11 +675,11 @@
       "id": "gate_control",
       "sheet": "gate_control.png",
       "mask": "gate_control.mask.png",
-      "frameWidth": 84,
-      "frameHeight": 84,
+      "frameWidth": 40,
+      "frameHeight": 40,
       "tiles": 1.8,
-      "pivotX": 42,
-      "pivotY": 54,
+      "pivotX": 20,
+      "pivotY": 26,
       "directions": 1,
       "animations": {
         "idle": {
@@ -696,11 +696,11 @@
       "id": "objective_reactor",
       "sheet": "objective_reactor.png",
       "mask": "objective_reactor.mask.png",
-      "frameWidth": 136,
-      "frameHeight": 136,
+      "frameWidth": 75,
+      "frameHeight": 75,
       "tiles": 3.4,
-      "pivotX": 68,
-      "pivotY": 87,
+      "pivotX": 38,
+      "pivotY": 48,
       "directions": 1,
       "animations": {
         "idle": {
@@ -716,11 +716,11 @@
     "debris": {
       "id": "debris",
       "sheet": "debris.png",
-      "frameWidth": 88,
-      "frameHeight": 88,
+      "frameWidth": 44,
+      "frameHeight": 44,
       "tiles": 2,
-      "pivotX": 44,
-      "pivotY": 56,
+      "pivotX": 22,
+      "pivotY": 28,
       "directions": 1,
       "animations": {
         "idle": {
@@ -736,11 +736,11 @@
     "niadra_larva": {
       "id": "niadra_larva",
       "sheet": "niadra_larva.png",
-      "frameWidth": 56,
-      "frameHeight": 56,
+      "frameWidth": 23,
+      "frameHeight": 23,
       "tiles": 1.05,
-      "pivotX": 28,
-      "pivotY": 37,
+      "pivotX": 12,
+      "pivotY": 15,
       "directions": 17,
       "animations": {
         "idle": {
@@ -772,11 +772,11 @@
     "niadra_queen": {
       "id": "niadra_queen",
       "sheet": "niadra_queen.png",
-      "frameWidth": 108,
-      "frameHeight": 108,
+      "frameWidth": 51,
+      "frameHeight": 51,
       "tiles": 2.3,
-      "pivotX": 54,
-      "pivotY": 73,
+      "pivotX": 26,
+      "pivotY": 35,
       "directions": 17,
       "animations": {
         "idle": {
@@ -808,11 +808,11 @@
     "zergling": {
       "id": "zergling",
       "sheet": "zergling.png",
-      "frameWidth": 56,
-      "frameHeight": 56,
+      "frameWidth": 23,
+      "frameHeight": 23,
       "tiles": 1.05,
-      "pivotX": 28,
-      "pivotY": 37,
+      "pivotX": 12,
+      "pivotY": 15,
       "directions": 17,
       "animations": {
         "idle": {
@@ -844,11 +844,11 @@
     "roach": {
       "id": "roach",
       "sheet": "roach.png",
-      "frameWidth": 76,
-      "frameHeight": 76,
+      "frameWidth": 34,
+      "frameHeight": 34,
       "tiles": 1.55,
-      "pivotX": 38,
-      "pivotY": 50,
+      "pivotX": 17,
+      "pivotY": 22,
       "directions": 17,
       "animations": {
         "idle": {
@@ -880,11 +880,11 @@
     "hydralisk": {
       "id": "hydralisk",
       "sheet": "hydralisk.png",
-      "frameWidth": 76,
-      "frameHeight": 76,
+      "frameWidth": 34,
+      "frameHeight": 34,
       "tiles": 1.55,
-      "pivotX": 38,
-      "pivotY": 52,
+      "pivotX": 17,
+      "pivotY": 23,
       "directions": 17,
       "animations": {
         "idle": {
@@ -916,11 +916,11 @@
     "critter": {
       "id": "critter",
       "sheet": "critter.png",
-      "frameWidth": 56,
-      "frameHeight": 56,
+      "frameWidth": 23,
+      "frameHeight": 23,
       "tiles": 1.05,
-      "pivotX": 28,
-      "pivotY": 37,
+      "pivotX": 12,
+      "pivotY": 15,
       "directions": 17,
       "animations": {
         "idle": {
@@ -945,11 +945,11 @@
       "id": "ursadon",
       "sheet": "ursadon.png",
       "mask": "ursadon.mask.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
+      "frameWidth": 56,
+      "frameHeight": 56,
       "tiles": 2.55,
-      "pivotX": 56,
-      "pivotY": 76,
+      "pivotX": 28,
+      "pivotY": 38,
       "directions": 17,
       "animations": {
         "idle": {
@@ -981,11 +981,11 @@
     "zealot": {
       "id": "zealot",
       "sheet": "zealot.png",
-      "frameWidth": 68,
-      "frameHeight": 68,
+      "frameWidth": 30,
+      "frameHeight": 30,
       "tiles": 1.35,
-      "pivotX": 34,
-      "pivotY": 46,
+      "pivotX": 15,
+      "pivotY": 20,
       "directions": 17,
       "animations": {
         "idle": {
@@ -1017,11 +1017,11 @@
     "stalker": {
       "id": "stalker",
       "sheet": "stalker.png",
-      "frameWidth": 84,
-      "frameHeight": 84,
+      "frameWidth": 39,
+      "frameHeight": 39,
       "tiles": 1.75,
-      "pivotX": 42,
-      "pivotY": 55,
+      "pivotX": 20,
+      "pivotY": 26,
       "directions": 17,
       "animations": {
         "idle": {
@@ -1053,11 +1053,11 @@
     "immortal": {
       "id": "immortal",
       "sheet": "immortal.png",
-      "frameWidth": 104,
-      "frameHeight": 104,
+      "frameWidth": 52,
+      "frameHeight": 52,
       "tiles": 2.35,
-      "pivotX": 52,
-      "pivotY": 69,
+      "pivotX": 26,
+      "pivotY": 34,
       "directions": 17,
       "animations": {
         "idle": {
@@ -1089,11 +1089,11 @@
     "gateway": {
       "id": "gateway",
       "sheet": "gateway.png",
-      "frameWidth": 120,
-      "frameHeight": 120,
+      "frameWidth": 63,
+      "frameHeight": 63,
       "tiles": 2.85,
-      "pivotX": 60,
-      "pivotY": 77,
+      "pivotX": 32,
+      "pivotY": 40,
       "directions": 1,
       "animations": {
         "idle": {
@@ -1109,11 +1109,11 @@
     "photon_cannon": {
       "id": "photon_cannon",
       "sheet": "photon_cannon.png",
-      "frameWidth": 84,
-      "frameHeight": 84,
+      "frameWidth": 40,
+      "frameHeight": 40,
       "tiles": 1.8,
-      "pivotX": 42,
-      "pivotY": 54,
+      "pivotX": 20,
+      "pivotY": 26,
       "directions": 1,
       "animations": {
         "idle": {
@@ -1129,11 +1129,11 @@
     "warp_drive": {
       "id": "warp_drive",
       "sheet": "warp_drive.png",
-      "frameWidth": 136,
-      "frameHeight": 136,
+      "frameWidth": 75,
+      "frameHeight": 75,
       "tiles": 3.4,
-      "pivotX": 68,
-      "pivotY": 87,
+      "pivotX": 38,
+      "pivotY": 48,
       "directions": 1,
       "animations": {
         "idle": {
@@ -1149,11 +1149,11 @@
     "escape_pod": {
       "id": "escape_pod",
       "sheet": "escape_pod.png",
-      "frameWidth": 108,
-      "frameHeight": 108,
+      "frameWidth": 53,
+      "frameHeight": 53,
       "tiles": 2.4,
-      "pivotX": 54,
-      "pivotY": 69,
+      "pivotX": 27,
+      "pivotY": 34,
       "directions": 1,
       "animations": {
         "idle": {
@@ -1169,11 +1169,11 @@
     "kerrigan": {
       "id": "kerrigan",
       "sheet": "kerrigan.png",
-      "frameWidth": 84,
-      "frameHeight": 84,
+      "frameWidth": 39,
+      "frameHeight": 39,
       "tiles": 1.75,
-      "pivotX": 42,
-      "pivotY": 57,
+      "pivotX": 20,
+      "pivotY": 27,
       "directions": 17,
       "animations": {
         "idle": {
@@ -1205,11 +1205,11 @@
     "primal_egg": {
       "id": "primal_egg",
       "sheet": "primal_egg.png",
-      "frameWidth": 56,
-      "frameHeight": 56,
+      "frameWidth": 25,
+      "frameHeight": 25,
       "tiles": 1.15,
-      "pivotX": 28,
-      "pivotY": 38,
+      "pivotX": 13,
+      "pivotY": 17,
       "directions": 1,
       "animations": {
         "idle": {
@@ -1226,11 +1226,11 @@
       "id": "baneling",
       "sheet": "baneling.png",
       "mask": "baneling.mask.png",
-      "frameWidth": 52,
-      "frameHeight": 52,
+      "frameWidth": 22,
+      "frameHeight": 22,
       "tiles": 1,
-      "pivotX": 26,
-      "pivotY": 35,
+      "pivotX": 11,
+      "pivotY": 15,
       "directions": 17,
       "animations": {
         "idle": {
@@ -1262,11 +1262,11 @@
     "yagdra": {
       "id": "yagdra",
       "sheet": "yagdra.png",
-      "frameWidth": 132,
-      "frameHeight": 132,
+      "frameWidth": 69,
+      "frameHeight": 69,
       "tiles": 3.15,
-      "pivotX": 66,
-      "pivotY": 87,
+      "pivotX": 35,
+      "pivotY": 46,
       "directions": 17,
       "animations": {
         "idle": {
@@ -1298,11 +1298,11 @@
     "kraith": {
       "id": "kraith",
       "sheet": "kraith.png",
-      "frameWidth": 140,
-      "frameHeight": 140,
+      "frameWidth": 75,
+      "frameHeight": 75,
       "tiles": 3.4,
-      "pivotX": 70,
-      "pivotY": 92,
+      "pivotX": 38,
+      "pivotY": 50,
       "directions": 17,
       "animations": {
         "idle": {
@@ -1334,11 +1334,11 @@
     "slivan": {
       "id": "slivan",
       "sheet": "slivan.png",
-      "frameWidth": 136,
-      "frameHeight": 136,
+      "frameWidth": 73,
+      "frameHeight": 73,
       "tiles": 3.3,
-      "pivotX": 68,
-      "pivotY": 90,
+      "pivotX": 37,
+      "pivotY": 48,
       "directions": 17,
       "animations": {
         "idle": {
@@ -1370,11 +1370,11 @@
     "zurvan": {
       "id": "zurvan",
       "sheet": "zurvan.png",
-      "frameWidth": 164,
-      "frameHeight": 164,
+      "frameWidth": 96,
+      "frameHeight": 96,
       "tiles": 4.35,
-      "pivotX": 82,
-      "pivotY": 105,
+      "pivotX": 48,
+      "pivotY": 61,
       "directions": 1,
       "animations": {
         "idle": {
@@ -1390,11 +1390,11 @@
     "xelnaga_relic": {
       "id": "xelnaga_relic",
       "sheet": "xelnaga_relic.png",
-      "frameWidth": 68,
-      "frameHeight": 68,
+      "frameWidth": 32,
+      "frameHeight": 32,
       "tiles": 1.45,
-      "pivotX": 34,
-      "pivotY": 46,
+      "pivotX": 16,
+      "pivotY": 22,
       "directions": 1,
       "animations": {
         "idle": {

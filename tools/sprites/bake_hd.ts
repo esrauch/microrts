@@ -12,7 +12,12 @@ import { BREAKOUT_HD_MODELS } from './models/breakout_hd';
 import type { SpriteModelSpec } from './models/types';
 import { blitFrame, encodePng } from './png';
 
+/** Native retro framebuffer resolution: 22 art pixels per world tile (1:1 pixel parity!). */
+const RETRO_TILE_PX = 22;
+
 function bakeHdModel(model: SpriteModelSpec, outDir: string): ManifestSprite {
+  const frameSize = Math.max(20, Math.round(model.tiles * RETRO_TILE_PX));
+  const framePpu = (model.pixelsPerUnit * frameSize) / model.size;
   const animations: Record<string, ManifestAnim> = {};
   let dirCol = 0;
 
@@ -31,8 +36,8 @@ function bakeHdModel(model: SpriteModelSpec, outDir: string): ManifestSprite {
 
   const cols = Math.max(1, dirCol);
   const rows = model.directions;
-  const sheetW = cols * model.size;
-  const sheetH = rows * model.size;
+  const sheetW = cols * frameSize;
+  const sheetH = rows * frameSize;
   const rgbaSheet = new Uint8ClampedArray(sheetW * sheetH * 4);
   const maskSheet = model.hasTeamColor ? new Uint8ClampedArray(sheetW * sheetH * 4) : null;
 
@@ -44,16 +49,16 @@ function bakeHdModel(model: SpriteModelSpec, outDir: string): ManifestSprite {
       const scene = model.build(anim.name, f, anim.frames);
       for (let d = 0; d < dirCount; d++) {
         const rendered = renderHdFrame(scene, {
-          size: model.size,
-          pixelsPerUnit: model.pixelsPerUnit,
+          size: frameSize,
+          pixelsPerUnit: framePpu,
           pivotYFrac: model.pivotYFrac,
           direction: d,
         });
         const col = meta.col + f;
         const row = meta.rowOffset + d;
-        blitFrame(rgbaSheet, sheetW, rendered.rgba, model.size, model.size, col, row);
+        blitFrame(rgbaSheet, sheetW, rendered.rgba, frameSize, frameSize, col, row);
         if (maskSheet) {
-          blitFrame(maskSheet, sheetW, rendered.mask, model.size, model.size, col, row);
+          blitFrame(maskSheet, sheetW, rendered.mask, frameSize, frameSize, col, row);
         }
       }
     }
@@ -72,11 +77,11 @@ function bakeHdModel(model: SpriteModelSpec, outDir: string): ManifestSprite {
     id: model.id,
     sheet: sheetName,
     ...(maskName ? { mask: maskName } : {}),
-    frameWidth: model.size,
-    frameHeight: model.size,
+    frameWidth: frameSize,
+    frameHeight: frameSize,
     tiles: model.tiles,
-    pivotX: Math.round(model.size * 0.5),
-    pivotY: Math.round(model.size * model.pivotYFrac),
+    pivotX: Math.round(frameSize * 0.5),
+    pivotY: Math.round(frameSize * model.pivotYFrac),
     directions: model.directions,
     animations,
   };
@@ -92,13 +97,15 @@ function main(): void {
     const s0 = performance.now();
     sprites[model.id] = bakeHdModel(model, outDir);
     const ms = Math.round(performance.now() - s0);
-    console.log(`  baked hd/${model.id} (${model.size}px, ${model.directions} dirs) in ${ms}ms`);
+    console.log(
+      `  baked retro/${model.id} (${sprites[model.id]?.frameWidth}px, ${model.directions} dirs) in ${ms}ms`,
+    );
   }
 
   const manifest: SpriteManifest = {
-    version: 3,
-    style: 'cartoon',
-    tilePx: 32,
+    version: 4,
+    style: 'pixel',
+    tilePx: RETRO_TILE_PX,
     entityScale: 1,
     cameraElevationDeg: 60,
     totalDirections: 32,

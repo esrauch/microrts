@@ -653,7 +653,8 @@ export function renderMissionFrame(
 ): void {
   const devW = Math.max(1, Math.round(vp.screenWidth * dpr));
   const devH = Math.max(1, Math.round(vp.screenHeight * dpr));
-  const targetRetroW = vp.screenWidth < 600 ? 220 : 440;
+  // Align retro framebuffer width cleanly to ~22 art pixels per tile (20.5 tiles desktop = 451px, 12 tiles mobile = 264px)!
+  const targetRetroW = vp.screenWidth < 600 ? 264 : 451;
   const devPixelScale = Math.max(2, Math.round(devW / targetRetroW));
   const rw = Math.max(1, Math.ceil(devW / devPixelScale));
   const rh = Math.max(1, Math.ceil(devH / devPixelScale));

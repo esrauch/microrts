@@ -470,9 +470,20 @@ export function renderHdFrame(root: SceneNode, opts: RenderOptions): RenderedFra
     }
   }
 
-  // Pass 4: 2x2 SSAA downsample into final RGBA + team mask
+  // Pass 4: 2x2 SSAA coverage -> crisp 1:1 Retro Pixel-Art quantization, hard alpha & 1px dark outline!
+  const BAYER4 = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5],
+  ] as const;
+  const QUANT_LEVELS = 14;
+
   const rgba = new Uint8ClampedArray(outSize * outSize * 4);
   const mask = new Uint8ClampedArray(outSize * outSize * 4);
+  /** 0 = empty, 1 = shadow, 2 = solid geometry (gets 1px outline), 3 = emissive VFX glow */
+  const pixelKind = new Uint8Array(outSize * outSize);
+
   for (let y = 0; y < outSize; y++) {
     for (let x = 0; x < outSize; x++) {
       let rSum = 0;
@@ -480,6 +491,9 @@ export function renderHdFrame(root: SceneNode, opts: RenderOptions): RenderedFra
       let bSum = 0;
       let aSum = 0;
       let mSum = 0;
+      let solidHits = 0;
+      let vfxHits = 0;
+      let shadowHits = 0;
       for (let dy = 0; dy < SS; dy++) {
         for (let dx = 0; dx < SS; dx++) {
           const i = (y * SS + dy) * ssSize + (x * SS + dx);
@@ -490,22 +504,61 @@ export function renderHdFrame(root: SceneNode, opts: RenderOptions): RenderedFra
           bSum += (ssRgba[o + 2] ?? 0) * a;
           aSum += a;
           mSum += ssMask[i] ?? 0;
+          const sk = solidBuf[i] ?? 0;
+          if (sk === 1) solidHits++;
+          else if (sk === 2) vfxHits++;
+          else if (a > 0.05) shadowHits++;
         }
       }
-      const outO = (y * outSize + x) * 4;
-      const avgA = aSum / (SS * SS);
-      if (avgA > 1e-4) {
-        rgba[outO] = Math.round(clamp01(rSum / aSum) * 255);
-        rgba[outO + 1] = Math.round(clamp01(gSum / aSum) * 255);
-        rgba[outO + 2] = Math.round(clamp01(bSum / aSum) * 255);
-        rgba[outO + 3] = Math.round(clamp01(avgA) * 255);
+      const pIdx = y * outSize + x;
+      const outO = pIdx * 4;
+      const bayer = ((BAYER4[y & 3]?.[x & 3] ?? 0) / 16 - 0.5) * (0.72 / QUANT_LEVELS);
+
+      if (solidHits >= 2 || vfxHits >= 2) {
+        const cr = clamp01(rSum / Math.max(1e-4, aSum));
+        const cg = clamp01(gSum / Math.max(1e-4, aSum));
+        const cb = clamp01(bSum / Math.max(1e-4, aSum));
+        const qr = Math.round(clamp01(cr + bayer) * QUANT_LEVELS) / QUANT_LEVELS;
+        const qg = Math.round(clamp01(cg + bayer) * QUANT_LEVELS) / QUANT_LEVELS;
+        const qb = Math.round(clamp01(cb + bayer) * QUANT_LEVELS) / QUANT_LEVELS;
+        rgba[outO] = Math.round(qr * 255);
+        rgba[outO + 1] = Math.round(qg * 255);
+        rgba[outO + 2] = Math.round(qb * 255);
+        rgba[outO + 3] = 255;
+        pixelKind[pIdx] = vfxHits > solidHits ? 3 : 2;
+        if (mSum >= 2) {
+          mask[outO] = 255;
+          mask[outO + 1] = 255;
+          mask[outO + 2] = 255;
+          mask[outO + 3] = 255;
+        }
+      } else if (shadowHits >= 2) {
+        // Crisp retro translucent pixel shadow (authentic SC1/Red Alert drop shadow!)
+        rgba[outO] = 8;
+        rgba[outO + 1] = 10;
+        rgba[outO + 2] = 14;
+        rgba[outO + 3] = 96;
+        pixelKind[pIdx] = 1;
       }
-      const mVal = Math.round(clamp01(mSum / (SS * SS)) * 255);
-      if (mVal > 0) {
-        mask[outO] = 255;
-        mask[outO + 1] = 255;
-        mask[outO + 2] = 255;
-        mask[outO + 3] = mVal;
+    }
+  }
+
+  // Pass 5: Crisp 1px dark silhouette outline around solid sprite geometry for instant figure-ground pop!
+  for (let y = 0; y < outSize; y++) {
+    for (let x = 0; x < outSize; x++) {
+      const pIdx = y * outSize + x;
+      if (pixelKind[pIdx] !== 0 && pixelKind[pIdx] !== 1) continue;
+      const touchesSolid =
+        (x > 0 && pixelKind[pIdx - 1] === 2) ||
+        (x < outSize - 1 && pixelKind[pIdx + 1] === 2) ||
+        (y > 0 && pixelKind[pIdx - outSize] === 2) ||
+        (y < outSize - 1 && pixelKind[pIdx + outSize] === 2);
+      if (touchesSolid) {
+        const outO = pIdx * 4;
+        rgba[outO] = 14;
+        rgba[outO + 1] = 17;
+        rgba[outO + 2] = 24;
+        rgba[outO + 3] = 255;
       }
     }
   }
