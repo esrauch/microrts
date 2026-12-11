@@ -571,6 +571,10 @@ export function renderMissionFrame(
       label(u.x, u.y - 1.5, 'SPECTRE', '#e599ff');
     } else if (u.kind === 'warp_drive') {
       label(u.x, u.y - 2.8, 'PROTOSS WARP DRIVE', '#66f0ff');
+    } else if (u.kind === 'gateway') {
+      label(u.x, u.y - 2.3, 'WARP GATEWAY', '#78e6ff');
+    } else if (u.kind === 'immortal') {
+      label(u.x, u.y - 1.9, 'IMMORTAL', '#ffd24d');
     } else if (u.kind === 'escape_pod') {
       label(u.x, u.y - 2.1, (u.label ?? 'ESCAPE POD').toUpperCase(), '#ffd24d');
     } else if (u.kind === 'ursadon' && u.passivePrey) {
@@ -667,7 +671,8 @@ export function renderMissionFrame(
             : u.kind === 'prison_hq' ||
                 u.kind === 'objective_reactor' ||
                 u.kind === 'warp_drive' ||
-                u.kind === 'escape_pod'
+                u.kind === 'escape_pod' ||
+                u.kind === 'gateway'
               ? '#ff3333'
               : u.kind === 'spectre'
                 ? '#ff75e0'

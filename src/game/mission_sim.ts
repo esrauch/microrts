@@ -267,6 +267,8 @@ function spawnUnit(
     passivePrey?: boolean;
     biomassValue?: number;
     supplyCost?: number;
+    purgePrey?: boolean;
+    clearGateId?: string | null;
   },
 ): MissionUnit {
   const def = MISSION_UNIT_DEFS[opts.kind];
@@ -332,6 +334,8 @@ function spawnUnit(
     ...(opts.passivePrey ? { passivePrey: true } : {}),
     ...(opts.biomassValue !== undefined ? { biomassValue: opts.biomassValue } : {}),
     ...(opts.supplyCost !== undefined ? { supplyCost: opts.supplyCost } : {}),
+    ...(opts.purgePrey ? { purgePrey: true } : {}),
+    clearGateId: opts.clearGateId ?? null,
     shieldRegenDelay: 0,
   };
   mission.units.push(unit);
@@ -656,9 +660,11 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
       warpBlastRect: layout.warpBlastRect,
       meltdownTimer: null,
       podLaunchTimer: null,
-      minPodTimerAtClear: 75,
+      minPodTimerAtClear: 85,
       bonusUrsadonInfested: false,
       ursadonKills: 0,
+      escapePodsTotal: layout.escapePodsTotal,
+      bridgeMinX: layout.bridgeMinX,
       protossKilled: 0,
       protossTotal: layout.protossTotal,
     },
@@ -726,6 +732,8 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
       y: spec.y,
       ...(spec.passivePrey ? { passivePrey: true } : {}),
       ...(spec.biomassValue !== undefined ? { biomassValue: spec.biomassValue } : {}),
+      ...(spec.purgePrey ? { purgePrey: true } : {}),
+      clearGateId: spec.clearGateId ?? null,
       zoneTag: spec.zoneTag ?? null,
       label: spec.label ?? null,
     });
@@ -2491,6 +2499,34 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
   const dmgScale = DIFFICULTY_SCALE[mission.difficulty].dmg;
   u.specialCd = Math.max(0, u.specialCd - dt);
 
+  if (u.kind === 'gateway') {
+    const hero = getHero(mission);
+    if (!hero || dist(u.x, u.y, hero.x, hero.y) > 26) return;
+    u.spawnTimer -= dt;
+    if (u.spawnTimer <= 0) {
+      u.spawnTimer = 22;
+      const nearbyDefenders = mission.units.filter(
+        (e) =>
+          e.side === 'enemy' &&
+          !e.isStructure &&
+          !e.passivePrey &&
+          e.hp > 0 &&
+          dist(e.x, e.y, u.x, u.y) <= 13,
+      ).length;
+      if (nearbyDefenders < 5) {
+        const warpKind = mission.time % 44 < 22 ? 'zealot' : 'stalker';
+        spawnUnit(mission, {
+          side: 'enemy',
+          kind: warpKind,
+          x: u.x,
+          y: u.y + 1.8,
+          biomassValue: warpKind === 'zealot' ? 8 : 10,
+        });
+      }
+    }
+    return;
+  }
+
   if (u.kind === 'factory') {
     u.spawnTimer -= dt;
     if (u.spawnTimer <= 0) {
@@ -2762,6 +2798,36 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     }
   }
 
+  // Protoss Purge Squads actively race to hunt & kill passive critters / Bonus Alpha Ursadon once Niadra nears!
+  if (!target && u.purgePrey && !isImmobile) {
+    const hero = getHero(mission);
+    if (hero && dist(hero.x, hero.y, u.x, u.y) <= 18) {
+      let bestPrey: MissionUnit | null = null;
+      let bestPreyD = 12.0;
+      for (const prey of mission.units) {
+        if (!prey.passivePrey || prey.hp <= 0) continue;
+        if (!canAttackTarget(u, prey)) continue;
+        const d = dist(u.x, u.y, prey.x, prey.y);
+        if (d < bestPreyD) {
+          bestPreyD = d;
+          bestPrey = prey;
+        }
+      }
+      if (bestPrey) {
+        const reach = r + MISSION_UNIT_DEFS[bestPrey.kind].radius;
+        if (dist(u.x, u.y, bestPrey.x, bestPrey.y) <= reach) {
+          if (u.attackCd <= 0) {
+            u.attackCd = def.attackCooldown;
+            fireAttack(mission, u, bestPrey, dmgScale * 0.75);
+          }
+          return;
+        }
+        moveUnit(mission.map, u, bestPrey, def.speed * 0.85 * dt);
+        return;
+      }
+    }
+  }
+
   if (target) {
     const reach = r + MISSION_UNIT_DEFS[target.kind].radius;
     const d = dist(u.x, u.y, target.x, target.y);
@@ -2995,6 +3061,19 @@ function checkObjectives(mission: MissionState): void {
     }
   }
 
+  // --- Generalized Room-Clear Security Bulkheads ---
+  for (const gate of mission.gates) {
+    if (gate.open || !gate.unlockOnClear || gate.sectionIndex !== mission.sectionIndex) continue;
+    const guardsLeft = mission.units.some(
+      (u) => u.side === 'enemy' && u.hp > 0 && u.clearGateId === gate.id,
+    );
+    if (!guardsLeft) {
+      gate.open = true;
+      syncGateTiles(mission);
+      setBanner(mission, `✓ ${gate.name} unsealed!`, 'good', 4.5);
+    }
+  }
+
   // --- Enemy Within: Warp Drive Meltdown, Stasis Safe Zone & Timed Escape Pods ---
   if (mission.enemyWithin) {
     const ew = mission.enemyWithin;
@@ -3006,20 +3085,20 @@ function checkObjectives(mission: MissionState): void {
       );
       if (!warpAlive) {
         ew.stage = 'escape_meltdown';
-        ew.meltdownTimer = 18.0;
+        ew.meltdownTimer = 26.0;
         saveCheckpoint(mission, 'Warp Drive Destroyed');
         setBanner(
           mission,
-          '⚠ WARP DRIVE MELTDOWN (18s)! Sprint Niadra east into the STASIS SAFE ZONE!',
+          '⚠ WARP DRIVE MELTDOWN (26s)! Sprint Niadra 2 rooms north-east into the STASIS SAFE ZONE!',
           'warn',
-          6.5,
+          6.8,
         );
       }
     } else if (ew.stage === 'escape_meltdown') {
       const sz = ew.stasisSafeZone;
       const niadraSafe = dist(hero.x, hero.y, sz.x, sz.y) <= sz.radius;
       if (niadraSafe || (ew.meltdownTimer ?? 0) <= 0) {
-        // Trigger Warp Overload plasma blast inside the Engine Core!
+        // Trigger Warp Overload plasma blast across Engine Core + Antechamber!
         const br = ew.warpBlastRect;
         for (const u of mission.units) {
           if (u.hp <= 0) continue;
@@ -3032,7 +3111,7 @@ function checkObjectives(mission: MissionState): void {
           kind: 'warp_overload',
           x: (br.x0 + br.x1) * 0.5,
           y: (br.y0 + br.y1) * 0.5,
-          radius: 9.0,
+          radius: 10.5,
           elapsed: 0,
           duration: 1.4,
         });
@@ -3048,29 +3127,43 @@ function checkObjectives(mission: MissionState): void {
           return;
         }
         ew.stage = 'destroy_pods';
-        ew.podLaunchTimer = 75.0;
+        ew.podLaunchTimer = 85.0;
         saveCheckpoint(mission, 'Bridge Breach');
         setBanner(
           mission,
-          '✦ Survived Warp Meltdown! Bridge open — destroy all 3 ESCAPE PODS before launch (75s)!',
+          `✦ Survived Warp Meltdown! Bridge open — destroy all ${ew.escapePodsTotal} ESCAPE PODS & Bridge Protoss (85s)!`,
           'good',
-          6.5,
+          6.8,
         );
       }
     } else if (ew.stage === 'destroy_pods') {
       const podsLeft = mission.units.filter(
         (u) => u.side === 'enemy' && u.kind === 'escape_pod' && u.hp > 0,
       ).length;
-      if (podsLeft === 0) {
-        ew.minPodTimerAtClear = Math.max(0, ew.podLaunchTimer ?? 0);
+      const bridgeProtossLeft = mission.units.filter(
+        (u) => u.side === 'enemy' && !u.passivePrey && u.hp > 0 && u.x >= ew.bridgeMinX,
+      ).length;
+      if (podsLeft === 0 && ew.podLaunchTimer !== null) {
+        ew.minPodTimerAtClear = Math.max(0, ew.podLaunchTimer);
+        ew.podLaunchTimer = null;
+        if (bridgeProtossLeft > 0) {
+          setBanner(
+            mission,
+            `✓ All ${ew.escapePodsTotal} Escape Pods destroyed! Purge remaining Bridge Protoss (${bridgeProtossLeft})!`,
+            'good',
+            4.5,
+          );
+        }
+      }
+      if (podsLeft === 0 && bridgeProtossLeft === 0) {
         mission.outcome = 'victory';
         setBanner(
           mission,
-          'ENEMY WITHIN COMPLETE — All Protoss Escape Pods destroyed!',
+          'ENEMY WITHIN COMPLETE — Bridge purged & all Escape Pods destroyed!',
           'good',
           10,
         );
-      } else if ((ew.podLaunchTimer ?? 0) <= 0) {
+      } else if (podsLeft > 0 && (ew.podLaunchTimer ?? 0) <= 0) {
         mission.outcome = 'defeat';
         setBanner(mission, 'DEFEAT — Protoss Escape Pods launched into space!', 'warn', 8);
       }

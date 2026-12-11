@@ -18,6 +18,11 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     expect(m.heroKit).toBe('niadra');
     expect(m.enemyWithin?.evolutionTier).toBe(0);
     expect(m.enemyWithin?.biomass).toBe(0);
+    expect(m.enemyWithin?.protossTotal).toBeGreaterThanOrEqual(70);
+    expect(m.enemyWithin?.escapePodsTotal).toBe(4);
+    expect(m.gates.length).toBe(4);
+    expect(m.map.width).toBe(120);
+    expect(m.map.height).toBe(84);
     expect(m.hero.unlockedSlots).toEqual([true, false, false, false]);
     expect(getHero(m)?.maxHp).toBe(110);
   });
@@ -118,7 +123,7 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     const hero = getHero(m)!;
     const ew = m.enemyWithin!;
 
-    // 1. Protoss plasma shield regeneration check
+    // 1. Protoss plasma shield regeneration + room bulkhead unsealing + Gateway warp-ins
     const stalker = m.units.find((u) => u.side === 'enemy' && u.kind === 'stalker')!;
     expect(stalker.maxShield).toBeGreaterThan(0);
     stalker.shield = 20;
@@ -126,35 +131,73 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     stepFor(m, 6.2);
     expect(stalker.shield).toBeGreaterThan(25);
 
+    const bioGate = m.gates.find((g) => g.id === 'gate_bio_wing')!;
+    const bioTile = bioGate.tiles[0]!;
+    expect(bioGate.open).toBe(false);
+    expect(walkable(m.map, bioTile.x + 0.5, bioTile.y + 0.5)).toBe(false);
+    for (const u of m.units) {
+      if (u.clearGateId === 'gate_bio_wing') u.hp = 0;
+    }
+    stepMission(m, 0.05);
+    expect(bioGate.open).toBe(true);
+    expect(walkable(m.map, bioTile.x + 0.5, bioTile.y + 0.5)).toBe(true);
+
+    // Protoss Gateway warps in reinforcements once its room defenders are thinned & Niadra nears it
+    const gw = m.units.find((u) => u.kind === 'gateway')!;
+    for (const u of m.units) {
+      if (
+        u.side === 'enemy' &&
+        !u.isStructure &&
+        !u.passivePrey &&
+        Math.hypot(u.x - gw.x, u.y - gw.y) <= 14
+      ) {
+        u.hp = 0;
+      }
+    }
+    stepMission(m, 0.05);
+    const beforeCount = m.units.length;
+    hero.x = gw.x - 8;
+    hero.y = gw.y;
+    gw.spawnTimer = 0.05;
+    stepMission(m, 0.1);
+    expect(m.units.length).toBeGreaterThan(beforeCount);
+
     // 2. Bridge Blast Door is sealed until Warp Drive meltdown
     const bridgeGate = m.gates.find((g) => g.id === 'gate_bridge')!;
     const gateTile = bridgeGate.tiles[0]!;
     expect(bridgeGate.open).toBe(false);
     expect(walkable(m.map, gateTile.x + 0.5, gateTile.y + 0.5)).toBe(false);
 
-    // 3. Destroy Warp Drive -> triggers 18s Meltdown countdown!
+    // 3. Destroy Warp Drive -> triggers 26s 2-room Meltdown countdown!
     const warpDrive = m.units.find((u) => u.kind === 'warp_drive')!;
     warpDrive.hp = 0;
     stepMission(m, 0.05);
     expect(ew.stage).toBe('escape_meltdown');
-    expect(ew.meltdownTimer).toBeGreaterThan(15);
+    expect(ew.meltdownTimer).toBeGreaterThan(24);
 
-    // 4. Sprint Niadra into Stasis Safe Zone -> survives overload, Bridge opens, 75s Escape Pod timer starts!
+    // 4. Sprint Niadra into Stasis Safe Zone -> survives overload, Bridge opens, 85s Escape Pod timer starts!
     hero.x = ew.stasisSafeZone.x;
     hero.y = ew.stasisSafeZone.y;
     stepMission(m, 0.05);
     expect(bridgeGate.open).toBe(true);
     expect(walkable(m.map, gateTile.x + 0.5, gateTile.y + 0.5)).toBe(true);
     expect(ew.stage).toBe('destroy_pods');
-    expect(ew.podLaunchTimer).toBeGreaterThan(70);
+    expect(ew.podLaunchTimer).toBeGreaterThan(80);
     expect(hero.hp).toBeGreaterThan(0);
 
-    // 5. Destroy all 3 Escape Pods -> Victory with Failure to Launch badge!
+    // 5. Destroying all 4 Escape Pods freezes launch timer; victory triggers once Bridge Protoss are purged too!
     for (const u of m.units) {
       if (u.kind === 'escape_pod') u.hp = 0;
     }
     stepMission(m, 0.05);
-    expect(m.outcome).toBe('victory');
+    expect(ew.podLaunchTimer).toBeNull();
     expect(ew.minPodTimerAtClear).toBeGreaterThan(20);
+    expect(m.outcome).toBe('playing'); // Bridge Protoss still alive!
+
+    for (const u of m.units) {
+      if (u.side === 'enemy' && !u.passivePrey && u.x >= ew.bridgeMinX) u.hp = 0;
+    }
+    stepMission(m, 0.05);
+    expect(m.outcome).toBe('victory');
   });
 });

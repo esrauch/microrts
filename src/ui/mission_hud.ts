@@ -398,9 +398,14 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
         const podsLeft = m.units.filter(
           (u) => u.side === 'enemy' && u.kind === 'escape_pod' && u.hp > 0,
         ).length;
+        const bridgeLeft = m.units.filter(
+          (u) => u.side === 'enemy' && !u.passivePrey && u.hp > 0 && u.x >= ew.bridgeMinX,
+        ).length;
         setText(
           objEl,
-          `ESCAPE PODS ${3 - podsLeft}/3 · LAUNCH ${Math.ceil(ew.podLaunchTimer ?? 0)}s`,
+          podsLeft > 0
+            ? `PODS ${ew.escapePodsTotal - podsLeft}/${ew.escapePodsTotal} · LAUNCH ${Math.ceil(ew.podLaunchTimer ?? 0)}s`
+            : `PODS CLEARED · PURGE BRIDGE (${bridgeLeft})`,
         );
       } else if (ew.evolutionTier === 0) {
         setText(objEl, `BIOMASS ${ew.biomass}/100 · EVOLVE BROODMOTHER`);

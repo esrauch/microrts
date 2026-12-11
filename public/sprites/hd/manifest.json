@@ -1050,6 +1050,62 @@
         }
       }
     },
+    "immortal": {
+      "id": "immortal",
+      "sheet": "immortal.png",
+      "frameWidth": 104,
+      "frameHeight": 104,
+      "tiles": 2.35,
+      "pivotX": 52,
+      "pivotY": 69,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "gateway": {
+      "id": "gateway",
+      "sheet": "gateway.png",
+      "frameWidth": 120,
+      "frameHeight": 120,
+      "tiles": 2.85,
+      "pivotX": 60,
+      "pivotY": 77,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
     "photon_cannon": {
       "id": "photon_cannon",
       "sheet": "photon_cannon.png",

@@ -1,25 +1,27 @@
 /**
- * Authentic 96 x 64 SC2 Heart of the Swarm "Enemy Within" Protoss Starship layout,
- * modeled directly on `inspiration/heart-of-the-swarm/06-enemy-within-map.jpg`
- * and `inspiration/heart-of-the-swarm/06-enemy-within.wiki`:
+ * Half-scale SC2 Heart of the Swarm "Enemy Within" 120 x 84 Protoss Ark Ship
+ * (8 gated chambers across all 4 arms of `inspiration/heart-of-the-swarm/06-enemy-within-map.jpg`):
  *
- * - SW Stasis Zoo Bay (x=5..28, y=42..60): Niadra starts as a Larval Parasite,
- *   consumes Ursadon Cubs (+Biomass) & infests Giant Ursadon #1 to crush the opening
- *   Protoss patrol and evolve into a Broodmother (100 Biomass -> Spawn Zerglings!).
- * - NW Engine Wing (x=14..42, y=10..42): Critter pens & Protoss Zealot/Stalker/Cannon
- *   rooms -> reach 220 Biomass (Tier 2 -> Spawn Roaches!).
- * - NE Stasis Arboretum (x=45..73, y=6..30): Bonus Objective Giant Ursadon #2 + critters
- *   + Protoss guards -> reach 340 Biomass (Tier 3 -> Spawn Hydralisks!).
- * - South-Center Warp Drive Core (x=48..72, y=34..54): Destroy the Protoss Warp Drive ->
- *   triggers 18s Reactor Meltdown! Sprint Niadra east into the Stasis Airlock Safe Zone!
- * - SE Starship Bridge (x=78..93, y=28..59): Opens after meltdown -> smash all 3 timed
- *   Protoss Escape Pods before they launch!
+ * - Chamber 1 (SW Stasis Zoo Bay): Niadra Larva + 4 Cubs + Giant Ursadon #1 -> clear exit
+ *   guards to unseal Bulkhead 1 (`gate_bio_wing`).
+ * - Chamber 2 (Lower NW Biolab): Protoss purge patrol + Zealots/Stalkers/Cannon + 3 Cubs.
+ * - Chamber 3 (Upper NW Thruster Deck): Gateway #1 + Immortal #1 + 3 Cubs -> clear Gateway
+ *   sector to unseal Bulkhead 2 (`gate_central`).
+ * - Chamber 4 (Central Ship Atrium): Hollow starlight skylight + Immortal #2 + dual Cannons.
+ * - Chamber 5 (NE Stasis Arboretum): Protoss Purge Squad racing to kill Bonus Alpha Ursadon #2
+ *   & 4 Cubs, backed by Gateway #2!
+ * - Chamber 6 (South Engine Antechamber): Immortal #3 + dual Cannons -> clear to unseal
+ *   Engine Core Blast Door (`gate_warp_core`).
+ * - Chamber 7 (SE Warp Drive Engine Core): Gateway #3 + Immortal #4 + Protoss Warp Drive ->
+ *   destroying it triggers a 26s Reactor Meltdown! Sprint 2 rooms NE to the Stasis Safe Zone!
+ * - Chamber 8 (Far-East Starship Bridge): Unseals after meltdown -> destroy all 4 timed
+ *   Escape Pods + Gateway #4 + Immortal #5 & remaining Bridge Protoss to win!
  */
 import type { GameMap, Terrain } from './map';
 import type { MissionUnitKind, SecurityGateState, Vec2 } from './mission_types';
 
-export const ENEMY_WITHIN_W = 96;
-export const ENEMY_WITHIN_H = 64;
+export const ENEMY_WITHIN_W = 120;
+export const ENEMY_WITHIN_H = 84;
 
 export interface EnemyWithinUnitSpec {
   readonly side: 'player' | 'enemy';
@@ -28,6 +30,8 @@ export interface EnemyWithinUnitSpec {
   readonly y: number;
   readonly passivePrey?: boolean;
   readonly biomassValue?: number;
+  readonly purgePrey?: boolean;
+  readonly clearGateId?: string;
   readonly zoneTag?: string;
   readonly label?: string;
 }
@@ -43,6 +47,8 @@ export interface EnemyWithinLayout {
     readonly x1: number;
     readonly y1: number;
   };
+  readonly escapePodsTotal: number;
+  readonly bridgeMinX: number;
   readonly units: readonly EnemyWithinUnitSpec[];
   readonly protossTotal: number;
 }
@@ -71,56 +77,124 @@ function paintRect(
 export function buildEnemyWithinLayout(): EnemyWithinLayout {
   const w = ENEMY_WITHIN_W;
   const h = ENEMY_WITHIN_H;
-  // Amber starship exterior space (`water`) surrounding the X-shaped Protoss Ark Ship!
   const tiles = new Array<Terrain>(w * h).fill('water');
 
-  // --- 1. SW Stasis Zoo Bay (Niadra Larva start + Giant Ursadon #1, x=6..28, y=42..59) ---
-  paintRect(tiles, w, h, 6, 44, 28, 59, 'grass');
-  paintRect(tiles, w, h, 14, 49, 15, 54, 'rock'); // Stasis bay pillar
-  paintRect(tiles, w, h, 22, 54, 24, 56, 'rock');
+  // --- Chamber 1: SW Stasis Zoo Bay (x=6..34, y=58..79) ---
+  paintRect(tiles, w, h, 6, 58, 34, 79, 'grass');
+  paintRect(tiles, w, h, 14, 66, 16, 71, 'rock');
+  paintRect(tiles, w, h, 26, 71, 28, 74, 'rock');
 
-  // --- 2. NW Biolab & Thruster Wing (x=14..42, y=10..44) ---
-  paintRect(tiles, w, h, 17, 34, 28, 45, 'grass'); // Corridor SW -> NW
-  paintRect(tiles, w, h, 14, 11, 41, 35, 'grass'); // Main NW Biolab chambers
-  paintRect(tiles, w, h, 24, 19, 27, 24, 'rock'); // Central chamber bulkhead divider
-  paintRect(tiles, w, h, 34, 11, 35, 19, 'rock');
+  // --- Chamber 2: Lower NW Biolab (x=10..38, y=35..57) ---
+  paintRect(tiles, w, h, 18, 55, 28, 59, 'grass'); // Choke 1 -> 2
+  paintRect(tiles, w, h, 10, 35, 38, 56, 'grass');
+  paintRect(tiles, w, h, 22, 43, 25, 47, 'rock');
 
-  // --- 3. Central Ship Junction & Hull Cross (x=36..56, y=22..40) ---
-  paintRect(tiles, w, h, 36, 22, 56, 40, 'grass');
-  paintRect(tiles, w, h, 44, 29, 47, 32, 'water'); // Iconic hollow central atrium skylight!
+  // --- Chamber 3: Upper NW Thruster Deck (x=12..46, y=10..34) ---
+  paintRect(tiles, w, h, 17, 32, 27, 36, 'grass'); // Choke 2 -> 3
+  paintRect(tiles, w, h, 12, 10, 45, 33, 'grass');
+  paintRect(tiles, w, h, 23, 18, 25, 22, 'rock');
+  paintRect(tiles, w, h, 36, 12, 37, 17, 'rock');
 
-  // --- 4. NE Stasis Arboretum (Giant Ursadon #2 Bonus Wing, x=46..73, y=6..26) ---
-  paintRect(tiles, w, h, 48, 6, 73, 25, 'grass');
-  paintRect(tiles, w, h, 57, 13, 59, 16, 'rock'); // Arboretum pillar
+  // --- Chamber 4: Central Ship Atrium (x=46..72, y=18..46) ---
+  paintRect(tiles, w, h, 44, 20, 48, 28, 'grass'); // Choke 3 -> 4
+  paintRect(tiles, w, h, 47, 18, 72, 46, 'grass');
+  paintRect(tiles, w, h, 56, 29, 61, 34, 'water'); // Iconic hollow central skylight!
 
-  // --- 5. South-Center Warp Drive Engine Core (x=48..72, y=35..54) ---
-  paintRect(tiles, w, h, 49, 35, 72, 54, 'grass');
-  paintRect(tiles, w, h, 55, 42, 56, 46, 'rock'); // Engine baffle pillars
+  // --- Chamber 5: NE Stasis Arboretum (Bonus Alpha Ursadon Wing, x=64..95, y=6..25) ---
+  paintRect(tiles, w, h, 64, 6, 95, 25, 'grass');
+  paintRect(tiles, w, h, 74, 14, 76, 17, 'rock');
 
-  // --- 6. Stasis Airlock Safe Zone & Corridor to Bridge (x=71..81, y=39..49) ---
-  paintRect(tiles, w, h, 71, 39, 81, 49, 'grass');
+  // --- Chamber 6: South Engine Antechamber (x=46..73, y=46..65) ---
+  paintRect(tiles, w, h, 53, 45, 65, 48, 'grass'); // Choke 4 -> 6
+  paintRect(tiles, w, h, 46, 47, 73, 65, 'grass');
+  paintRect(tiles, w, h, 55, 55, 57, 58, 'rock');
 
-  // --- 7. SE Starship Bridge & 3 Escape Pod Bays (x=80..93, y=29..59) ---
-  paintRect(tiles, w, h, 80, 29, 93, 59, 'grass');
-  paintRect(tiles, w, h, 84, 38, 85, 40, 'rock'); // Bridge console pillars
-  paintRect(tiles, w, h, 84, 48, 85, 50, 'rock');
+  // --- Chamber 7: SE Warp Drive Engine Core (x=74..96, y=50..78) ---
+  paintRect(tiles, w, h, 72, 51, 76, 59, 'grass'); // Choke 6 -> 7
+  paintRect(tiles, w, h, 75, 50, 96, 78, 'grass');
+  paintRect(tiles, w, h, 80, 58, 82, 62, 'rock');
 
-  // Bridge Blast Door stays sealed until Warp Drive melts down!
+  // --- East Stasis Quadrant Airlock Safe Zone (x=72..95, y=30..42) ---
+  paintRect(tiles, w, h, 72, 31, 95, 41, 'grass');
+
+  // --- Chamber 8: Far-East Starship Bridge & 4 Escape Pod Bays (x=96..115, y=16..56) ---
+  paintRect(tiles, w, h, 96, 16, 115, 56, 'grass');
+  paintRect(tiles, w, h, 102, 29, 103, 31, 'rock');
+  paintRect(tiles, w, h, 102, 42, 103, 44, 'rock');
+
   const gates: SecurityGateState[] = [
+    {
+      id: 'gate_bio_wing',
+      name: 'Biolab Bulkhead',
+      sectionIndex: 0,
+      unlockOnClear: true,
+      tiles: [
+        { x: 18, y: 57 },
+        { x: 19, y: 57 },
+        { x: 20, y: 57 },
+        { x: 21, y: 57 },
+        { x: 22, y: 57 },
+        { x: 23, y: 57 },
+        { x: 24, y: 57 },
+        { x: 25, y: 57 },
+        { x: 26, y: 57 },
+        { x: 27, y: 57 },
+        { x: 28, y: 57 },
+      ],
+      open: false,
+    },
+    {
+      id: 'gate_central',
+      name: 'Central Atrium Bulkhead',
+      sectionIndex: 0,
+      unlockOnClear: true,
+      tiles: [
+        { x: 46, y: 20 },
+        { x: 46, y: 21 },
+        { x: 46, y: 22 },
+        { x: 46, y: 23 },
+        { x: 46, y: 24 },
+        { x: 46, y: 25 },
+        { x: 46, y: 26 },
+        { x: 46, y: 27 },
+        { x: 46, y: 28 },
+      ],
+      open: false,
+    },
+    {
+      id: 'gate_warp_core',
+      name: 'Engine Core Bulkhead',
+      sectionIndex: 0,
+      unlockOnClear: true,
+      tiles: [
+        { x: 74, y: 51 },
+        { x: 74, y: 52 },
+        { x: 74, y: 53 },
+        { x: 74, y: 54 },
+        { x: 74, y: 55 },
+        { x: 74, y: 56 },
+        { x: 74, y: 57 },
+        { x: 74, y: 58 },
+        { x: 74, y: 59 },
+      ],
+      open: false,
+    },
     {
       id: 'gate_bridge',
       name: 'Bridge Blast Door',
       sectionIndex: 0,
       tiles: [
-        { x: 80, y: 40 },
-        { x: 80, y: 41 },
-        { x: 80, y: 42 },
-        { x: 80, y: 43 },
-        { x: 80, y: 44 },
-        { x: 80, y: 45 },
-        { x: 80, y: 46 },
-        { x: 80, y: 47 },
-        { x: 80, y: 48 },
+        { x: 96, y: 31 },
+        { x: 96, y: 32 },
+        { x: 96, y: 33 },
+        { x: 96, y: 34 },
+        { x: 96, y: 35 },
+        { x: 96, y: 36 },
+        { x: 96, y: 37 },
+        { x: 96, y: 38 },
+        { x: 96, y: 39 },
+        { x: 96, y: 40 },
+        { x: 96, y: 41 },
       ],
       open: false,
     },
@@ -135,103 +209,265 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
 
   const units: EnemyWithinUnitSpec[] = [
     // =========================================================================
-    // 1. SW STASIS ZOO BAY (120+ Biomass in Cubs + Giant Ursadon #1!)
+    // CHAMBER 1: SW Stasis Zoo Bay (4 Cubs + Giant Ursadon #1 + 3 Opening Guards)
     // =========================================================================
-    { side: 'enemy', kind: 'critter', x: 9.5, y: 50.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 11.5, y: 47.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 18.0, y: 56.5, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 25.0, y: 50.5, passivePrey: true, biomassValue: 30 },
+    { side: 'enemy', kind: 'critter', x: 9.5, y: 65.0, passivePrey: true, biomassValue: 30 },
+    { side: 'enemy', kind: 'critter', x: 11.5, y: 61.5, passivePrey: true, biomassValue: 30 },
+    { side: 'enemy', kind: 'critter', x: 19.0, y: 75.0, passivePrey: true, biomassValue: 30 },
+    { side: 'enemy', kind: 'critter', x: 30.0, y: 68.5, passivePrey: true, biomassValue: 30 },
     {
       side: 'enemy',
       kind: 'ursadon',
-      x: 18.5,
-      y: 49.5,
+      x: 20.5,
+      y: 67.5,
       passivePrey: true,
       biomassValue: 45,
       label: 'Giant Ursadon',
     },
-    // Opening Protoss guard patrol blocking exit north
-    { side: 'enemy', kind: 'zealot', x: 21.5, y: 42.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'zealot', x: 24.5, y: 42.5, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 23.0, y: 39.0, biomassValue: 15 },
+    {
+      side: 'enemy',
+      kind: 'zealot',
+      x: 21.0,
+      y: 61.0,
+      biomassValue: 10,
+      clearGateId: 'gate_bio_wing',
+    },
+    {
+      side: 'enemy',
+      kind: 'zealot',
+      x: 25.0,
+      y: 61.5,
+      biomassValue: 10,
+      clearGateId: 'gate_bio_wing',
+    },
+    {
+      side: 'enemy',
+      kind: 'stalker',
+      x: 23.0,
+      y: 59.5,
+      biomassValue: 12,
+      clearGateId: 'gate_bio_wing',
+    },
 
     // =========================================================================
-    // 2. NW BIOLAB & THRUSTER WING (Reach Tier 2: 220 Biomass -> Roaches!)
+    // CHAMBER 2: Lower NW Biolab (3 Cubs + Protoss Purge Squad + Cannon)
     // =========================================================================
-    { side: 'enemy', kind: 'critter', x: 18.0, y: 29.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 20.0, y: 16.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 31.0, y: 15.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 38.0, y: 20.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'zealot', x: 21.0, y: 26.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 19.0, y: 22.0, biomassValue: 15 },
-    { side: 'enemy', kind: 'zealot', x: 30.0, y: 27.5, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 32.0, y: 23.0, biomassValue: 15 },
-    { side: 'enemy', kind: 'photon_cannon', x: 35.5, y: 28.0, biomassValue: 18 },
+    { side: 'enemy', kind: 'critter', x: 14.0, y: 47.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 15.0, y: 40.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 33.5, y: 49.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'zealot', x: 18.5, y: 50.0, biomassValue: 10, purgePrey: true },
+    { side: 'enemy', kind: 'zealot', x: 28.0, y: 50.0, biomassValue: 10, purgePrey: true },
+    { side: 'enemy', kind: 'zealot', x: 20.0, y: 41.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 28.0, y: 40.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'stalker', x: 16.5, y: 43.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 31.0, y: 42.5, biomassValue: 12 },
+    { side: 'enemy', kind: 'photon_cannon', x: 24.0, y: 38.0, biomassValue: 16 },
 
     // =========================================================================
-    // 3. CENTRAL JUNCTION & NE STASIS ARBORETUM (Bonus Giant Ursadon #2 -> Tier 3 Hydralisks!)
+    // CHAMBER 3: Upper NW Thruster Deck (Gateway #1 + Immortal #1 -> Unseals Central!)
     // =========================================================================
-    { side: 'enemy', kind: 'zealot', x: 42.0, y: 26.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 50.0, y: 26.5, biomassValue: 15 },
-    { side: 'enemy', kind: 'critter', x: 52.0, y: 18.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 55.0, y: 10.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 68.0, y: 11.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 69.5, y: 20.5, passivePrey: true, biomassValue: 30 },
+    { side: 'enemy', kind: 'critter', x: 16.0, y: 24.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 18.0, y: 14.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 32.0, y: 13.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'zealot', x: 22.0, y: 27.0, biomassValue: 10 },
+    {
+      side: 'enemy',
+      kind: 'zealot',
+      x: 34.0,
+      y: 26.0,
+      biomassValue: 10,
+      clearGateId: 'gate_central',
+    },
+    {
+      side: 'enemy',
+      kind: 'zealot',
+      x: 40.0,
+      y: 24.0,
+      biomassValue: 10,
+      clearGateId: 'gate_central',
+    },
+    { side: 'enemy', kind: 'stalker', x: 29.0, y: 25.0, biomassValue: 12 },
+    {
+      side: 'enemy',
+      kind: 'stalker',
+      x: 39.0,
+      y: 21.0,
+      biomassValue: 12,
+      clearGateId: 'gate_central',
+    },
+    {
+      side: 'enemy',
+      kind: 'immortal',
+      x: 36.0,
+      y: 24.5,
+      biomassValue: 20,
+      clearGateId: 'gate_central',
+    },
+    { side: 'enemy', kind: 'photon_cannon', x: 41.5, y: 26.5, biomassValue: 16 },
+    {
+      side: 'enemy',
+      kind: 'gateway',
+      x: 28.0,
+      y: 16.5,
+      biomassValue: 25,
+      clearGateId: 'gate_central',
+      label: 'Warp Gateway',
+    },
+
+    // =========================================================================
+    // CHAMBER 4: Central Ship Atrium (Skylight Cross + Immortal #2)
+    // =========================================================================
+    { side: 'enemy', kind: 'zealot', x: 52.0, y: 25.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 52.0, y: 37.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 64.0, y: 26.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 64.0, y: 38.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'stalker', x: 54.0, y: 22.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 66.0, y: 32.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 58.0, y: 41.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'immortal', x: 63.0, y: 34.0, biomassValue: 20 },
+    { side: 'enemy', kind: 'photon_cannon', x: 53.5, y: 31.5, biomassValue: 16 },
+    { side: 'enemy', kind: 'photon_cannon', x: 68.5, y: 35.5, biomassValue: 16 },
+
+    // =========================================================================
+    // CHAMBER 5: NE Stasis Arboretum (Bonus Alpha Ursadon + Purge Patrol + Gateway #2!)
+    // =========================================================================
+    { side: 'enemy', kind: 'critter', x: 69.0, y: 12.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 80.0, y: 9.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 91.0, y: 12.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 90.0, y: 21.0, passivePrey: true, biomassValue: 25 },
     {
       side: 'enemy',
       kind: 'ursadon',
-      x: 63.5,
-      y: 14.5,
+      x: 86.0,
+      y: 15.0,
       passivePrey: true,
       biomassValue: 50,
       zoneTag: 'bonus_ursadon',
       label: 'Alpha Ursadon (Bonus)',
     },
-    { side: 'enemy', kind: 'zealot', x: 61.5, y: 20.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'zealot', x: 65.5, y: 19.5, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 67.0, y: 15.0, biomassValue: 15 },
-    { side: 'enemy', kind: 'photon_cannon', x: 52.5, y: 13.0, biomassValue: 18 },
+    { side: 'enemy', kind: 'zealot', x: 78.0, y: 18.0, biomassValue: 10, purgePrey: true },
+    { side: 'enemy', kind: 'zealot', x: 81.5, y: 19.5, biomassValue: 10, purgePrey: true },
+    { side: 'enemy', kind: 'stalker', x: 83.0, y: 21.0, biomassValue: 12, purgePrey: true },
+    { side: 'enemy', kind: 'zealot', x: 70.0, y: 18.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'stalker', x: 72.0, y: 11.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 88.0, y: 19.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'photon_cannon', x: 68.0, y: 15.5, biomassValue: 16 },
+    { side: 'enemy', kind: 'gateway', x: 79.5, y: 11.5, biomassValue: 25, label: 'Warp Gateway' },
 
     // =========================================================================
-    // 4. SOUTH-CENTER WARP DRIVE ENGINE CORE
+    // CHAMBER 6: South Engine Antechamber (Immortal #3 -> Unseals Warp Core!)
     // =========================================================================
-    { side: 'enemy', kind: 'zealot', x: 53.0, y: 39.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'zealot', x: 53.0, y: 49.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 59.0, y: 39.5, biomassValue: 15 },
-    { side: 'enemy', kind: 'stalker', x: 59.0, y: 49.0, biomassValue: 15 },
-    { side: 'enemy', kind: 'photon_cannon', x: 61.0, y: 37.5, biomassValue: 18 },
-    { side: 'enemy', kind: 'photon_cannon', x: 61.0, y: 51.0, biomassValue: 18 },
+    { side: 'enemy', kind: 'critter', x: 50.0, y: 61.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 66.0, y: 62.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'zealot', x: 52.0, y: 51.0, biomassValue: 10 },
+    {
+      side: 'enemy',
+      kind: 'zealot',
+      x: 62.0,
+      y: 52.0,
+      biomassValue: 10,
+      clearGateId: 'gate_warp_core',
+    },
+    {
+      side: 'enemy',
+      kind: 'zealot',
+      x: 68.0,
+      y: 53.5,
+      biomassValue: 10,
+      clearGateId: 'gate_warp_core',
+    },
+    {
+      side: 'enemy',
+      kind: 'zealot',
+      x: 68.0,
+      y: 58.0,
+      biomassValue: 10,
+      clearGateId: 'gate_warp_core',
+    },
+    { side: 'enemy', kind: 'stalker', x: 59.0, y: 59.0, biomassValue: 12 },
+    {
+      side: 'enemy',
+      kind: 'stalker',
+      x: 66.0,
+      y: 51.0,
+      biomassValue: 12,
+      clearGateId: 'gate_warp_core',
+    },
+    {
+      side: 'enemy',
+      kind: 'stalker',
+      x: 69.5,
+      y: 55.5,
+      biomassValue: 12,
+      clearGateId: 'gate_warp_core',
+    },
+    {
+      side: 'enemy',
+      kind: 'immortal',
+      x: 65.5,
+      y: 56.0,
+      biomassValue: 20,
+      clearGateId: 'gate_warp_core',
+    },
+    { side: 'enemy', kind: 'photon_cannon', x: 60.5, y: 51.0, biomassValue: 16 },
+    { side: 'enemy', kind: 'photon_cannon', x: 62.5, y: 61.0, biomassValue: 16 },
+
+    // =========================================================================
+    // CHAMBER 7: SE Warp Drive Engine Core (Gateway #3 + Immortal #4 + Warp Drive!)
+    // =========================================================================
+    { side: 'enemy', kind: 'zealot', x: 78.0, y: 55.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 78.5, y: 65.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 84.0, y: 63.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 89.0, y: 72.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'stalker', x: 81.0, y: 71.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 91.0, y: 64.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 86.0, y: 54.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'immortal', x: 82.5, y: 67.0, biomassValue: 20 },
+    { side: 'enemy', kind: 'photon_cannon', x: 80.5, y: 53.0, biomassValue: 16 },
+    { side: 'enemy', kind: 'photon_cannon', x: 80.5, y: 74.0, biomassValue: 16 },
+    { side: 'enemy', kind: 'gateway', x: 90.5, y: 56.0, biomassValue: 25, label: 'Warp Gateway' },
     {
       side: 'enemy',
       kind: 'warp_drive',
-      x: 64.5,
-      y: 44.5,
+      x: 88.0,
+      y: 68.0,
       biomassValue: 40,
       label: 'Protoss Warp Drive',
     },
 
     // =========================================================================
-    // 5. SE STARSHIP BRIDGE & 3 TIMED ESCAPE PODS!
+    // CHAMBER 8: Far-East Starship Bridge (4 Escape Pods + Gateway #4 + Immortal #5!)
     // =========================================================================
-    { side: 'enemy', kind: 'zealot', x: 83.5, y: 35.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'zealot', x: 83.5, y: 44.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'zealot', x: 83.5, y: 53.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 86.5, y: 38.0, biomassValue: 15 },
-    { side: 'enemy', kind: 'stalker', x: 86.5, y: 50.0, biomassValue: 15 },
-    { side: 'enemy', kind: 'photon_cannon', x: 86.5, y: 44.0, biomassValue: 18 },
-    { side: 'enemy', kind: 'escape_pod', x: 90.0, y: 33.5, label: 'Escape Pod Alpha' },
-    { side: 'enemy', kind: 'escape_pod', x: 90.5, y: 44.0, label: 'Escape Pod Beta' },
-    { side: 'enemy', kind: 'escape_pod', x: 90.0, y: 54.5, label: 'Escape Pod Gamma' },
+    { side: 'enemy', kind: 'zealot', x: 99.5, y: 26.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 99.5, y: 34.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 99.5, y: 40.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 100.5, y: 49.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 106.0, y: 36.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'stalker', x: 104.0, y: 22.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 105.0, y: 32.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 105.0, y: 45.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 105.0, y: 52.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'immortal', x: 105.5, y: 38.0, biomassValue: 20 },
+    { side: 'enemy', kind: 'photon_cannon', x: 100.5, y: 22.0, biomassValue: 16 },
+    { side: 'enemy', kind: 'photon_cannon', x: 100.5, y: 52.0, biomassValue: 16 },
+    { side: 'enemy', kind: 'gateway', x: 104.5, y: 26.5, biomassValue: 25, label: 'Warp Gateway' },
+    { side: 'enemy', kind: 'escape_pod', x: 111.5, y: 21.0, label: 'Escape Pod Alpha' },
+    { side: 'enemy', kind: 'escape_pod', x: 112.0, y: 31.0, label: 'Escape Pod Beta' },
+    { side: 'enemy', kind: 'escape_pod', x: 112.0, y: 42.0, label: 'Escape Pod Gamma' },
+    { side: 'enemy', kind: 'escape_pod', x: 111.5, y: 51.5, label: 'Escape Pod Delta' },
   ];
 
   const protossTotal = units.filter((u) => !u.passivePrey).length;
+  const escapePodsTotal = units.filter((u) => u.kind === 'escape_pod').length;
 
   return {
     map,
-    heroSpawn: { x: 11.0, y: 54.5 },
+    heroSpawn: { x: 11.5, y: 73.5 },
     gates,
-    stasisSafeZone: { x: 75.5, y: 44.0, radius: 4.2 },
-    warpBlastRect: { x0: 49, y0: 35, x1: 71, y1: 54 },
+    stasisSafeZone: { x: 86.0, y: 36.0, radius: 5.0 },
+    warpBlastRect: { x0: 48, y0: 50, x1: 96, y1: 78 },
+    escapePodsTotal,
+    bridgeMinX: 96,
     units,
     protossTotal,
   };

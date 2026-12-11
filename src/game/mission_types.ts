@@ -86,6 +86,8 @@ export type MissionUnitKind =
   | 'ursadon'
   | 'zealot'
   | 'stalker'
+  | 'immortal'
+  | 'gateway'
   | 'photon_cannon'
   | 'warp_drive'
   | 'escape_pod';
@@ -168,6 +170,10 @@ export interface MissionUnit {
   supplyCost?: number;
   /** Seconds since last hit before Protoss plasma shields begin regenerating. */
   shieldRegenDelay?: number;
+  /** True for Protoss purge squads that hunt & kill passive stasis critters/Ursadons when active! */
+  purgePrey?: boolean;
+  /** Optional gate ID: when all enemies with this `clearGateId` die, that security gate opens! */
+  readonly clearGateId?: string | null;
 }
 
 export interface OutpostState {
@@ -198,6 +204,8 @@ export interface SecurityGateState {
   readonly sectionIndex: number;
   /** Map tiles blocked while the security laser gate is closed. */
   readonly tiles: readonly Vec2[];
+  /** If true, gate automatically opens once all enemies tagged with `clearGateId === id` die. */
+  readonly unlockOnClear?: boolean;
   open: boolean;
 }
 
@@ -369,6 +377,10 @@ export interface EnemyWithinState {
   minPodTimerAtClear: number;
   bonusUrsadonInfested: boolean;
   ursadonKills: number;
+  /** Initial number of Bridge Escape Pods to destroy (4 in half-scale SC2). */
+  readonly escapePodsTotal: number;
+  /** X-coordinate threshold for the Bridge compartment (victory requires all Bridge Protoss dead too!). */
+  readonly bridgeMinX: number;
   protossKilled: number;
   readonly protossTotal: number;
 }

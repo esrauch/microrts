@@ -779,6 +779,52 @@ function buildWarpDrive(_anim: string, frame: number, total: number): SceneNode 
   ]);
 }
 
+function buildImmortal(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.2 : 0;
+  const rec = anim === 'attack' && frame === 1 ? 0.16 : 0;
+  return node(matIdentity(), undefined, [
+    // 4 heavy gilded Protoss strider legs
+    node(matTRS(v3(-0.56, 0.36, -0.34 + stride)), box(0.22, 0.72, 0.24, PROTOSS_BRONZE)),
+    node(matTRS(v3(0.56, 0.36, -0.34 - stride)), box(0.22, 0.72, 0.24, PROTOSS_BRONZE)),
+    node(matTRS(v3(-0.56, 0.36, 0.38 - stride)), box(0.22, 0.72, 0.24, PROTOSS_BRONZE)),
+    node(matTRS(v3(0.56, 0.36, 0.38 + stride)), box(0.22, 0.72, 0.24, PROTOSS_BRONZE)),
+    // Heavy golden armored chassis + glowing cyan Hardened Shield emitter dome
+    node(matTRS(v3(0, 0.84, 0.04)), box(1.06, 0.44, 0.96, PROTOSS_GOLD)),
+    node(matTRS(v3(0, 1.12, 0.02)), sphere(0.32, VISOR_CYAN, 8, 10)),
+    // Twin shoulder-mounted Phase Disruptor heavy cannons pointing -Z
+    node(
+      matTRS(v3(-0.54, 0.96, -0.42 + rec), v3(Math.PI / 2, 0, 0)),
+      cylinder(0.11, 0.14, 0.98, PROTOSS_GOLD, 8),
+    ),
+    node(
+      matTRS(v3(0.54, 0.96, -0.42 + rec), v3(Math.PI / 2, 0, 0)),
+      cylinder(0.11, 0.14, 0.98, PROTOSS_GOLD, 8),
+    ),
+    ...(anim === 'attack' && frame === 1
+      ? [
+          node(matTRS(v3(-0.54, 0.96, -0.96)), sphere(0.2, ION, 6, 8)),
+          node(matTRS(v3(0.54, 0.96, -0.96)), sphere(0.2, ION, 6, 8)),
+        ]
+      : []),
+  ]);
+}
+
+function buildGateway(_anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const pulse = 0.62 + Math.sin(phase) * 0.08;
+  return node(matIdentity(), undefined, [
+    // Sculpted Khalai stepped base + twin arched warp pylons
+    node(matTRS(v3(0, 0.2, 0)), cylinder(1.38, 1.54, 0.4, PROTOSS_BRONZE, 8)),
+    node(matTRS(v3(-0.88, 0.95, 0)), box(0.42, 1.45, 0.72, PROTOSS_GOLD)),
+    node(matTRS(v3(0.88, 0.95, 0)), box(0.42, 1.45, 0.72, PROTOSS_GOLD)),
+    node(matTRS(v3(0, 1.66, 0)), box(2.05, 0.34, 0.62, PROTOSS_GOLD)),
+    // Glowing swirling blue Protoss Warp Portal core
+    node(matTRS(v3(0, 0.96, 0)), box(1.22, 1.12, 0.18, ION)),
+    node(matTRS(v3(0, 0.96, -0.04)), sphere(pulse * 0.55, VISOR_CYAN, 8, 10)),
+  ]);
+}
+
 function buildEscapePod(_anim: string, frame: number, total: number): SceneNode {
   const pulse = (frame / Math.max(1, total)) * Math.PI * 2;
   const glow = 0.22 + Math.sin(pulse) * 0.04;
@@ -1160,6 +1206,28 @@ export const BREAKOUT_HD_MODELS: readonly SpriteModelSpec[] = [
     hasTeamColor: false,
     animations: INF_ANIMS,
     build: buildStalker,
+  },
+  {
+    id: 'immortal',
+    size: 104,
+    tiles: 2.35,
+    pixelsPerUnit: 30,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildImmortal,
+  },
+  {
+    id: 'gateway',
+    size: 120,
+    tiles: 2.85,
+    pixelsPerUnit: 30,
+    pivotYFrac: 0.64,
+    directions: 1,
+    hasTeamColor: false,
+    animations: [{ name: 'idle', frames: 4, fps: 4, loop: true }],
+    build: buildGateway,
   },
   {
     id: 'photon_cannon',
