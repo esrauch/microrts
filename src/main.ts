@@ -1,14 +1,17 @@
 /**
- * microrts · Authentic SC2 "Breakout" Mechanical Prototype entry point (Native-HD Renderer).
+ * microrts · Multi-Mission Single-Hero Tactical RTS entry point (Native-HD Renderer).
+ * Supports Mission 1 ("Breakout") & Mission 2 ("Ghost of a Chance") via the Level Selector.
  */
 import buildInfo from 'virtual:build-info';
-import {
-  createPrisonBreakMission,
-  getHero,
-  issueMissionCommand,
-  stepMission,
-} from './game/mission_sim';
-import type { Difficulty, MissionCommand, MissionState } from './game/mission_types';
+import { getHero, issueMissionCommand, stepMission } from './game/mission_sim';
+import { launchMission } from './game/missions';
+import type {
+  Difficulty,
+  MissionCommand,
+  MissionId,
+  MissionState,
+  SpellSlot,
+} from './game/mission_types';
 import { EMPTY_ART_BANK, loadPaintedArtBank, type PaintedArtBank } from './render/art_bank';
 import { renderMissionFrame, type MissionUiState } from './render/mission_canvas';
 import { attachMissionInput } from './render/mission_input';
@@ -29,13 +32,20 @@ const ctx: CanvasRenderingContext2D = rawCtx;
 
 buildStamp.textContent = `microrts · ${buildInfo.commit}${buildInfo.dirty ? '+' : ''}`;
 
+function parseInitialMissionId(): MissionId {
+  const param = new URLSearchParams(window.location.search).get('mission');
+  if (param === 'ghost_of_a_chance') return 'ghost_of_a_chance';
+  return 'breakout';
+}
+
 const IDLE_UI: MissionUiState = {
   armed: null,
   pointerWorld: null,
   cameraFree: false,
 };
 
-let mission: MissionState = createPrisonBreakMission('standard');
+let mission: MissionState = launchMission(parseInitialMissionId(), 'standard');
+document.title = `microrts · ${mission.title}`;
 let ui: MissionUiState = IDLE_UI;
 let art: PaintedArtBank = EMPTY_ART_BANK;
 const vfx = new VfxEngine();
@@ -50,7 +60,6 @@ let cssH = 1;
 let zoom = 1.0;
 
 function makeHdCameraViewport(): Viewport {
-  // Show ~30 tiles across on desktop (~42 px/tile), ~17 tiles across on portrait phone (~23 px/tile)
   const baseTilesW = cssW < cssH ? 17.5 : 30.5;
   const tileSize = Math.max(16, (cssW / baseTilesW) * zoom);
   const viewTilesW = cssW / tileSize;
@@ -93,7 +102,6 @@ const resize = (): void => {
 window.addEventListener('resize', resize);
 resize();
 
-// Smooth mouse-wheel tactical zoom on desktop
 canvas.addEventListener(
   'wheel',
   (e) => {
@@ -121,8 +129,12 @@ const snapCamera = (): void => {
   setUi({ cameraFree: false });
 };
 
-const restartMission = (difficulty: Difficulty): void => {
-  mission = createPrisonBreakMission(difficulty);
+const selectMission = (id: MissionId, difficulty: Difficulty): void => {
+  mission = launchMission(id, difficulty);
+  document.title = `microrts · ${mission.title}`;
+  const url = new URL(window.location.href);
+  url.searchParams.set('mission', id);
+  window.history.replaceState(null, '', url.toString());
   ui = IDLE_UI;
   vfx.reset();
   syncLayout();
@@ -147,7 +159,7 @@ const hud = createMissionHud(hudRoot, {
   getUi: () => ui,
   setUi,
   dispatch,
-  restartMission,
+  selectMission,
   snapCamera,
 });
 
@@ -161,7 +173,18 @@ attachMissionInput(canvas, {
   setCamera,
 });
 
-// Desktop hotkeys: Q Mind Blast, W instant Psi Shield, E instant Consumption, R Nuke, Space snap, P pause
+const triggerHotkeySlot = (slot: SpellSlot): void => {
+  if (!mission.hero.unlockedSlots[slot]) return;
+  const spec = mission.spells[slot];
+  if (spec.instant) {
+    dispatch({ type: 'castSpell', slot });
+    setUi({ armed: null });
+  } else {
+    setUi({ armed: ui.armed === slot ? null : slot });
+  }
+};
+
+// Generalized hotkeys: Q/W/E/R for active hero's 4 spells, Space snap, P pause, M Mission Selector
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     setUi({ armed: null });
@@ -170,16 +193,16 @@ window.addEventListener('keydown', (e) => {
     snapCamera();
   } else if (e.code === 'KeyP') {
     dispatch({ type: 'togglePause' });
-  } else if (e.code === 'KeyQ' && mission.hero.unlocked.mindBlast) {
-    setUi({ armed: ui.armed === 0 ? null : 0 });
+  } else if (e.code === 'KeyM') {
+    hud.openMissionSelector();
+  } else if (e.code === 'KeyQ') {
+    triggerHotkeySlot(0);
   } else if (e.code === 'KeyW') {
-    dispatch({ type: 'castPsiShield' });
-    setUi({ armed: null });
+    triggerHotkeySlot(1);
   } else if (e.code === 'KeyE') {
-    dispatch({ type: 'castConsumption' });
-    setUi({ armed: null });
-  } else if (e.code === 'KeyR' && mission.hero.unlocked.nuke) {
-    setUi({ armed: ui.armed === 3 ? null : 3 });
+    triggerHotkeySlot(2);
+  } else if (e.code === 'KeyR') {
+    triggerHotkeySlot(3);
   }
 });
 

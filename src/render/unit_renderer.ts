@@ -153,10 +153,29 @@ export function drawHdUnit(
     ctx.restore();
   }
 
+  // --- 1b. Dominated Unit Violet Psionic Ring (Ghost of a Chance) ---
+  if (u.dominated) {
+    const domR = Math.max(16, def.radius * ts * 1.35);
+    ctx.save();
+    ctx.fillStyle = 'rgba(205, 110, 255, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + ts * 0.08, domR, domR * 0.78, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#dc7aff';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([7, 4]);
+    ctx.lineDashOffset = -time * 22;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + ts * 0.08, domR, domR * 0.78, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // --- 2. Painted 2.5D Static Structures (`prison_hq`, `ally_hq`, `bunker`, `factory`, `starport`) ---
   const structKey = getPaintedStructureKey(u);
   const structImg = structKey ? art.structures[structKey] : undefined;
   const spriteDrawTiles = structKey ? (PAINTED_STRUCT_TILES[structKey] ?? 2.6) : 1.5;
+  const hdSpriteId = u.isHero && mission.heroKit === 'nova' ? 'nova' : u.kind;
 
   if (structImg) {
     const drawSz = spriteDrawTiles * ts;
@@ -188,7 +207,7 @@ export function drawHdUnit(
       ctx.fill();
     }
     ctx.restore();
-  } else if (art.hdSprites && art.hdSprites.sprites[u.kind]) {
+  } else if (art.hdSprites && art.hdSprites.sprites[hdSpriteId]) {
     // --- 3. Textured HD 3D-Baked 32-Direction Unit Sprites! ---
     const bank = art.hdSprites;
     const hoverBob = u.isAir ? Math.sin(time * 3.0 + u.id) * 2.5 : 0;
@@ -209,7 +228,7 @@ export function drawHdUnit(
       ctx.globalAlpha = 0.24;
       ctx.globalCompositeOperation = 'lighter';
       drawSprite(ctx, bank, {
-        id: u.kind,
+        id: hdSpriteId,
         anim: animName,
         elapsedSeconds: elapsed,
         heading: displayHeading,
@@ -221,7 +240,7 @@ export function drawHdUnit(
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 0.5;
       drawSprite(ctx, bank, {
-        id: u.kind,
+        id: hdSpriteId,
         anim: animName,
         elapsedSeconds: elapsed,
         heading: displayHeading,
@@ -231,14 +250,14 @@ export function drawHdUnit(
         tileSize: ts,
       });
 
-      // Sweeping cyan optical refraction scanline across Tosh
+      // Sweeping cyan optical refraction scanline across Hero
       const scan = ((time * 1.35) % 1) * ts * 1.15 - ts * 0.72;
       ctx.globalAlpha = 0.75;
       ctx.fillStyle = '#75ffff';
       ctx.fillRect(p.x - ts * 0.35, p.y + scan, ts * 0.7, 2);
     } else {
       drawSprite(ctx, bank, {
-        id: u.kind,
+        id: hdSpriteId,
         anim: animName,
         elapsedSeconds: elapsed,
         heading: displayHeading,

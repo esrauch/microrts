@@ -677,6 +677,87 @@ export class VfxEngine {
           age: 0,
           life: 0.52,
         });
+      } else if (ef.kind === 'snipe_hit') {
+        this.shakeMag = Math.max(this.shakeMag, 1.8);
+        this.pushFlipbook({
+          kind: 'impact_sparks',
+          x: ef.x,
+          y: ef.y,
+          size: 1.85,
+          angle: Math.random() * Math.PI * 2,
+          spin: 0,
+          age: 0,
+          life: 0.28,
+        });
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 2.6,
+          color: '110, 245, 255',
+          peakAlpha: 0.65,
+          age: 0,
+          life: 0.3,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 0.8,
+          vy: -1.4,
+          text: '125 SNIPE!',
+          color: '#78f8ff',
+          age: 0,
+          life: 0.9,
+        });
+      } else if (ef.kind === 'domination_cast') {
+        this.shakeMag = Math.max(this.shakeMag, 2.2);
+        this.pushFlipbook({
+          kind: 'psionic_burst',
+          x: ef.x,
+          y: ef.y,
+          size: 3.4,
+          angle: Math.random() * Math.PI * 2,
+          spin: 2.0,
+          age: 0,
+          life: 0.58,
+        });
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 3.4,
+          color: '215, 115, 255',
+          peakAlpha: 0.62,
+          age: 0,
+          life: 0.48,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 1.0,
+          vy: -1.2,
+          text: 'DOMINATED!',
+          color: '#e599ff',
+          age: 0,
+          life: 1.1,
+        });
+      } else if (ef.kind === 'yamato_hit') {
+        this.spawnExplosion(ef.x, ef.y, 1.65, true);
+        this.shakeMag = Math.max(this.shakeMag, 6.0);
+        this.pushDecal({
+          x: ef.x,
+          y: ef.y,
+          radius: 1.45,
+          variant: 0,
+          angle: Math.random() * Math.PI * 2,
+          age: 0,
+          life: 48,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 1.0,
+          vy: -1.2,
+          text: 'YAMATO 240!',
+          color: '#ffbe55',
+          age: 0,
+          life: 1.1,
+        });
       }
     }
 

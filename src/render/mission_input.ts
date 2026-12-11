@@ -74,15 +74,16 @@ export function attachMissionInput(
       return;
     }
 
-    // Fire armed aimed spells (Mind Blast / Tactical Nuke) immediately on left pointerdown!
+    // Fire armed aimed spells immediately on left pointerdown!
     const ui = cb.getUi();
     const m = cb.getMission();
-    if (e.button === 0 && m.outcome === 'playing' && (ui.armed === 0 || ui.armed === 3)) {
-      if (ui.armed === 0) {
-        cb.dispatch({ type: 'castMindBlast', x: world.x, y: world.y });
-      } else {
-        cb.dispatch({ type: 'castNuke', x: world.x, y: world.y });
-      }
+    if (
+      e.button === 0 &&
+      m.outcome === 'playing' &&
+      ui.armed !== null &&
+      !m.spells[ui.armed].instant
+    ) {
+      cb.dispatch({ type: 'castSpell', slot: ui.armed, x: world.x, y: world.y });
       cb.setUi({ armed: null });
       return;
     }
@@ -136,14 +137,9 @@ export function attachMissionInput(
     const world = cb.getViewport().screenToWorld(local.x, local.y);
     const ui = cb.getUi();
 
-    // 1. Cast armed Mind Blast (0) or Tactical Nuke (3)
-    if (ui.armed === 0) {
-      cb.dispatch({ type: 'castMindBlast', x: world.x, y: world.y });
-      cb.setUi({ armed: null });
-      return;
-    }
-    if (ui.armed === 3) {
-      cb.dispatch({ type: 'castNuke', x: world.x, y: world.y });
+    // 1. Cast any armed aimed spell
+    if (ui.armed !== null && !m.spells[ui.armed].instant) {
+      cb.dispatch({ type: 'castSpell', slot: ui.armed, x: world.x, y: world.y });
       cb.setUi({ armed: null });
       return;
     }

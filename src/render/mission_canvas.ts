@@ -10,8 +10,7 @@
  * 5. Foreground VFX (additive tracers, volumetric flames, explosions, Nuke spectacle, embers)
  * 6. Atmospheric volcanic edge vignette + tactical floating labels + 3:2 landscape minimap
  */
-import { BREAKOUT_SPELLS } from '../game/loadout';
-import { getHero } from '../game/mission_sim';
+import { getDominatedUnit, getHero } from '../game/mission_sim';
 import type { MissionState, SpellSlot, Vec2 } from '../game/mission_types';
 import type { PaintedArtBank } from './art_bank';
 import { drawNewFolsomTerrain } from './new_folsom_terrain';
@@ -68,9 +67,15 @@ function ensureMinimapTerrain(mission: MissionState): HTMLCanvasElement {
         const t = tiles[y * width + x];
         const o = (y * width + x) * 4;
         if (t === 'water') {
-          img.data[o] = 74;
-          img.data[o + 1] = 24;
-          img.data[o + 2] = 14;
+          if (mission.theme === 'orbital') {
+            img.data[o] = 10;
+            img.data[o + 1] = 16;
+            img.data[o + 2] = 28;
+          } else {
+            img.data[o] = 74;
+            img.data[o + 1] = 24;
+            img.data[o + 2] = 14;
+          }
         } else if (t === 'rock') {
           img.data[o] = 30;
           img.data[o + 1] = 35;
@@ -96,22 +101,113 @@ function drawGroundOverlays(
 ): void {
   const t = mission.time;
 
-  // 1. Subtle holographic Raynor advance-lane polyline
-  ctx.save();
-  ctx.strokeStyle = 'rgba(100, 195, 255, 0.16)';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([8, 10]);
-  ctx.lineDashOffset = -t * 14;
-  ctx.beginPath();
-  for (let i = 0; i < mission.laneWaypoints.length; i++) {
-    const wp = mission.laneWaypoints[i];
-    if (!wp) continue;
-    const p = vp.worldToScreen(wp.x, wp.y);
-    if (i === 0) ctx.moveTo(p.x, p.y);
-    else ctx.lineTo(p.x, p.y);
+  // 1. Subtle holographic Raynor advance-lane polyline (Breakout)
+  if (mission.laneWaypoints.length > 1) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(100, 195, 255, 0.16)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 10]);
+    ctx.lineDashOffset = -t * 14;
+    ctx.beginPath();
+    for (let i = 0; i < mission.laneWaypoints.length; i++) {
+      const wp = mission.laneWaypoints[i];
+      if (!wp) continue;
+      const p = vp.worldToScreen(wp.x, wp.y);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
-  ctx.stroke();
-  ctx.restore();
+
+  // 1b. Security Laser Gates (Ghost of a Chance)
+  for (const gate of mission.gates) {
+    if (gate.open || gate.sectionIndex !== mission.sectionIndex || gate.tiles.length === 0)
+      continue;
+    const first = gate.tiles[0];
+    const last = gate.tiles[gate.tiles.length - 1];
+    if (!first || !last) continue;
+    const p1 = vp.worldToScreen(first.x + 0.5, first.y + 0.5);
+    const p2 = vp.worldToScreen(last.x + 0.5, last.y + 0.5);
+    const flicker = 0.65 + 0.25 * Math.sin(t * 14);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(255, 58, 42, ${flicker * 0.45})`;
+    ctx.lineWidth = Math.max(8, vp.tileSize * 0.36);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255, 195, 150, ${flicker})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.stroke();
+
+    // Gate end emitters
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#384350';
+    ctx.fillRect(p1.x - 6, p1.y - 6, 12, 12);
+    ctx.fillRect(p2.x - 6, p2.y - 6, 12, 12);
+    ctx.fillStyle = '#ff5242';
+    ctx.fillRect(p1.x - 3, p1.y - 3, 6, 6);
+    ctx.fillRect(p2.x - 3, p2.y - 3, 6, 6);
+    ctx.restore();
+  }
+
+  // 1c. Capturable Nuke Silos (Ghost of a Chance)
+  for (const silo of mission.silos) {
+    if (silo.sectionIndex !== mission.sectionIndex) continue;
+    const p = vp.worldToScreen(silo.x, silo.y);
+    const r = 2.3 * vp.tileSize;
+    ctx.save();
+    ctx.strokeStyle = silo.captured ? 'rgba(86, 255, 154, 0.72)' : 'rgba(255, 206, 68, 0.8)';
+    ctx.lineWidth = 2.2;
+    if (!silo.captured) ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 1d. Squad Order Beacon & Dominated Unit Psionic Tether (Ghost of a Chance)
+  if (mission.squadOrder) {
+    const sp = vp.worldToScreen(mission.squadOrder.x, mission.squadOrder.y);
+    const pulse = 8 + Math.sin(t * 7) * 2.5;
+    ctx.save();
+    ctx.strokeStyle = mission.squadOrder.targetId !== null ? '#ff9d42' : '#56d8ff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(sp.x - 6, sp.y);
+    ctx.lineTo(sp.x + 6, sp.y);
+    ctx.moveTo(sp.x, sp.y - 6);
+    ctx.lineTo(sp.x, sp.y + 6);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const heroForTether = getHero(mission);
+  const dominated = getDominatedUnit(mission);
+  if (heroForTether && dominated && dominated.sectionIndex === mission.sectionIndex) {
+    const hp = vp.worldToScreen(heroForTether.x, heroForTether.y);
+    const dp = vp.worldToScreen(dominated.x, dominated.y);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(215, 118, 255, 0.42)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([6, 6]);
+    ctx.lineDashOffset = -t * 28;
+    ctx.beginPath();
+    ctx.moveTo(hp.x, hp.y);
+    ctx.lineTo(dp.x, dp.y);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // 2. Outpost Capture Zones (Dominion Base 1 & 2)
   for (const op of mission.outposts) {
@@ -141,11 +237,19 @@ function drawGroundOverlays(
     ctx.restore();
   }
 
-  // 4. Subtle Siege Tank deadzone ring when Tosh is close to a deployed (sieged) Tank
+  // 4. Subtle Siege Tank deadzone ring when Hero is close to a deployed (sieged) Tank
   const hero = getHero(mission);
   if (hero) {
     for (const u of mission.units) {
-      if (u.side !== 'enemy' || u.hp <= 0 || u.minRange <= 0 || !u.sieged) continue;
+      if (
+        u.side !== 'enemy' ||
+        u.hp <= 0 ||
+        u.minRange <= 0 ||
+        !u.sieged ||
+        u.sectionIndex !== mission.sectionIndex
+      ) {
+        continue;
+      }
       if (Math.hypot(u.x - hero.x, u.y - hero.y) > 13) continue;
       const p = vp.worldToScreen(u.x, u.y);
       ctx.save();
@@ -162,7 +266,14 @@ function drawGroundOverlays(
   // 5. Non-stacking Detector Union Mask (single faint red wash + crisp dashed perimeters + radar sweep!)
   const activeDetectors: { x: number; y: number; r: number; phase: number }[] = [];
   for (const u of mission.units) {
-    if (u.side !== 'enemy' || u.hp <= 0 || u.detectRadius <= 0) continue;
+    if (
+      u.side !== 'enemy' ||
+      u.hp <= 0 ||
+      u.detectRadius <= 0 ||
+      u.sectionIndex !== mission.sectionIndex
+    ) {
+      continue;
+    }
     const p = vp.worldToScreen(u.x, u.y);
     const r = u.detectRadius * vp.tileSize;
     if (p.x < -r || p.x > vp.screenWidth + r || p.y < -r || p.y > vp.screenHeight + r) continue;
@@ -238,24 +349,31 @@ function drawArmedSpellPreview(
 ): void {
   const hero = getHero(mission);
   if (!hero || ui.armed === null) return;
-  const spec = BREAKOUT_SPELLS[ui.armed];
+  const spec = mission.spells[ui.armed];
   if (spec.instant) return;
 
   const hp = vp.worldToScreen(hero.x, hero.y);
-  const col = spec.id === 'nuke' ? '#ff6b57' : '#d480ff';
+  const col = spec.aimColor ?? (spec.id === 'nuke' ? '#ff6b57' : '#d480ff');
   ctx.save();
-  ctx.strokeStyle = col;
-  ctx.lineWidth = 1.8;
-  ctx.setLineDash([8, 6]);
-  ctx.beginPath();
-  ctx.arc(hp.x, hp.y, spec.range * vp.tileSize, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  if (spec.range < 22) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(hp.x, hp.y, spec.range * vp.tileSize, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   if (ui.pointerWorld) {
     const tp = vp.worldToScreen(ui.pointerWorld.x, ui.pointerWorld.y);
-    const aoeR = spec.radius * vp.tileSize;
-    ctx.fillStyle = spec.id === 'nuke' ? 'rgba(255, 90, 70, 0.16)' : 'rgba(212, 128, 255, 0.18)';
+    const aoeR = Math.max(12, spec.radius * vp.tileSize);
+    ctx.fillStyle =
+      spec.id === 'nuke'
+        ? 'rgba(255, 90, 70, 0.16)'
+        : spec.id === 'snipe' || spec.id === 'squad_order'
+          ? 'rgba(86, 225, 255, 0.16)'
+          : 'rgba(212, 128, 255, 0.18)';
     ctx.beginPath();
     ctx.arc(tp.x, tp.y, aoeR, 0, Math.PI * 2);
     ctx.fill();
@@ -305,11 +423,11 @@ export function renderMissionFrame(
   // 3. Tactical overlays & non-stacking radar-sweeping detector rings
   drawGroundOverlays(ctx, vp, mission);
 
-  // 4. Layered Y-sorted HD units: structures first (0) -> mobile ground units (1) -> air units (2)
+  // 4. Layered Y-sorted HD units (active section only!): structures (0) -> ground (1) -> air (2)
   const layerOf = (u: { isAir: boolean; isStructure: boolean }): number =>
     u.isAir ? 2 : u.isStructure ? 0 : 1;
   const sorted = [...mission.units]
-    .filter((u) => u.hp > 0)
+    .filter((u) => u.hp > 0 && u.sectionIndex === mission.sectionIndex)
     .sort((a, b) => {
       const la = layerOf(a);
       const lb = layerOf(b);
@@ -386,8 +504,34 @@ export function renderMissionFrame(
       cell.freed ? '#56ff9a' : '#ffd24d',
     );
   }
-  const hq = mission.units.find((u) => u.kind === 'prison_hq' && u.hp > 0);
+  const hq = mission.units.find(
+    (u) => u.kind === 'prison_hq' && u.hp > 0 && u.sectionIndex === mission.sectionIndex,
+  );
   if (hq) label(hq.x, hq.y - 3.0, 'MAIN PRISON BASE', '#ff6b5e');
+
+  for (const silo of mission.silos) {
+    if (silo.sectionIndex !== mission.sectionIndex) continue;
+    label(
+      silo.x,
+      silo.y - 2.6,
+      silo.captured ? `${silo.name} ✓` : `☢ ${silo.name} (+${silo.charges})`,
+      silo.captured ? '#56ff9a' : '#ffd24d',
+    );
+  }
+  for (const u of mission.units) {
+    if (u.hp <= 0 || u.sectionIndex !== mission.sectionIndex) continue;
+    if (u.kind === 'objective_reactor') {
+      label(u.x, u.y - 2.7, (u.label ?? 'TARGET').toUpperCase(), '#ff6b5e');
+    } else if (u.kind === 'gate_control') {
+      label(u.x, u.y - 1.6, u.label ?? 'Gate Control', '#ffbe55');
+    } else if (u.kind === 'debris') {
+      label(u.x, u.y - 1.7, 'SMASH DEBRIS', '#ffbe55');
+    } else if (u.label && (u.kind === 'battlecruiser' || u.kind === 'viking' || u.caged)) {
+      label(u.x, u.y - 2.2, u.caged ? 'CAGED THOR' : u.label, u.dominated ? '#e599ff' : '#ffd24d');
+    } else if (u.kind === 'spectre') {
+      label(u.x, u.y - 1.5, 'SPECTRE', '#e599ff');
+    }
+  }
 
   const hero = getHero(mission);
   if (hero) {
@@ -417,7 +561,12 @@ export function renderMissionFrame(
   for (const s of mission.pendingStrikes) {
     if (s.kind === 'nuke') {
       const left = Math.max(0, s.delay - s.elapsed).toFixed(1);
-      label(s.x, s.y - 1.2, `☢ ${left}s`, '#ffe066');
+      label(
+        s.x,
+        s.y - 1.2,
+        s.attackerSide === 'enemy' ? `☢ ENEMY NUKE ${left}s` : `☢ ${left}s`,
+        s.attackerSide === 'enemy' ? '#ff5247' : '#ffe066',
+      );
     } else if (s.kind === 'ghost_emp') {
       label(s.x, s.y - 1.1, 'EMP!', '#e0a6ff');
     }
@@ -445,16 +594,25 @@ export function renderMissionFrame(
     ctx.fillStyle = '#ffd24d';
     ctx.fillRect(Math.round(mm.x + cell.x * sx - 2), Math.round(mm.y + cell.y * sy - 2), 4, 4);
   }
+  for (const silo of mission.silos) {
+    if (silo.captured || silo.sectionIndex !== mission.sectionIndex) continue;
+    ctx.fillStyle = '#ffd24d';
+    ctx.fillRect(Math.round(mm.x + silo.x * sx - 2), Math.round(mm.y + silo.y * sy - 2), 4, 4);
+  }
   for (const u of mission.units) {
-    if (u.hp <= 0) continue;
+    if (u.hp <= 0 || u.sectionIndex !== mission.sectionIndex) continue;
     ctx.fillStyle = u.isHero
       ? '#66ffff'
-      : u.side === 'player'
-        ? '#4da3ff'
-        : u.kind === 'prison_hq'
-          ? '#ff3333'
-          : '#e04f42';
-    const sz = u.isHero || u.kind === 'prison_hq' ? 4 : 2;
+      : u.dominated
+        ? '#e08aff'
+        : u.side === 'player'
+          ? '#4da3ff'
+          : u.kind === 'prison_hq' || u.kind === 'objective_reactor'
+            ? '#ff3333'
+            : u.kind === 'spectre'
+              ? '#ff75e0'
+              : '#e04f42';
+    const sz = u.isHero || u.kind === 'prison_hq' || u.kind === 'objective_reactor' ? 4 : 2;
     ctx.fillRect(
       Math.round(mm.x + u.x * sx - sz / 2),
       Math.round(mm.y + u.y * sy - sz / 2),

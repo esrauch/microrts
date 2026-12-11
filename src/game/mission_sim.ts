@@ -1,15 +1,22 @@
 /**
- * Pure headless simulation of StarCraft II's "Breakout" mission mechanics.
+ * Pure headless simulation for multi-mission single-hero RTS scenarios:
+ * - Mission 1: StarCraft II "Breakout" (Tosh + Raynor autonomous waves)
+ * - Mission 2: StarCraft II "Ghost of a Chance" (Nova + Snipe, Domination, Squad Orders, 3 Sections)
+ *
  * Zero Canvas, DOM, or rendering imports.
  */
-import { BREAKOUT_SPELLS, MISSION_UNIT_DEFS } from './loadout';
+import { buildGhostOfAChanceLayout } from './ghost_of_a_chance';
+import { BREAKOUT_SPELLS, MISSION_UNIT_DEFS, NOVA_SPELLS } from './loadout';
 import { walkable, type GameMap } from './map';
 import type {
   Difficulty,
   MissionCommand,
+  MissionId,
   MissionState,
   MissionUnit,
   MissionUnitKind,
+  ReinforcementDropSpec,
+  SpellSlot,
   Vec2,
 } from './mission_types';
 import { findNextWaypoint, stepToward } from './path';
@@ -21,8 +28,9 @@ const DIFFICULTY_SCALE: Record<Difficulty, { hp: number; dmg: number }> = {
   brutal: { hp: 1.5, dmg: 1.4 },
 };
 
-/** Slow SC2-like passive energy regen so Consumption on Raynor's wave is your real battery! */
-const HERO_PASSIVE_ENERGY_REGEN = 0.85;
+/** Slow SC2-like passive energy regen so Consumption (Tosh) & smart casting (Nova) matter! */
+const TOSH_PASSIVE_ENERGY_REGEN = 0.85;
+const NOVA_PASSIVE_ENERGY_REGEN = 2.4;
 
 /** Tank Mode (mobile) stats for Siege Tanks when unsieged. */
 const TANK_MODE_RANGE = 6.8;
@@ -76,6 +84,16 @@ export function getHero(mission: MissionState): MissionUnit | null {
   return mission.units.find((u) => u.isHero && u.hp > 0) ?? null;
 }
 
+export function getDominatedUnit(mission: MissionState): MissionUnit | null {
+  if (mission.hero.dominatedUnitId === null) return null;
+  return (
+    mission.units.find(
+      (u) =>
+        u.id === mission.hero.dominatedUnitId && u.side === 'player' && u.dominated && u.hp > 0,
+    ) ?? null
+  );
+}
+
 /** Whether `attacker` is allowed to shoot `target` (enforces SC2 ground-only & air-only weapons!). */
 export function canAttackTarget(attacker: MissionUnit, target: MissionUnit): boolean {
   const def = MISSION_UNIT_DEFS[attacker.kind];
@@ -103,7 +121,6 @@ export function computeWeaponDamage(
   return Math.max(1, Math.round(raw - armor));
 }
 
-/** Effective range / minRange / speed for a unit (handles Siege Tank Siege Mode vs Tank Mode!). */
 function effectiveRange(u: MissionUnit): number {
   const def = MISSION_UNIT_DEFS[u.kind];
   if (u.kind === 'siege_tank' && !u.sieged) return TANK_MODE_RANGE;
@@ -115,19 +132,100 @@ function effectiveMinRange(u: MissionUnit): number {
   return u.minRange;
 }
 
+function syncUnlockSlots(mission: MissionState): void {
+  if (mission.heroKit === 'tosh') {
+    mission.hero.unlockedSlots = [
+      mission.hero.unlocked.mindBlast,
+      mission.hero.unlocked.psiShield,
+      mission.hero.unlocked.consumption,
+      mission.hero.unlocked.nuke,
+    ];
+  } else {
+    mission.hero.unlocked.nuke = mission.hero.unlockedSlots[3];
+  }
+}
+
 /** Best allied bio unit within Consumption range (prefers high-HP Marauders, non-lethal). */
 export function findConsumptionTarget(mission: MissionState): MissionUnit | null {
+  if (mission.heroKit !== 'tosh') return null;
   const hero = getHero(mission);
   if (!hero) return null;
   const maxR = BREAKOUT_SPELLS[2].range;
   let best: MissionUnit | null = null;
   let bestScore = -1;
   for (const u of mission.units) {
-    if (u.side !== 'player' || u.isHero || !u.isBio || u.hp <= 20) continue;
+    if (
+      u.side !== 'player' ||
+      u.isHero ||
+      !u.isBio ||
+      u.hp <= 20 ||
+      u.sectionIndex !== mission.sectionIndex
+    ) {
+      continue;
+    }
     if (dist(hero.x, hero.y, u.x, u.y) > maxR) continue;
     const score = u.hp + (u.kind === 'marauder' ? 60 : 0);
     if (score > bestScore) {
       bestScore = score;
+      best = u;
+    }
+  }
+  return best;
+}
+
+/** Find nearest enemy eligible for Nova's Snipe (biological, non-structure, active section). */
+export function findSnipeTarget(
+  mission: MissionState,
+  x: number,
+  y: number,
+  snapRadius = 2.6,
+): MissionUnit | null {
+  let best: MissionUnit | null = null;
+  let bestD = snapRadius;
+  for (const u of mission.units) {
+    if (
+      u.side !== 'enemy' ||
+      u.hp <= 0 ||
+      u.sectionIndex !== mission.sectionIndex ||
+      !u.isBio ||
+      u.isStructure ||
+      u.caged
+    ) {
+      continue;
+    }
+    const d = dist(x, y, u.x, u.y);
+    if (d <= bestD + MISSION_UNIT_DEFS[u.kind].radius) {
+      bestD = d;
+      best = u;
+    }
+  }
+  return best;
+}
+
+/** Find nearest enemy eligible for Nova's Domination (non-structure, non-hero, non-spectre, uncaged). */
+export function findDominationTarget(
+  mission: MissionState,
+  x: number,
+  y: number,
+  snapRadius = 2.8,
+): MissionUnit | null {
+  let best: MissionUnit | null = null;
+  let bestD = snapRadius;
+  for (const u of mission.units) {
+    if (
+      u.side !== 'enemy' ||
+      u.hp <= 0 ||
+      u.sectionIndex !== mission.sectionIndex ||
+      u.isStructure ||
+      u.isHero ||
+      u.kind === 'spectre' ||
+      u.caged
+    ) {
+      continue;
+    }
+    const d = dist(x, y, u.x, u.y);
+    if (d <= bestD + MISSION_UNIT_DEFS[u.kind].radius) {
+      bestD = d;
       best = u;
     }
   }
@@ -150,24 +248,31 @@ function spawnUnit(
     kind: MissionUnitKind;
     x: number;
     y: number;
+    sectionIndex?: number;
     isHero?: boolean;
     isAllyWave?: boolean;
+    isSquad?: boolean;
     laneIndex?: number;
     outpostId?: string | null;
     cellId?: string | null;
+    gateId?: string | null;
+    zoneTag?: string | null;
+    label?: string | null;
     patrol?: readonly Vec2[];
     sieged?: boolean;
+    caged?: boolean;
   },
 ): MissionUnit {
   const def = MISSION_UNIT_DEFS[opts.kind];
   const scale = opts.side === 'enemy' ? DIFFICULTY_SCALE[mission.difficulty] : { hp: 1, dmg: 1 };
-  const maxHp = Math.round(def.hp * scale.hp);
+  // Keep enemy Spectres exact 100 HP on Standard/Hard so Nova's 125-dmg Snipe cleanly 1-shots them!
+  const hpMult = opts.kind === 'spectre' && mission.difficulty !== 'brutal' ? 1.0 : scale.hp;
+  const maxHp = Math.round(def.hp * hpMult);
   const pos =
-    def.isAir || def.isStatic
+    def.isAir || def.isStatic || opts.caged
       ? { x: opts.x, y: opts.y }
       : nearestWalkable(mission.map, opts.x, opts.y);
 
-  // Enemy Siege Tanks spawn deployed in immobile Siege Mode; Allied Siege Tanks spawn mobile in Tank Mode!
   const defaultSieged = opts.kind === 'siege_tank' && opts.side === 'enemy';
 
   const unit: MissionUnit = {
@@ -180,8 +285,14 @@ function spawnUnit(
     isBio: def.isBio ?? false,
     isHero: opts.isHero ?? false,
     isAllyWave: opts.isAllyWave ?? false,
+    isSquad: opts.isSquad ?? false,
+    dominated: false,
+    sectionIndex: opts.sectionIndex ?? mission.sectionIndex,
     outpostId: opts.outpostId ?? null,
     cellId: opts.cellId ?? null,
+    gateId: opts.gateId ?? null,
+    zoneTag: opts.zoneTag ?? null,
+    label: opts.label ?? null,
     x: pos.x,
     y: pos.y,
     hp: maxHp,
@@ -205,10 +316,50 @@ function spawnUnit(
     laneIndex: opts.laneIndex ?? 0,
     spawnTimer: opts.kind === 'starport' ? 24 : 10,
     guardPos: { x: pos.x, y: pos.y },
-    specialCd: 0,
+    specialCd: opts.kind === 'spectre' ? 2.5 : 0,
+    caged: opts.caged ?? false,
   };
   mission.units.push(unit);
   return unit;
+}
+
+function spawnSquadGroup(
+  mission: MissionState,
+  origin: Vec2,
+  specs: readonly ReinforcementDropSpec[],
+  sectionIndex: number,
+): Vec2 | null {
+  if (specs.length === 0) return null;
+  let sx = 0;
+  let sy = 0;
+  for (const s of specs) {
+    const u = spawnUnit(mission, {
+      side: 'player',
+      kind: s.kind,
+      x: origin.x + s.dx,
+      y: origin.y + s.dy,
+      sectionIndex,
+      isSquad: true,
+      sieged: false,
+    });
+    sx += u.x;
+    sy += u.y;
+  }
+  return { x: sx / specs.length, y: sy / specs.length };
+}
+
+function syncGateTiles(mission: MissionState): void {
+  const { width, height, tiles } = mission.map;
+  for (const g of mission.gates) {
+    const targetTile = g.open ? 'grass' : 'rock';
+    for (const gt of g.tiles) {
+      const tx = Math.floor(gt.x);
+      const ty = Math.floor(gt.y);
+      if (tx >= 0 && tx < width && ty >= 0 && ty < height) {
+        tiles[ty * width + tx] = targetTile;
+      }
+    }
+  }
 }
 
 function saveCheckpoint(mission: MissionState, label: string): void {
@@ -224,6 +375,12 @@ function restoreCheckpoint(mission: MissionState): boolean {
   mission.units = parsed.units;
   mission.outposts = parsed.outposts;
   mission.cells = parsed.cells;
+  mission.sectionIndex = parsed.sectionIndex;
+  mission.gates = parsed.gates;
+  mission.silos = parsed.silos;
+  mission.reinforcementZones = parsed.reinforcementZones;
+  mission.squadOrder = parsed.squadOrder;
+  mission.spectresKilled = parsed.spectresKilled;
   mission.tracers = parsed.tracers;
   mission.effects = parsed.effects;
   mission.pendingStrikes = parsed.pendingStrikes;
@@ -238,6 +395,8 @@ function restoreCheckpoint(mission: MissionState): boolean {
   mission.outcome = 'playing';
   mission.nextId = parsed.nextId;
   mission.checkpoint = saved;
+  syncGateTiles(mission);
+  syncUnlockSlots(mission);
   setBanner(mission, `Checkpoint restored: ${saved.label}`, 'info', 3.5);
   return true;
 }
@@ -248,12 +407,25 @@ export function createPrisonBreakMission(difficulty: Difficulty = 'standard'): M
   const mission: MissionState = {
     id: 'breakout',
     title: 'Breakout · New Folsom Prison',
+    heroName: 'Tosh',
+    heroKit: 'tosh',
+    theme: 'volcanic',
     difficulty,
     map: layout.map,
+    spells: BREAKOUT_SPELLS,
+    hasWaves: true,
     laneWaypoints: layout.laneWaypoints,
     psiShieldTrigger: layout.psiShieldTrigger,
     consumptionTrigger: layout.consumptionTrigger,
     fortressRect: layout.fortressRect,
+    sections: [],
+    sectionIndex: 0,
+    gates: [],
+    silos: [],
+    reinforcementZones: [],
+    squadOrder: null,
+    spectresKilled: 0,
+    spectresTotal: 0,
     hero: {
       energy: 150,
       maxEnergy: 250,
@@ -265,11 +437,14 @@ export function createPrisonBreakMission(difficulty: Difficulty = 'standard'): M
         consumption: false,
         nuke: false,
       },
+      unlockedSlots: [true, false, false, false],
       detected: false,
       empRevealTimer: 0,
       nukeCharges: 0,
       maxNukeCharges: 4,
       lowestHp: MISSION_UNIT_DEFS.hero.hp,
+      dominatedUnitId: null,
+      dominatedKills: 0,
     },
     units: [],
     outposts: layout.outposts.map((o) => ({ ...o })),
@@ -321,8 +496,124 @@ export function createPrisonBreakMission(difficulty: Difficulty = 'standard'): M
   return mission;
 }
 
+/** Create the authentic 3-section SC2 "Ghost of a Chance" mission. */
+export function createGhostOfAChanceMission(difficulty: Difficulty = 'standard'): MissionState {
+  const layout = buildGhostOfAChanceLayout();
+  const sec0 = layout.sections[0];
+  if (!sec0) throw new Error('Ghost of a Chance layout missing section 0');
+  const mission: MissionState = {
+    id: 'ghost_of_a_chance',
+    title: 'Ghost of a Chance · Orbital Complex',
+    heroName: 'Nova',
+    heroKit: 'nova',
+    theme: 'orbital',
+    difficulty,
+    map: layout.map,
+    spells: NOVA_SPELLS,
+    hasWaves: false,
+    laneWaypoints: [],
+    psiShieldTrigger: { x: -100, y: -100, radius: 0 },
+    consumptionTrigger: { x: -100, y: -100, radius: 0 },
+    fortressRect: { x0: 0, y0: 0, x1: 0, y1: 0 },
+    sections: layout.sections,
+    sectionIndex: 0,
+    gates: layout.gates.map((g) => ({ ...g, tiles: g.tiles.map((t) => ({ ...t })) })),
+    silos: layout.silos.map((s) => ({ ...s })),
+    reinforcementZones: layout.reinforcementZones.map((rz) => ({ ...rz })),
+    squadOrder: null,
+    spectresKilled: 0,
+    spectresTotal: layout.spectresTotal,
+    hero: {
+      energy: 150,
+      maxEnergy: 250,
+      psiShieldTimer: 0,
+      cooldowns: [0, 0, 0, 0],
+      unlocked: {
+        mindBlast: true,
+        psiShield: true,
+        consumption: true,
+        nuke: false,
+      },
+      unlockedSlots: [true, true, true, false],
+      detected: false,
+      empRevealTimer: 0,
+      nukeCharges: 0,
+      maxNukeCharges: 4,
+      lowestHp: MISSION_UNIT_DEFS.hero.hp,
+      dominatedUnitId: null,
+      dominatedKills: 0,
+    },
+    units: [],
+    outposts: [],
+    cells: [],
+    tracers: [],
+    effects: [],
+    pendingStrikes: [],
+    deaths: [],
+    waveTimer: 0,
+    waveInterval: 0,
+    waveCount: 0,
+    camera: { x: sec0.heroSpawn.x - 2, y: sec0.heroSpawn.y - 2 },
+    time: 0,
+    kills: 0,
+    nukeKills: 0,
+    paused: false,
+    outcome: 'playing',
+    nextId: 100,
+    banner: {
+      text: sec0.introBanner,
+      tone: 'info',
+      remaining: 7.0,
+    },
+    checkpoint: null,
+  };
+
+  spawnUnit(mission, {
+    side: 'player',
+    kind: 'hero',
+    x: sec0.heroSpawn.x,
+    y: sec0.heroSpawn.y,
+    sectionIndex: 0,
+    isHero: true,
+  });
+
+  const squadPos = spawnSquadGroup(mission, sec0.heroSpawn, sec0.startSquad, 0);
+  if (squadPos) {
+    mission.squadOrder = { x: squadPos.x, y: squadPos.y, targetId: null };
+  }
+
+  for (const spec of layout.units) {
+    spawnUnit(mission, {
+      side: spec.side,
+      kind: spec.kind,
+      x: spec.x,
+      y: spec.y,
+      sectionIndex: spec.sectionIndex,
+      isSquad: spec.isSquad ?? false,
+      gateId: spec.gateId ?? null,
+      zoneTag: spec.zoneTag ?? null,
+      label: spec.label ?? null,
+      ...(spec.patrol ? { patrol: spec.patrol } : {}),
+      ...(spec.sieged !== undefined ? { sieged: spec.sieged } : {}),
+      ...(spec.caged !== undefined ? { caged: spec.caged } : {}),
+    });
+  }
+
+  saveCheckpoint(mission, sec0.name);
+  return mission;
+}
+
+/** Generalized mission factory used by the Level Selector & main loop. */
+export function createMission(id: MissionId, difficulty: Difficulty = 'standard'): MissionState {
+  if (id === 'ghost_of_a_chance') {
+    return createGhostOfAChanceMission(difficulty);
+  }
+  return createPrisonBreakMission(difficulty);
+}
+
 /** Raynor's autonomous waves matching exact Breakout progression. */
 function spawnAlliedWave(mission: MissionState): void {
+  if (!mission.hasWaves) return;
   let spawnLane = 0;
   for (const op of mission.outposts) {
     if (op.captured && op.spawnLaneIndex > spawnLane) {
@@ -372,7 +663,9 @@ export function findNearestEnemy(
   let best: MissionUnit | null = null;
   let bestD = maxRadius;
   for (const u of mission.units) {
-    if (u.side !== 'enemy' || u.hp <= 0) continue;
+    if (u.side !== 'enemy' || u.hp <= 0 || u.sectionIndex !== mission.sectionIndex || u.caged) {
+      continue;
+    }
     if (attacker && !canAttackTarget(attacker, u)) continue;
     const d = dist(x, y, u.x, u.y);
     if (d < minRadius) continue;
@@ -388,7 +681,7 @@ function dealDamage(
   mission: MissionState,
   target: MissionUnit,
   rawDmg: number,
-  source: 'hero' | 'nuke' | 'other',
+  source: 'hero' | 'nuke' | 'dominated' | 'other',
 ): boolean {
   if (target.hp <= 0) return false;
   let dmg = rawDmg;
@@ -401,8 +694,13 @@ function dealDamage(
   if (target.isHero) {
     mission.hero.lowestHp = Math.min(mission.hero.lowestHp, Math.max(0, target.hp));
   }
-  // Ravens flee briefly when shot unless Mind-Blast stunned!
-  if (target.kind === 'raven' && target.stunTimer <= 0 && target.hp > 0) {
+  // Enemy Ravens flee briefly when shot unless Mind-Blast stunned!
+  if (
+    target.side === 'enemy' &&
+    target.kind === 'raven' &&
+    target.stunTimer <= 0 &&
+    target.hp > 0
+  ) {
     target.fleeTimer = 2.6;
   }
   if (target.hp <= 0) {
@@ -417,9 +715,47 @@ function dealDamage(
       elapsed: 0,
       duration: target.isStructure ? 0.95 : 0.65,
     });
+
+    if (target.id === mission.hero.dominatedUnitId) {
+      mission.hero.dominatedUnitId = null;
+    }
+
     if (target.side === 'enemy') {
       mission.kills += 1;
       if (source === 'nuke') mission.nukeKills += 1;
+      if (source === 'dominated') mission.hero.dominatedKills += 1;
+      if (target.kind === 'spectre') {
+        mission.spectresKilled += 1;
+      }
+
+      // Opening linked Security Gate when its Gate Control console is destroyed!
+      if (target.gateId) {
+        const gate = mission.gates.find((g) => g.id === target.gateId && !g.open);
+        if (gate) {
+          gate.open = true;
+          syncGateTiles(mission);
+          setBanner(mission, `✓ ${gate.name} opened!`, 'good', 4.5);
+        }
+      }
+
+      // Destroying Containment Debris awakens the Caged Thor in Section 3!
+      if (target.kind === 'debris' && target.zoneTag) {
+        let awakened = 0;
+        for (const cagedUnit of mission.units) {
+          if (cagedUnit.caged && cagedUnit.zoneTag === target.zoneTag && cagedUnit.hp > 0) {
+            cagedUnit.caged = false;
+            awakened++;
+          }
+        }
+        if (awakened > 0) {
+          setBanner(
+            mission,
+            '⚠ Containment breached! Thor unleashed — Dominate (W) it for heavy firepower!',
+            'good',
+            5.0,
+          );
+        }
+      }
 
       // Faithful SC2 Bunker pop-out: destroying an enemy Bunker ejects 3 garrisoned Marines!
       if (target.kind === 'bunker') {
@@ -434,6 +770,7 @@ function dealDamage(
             kind: 'marine',
             x: target.x + o.dx,
             y: target.y + o.dy,
+            sectionIndex: target.sectionIndex,
             outpostId: target.outpostId,
             cellId: target.cellId,
           });
@@ -452,7 +789,7 @@ function applyRadialSplash(
   y: number,
   radius: number,
   baseDamage: number,
-  source: 'hero' | 'nuke' | 'other',
+  source: 'hero' | 'nuke' | 'dominated' | 'other',
   opts?: {
     groundOnly?: boolean;
     falloff?: boolean;
@@ -462,12 +799,18 @@ function applyRadialSplash(
 ): number {
   let kills = 0;
   for (const u of mission.units) {
-    if (u.hp <= 0 || u.side === attackerSide) continue;
+    if (
+      u.hp <= 0 ||
+      u.side === attackerSide ||
+      u.sectionIndex !== mission.sectionIndex ||
+      u.caged
+    ) {
+      continue;
+    }
     if (opts?.groundOnly && u.isAir) continue;
     const d = dist(x, y, u.x, u.y);
     const maxR = radius + MISSION_UNIT_DEFS[u.kind].radius;
     if (d > maxR) continue;
-    // Authentic SC2 Siege Tank radial splash falloff: 100% inner / 50% mid / 25% outer
     let mult = 1.0;
     if (opts?.falloff) {
       if (d > radius * 0.7) mult = 0.25;
@@ -499,11 +842,19 @@ function applyLineFlame(
   const ey = attacker.y + (dy / d) * length;
 
   for (const u of mission.units) {
-    if (u.hp <= 0 || u.side === attacker.side || u.isAir) continue;
+    if (
+      u.hp <= 0 ||
+      u.side === attacker.side ||
+      u.isAir ||
+      u.sectionIndex !== mission.sectionIndex ||
+      u.caged
+    ) {
+      continue;
+    }
     const perp = pointToSegmentDist(u.x, u.y, attacker.x, attacker.y, ex, ey);
     if (perp <= halfWidth + MISSION_UNIT_DEFS[u.kind].radius) {
       const dmg = computeWeaponDamage(baseDamage, u, { bonusLight });
-      dealDamage(mission, u, dmg, 'other');
+      dealDamage(mission, u, dmg, attacker.dominated ? 'dominated' : 'other');
     }
   }
 
@@ -518,6 +869,431 @@ function applyLineFlame(
     ttl: 0.24,
     maxTtl: 0.24,
   });
+}
+
+function fireYamatoCannon(mission: MissionState, bc: MissionUnit, target: MissionUnit): void {
+  bc.specialCd = 12.0;
+  bc.attackCd = Math.max(bc.attackCd, 0.8);
+  bc.heading = Math.atan2(target.y - bc.y, target.x - bc.x);
+  bc.anim = 'attack';
+  dealDamage(mission, target, 240, bc.dominated ? 'dominated' : 'other');
+  mission.tracers.push({
+    id: mission.nextId++,
+    x1: bc.x,
+    y1: bc.y,
+    x2: target.x,
+    y2: target.y,
+    color: '#ff9a3c',
+    width: 4.5,
+    ttl: 0.34,
+    maxTtl: 0.34,
+  });
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'yamato_hit',
+    x: target.x,
+    y: target.y,
+    radius: 1.9,
+    elapsed: 0,
+    duration: 0.55,
+  });
+  setBanner(mission, '✦ Yamato Cannon fired — 240 dmg!', 'good', 2.8);
+}
+
+function castMindBlastImpl(
+  mission: MissionState,
+  hero: MissionUnit,
+  x: number,
+  y: number,
+): boolean {
+  const spec = mission.spells[0];
+  if (
+    spec.id !== 'mind_blast' ||
+    !mission.hero.unlocked.mindBlast ||
+    mission.hero.cooldowns[0] > 0 ||
+    mission.hero.energy < spec.energyCost
+  ) {
+    return false;
+  }
+  const d = dist(hero.x, hero.y, x, y);
+  const scale = d > spec.range && d > 1e-4 ? spec.range / d : 1;
+  const tx = Math.max(1, Math.min(mission.map.width - 1, hero.x + (x - hero.x) * scale));
+  const ty = Math.max(1, Math.min(mission.map.height - 1, hero.y + (y - hero.y) * scale));
+
+  mission.hero.energy -= spec.energyCost;
+  mission.hero.cooldowns[0] = spec.cooldown;
+  hero.heading = Math.atan2(ty - hero.y, tx - hero.x);
+  hero.anim = 'attack';
+
+  for (const u of mission.units) {
+    if (u.side !== 'enemy' || u.hp <= 0 || u.sectionIndex !== mission.sectionIndex) continue;
+    if (dist(tx, ty, u.x, u.y) <= spec.radius + MISSION_UNIT_DEFS[u.kind].radius) {
+      u.stunTimer = Math.max(u.stunTimer, 2.5);
+      dealDamage(mission, u, 35, 'hero');
+    }
+  }
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'mind_blast',
+    x: tx,
+    y: ty,
+    radius: spec.radius,
+    elapsed: 0,
+    duration: 0.5,
+  });
+  return true;
+}
+
+function castPsiShieldImpl(mission: MissionState, hero: MissionUnit): boolean {
+  const spec = mission.spells[1];
+  if (
+    spec.id !== 'psi_shield' ||
+    !mission.hero.unlocked.psiShield ||
+    mission.hero.cooldowns[1] > 0 ||
+    mission.hero.energy < spec.energyCost
+  ) {
+    return false;
+  }
+  mission.hero.energy -= spec.energyCost;
+  mission.hero.cooldowns[1] = spec.cooldown;
+  hero.maxShield = 300;
+  hero.shield = 300;
+  mission.hero.psiShieldTimer = 10.0;
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'psi_shield',
+    x: hero.x,
+    y: hero.y,
+    radius: 1.5,
+    elapsed: 0,
+    duration: 0.45,
+  });
+  return true;
+}
+
+function castConsumptionImpl(mission: MissionState, hero: MissionUnit, targetId?: number): boolean {
+  const spec = mission.spells[2];
+  if (
+    spec.id !== 'consumption' ||
+    !mission.hero.unlocked.consumption ||
+    mission.hero.cooldowns[2] > 0
+  ) {
+    return false;
+  }
+  const ally =
+    (targetId !== undefined
+      ? mission.units.find(
+          (u) =>
+            u.id === targetId &&
+            u.side === 'player' &&
+            !u.isHero &&
+            u.isBio &&
+            u.hp > 20 &&
+            dist(hero.x, hero.y, u.x, u.y) <= spec.range,
+        )
+      : null) ?? findConsumptionTarget(mission);
+  if (!ally) return false;
+
+  const drain = Math.min(Math.floor(ally.hp * 0.5), ally.hp - 10);
+  if (drain <= 0) return false;
+  ally.hp -= drain;
+  const energyGain = drain * 2;
+  mission.hero.energy = Math.min(mission.hero.maxEnergy, mission.hero.energy + energyGain);
+  mission.hero.cooldowns[2] = spec.cooldown;
+  hero.heading = Math.atan2(ally.y - hero.y, ally.x - hero.x);
+
+  mission.tracers.push({
+    id: mission.nextId++,
+    x1: ally.x,
+    y1: ally.y,
+    x2: hero.x,
+    y2: hero.y,
+    color: '#d966ff',
+    width: 3,
+    ttl: 0.35,
+    maxTtl: 0.35,
+  });
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'consumption',
+    x: hero.x,
+    y: hero.y,
+    radius: 1.4,
+    elapsed: 0,
+    duration: 0.4,
+  });
+  return true;
+}
+
+function castSnipeImpl(
+  mission: MissionState,
+  hero: MissionUnit,
+  x: number,
+  y: number,
+  targetId?: number,
+): boolean {
+  const spec = mission.spells[0];
+  if (
+    spec.id !== 'snipe' ||
+    !mission.hero.unlockedSlots[0] ||
+    mission.hero.cooldowns[0] > 0 ||
+    mission.hero.energy < spec.energyCost
+  ) {
+    return false;
+  }
+  const target =
+    (targetId !== undefined
+      ? mission.units.find(
+          (u) =>
+            u.id === targetId &&
+            u.side === 'enemy' &&
+            u.hp > 0 &&
+            u.isBio &&
+            !u.isStructure &&
+            u.sectionIndex === mission.sectionIndex,
+        )
+      : null) ?? findSnipeTarget(mission, x, y, 2.8);
+  if (!target) {
+    setBanner(
+      mission,
+      'Snipe requires a biological enemy target (Marines, Spectres, Marauders)!',
+      'info',
+      2.4,
+    );
+    return false;
+  }
+  if (
+    dist(hero.x, hero.y, target.x, target.y) >
+    spec.range + MISSION_UNIT_DEFS[target.kind].radius
+  ) {
+    setBanner(mission, 'Target out of Snipe range — move Nova closer!', 'info', 2.2);
+    return false;
+  }
+
+  mission.hero.energy -= spec.energyCost;
+  mission.hero.cooldowns[0] = spec.cooldown;
+  hero.heading = Math.atan2(target.y - hero.y, target.x - hero.x);
+  hero.anim = 'attack';
+
+  // Faithful SC2 Nova Snipe: 125 armor-ignoring damage vs biological targets!
+  dealDamage(mission, target, 125, 'hero');
+  mission.tracers.push({
+    id: mission.nextId++,
+    x1: hero.x,
+    y1: hero.y,
+    x2: target.x,
+    y2: target.y,
+    color: '#66f5ff',
+    width: 3.2,
+    ttl: 0.24,
+    maxTtl: 0.24,
+  });
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'snipe_hit',
+    x: target.x,
+    y: target.y,
+    radius: 1.4,
+    elapsed: 0,
+    duration: 0.36,
+  });
+  return true;
+}
+
+function castDominationImpl(
+  mission: MissionState,
+  hero: MissionUnit,
+  x: number,
+  y: number,
+  targetId?: number,
+): boolean {
+  const spec = mission.spells[1];
+  if (
+    spec.id !== 'domination' ||
+    !mission.hero.unlockedSlots[1] ||
+    mission.hero.cooldowns[1] > 0 ||
+    mission.hero.energy < spec.energyCost
+  ) {
+    return false;
+  }
+  const target =
+    (targetId !== undefined
+      ? mission.units.find(
+          (u) =>
+            u.id === targetId &&
+            u.side === 'enemy' &&
+            u.hp > 0 &&
+            !u.isStructure &&
+            !u.isHero &&
+            u.kind !== 'spectre' &&
+            !u.caged &&
+            u.sectionIndex === mission.sectionIndex,
+        )
+      : null) ?? findDominationTarget(mission, x, y, 2.8);
+  if (!target) {
+    setBanner(
+      mission,
+      'Domination targets a non-structure enemy unit (Siege Tank, Raven, Battlecruiser, Thor)!',
+      'info',
+      2.6,
+    );
+    return false;
+  }
+  if (
+    dist(hero.x, hero.y, target.x, target.y) >
+    spec.range + MISSION_UNIT_DEFS[target.kind].radius
+  ) {
+    setBanner(mission, 'Target out of Domination range — move Nova closer!', 'info', 2.2);
+    return false;
+  }
+
+  // Release any previously dominated unit back to enemy control (SC2: 1 dominated unit at a time!)
+  const prev = getDominatedUnit(mission);
+  if (prev) {
+    prev.side = 'enemy';
+    prev.dominated = false;
+    prev.isSquad = false;
+    prev.guardPos = { x: prev.x, y: prev.y };
+  }
+
+  mission.hero.energy -= spec.energyCost;
+  mission.hero.cooldowns[1] = spec.cooldown;
+  hero.heading = Math.atan2(target.y - hero.y, target.x - hero.x);
+  hero.anim = 'attack';
+
+  target.side = 'player';
+  target.dominated = true;
+  target.isSquad = true;
+  target.stunTimer = 0;
+  target.fleeTimer = 0;
+  delete target.patrol;
+  if (target.kind === 'battlecruiser') {
+    target.specialCd = 0; // Ready to fire Yamato Cannon on order!
+  }
+  mission.hero.dominatedUnitId = target.id;
+
+  mission.tracers.push({
+    id: mission.nextId++,
+    x1: hero.x,
+    y1: hero.y,
+    x2: target.x,
+    y2: target.y,
+    color: '#d966ff',
+    width: 3.2,
+    ttl: 0.42,
+    maxTtl: 0.42,
+  });
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'domination_cast',
+    x: target.x,
+    y: target.y,
+    radius: 2.0,
+    elapsed: 0,
+    duration: 0.55,
+  });
+  const displayName = target.label ?? MISSION_UNIT_DEFS[target.kind].name;
+  setBanner(
+    mission,
+    `✦ Dominated ${displayName}! Tap ORDER (E) to direct it${target.kind === 'battlecruiser' ? ' (Yamato ready!)' : ''}!`,
+    'good',
+    4.2,
+  );
+  return true;
+}
+
+function castSquadOrderImpl(
+  mission: MissionState,
+  hero: MissionUnit,
+  x: number,
+  y: number,
+  targetId?: number,
+): boolean {
+  const spec = mission.spells[2];
+  if (
+    spec.id !== 'squad_order' ||
+    !mission.hero.unlockedSlots[2] ||
+    mission.hero.cooldowns[2] > 0
+  ) {
+    return false;
+  }
+  mission.hero.cooldowns[2] = spec.cooldown;
+
+  const target =
+    (targetId !== undefined
+      ? mission.units.find(
+          (u) =>
+            u.id === targetId &&
+            u.side === 'enemy' &&
+            u.hp > 0 &&
+            u.sectionIndex === mission.sectionIndex &&
+            !u.caged,
+        )
+      : null) ?? findNearestEnemy(mission, x, y, 2.2);
+
+  if (target) {
+    mission.squadOrder = { x: target.x, y: target.y, targetId: target.id };
+    // Immediate Yamato Cannon launch if Nova controls a ready Battlecruiser in range!
+    const domBc = mission.units.find(
+      (u) =>
+        u.side === 'player' &&
+        u.isSquad &&
+        u.kind === 'battlecruiser' &&
+        u.hp > 0 &&
+        u.specialCd <= 0 &&
+        u.sectionIndex === mission.sectionIndex &&
+        dist(u.x, u.y, target.x, target.y) <= 11.5,
+    );
+    if (domBc) {
+      fireYamatoCannon(mission, domBc, target);
+    }
+    return true;
+  }
+
+  // Clicking right on Nova sets squad to escort Nova cleanly
+  if (dist(hero.x, hero.y, x, y) <= 2.2) {
+    mission.squadOrder = null;
+    setBanner(mission, 'Squad set to Escort Nova.', 'info', 2.0);
+    return true;
+  }
+
+  const dest = nearestWalkable(mission.map, x, y);
+  mission.squadOrder = { x: dest.x, y: dest.y, targetId: null };
+  return true;
+}
+
+function castNukeImpl(mission: MissionState, hero: MissionUnit, x: number, y: number): boolean {
+  const spec = mission.spells[3];
+  if (
+    spec.id !== 'nuke' ||
+    !mission.hero.unlockedSlots[3] ||
+    mission.hero.nukeCharges < 1 ||
+    mission.hero.cooldowns[3] > 0
+  ) {
+    return false;
+  }
+  const d = dist(hero.x, hero.y, x, y);
+  const scale = d > spec.range && d > 1e-4 ? spec.range / d : 1;
+  const tx = Math.max(1, Math.min(mission.map.width - 1, hero.x + (x - hero.x) * scale));
+  const ty = Math.max(1, Math.min(mission.map.height - 1, hero.y + (y - hero.y) * scale));
+
+  mission.hero.nukeCharges -= 1;
+  mission.hero.cooldowns[3] = spec.cooldown;
+  hero.heading = Math.atan2(ty - hero.y, tx - hero.x);
+  mission.pendingStrikes.push({
+    id: mission.nextId++,
+    kind: 'nuke',
+    attackerSide: 'player',
+    x: tx,
+    y: ty,
+    radius: spec.radius,
+    damage: 750,
+    bonusStructure: 200,
+    elapsed: 0,
+    delay: 4.5,
+  });
+  setBanner(mission, '☢ NUCLEAR LAUNCH DETECTED — 4.5s!', 'warn', 4.5);
+  return true;
 }
 
 export function issueMissionCommand(mission: MissionState, cmd: MissionCommand): boolean {
@@ -540,172 +1316,71 @@ export function issueMissionCommand(mission: MissionState, cmd: MissionCommand):
   }
 
   if (cmd.type === 'attackTarget') {
-    const t = mission.units.find((u) => u.id === cmd.targetId && u.side === 'enemy' && u.hp > 0);
+    const t = mission.units.find(
+      (u) =>
+        u.id === cmd.targetId &&
+        u.side === 'enemy' &&
+        u.hp > 0 &&
+        u.sectionIndex === mission.sectionIndex &&
+        !u.caged,
+    );
     if (!t || !canAttackTarget(hero, t)) return false;
     hero.targetId = t.id;
     hero.moveGoal = null;
     return true;
   }
 
-  // Q: Mind Blast (50 Energy, AoE 2.5, 35 armor-ignoring dmg + 2.5s stun disabling detection!)
-  if (cmd.type === 'castMindBlast') {
-    const spec = BREAKOUT_SPELLS[0];
-    if (
-      !mission.hero.unlocked.mindBlast ||
-      mission.hero.cooldowns[0] > 0 ||
-      mission.hero.energy < spec.energyCost
-    ) {
-      return false;
+  if (cmd.type === 'castSpell') {
+    const spec = mission.spells[cmd.slot];
+    const x = cmd.x ?? hero.x;
+    const y = cmd.y ?? hero.y;
+    switch (spec.id) {
+      case 'mind_blast':
+        return castMindBlastImpl(mission, hero, x, y);
+      case 'psi_shield':
+        return castPsiShieldImpl(mission, hero);
+      case 'consumption':
+        return castConsumptionImpl(mission, hero, cmd.targetId);
+      case 'nuke':
+        return castNukeImpl(mission, hero, x, y);
+      case 'snipe':
+        return castSnipeImpl(mission, hero, x, y, cmd.targetId);
+      case 'domination':
+        return castDominationImpl(mission, hero, x, y, cmd.targetId);
+      case 'squad_order':
+        return castSquadOrderImpl(mission, hero, x, y, cmd.targetId);
     }
-    const d = dist(hero.x, hero.y, cmd.x, cmd.y);
-    const scale = d > spec.range && d > 1e-4 ? spec.range / d : 1;
-    const tx = Math.max(1, Math.min(mission.map.width - 1, hero.x + (cmd.x - hero.x) * scale));
-    const ty = Math.max(1, Math.min(mission.map.height - 1, hero.y + (cmd.y - hero.y) * scale));
-
-    mission.hero.energy -= spec.energyCost;
-    mission.hero.cooldowns[0] = spec.cooldown;
-    hero.heading = Math.atan2(ty - hero.y, tx - hero.x);
-    hero.anim = 'attack';
-
-    for (const u of mission.units) {
-      if (u.side !== 'enemy' || u.hp <= 0) continue;
-      if (dist(tx, ty, u.x, u.y) <= spec.radius + MISSION_UNIT_DEFS[u.kind].radius) {
-        u.stunTimer = Math.max(u.stunTimer, 2.5);
-        dealDamage(mission, u, 35, 'hero'); // Faithful SC2 Mind Blast: 35 spell dmg!
-      }
-    }
-    mission.effects.push({
-      id: mission.nextId++,
-      kind: 'mind_blast',
-      x: tx,
-      y: ty,
-      radius: spec.radius,
-      elapsed: 0,
-      duration: 0.5,
-    });
-    return true;
   }
 
-  // W: Psi Shield (30 Energy, 18s cd, instant 300-HP shield for 10s!)
-  if (cmd.type === 'castPsiShield') {
-    const spec = BREAKOUT_SPELLS[1];
-    if (
-      !mission.hero.unlocked.psiShield ||
-      mission.hero.cooldowns[1] > 0 ||
-      mission.hero.energy < spec.energyCost
-    ) {
-      return false;
-    }
-    mission.hero.energy -= spec.energyCost;
-    mission.hero.cooldowns[1] = spec.cooldown;
-    hero.maxShield = 300;
-    hero.shield = 300;
-    mission.hero.psiShieldTimer = 10.0;
-    mission.effects.push({
-      id: mission.nextId++,
-      kind: 'psi_shield',
-      x: hero.x,
-      y: hero.y,
-      radius: 1.5,
-      elapsed: 0,
-      duration: 0.45,
-    });
-    return true;
+  if (cmd.type === 'castMindBlast') return castMindBlastImpl(mission, hero, cmd.x, cmd.y);
+  if (cmd.type === 'castPsiShield') return castPsiShieldImpl(mission, hero);
+  if (cmd.type === 'castConsumption') return castConsumptionImpl(mission, hero, cmd.targetId);
+  if (cmd.type === 'castNuke') return castNukeImpl(mission, hero, cmd.x, cmd.y);
+  if (cmd.type === 'castSnipe') return castSnipeImpl(mission, hero, cmd.x, cmd.y, cmd.targetId);
+  if (cmd.type === 'castDomination') {
+    return castDominationImpl(mission, hero, cmd.x, cmd.y, cmd.targetId);
   }
-
-  // E: Consumption (0 Energy, 10s cd, drains HALF of healthy ally bio HP non-lethally for 2x Energy!)
-  if (cmd.type === 'castConsumption') {
-    const spec = BREAKOUT_SPELLS[2];
-    if (!mission.hero.unlocked.consumption || mission.hero.cooldowns[2] > 0) return false;
-    const ally =
-      (cmd.targetId !== undefined
-        ? mission.units.find(
-            (u) =>
-              u.id === cmd.targetId &&
-              u.side === 'player' &&
-              !u.isHero &&
-              u.isBio &&
-              u.hp > 20 &&
-              dist(hero.x, hero.y, u.x, u.y) <= spec.range,
-          )
-        : null) ?? findConsumptionTarget(mission);
-    if (!ally) return false;
-
-    const drain = Math.min(Math.floor(ally.hp * 0.5), ally.hp - 10);
-    if (drain <= 0) return false;
-    ally.hp -= drain;
-    const energyGain = drain * 2; // Authentic SC2: 2 Energy per 1 HP drained!
-    mission.hero.energy = Math.min(mission.hero.maxEnergy, mission.hero.energy + energyGain);
-    mission.hero.cooldowns[2] = spec.cooldown;
-    hero.heading = Math.atan2(ally.y - hero.y, ally.x - hero.x);
-
-    mission.tracers.push({
-      id: mission.nextId++,
-      x1: ally.x,
-      y1: ally.y,
-      x2: hero.x,
-      y2: hero.y,
-      color: '#d966ff',
-      width: 3,
-      ttl: 0.35,
-      maxTtl: 0.35,
-    });
-    mission.effects.push({
-      id: mission.nextId++,
-      kind: 'consumption',
-      x: hero.x,
-      y: hero.y,
-      radius: 1.4,
-      elapsed: 0,
-      duration: 0.4,
-    });
-    return true;
-  }
-
-  // R: Tosh Tactical Nuke (4 charges unlocked at Base 2, 4.5s drop, 750 + 200 vs structures!)
-  if (cmd.type === 'castNuke') {
-    const spec = BREAKOUT_SPELLS[3];
-    if (
-      !mission.hero.unlocked.nuke ||
-      mission.hero.nukeCharges < 1 ||
-      mission.hero.cooldowns[3] > 0
-    ) {
-      return false;
-    }
-    const d = dist(hero.x, hero.y, cmd.x, cmd.y);
-    const scale = d > spec.range && d > 1e-4 ? spec.range / d : 1;
-    const tx = Math.max(1, Math.min(mission.map.width - 1, hero.x + (cmd.x - hero.x) * scale));
-    const ty = Math.max(1, Math.min(mission.map.height - 1, hero.y + (cmd.y - hero.y) * scale));
-
-    mission.hero.nukeCharges -= 1;
-    mission.hero.cooldowns[3] = spec.cooldown;
-    hero.heading = Math.atan2(ty - hero.y, tx - hero.x);
-    mission.pendingStrikes.push({
-      id: mission.nextId++,
-      kind: 'nuke',
-      attackerSide: 'player',
-      x: tx,
-      y: ty,
-      radius: spec.radius,
-      damage: 750,
-      bonusStructure: 200,
-      elapsed: 0,
-      delay: 4.5,
-    });
-    setBanner(mission, '☢ NUCLEAR LAUNCH DETECTED — 4.5s!', 'warn', 4.5);
-    return true;
-  }
+  if (cmd.type === 'orderSquad')
+    return castSquadOrderImpl(mission, hero, cmd.x, cmd.y, cmd.targetId);
 
   return false;
 }
 
-/** Whether Tosh is currently revealed by an active (non-stunned) detector or Ghost EMP. */
+/** Whether Hero is currently revealed by an active (non-stunned) detector or Ghost EMP. */
 export function isHeroDetected(mission: MissionState): boolean {
   const hero = getHero(mission);
   if (!hero) return false;
   if (mission.hero.empRevealTimer > 0) return true;
   for (const u of mission.units) {
-    if (u.side !== 'enemy' || u.hp <= 0 || u.detectRadius <= 0 || u.stunTimer > 0) continue;
+    if (
+      u.side !== 'enemy' ||
+      u.hp <= 0 ||
+      u.detectRadius <= 0 ||
+      u.stunTimer > 0 ||
+      u.sectionIndex !== mission.sectionIndex
+    ) {
+      continue;
+    }
     if (dist(hero.x, hero.y, u.x, u.y) <= u.detectRadius) return true;
   }
   return false;
@@ -753,7 +1428,12 @@ function fireAttack(
   u.anim = 'attack';
   u.heading = Math.atan2(target.y - u.y, target.x - u.x);
 
-  // Hellion: straight line flame attack (+6 vs Light)!
+  const src: 'hero' | 'dominated' | 'other' = u.isHero
+    ? 'hero'
+    : u.dominated
+      ? 'dominated'
+      : 'other';
+
   if (def.lineSplash) {
     applyLineFlame(
       mission,
@@ -767,10 +1447,9 @@ function fireAttack(
     return;
   }
 
-  // Siege Tank in Siege Mode: instant hitscan 60-dmg shell with radial splash falloff!
   if (u.kind === 'siege_tank' && u.sieged) {
     const shellDmg = Math.round(def.damage * dmgScale);
-    applyRadialSplash(mission, u.side, target.x, target.y, def.splashRadius, shellDmg, 'other', {
+    applyRadialSplash(mission, u.side, target.x, target.y, def.splashRadius, shellDmg, src, {
       groundOnly: true,
       falloff: true,
     });
@@ -797,7 +1476,6 @@ function fireAttack(
     return;
   }
 
-  // Siege Tank in Tank Mode (mobile): single-target 15 (+10 vs Armored)
   const baseDmg =
     u.kind === 'siege_tank'
       ? Math.round(TANK_MODE_DAMAGE * dmgScale)
@@ -809,7 +1487,6 @@ function fireAttack(
   const bonusLight = Math.round((def.bonusLight ?? 0) * dmgScale);
   const bonusStructure = Math.round((def.bonusStructure ?? 0) * dmgScale);
 
-  const src = u.isHero ? 'hero' : 'other';
   const finalDmg = computeWeaponDamage(baseDmg, target, {
     bonusLight,
     bonusArmored,
@@ -831,12 +1508,14 @@ function fireAttack(
 }
 
 function checkProgressiveUnlocks(mission: MissionState, hero: MissionUnit): void {
+  if (mission.heroKit !== 'tosh') return;
   const psi = mission.psiShieldTrigger;
   if (
     !mission.hero.unlocked.psiShield &&
     (dist(hero.x, hero.y, psi.x, psi.y) <= psi.radius || mission.outposts[0]?.captured)
   ) {
     mission.hero.unlocked.psiShield = true;
+    syncUnlockSlots(mission);
     setBanner(
       mission,
       '✦ Unlocked PSI SHIELD (W)! Pop it to survive turrets & dive inside Tank deadzones!',
@@ -850,6 +1529,7 @@ function checkProgressiveUnlocks(mission: MissionState, hero: MissionUnit): void
     (dist(hero.x, hero.y, con.x, con.y) <= con.radius || mission.outposts[0]?.captured)
   ) {
     mission.hero.unlocked.consumption = true;
+    syncUnlockSlots(mission);
     setBanner(
       mission,
       '✦ Unlocked CONSUMPTION (E)! Siphon half HP off Raynor’s Marauders for 2× Energy!',
@@ -861,10 +1541,8 @@ function checkProgressiveUnlocks(mission: MissionState, hero: MissionUnit): void
 
 function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
   const def = MISSION_UNIT_DEFS.hero;
-  mission.hero.energy = Math.min(
-    mission.hero.maxEnergy,
-    mission.hero.energy + HERO_PASSIVE_ENERGY_REGEN * dt,
-  );
+  const regen = mission.heroKit === 'nova' ? NOVA_PASSIVE_ENERGY_REGEN : TOSH_PASSIVE_ENERGY_REGEN;
+  mission.hero.energy = Math.min(mission.hero.maxEnergy, mission.hero.energy + regen * dt);
   for (let i = 0; i < 4; i++) {
     mission.hero.cooldowns[i] = Math.max(0, (mission.hero.cooldowns[i] ?? 0) - dt);
   }
@@ -884,7 +1562,12 @@ function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
   // Locked enemy target
   if (hero.targetId !== null) {
     const target = mission.units.find(
-      (u) => u.id === hero.targetId && u.side === 'enemy' && u.hp > 0,
+      (u) =>
+        u.id === hero.targetId &&
+        u.side === 'enemy' &&
+        u.hp > 0 &&
+        u.sectionIndex === mission.sectionIndex &&
+        !u.caged,
     );
     if (!target) {
       hero.targetId = null;
@@ -929,7 +1612,184 @@ function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
   }
 }
 
+function stepSquadUnit(mission: MissionState, u: MissionUnit, dt: number): void {
+  const def = MISSION_UNIT_DEFS[u.kind];
+  u.specialCd = Math.max(0, u.specialCd - dt);
+
+  if (u.kind === 'siege_tank' && u.siegeTransition > 0) {
+    u.siegeTransition = Math.max(0, u.siegeTransition - dt);
+    u.anim = 'idle';
+    return;
+  }
+
+  // Player Medics heal injured squadmates & Hero
+  if (def.isHealer) {
+    let bestAlly: MissionUnit | null = null;
+    let bestRatio = 0.99;
+    for (const p of mission.units) {
+      if (
+        p.side !== 'player' ||
+        p.hp <= 0 ||
+        !p.isBio ||
+        p.id === u.id ||
+        p.sectionIndex !== mission.sectionIndex
+      ) {
+        continue;
+      }
+      const ratio = p.hp / Math.max(1, p.maxHp);
+      if (ratio < bestRatio && dist(u.x, u.y, p.x, p.y) <= 10.0) {
+        bestRatio = ratio;
+        bestAlly = p;
+      }
+    }
+    if (bestAlly) {
+      if (dist(u.x, u.y, bestAlly.x, bestAlly.y) <= def.range) {
+        u.anim = 'attack';
+        u.heading = Math.atan2(bestAlly.y - u.y, bestAlly.x - u.x);
+        if (u.attackCd <= 0) {
+          u.attackCd = def.attackCooldown;
+          bestAlly.hp = Math.min(bestAlly.maxHp, bestAlly.hp + def.damage);
+          mission.tracers.push({
+            id: mission.nextId++,
+            x1: u.x,
+            y1: u.y,
+            x2: bestAlly.x,
+            y2: bestAlly.y,
+            color: '#56ff9a',
+            width: 2,
+            ttl: 0.18,
+            maxTtl: 0.18,
+          });
+        }
+        return;
+      }
+      moveUnit(mission.map, u, bestAlly, def.speed * dt);
+      return;
+    }
+  }
+
+  const order = mission.squadOrder;
+  const focusTarget =
+    order?.targetId !== null && order?.targetId !== undefined
+      ? (mission.units.find(
+          (e) =>
+            e.id === order.targetId &&
+            e.side === 'enemy' &&
+            e.hp > 0 &&
+            e.sectionIndex === mission.sectionIndex &&
+            !e.caged,
+        ) ?? null)
+      : null;
+
+  // Player Raven spots near the squad order or hero (0 weapons)
+  if (u.kind === 'raven') {
+    const hero = getHero(mission);
+    const goal = focusTarget ?? (order ? { x: order.x, y: order.y } : hero);
+    if (goal && dist(u.x, u.y, goal.x, goal.y) > 2.4) {
+      moveUnit(mission.map, u, goal, def.speed * dt);
+    } else {
+      u.anim = 'idle';
+    }
+    return;
+  }
+
+  // Dominated/Allied Siege Tank auto-siege & undeploy when moving to a far order
+  if (u.kind === 'siege_tank') {
+    const siegeTarget =
+      focusTarget &&
+      canAttackTarget(u, focusTarget) &&
+      dist(u.x, u.y, focusTarget.x, focusTarget.y) <= 11.4 &&
+      dist(u.x, u.y, focusTarget.x, focusTarget.y) >= 2.6
+        ? focusTarget
+        : findNearestEnemy(mission, u.x, u.y, 11.2, 2.8, u);
+    const farOrder = order && !focusTarget && dist(u.x, u.y, order.x, order.y) > 4.2;
+    if (!u.sieged && siegeTarget && !farOrder) {
+      u.sieged = true;
+      u.siegeTransition = SIEGE_DEPLOY_SECONDS;
+      u.anim = 'idle';
+      return;
+    }
+    if (u.sieged && (!siegeTarget || farOrder)) {
+      u.sieged = false;
+      u.siegeTransition = SIEGE_DEPLOY_SECONDS;
+      u.anim = 'idle';
+      return;
+    }
+  }
+
+  // Combat target selection: obey focus target first, else engage nearby enemy!
+  if (!def.isHealer && (def.canHitGround || def.canHitAir)) {
+    const r = effectiveRange(u);
+    const minR = effectiveMinRange(u);
+    const cd = u.kind === 'siege_tank' && !u.sieged ? TANK_MODE_COOLDOWN : def.attackCooldown;
+
+    if (focusTarget && canAttackTarget(u, focusTarget)) {
+      const d = dist(u.x, u.y, focusTarget.x, focusTarget.y);
+      // Dominated Battlecruiser auto-fires Yamato Cannon on ordered focus target if ready!
+      if (u.kind === 'battlecruiser' && u.specialCd <= 0 && d <= 10.5) {
+        fireYamatoCannon(mission, u, focusTarget);
+        return;
+      }
+      if (d <= r + MISSION_UNIT_DEFS[focusTarget.kind].radius && d >= minR) {
+        if (u.attackCd <= 0) {
+          u.attackCd = cd;
+          fireAttack(mission, u, focusTarget, 1.0);
+        } else {
+          u.heading = Math.atan2(focusTarget.y - u.y, focusTarget.x - u.x);
+          u.anim = 'idle';
+        }
+        return;
+      }
+      if (!(u.kind === 'siege_tank' && u.sieged)) {
+        moveUnit(mission.map, u, focusTarget, def.speed * dt);
+        return;
+      }
+    }
+
+    const inRange = findNearestEnemy(mission, u.x, u.y, r, minR, u);
+    if (inRange) {
+      if (u.attackCd <= 0) {
+        u.attackCd = cd;
+        fireAttack(mission, u, inRange, 1.0);
+      } else {
+        u.heading = Math.atan2(inRange.y - u.y, inRange.x - u.x);
+        if (!def.fireWhileMoving) u.anim = 'idle';
+      }
+      if (!def.fireWhileMoving) return;
+    } else if (u.kind === 'siege_tank' && u.sieged) {
+      u.anim = 'idle';
+      return;
+    }
+  }
+
+  if (u.kind === 'siege_tank' && u.sieged) {
+    u.anim = 'idle';
+    return;
+  }
+
+  // Move to Squad Order point or trail behind Nova at safe escort distance
+  if (order) {
+    if (dist(u.x, u.y, order.x, order.y) > 1.8) {
+      moveUnit(mission.map, u, { x: order.x, y: order.y }, def.speed * dt);
+    } else {
+      u.anim = 'idle';
+    }
+  } else {
+    const hero = getHero(mission);
+    if (hero && dist(u.x, u.y, hero.x, hero.y) > 4.2) {
+      moveUnit(mission.map, u, hero, def.speed * dt);
+    } else {
+      u.anim = 'idle';
+    }
+  }
+}
+
 function stepAllyUnit(mission: MissionState, u: MissionUnit, dt: number): void {
+  if (u.isSquad) {
+    stepSquadUnit(mission, u, dt);
+    return;
+  }
+
   const def = MISSION_UNIT_DEFS[u.kind];
 
   if (u.isStatic) {
@@ -987,7 +1847,6 @@ function stepAllyUnit(mission: MissionState, u: MissionUnit, dt: number): void {
       return;
     }
   } else {
-    // Allied Siege Tank auto-siege logic: deploy when ground enemy is in Siege range [3.0..11.2], undeploy when clear!
     if (u.kind === 'siege_tank') {
       const siegeTarget = findNearestEnemy(mission, u.x, u.y, 11.2, 2.8, u);
       const anyNearby = findNearestEnemy(mission, u.x, u.y, 11.5, 0, u);
@@ -1017,22 +1876,18 @@ function stepAllyUnit(mission: MissionState, u: MissionUnit, dt: number): void {
         u.heading = Math.atan2(inRange.y - u.y, inRange.x - u.x);
         if (!def.fireWhileMoving) u.anim = 'idle';
       }
-      // Faithful SC2 Diamondback: fires its railgun WHILE continuing to move!
       if (!def.fireWhileMoving) {
         return;
       }
     } else if (u.kind === 'siege_tank' && u.sieged) {
-      // Deployed Siege Tanks cannot move while sieged
       u.anim = 'idle';
       return;
     }
 
-    // Keep Raynor's lane waves focused on the main road (don't wander off into optional Cell Blocks A/B!)
     if (!(u.kind === 'siege_tank' && u.sieged)) {
       const nearby = findNearestEnemy(mission, u.x, u.y, Math.max(r + 1.0, 6.4), 0, u);
       if (nearby && nearby.cellId === null) {
         const dToNearby = dist(u.x, u.y, nearby.x, nearby.y);
-        // Diamondbacks smoothly close to ~3.5 tiles while firing on the move!
         if (!def.fireWhileMoving || dToNearby > 3.5) {
           moveUnit(mission.map, u, nearby, def.speed * dt);
           return;
@@ -1058,6 +1913,10 @@ function stepAllyUnit(mission: MissionState, u: MissionUnit, dt: number): void {
 }
 
 function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void {
+  if (u.caged) {
+    u.anim = 'idle';
+    return;
+  }
   if (u.stunTimer > 0) {
     u.stunTimer = Math.max(0, u.stunTimer - dt);
     u.anim = 'idle';
@@ -1068,7 +1927,6 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
   const dmgScale = DIFFICULTY_SCALE[mission.difficulty].dmg;
   u.specialCd = Math.max(0, u.specialCd - dt);
 
-  // Enemy Factory: produces Hellions and replaces lost base SCVs (no magic self-repair!)
   if (u.kind === 'factory') {
     u.spawnTimer -= dt;
     if (u.spawnTimer <= 0) {
@@ -1112,7 +1970,6 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     return;
   }
 
-  // Enemy Starport: rebuilds patrolling Fortress Ravens until Tosh destroys the Starport!
   if (u.kind === 'starport') {
     u.spawnTimer -= dt;
     if (u.spawnTimer <= 0) {
@@ -1144,7 +2001,6 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     return;
   }
 
-  // Enemy SCV: repairs nearby damaged friendly Bunkers, Turrets, Siege Tanks, and structures!
   if (def.isRepairer) {
     let bestTarget: MissionUnit | null = null;
     let bestRatio = 0.99;
@@ -1192,7 +2048,6 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     return;
   }
 
-  // Patrolling Raven: flees briefly when damaged unless stunned by Mind Blast!
   if (u.kind === 'raven') {
     const hero = getHero(mission);
     if (u.fleeTimer > 0 && hero) {
@@ -1220,12 +2075,19 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     return;
   }
 
-  // Enemy Medic (Cell Block B): heals nearby injured enemy bio guards!
   if (def.isHealer) {
     let bestAlly: MissionUnit | null = null;
     let bestRatio = 0.99;
     for (const e of mission.units) {
-      if (e.side !== 'enemy' || e.hp <= 0 || !e.isBio || e.id === u.id) continue;
+      if (
+        e.side !== 'enemy' ||
+        e.hp <= 0 ||
+        !e.isBio ||
+        e.id === u.id ||
+        e.sectionIndex !== mission.sectionIndex
+      ) {
+        continue;
+      }
       const r = e.hp / Math.max(1, e.maxHp);
       if (r < bestRatio && dist(u.x, u.y, e.x, e.y) <= 8.0) {
         bestRatio = r;
@@ -1257,7 +2119,7 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     }
   }
 
-  // Dominion Ghost EMP Ambush! Not a passive detector — fires EMP if Tosh walks down the center road (hugging the south wall avoids it!)
+  // Dominion Ghost EMP Ambush (Breakout)
   if (u.kind === 'ghost' && u.specialCd <= 0) {
     const hero = getHero(mission);
     if (hero && dist(u.x, u.y, hero.x, hero.y) <= 5.6) {
@@ -1279,21 +2141,57 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     }
   }
 
+  // Enemy Tosh Spectre Tactical Nuke Ambush (Ghost of a Chance!):
+  // If any non-cloaked player unit enters sight (9.5 tiles), Spectre calls a 4.5s Enemy Nuke!
+  // Killing the Spectre cancels the Nuke!
+  if (u.kind === 'spectre' && u.specialCd <= 0) {
+    const visiblePlayer = mission.units.find(
+      (p) =>
+        p.side === 'player' &&
+        p.hp > 0 &&
+        p.sectionIndex === mission.sectionIndex &&
+        (!p.isHero || mission.hero.detected) &&
+        dist(u.x, u.y, p.x, p.y) <= 9.5,
+    );
+    if (visiblePlayer) {
+      u.specialCd = 22.0;
+      u.heading = Math.atan2(visiblePlayer.y - u.y, visiblePlayer.x - u.x);
+      mission.pendingStrikes.push({
+        id: mission.nextId++,
+        kind: 'nuke',
+        attackerSide: 'enemy',
+        casterUnitId: u.id,
+        x: visiblePlayer.x,
+        y: visiblePlayer.y,
+        radius: 4.8,
+        damage: 300,
+        bonusStructure: 100,
+        elapsed: 0,
+        delay: 4.5,
+      });
+      setBanner(
+        mission,
+        '☢ ENEMY SPECTRE LAUNCHING NUKE! Pull squad back or SNIPE (Q) the Spectre to cancel!',
+        'warn',
+        4.5,
+      );
+    }
+  }
+
   const r = effectiveRange(u);
   const minR = effectiveMinRange(u);
   if (r <= 0 || (!def.canHitGround && !def.canHitAir)) return;
 
   const isImmobile = u.isStatic || (u.kind === 'siege_tank' && u.sieged);
 
-  // Find closest VISIBLE valid player unit outside `minR` (Siege Tank deadzone + air/ground check!)
   let target: MissionUnit | null = null;
   let bestDist = isImmobile ? r : Math.max(r + 2.0, 8.5);
   for (const p of mission.units) {
-    if (p.side !== 'player' || p.hp <= 0) continue;
+    if (p.side !== 'player' || p.hp <= 0 || p.sectionIndex !== mission.sectionIndex) continue;
     if (!canAttackTarget(u, p)) continue;
     if (p.isHero && !mission.hero.detected) continue;
     const d = dist(u.x, u.y, p.x, p.y);
-    if (d < minR) continue; // Inside Siege Tank deadzone -> Tank cannot shoot!
+    if (d < minR) continue;
     if (d <= bestDist + MISSION_UNIT_DEFS[p.kind].radius) {
       bestDist = d;
       target = p;
@@ -1330,6 +2228,19 @@ function stepPendingStrikes(mission: MissionState, dt: number): void {
   for (let i = mission.pendingStrikes.length - 1; i >= 0; i--) {
     const s = mission.pendingStrikes[i];
     if (!s) continue;
+
+    // Faithful SC2: killing or stunning an enemy Spectre cancels its channeled Tactical Nuke!
+    if (s.casterUnitId !== undefined) {
+      const caster = mission.units.find(
+        (u) => u.id === s.casterUnitId && u.side === 'enemy' && u.hp > 0 && u.stunTimer <= 0,
+      );
+      if (!caster) {
+        mission.pendingStrikes.splice(i, 1);
+        setBanner(mission, '✓ Enemy Spectre neutralized — Tactical Nuke cancelled!', 'good', 3.2);
+        continue;
+      }
+    }
+
     s.elapsed += dt;
     if (s.elapsed >= s.delay) {
       if (s.kind === 'ghost_emp') {
@@ -1375,8 +2286,52 @@ function stepPendingStrikes(mission: MissionState, dt: number): void {
   }
 }
 
+function advanceToNextSection(mission: MissionState): void {
+  const nextIdx = mission.sectionIndex + 1;
+  const nextSec = mission.sections[nextIdx];
+  const hero = getHero(mission);
+  if (!nextSec || !hero) return;
+
+  // Release old section's player squad & dominated units (faithful SC2: units don't carry over, unused Nukes DO!)
+  for (let i = mission.units.length - 1; i >= 0; i--) {
+    const u = mission.units[i];
+    if (!u || u.isHero) continue;
+    if (u.side === 'player' && u.sectionIndex === mission.sectionIndex) {
+      mission.units.splice(i, 1);
+    }
+  }
+  mission.hero.dominatedUnitId = null;
+  mission.pendingStrikes = [];
+  mission.squadOrder = null;
+
+  mission.sectionIndex = nextIdx;
+  hero.sectionIndex = nextIdx;
+  hero.x = nextSec.heroSpawn.x;
+  hero.y = nextSec.heroSpawn.y;
+  hero.hp = hero.maxHp;
+  hero.attackCd = 0;
+  hero.moveGoal = null;
+  hero.targetId = null;
+  mission.hero.energy = Math.max(mission.hero.energy, 150);
+  mission.camera = { x: nextSec.heroSpawn.x - 2, y: nextSec.heroSpawn.y - 2 };
+
+  const squadPos = spawnSquadGroup(mission, nextSec.heroSpawn, nextSec.startSquad, nextIdx);
+  if (squadPos) {
+    mission.squadOrder = { x: squadPos.x, y: squadPos.y, targetId: null };
+  }
+
+  saveCheckpoint(mission, nextSec.name);
+  setBanner(mission, nextSec.introBanner, 'good', 6.8);
+}
+
 function checkObjectives(mission: MissionState): void {
-  // 1. Outpost captures (Base 1 -> Marauders+Medics+Consumption; Base 2 -> 4 Tactical Nukes!)
+  const hero = getHero(mission);
+  if (!hero) {
+    mission.outcome = 'defeat';
+    return;
+  }
+
+  // --- Breakout-style Outposts & Cell Blocks ---
   for (const op of mission.outposts) {
     if (op.captured) continue;
     const remaining = mission.units.some(
@@ -1391,13 +2346,13 @@ function checkObjectives(mission: MissionState): void {
         mission.hero.unlocked.nuke = true;
         mission.hero.nukeCharges = mission.hero.maxNukeCharges;
       }
+      syncUnlockSlots(mission);
       spawnAlliedWave(mission);
       saveCheckpoint(mission, `${op.name} Captured`);
       setBanner(mission, `✓ ${op.name} captured! ${op.rewardLabel}`, 'good', 5.2);
     }
   }
 
-  // 2. Cell Block A & B: freed once all enemy guards & turrets at that cell block are killed!
   for (const cell of mission.cells) {
     if (cell.freed) continue;
     const guardsLeft = mission.units.some(
@@ -1420,11 +2375,82 @@ function checkObjectives(mission: MissionState): void {
     }
   }
 
-  const hero = getHero(mission);
-  if (!hero) {
-    mission.outcome = 'defeat';
+  // --- Ghost of a Chance-style Capturable Nuke Silos ---
+  for (const silo of mission.silos) {
+    if (silo.captured || silo.sectionIndex !== mission.sectionIndex) continue;
+    const playerNear = mission.units.some(
+      (u) =>
+        u.side === 'player' &&
+        u.hp > 0 &&
+        u.sectionIndex === mission.sectionIndex &&
+        dist(u.x, u.y, silo.x, silo.y) <= 3.6,
+    );
+    if (!playerNear) continue;
+    const enemyGuarding = mission.units.some(
+      (u) =>
+        u.side === 'enemy' &&
+        u.hp > 0 &&
+        u.sectionIndex === mission.sectionIndex &&
+        dist(u.x, u.y, silo.x, silo.y) <= 5.5,
+    );
+    if (!enemyGuarding) {
+      silo.captured = true;
+      mission.hero.unlockedSlots[3] = true;
+      mission.hero.unlocked.nuke = true;
+      mission.hero.nukeCharges = Math.min(
+        mission.hero.maxNukeCharges,
+        mission.hero.nukeCharges + silo.charges,
+      );
+      setBanner(
+        mission,
+        `☢ Captured ${silo.name}! +${silo.charges} Tactical Nukes (R) — unused charges carry over!`,
+        'good',
+        5.5,
+      );
+    }
+  }
+
+  // --- Ghost of a Chance-style Reinforcement Drop Zones ---
+  for (const rz of mission.reinforcementZones) {
+    if (rz.triggered || rz.sectionIndex !== mission.sectionIndex) continue;
+    const enemiesLeft = mission.units.some(
+      (u) =>
+        u.side === 'enemy' &&
+        u.hp > 0 &&
+        u.sectionIndex === mission.sectionIndex &&
+        u.zoneTag === rz.triggerTag,
+    );
+    if (!enemiesLeft) {
+      rz.triggered = true;
+      const dropPos = spawnSquadGroup(mission, { x: rz.x, y: rz.y }, rz.units, rz.sectionIndex);
+      if (dropPos) {
+        mission.squadOrder = { x: dropPos.x, y: dropPos.y, targetId: null };
+      }
+      saveCheckpoint(mission, rz.name);
+      setBanner(mission, rz.bannerText, 'good', 5.5);
+    }
+  }
+
+  // --- Victory / Section Advancement ---
+  if (mission.sections.length > 0) {
+    const reactorAlive = mission.units.some(
+      (u) =>
+        u.side === 'enemy' &&
+        u.kind === 'objective_reactor' &&
+        u.sectionIndex === mission.sectionIndex &&
+        u.hp > 0,
+    );
+    if (!reactorAlive) {
+      if (mission.sectionIndex < mission.sections.length - 1) {
+        advanceToNextSection(mission);
+      } else {
+        mission.outcome = 'victory';
+        setBanner(mission, 'GHOST OF A CHANCE COMPLETE — Psi-Indoctrinator destroyed!', 'good', 10);
+      }
+    }
     return;
   }
+
   const hqAlive = mission.units.some(
     (u) => u.side === 'enemy' && u.kind === 'prison_hq' && u.hp > 0,
   );
@@ -1444,19 +2470,20 @@ export function stepMission(mission: MissionState, dt: number): void {
     if (mission.banner.remaining <= 0) mission.banner = null;
   }
 
-  mission.waveTimer -= clampedDt;
-  if (mission.waveTimer <= 0) {
-    mission.waveTimer = mission.waveInterval;
-    spawnAlliedWave(mission);
+  if (mission.hasWaves) {
+    mission.waveTimer -= clampedDt;
+    if (mission.waveTimer <= 0) {
+      mission.waveTimer = mission.waveInterval;
+      spawnAlliedWave(mission);
+    }
   }
 
   mission.hero.detected = isHeroDetected(mission);
 
-  // Snapshot length so units popped out of dying Bunkers step on the next tick cleanly.
   const count = mission.units.length;
   for (let i = 0; i < count; i++) {
     const u = mission.units[i];
-    if (!u || u.hp <= 0) continue;
+    if (!u || u.hp <= 0 || u.sectionIndex !== mission.sectionIndex) continue;
     u.animTime += clampedDt;
     u.attackCd = Math.max(0, u.attackCd - clampedDt);
 
@@ -1496,3 +2523,5 @@ export function stepMission(mission: MissionState, dt: number): void {
 
   checkObjectives(mission);
 }
+
+export type { SpellSlot };

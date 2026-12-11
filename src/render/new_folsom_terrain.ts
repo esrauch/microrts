@@ -168,10 +168,20 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
     return tiles[ty * width + tx] ?? 'water';
   };
 
-  // --- Pass 0: Spanning industrial lava conduit pipes underneath/beside bridges ---
-  drawSpanningLavaPipes(ctx, s);
+  const isOrbital = mission.theme === 'orbital';
+  const gateTileSet = new Set<string>();
+  for (const g of mission.gates) {
+    for (const gt of g.tiles) {
+      gateTileSet.add(`${Math.floor(gt.x)},${Math.floor(gt.y)}`);
+    }
+  }
 
-  // --- Pass 1: Soft molten magma bounce-light halo around platform perimeters ---
+  // --- Pass 0: Spanning industrial lava conduit pipes (volcanic prison theme only) ---
+  if (!isOrbital) {
+    drawSpanningLavaPipes(ctx, s);
+  }
+
+  // --- Pass 1: Perimeter bounce-light halo (molten magma for volcanic, cool orbital nebula for space) ---
   for (let ty = 0; ty < height; ty++) {
     for (let tx = 0; tx < width; tx++) {
       if (at(tx, ty) !== 'water') continue;
@@ -184,27 +194,36 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       const cx = (tx + 0.5) * s;
       const cy = (ty + 0.5) * s;
       const glow = ctx.createRadialGradient(cx, cy, s * 0.12, cx, cy, s * 0.95);
-      glow.addColorStop(0, 'rgba(255, 118, 34, 0.3)');
-      glow.addColorStop(1, 'rgba(255, 80, 20, 0)');
+      if (isOrbital) {
+        glow.addColorStop(0, 'rgba(62, 130, 175, 0.22)');
+        glow.addColorStop(1, 'rgba(20, 45, 72, 0)');
+      } else {
+        glow.addColorStop(0, 'rgba(255, 118, 34, 0.3)');
+        glow.addColorStop(1, 'rgba(255, 80, 20, 0)');
+      }
       ctx.fillStyle = glow;
       ctx.fillRect(tx * s - s * 0.45, ty * s - s * 0.45, s * 1.9, s * 1.9);
     }
   }
 
-  // --- Pass 2: 3D-extruded girder cliff drop-walls on South edges bordering lava ---
+  // --- Pass 2: 3D-extruded girder cliff drop-walls on South edges bordering chasm ---
   const dropH = Math.round(s * 0.78);
   for (let ty = 0; ty < height; ty++) {
     for (let tx = 0; tx < width; tx++) {
       if (at(tx, ty) === 'water' || at(tx, ty + 1) !== 'water') continue;
       const px = tx * s;
       const py = (ty + 1) * s;
-      const isBeach = tx >= 74 && ty >= 45;
+      const isBeach = !isOrbital && tx >= 74 && ty >= 45;
 
       const grad = ctx.createLinearGradient(px, py, px, py + dropH);
       if (isBeach) {
         grad.addColorStop(0, '#3e302a');
         grad.addColorStop(0.65, '#251a17');
         grad.addColorStop(1, '#6e2812');
+      } else if (isOrbital) {
+        grad.addColorStop(0, '#3a2c31');
+        grad.addColorStop(0.55, '#1d1c24');
+        grad.addColorStop(1, '#090d16');
       } else {
         grad.addColorStop(0, '#2e3843');
         grad.addColorStop(0.55, '#192028');
@@ -217,9 +236,9 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
         ctx.fillStyle = 'rgba(8, 12, 16, 0.6)';
         ctx.fillRect(px + 2, py, 4, dropH);
         ctx.fillRect(px + s - 6, py, 4, dropH);
-        ctx.fillStyle = 'rgba(145, 170, 195, 0.22)';
+        ctx.fillStyle = isOrbital ? 'rgba(185, 110, 105, 0.24)' : 'rgba(145, 170, 195, 0.22)';
         ctx.fillRect(px + 6, py, 1, dropH - 3);
-        ctx.fillStyle = 'rgba(255, 125, 42, 0.38)';
+        ctx.fillStyle = isOrbital ? 'rgba(100, 195, 255, 0.22)' : 'rgba(255, 125, 42, 0.38)';
         ctx.fillRect(px, py + dropH - 3, s, 3);
       } else {
         ctx.fillStyle = 'rgba(18, 10, 8, 0.5)';
@@ -249,7 +268,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       if (t === 'water') continue;
       const px = tx * s;
       const py = ty * s;
-      const isBeach = tx >= 74 && ty >= 45;
+      const isBeach = !isOrbital && tx >= 74 && ty >= 45;
       const wN = at(tx, ty - 1) === 'water';
       const wS = at(tx, ty + 1) === 'water';
       const wW = at(tx - 1, ty) === 'water';
@@ -291,17 +310,17 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
         ctx.fill();
       }
 
-      // Chasm steel guardrail rim + amber hazard chevrons along water borders
+      // Chasm steel guardrail rim + hazard trim (amber for New Folsom, rusty crimson for Orbital Spectre Complex)
       if (!isBeach && (wN || wS || wW || wE)) {
         ctx.clip();
         const rim = 4;
-        ctx.fillStyle = '#586776';
+        ctx.fillStyle = isOrbital ? '#6b494a' : '#586776';
         if (wN) ctx.fillRect(px, py, s, rim);
         if (wS) ctx.fillRect(px, py + s - rim, s, rim);
         if (wW) ctx.fillRect(px, py, rim, s);
         if (wE) ctx.fillRect(px + s - rim, py, rim, s);
 
-        ctx.fillStyle = 'rgba(222, 154, 40, 0.65)';
+        ctx.fillStyle = isOrbital ? 'rgba(235, 92, 68, 0.65)' : 'rgba(222, 154, 40, 0.65)';
         for (let k = 2; k < s - 2; k += 8) {
           if (wN) ctx.fillRect(px + k, py + 1, 4, 2);
           if (wS) ctx.fillRect(px + k, py + s - 3, 4, 2);
@@ -317,8 +336,37 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
     }
   }
 
-  // --- Pass 4: Curated Props — Bridge Grates, Prison Containment Cages & Floodlight Pools ---
-  drawBridgeGrates(ctx, s);
+  // --- Pass 4: Curated Props — Bridge Grates, Prison Cages, Nuke Silo Pads & Floodlights ---
+  if (!isOrbital) {
+    drawBridgeGrates(ctx, s);
+  }
+
+  for (const silo of mission.silos) {
+    const cx = silo.x * s;
+    const cy = silo.y * s;
+    const padR = 2.1 * s;
+    ctx.save();
+    ctx.fillStyle = '#202832';
+    ctx.beginPath();
+    ctx.arc(cx, cy, padR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(245, 190, 56, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, padR - 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#12171e';
+    ctx.beginPath();
+    ctx.arc(cx, cy, padR * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 110, 64, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - padR * 0.56, cy);
+    ctx.lineTo(cx + padR * 0.56, cy);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   for (const cell of mission.cells) {
     const cx = cell.x * s;
@@ -376,13 +424,14 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
     ctx.fill();
   }
 
-  // --- Pass 5: 3D-Beveled Armored Dominion Bulkhead Walls & Volcanic Basalt Crags (`rock`) ---
+  // --- Pass 5: 3D-Beveled Armored Bulkhead Walls & Basalt Crags (`rock`, skipping dynamic gate tiles!) ---
   for (let ty = 0; ty < height; ty++) {
     for (let tx = 0; tx < width; tx++) {
       if (at(tx, ty) !== 'rock') continue;
+      if (gateTileSet.has(`${tx},${ty}`)) continue;
       const px = tx * s;
       const py = ty * s;
-      const isBeach = tx >= 74 && ty >= 45;
+      const isBeach = !isOrbital && tx >= 74 && ty >= 45;
 
       // Cast directional SE shadow onto steel deck
       ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
@@ -431,8 +480,64 @@ function ensureStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank):
   return canvas;
 }
 
+/** Draw deep orbital starfield & drifting cyan-slate space dust for Ghost of a Chance. */
+function drawOrbitalBackdrop(ctx: CanvasRenderingContext2D, vp: Viewport, t: number): void {
+  const bg = ctx.createLinearGradient(0, 0, vp.screenWidth, vp.screenHeight);
+  bg.addColorStop(0, '#050810');
+  bg.addColorStop(0.55, '#09111f');
+  bg.addColorStop(1, '#0d0c18');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, vp.screenWidth, vp.screenHeight);
+
+  const neb1 = ctx.createRadialGradient(
+    vp.screenWidth * 0.25 + Math.sin(t * 0.08) * 30,
+    vp.screenHeight * 0.3,
+    20,
+    vp.screenWidth * 0.25,
+    vp.screenHeight * 0.3,
+    Math.max(vp.screenWidth, vp.screenHeight) * 0.55,
+  );
+  neb1.addColorStop(0, 'rgba(32, 82, 118, 0.22)');
+  neb1.addColorStop(1, 'rgba(10, 20, 35, 0)');
+  ctx.fillStyle = neb1;
+  ctx.fillRect(0, 0, vp.screenWidth, vp.screenHeight);
+
+  const neb2 = ctx.createRadialGradient(
+    vp.screenWidth * 0.78,
+    vp.screenHeight * 0.72,
+    20,
+    vp.screenWidth * 0.78,
+    vp.screenHeight * 0.72,
+    Math.max(vp.screenWidth, vp.screenHeight) * 0.45,
+  );
+  neb2.addColorStop(0, 'rgba(92, 42, 74, 0.16)');
+  neb2.addColorStop(1, 'rgba(10, 12, 22, 0)');
+  ctx.fillStyle = neb2;
+  ctx.fillRect(0, 0, vp.screenWidth, vp.screenHeight);
+
+  const cell = 110;
+  const ox = (((vp.originX * 0.25) % cell) + cell) % cell;
+  const oy = (((vp.originY * 0.25) % cell) + cell) % cell;
+  const baseCol = Math.floor((-vp.originX * 0.25) / cell);
+  const baseRow = Math.floor((-vp.originY * 0.25) / cell);
+  for (let r = -1; r <= Math.ceil(vp.screenHeight / cell) + 1; r++) {
+    for (let c = -1; c <= Math.ceil(vp.screenWidth / cell) + 1; c++) {
+      const n1 = hash2(baseCol + c, baseRow + r);
+      const n2 = hash2(baseCol + c + 97, baseRow + r + 53);
+      const sx = ox + c * cell + n1 * (cell - 8);
+      const sy = oy + r * cell + n2 * (cell - 8);
+      const twinkle = 0.45 + 0.45 * Math.sin(t * 2.0 + n1 * 18);
+      ctx.fillStyle =
+        n2 > 0.75 ? `rgba(145, 220, 255, ${twinkle})` : `rgba(215, 230, 248, ${twinkle * 0.8})`;
+      const sz = n1 > 0.82 ? 2.2 : 1.3;
+      ctx.fillRect(sx, sy, sz, sz);
+    }
+  }
+}
+
 /**
- * Draw live scrolling AI-painted molten lava + textured HD New Folsom steel platforms & props.
+ * Draw live scrolling lava (Volcanic theme) or parallax starfield (Orbital theme)
+ * + textured HD steel platforms & props.
  */
 export function drawNewFolsomTerrain(
   ctx: CanvasRenderingContext2D,
@@ -440,36 +545,40 @@ export function drawNewFolsomTerrain(
   mission: MissionState,
   art: PaintedArtBank,
 ): void {
-  const lavaImg = art.terrainLava ?? ensureFallbackLava();
   const t = mission.time;
-  const tileWorldSpan = 10.5;
-  const tileScreenSize = tileWorldSpan * vp.tileSize;
+  if (mission.theme === 'orbital') {
+    drawOrbitalBackdrop(ctx, vp, t);
+  } else {
+    const lavaImg = art.terrainLava ?? ensureFallbackLava();
+    const tileWorldSpan = 10.5;
+    const tileScreenSize = tileWorldSpan * vp.tileSize;
 
-  const drawLavaLayer = (
-    scrollX: number,
-    scrollY: number,
-    alpha: number,
-    additive: boolean,
-    scaleMul = 1,
-  ): void => {
-    const sz = tileScreenSize * scaleMul;
-    const ox = (((vp.originX + scrollX * vp.tileSize) % sz) + sz) % sz;
-    const oy = (((vp.originY + scrollY * vp.tileSize) % sz) + sz) % sz;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    if (additive) ctx.globalCompositeOperation = 'lighter';
-    for (let y = oy - sz; y < vp.screenHeight + sz; y += sz) {
-      for (let x = ox - sz; x < vp.screenWidth + sz; x += sz) {
-        ctx.drawImage(lavaImg, x, y, sz + 1, sz + 1);
+    const drawLavaLayer = (
+      scrollX: number,
+      scrollY: number,
+      alpha: number,
+      additive: boolean,
+      scaleMul = 1,
+    ): void => {
+      const sz = tileScreenSize * scaleMul;
+      const ox = (((vp.originX + scrollX * vp.tileSize) % sz) + sz) % sz;
+      const oy = (((vp.originY + scrollY * vp.tileSize) % sz) + sz) % sz;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (additive) ctx.globalCompositeOperation = 'lighter';
+      for (let y = oy - sz; y < vp.screenHeight + sz; y += sz) {
+        for (let x = ox - sz; x < vp.screenWidth + sz; x += sz) {
+          ctx.drawImage(lavaImg, x, y, sz + 1, sz + 1);
+        }
       }
-    }
-    ctx.restore();
-  };
+      ctx.restore();
+    };
 
-  // Base painted molten magma drifting slowly + opposing subtle additive heat pulse!
-  drawLavaLayer(t * 0.16, t * 0.1, 1.0, false, 1.0);
-  const pulse = 0.22 + 0.12 * Math.sin(t * 1.8);
-  drawLavaLayer(-t * 0.24, t * 0.18, pulse, true, 1.35);
+    // Base painted molten magma drifting slowly + opposing subtle additive heat pulse!
+    drawLavaLayer(t * 0.16, t * 0.1, 1.0, false, 1.0);
+    const pulse = 0.22 + 0.12 * Math.sin(t * 1.8);
+    drawLavaLayer(-t * 0.24, t * 0.18, pulse, true, 1.35);
+  }
 
   // Blit visible slice of the cached textured HD static platform canvas
   const platform = ensureStaticPlatformCanvas(mission, art);

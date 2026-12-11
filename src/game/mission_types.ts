@@ -1,5 +1,6 @@
 /**
- * Pure simulation types for the exact SC2 "Breakout" mechanical prototype.
+ * Pure simulation types for multi-mission single-hero RTS scenarios
+ * (SC2 "Breakout" & "Ghost of a Chance", plus future campaign missions).
  * Zero Canvas, DOM, or rendering imports.
  */
 import type { GameMap } from './map';
@@ -11,27 +12,63 @@ export type Side = 'player' | 'enemy';
 
 export type Difficulty = 'standard' | 'hard' | 'brutal';
 
+export type MissionId = 'breakout' | 'ghost_of_a_chance';
+
+export type MissionTheme = 'volcanic' | 'orbital';
+
+export type HeroKitId = 'tosh' | 'nova';
+
 export type ArmorClass = 'light' | 'armored' | 'none';
+
+export type SpellSlot = 0 | 1 | 2 | 3;
+
+export type SpellId =
+  'mind_blast' | 'psi_shield' | 'consumption' | 'nuke' | 'snipe' | 'domination' | 'squad_order';
+
+export interface SpellSpec {
+  readonly slot: SpellSlot;
+  readonly id: SpellId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly hotkey: string;
+  readonly icon: string;
+  readonly iconPath: string;
+  readonly energyCost: number;
+  readonly cooldown: number;
+  readonly range: number;
+  readonly radius: number;
+  readonly instant: boolean;
+  /** Preview tint color when aiming on canvas. */
+  readonly aimColor?: string;
+  readonly desc: string;
+}
 
 export type MissionUnitKind =
   | 'hero'
   | 'marine'
   | 'marauder'
   | 'medic'
+  | 'reaper'
   | 'scv'
   | 'hellion'
   | 'diamondback'
   | 'siege_tank'
   | 'thor'
+  | 'viking'
+  | 'banshee'
   | 'battlecruiser'
   | 'ghost'
+  | 'spectre'
   | 'raven'
   | 'turret'
   | 'bunker'
   | 'factory'
   | 'starport'
   | 'prison_hq'
-  | 'ally_hq';
+  | 'ally_hq'
+  | 'gate_control'
+  | 'objective_reactor'
+  | 'debris';
 
 export type UnitAnimState = 'idle' | 'walk' | 'attack';
 
@@ -44,11 +81,24 @@ export interface MissionUnit {
   readonly isStructure: boolean;
   readonly isBio: boolean;
   readonly isHero: boolean;
-  readonly isAllyWave: boolean;
+  /** True for autonomous AI lane-wave allies (Breakout). */
+  isAllyWave: boolean;
+  /** True for player-side squad & dominated units obeying Squad Orders (Ghost of a Chance). */
+  isSquad: boolean;
+  /** True while this unit is currently mind-controlled by Nova's Domination. */
+  dominated: boolean;
+  /** Multi-section missions: 0, 1, 2 (units in other sections stay dormant until active). */
+  sectionIndex: number;
   /** Base/Outpost ID this enemy unit or structure belongs to (`base_1`, `base_2`, or null). */
   readonly outpostId: string | null;
   /** Cell Block ID this enemy guard belongs to (`cell_a`, `cell_b`, or null). */
   readonly cellId: string | null;
+  /** Gate ID opened when this `gate_control` is destroyed. */
+  readonly gateId: string | null;
+  /** Trigger tag (e.g. `sec2_lz` for reinforcement drop, `caged_thor` for debris release). */
+  readonly zoneTag: string | null;
+  /** Optional custom world label (e.g. `Jorium Stockpile`, `Jackson's Revenge`). */
+  readonly label: string | null;
   x: number;
   y: number;
   hp: number;
@@ -69,7 +119,7 @@ export interface MissionUnit {
   sieged: boolean;
   /** Remaining deploy/undeploy transition time for Siege Tanks. */
   siegeTransition: number;
-  /** Optional back-and-forth patrol waypoints for Ravens. */
+  /** Optional back-and-forth patrol waypoints for Ravens / patrols. */
   patrol?: readonly Vec2[];
   patrolIndex: number;
   /** Flee timer when a Raven takes damage (forces Mind Blast stun to finish it!). */
@@ -83,9 +133,11 @@ export interface MissionUnit {
   /** Enemy production building spawn timer (Factory -> Hellions/SCVs, Starport -> Ravens). */
   spawnTimer: number;
   /** Guard leash anchor so garrisoned enemies hold their positions. */
-  readonly guardPos: Vec2;
-  /** Special ability cooldown (e.g. Dominion Ghost EMP ambush). */
+  guardPos: Vec2;
+  /** Special ability cooldown (Dominion Ghost EMP, Spectre Nuke, Dominated BC Yamato). */
   specialCd: number;
+  /** True while caged behind destructible debris (awakens hostile to everyone when freed!). */
+  caged: boolean;
 }
 
 export interface OutpostState {
@@ -110,6 +162,59 @@ export interface PrisonCellState {
   freed: boolean;
 }
 
+export interface SecurityGateState {
+  readonly id: string;
+  readonly name: string;
+  readonly sectionIndex: number;
+  /** Map tiles blocked while the security laser gate is closed. */
+  readonly tiles: readonly Vec2[];
+  open: boolean;
+}
+
+export interface NukeSiloState {
+  readonly id: string;
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly sectionIndex: number;
+  readonly charges: number;
+  captured: boolean;
+}
+
+export interface ReinforcementDropSpec {
+  readonly kind: MissionUnitKind;
+  readonly dx: number;
+  readonly dy: number;
+}
+
+export interface ReinforcementZoneState {
+  readonly id: string;
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly sectionIndex: number;
+  /** All enemy units with this `zoneTag` must be cleared to trigger the drop. */
+  readonly triggerTag: string;
+  readonly units: readonly ReinforcementDropSpec[];
+  readonly bannerText: string;
+  triggered: boolean;
+}
+
+export interface SectionTransitionSpec {
+  readonly sectionIndex: number;
+  readonly name: string;
+  readonly objectiveLabel: string;
+  readonly heroSpawn: Vec2;
+  readonly startSquad: readonly ReinforcementDropSpec[];
+  readonly introBanner: string;
+}
+
+export interface SquadOrderState {
+  readonly x: number;
+  readonly y: number;
+  readonly targetId: number | null;
+}
+
 export interface MissionTracer {
   readonly id: number;
   readonly x1: number;
@@ -125,7 +230,15 @@ export interface MissionTracer {
 export interface MissionEffect {
   readonly id: number;
   readonly kind:
-    'mind_blast' | 'psi_shield' | 'consumption' | 'nuke_blast' | 'ghost_emp' | 'tank_shell';
+    | 'mind_blast'
+    | 'psi_shield'
+    | 'consumption'
+    | 'nuke_blast'
+    | 'ghost_emp'
+    | 'tank_shell'
+    | 'snipe_hit'
+    | 'domination_cast'
+    | 'yamato_hit';
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -137,6 +250,8 @@ export interface PendingStrike {
   readonly id: number;
   readonly kind: 'nuke' | 'ghost_emp';
   readonly attackerSide: Side;
+  /** Optional caster unit ID — if killed before impact, an enemy Spectre's Nuke is cancelled! */
+  readonly casterUnitId?: number;
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -168,18 +283,25 @@ export interface HeroRuntimeState {
   maxEnergy: number;
   /** Remaining Psi Shield duration (up to 10s, absorbs up to 300 dmg). */
   psiShieldTimer: number;
-  /** Cooldowns in seconds for Q (Mind Blast), W (Psi Shield), E (Consumption), R (Nuke). */
+  /** Cooldowns in seconds for slots 0..3 (Q, W, E, R). */
   cooldowns: [number, number, number, number];
+  /** Legacy Breakout unlock flags (kept synced with `unlockedSlots`). */
   unlocked: SpellUnlocks;
+  /** Generalized per-slot unlock flags for any 4-spell hero kit. */
+  unlockedSlots: [boolean, boolean, boolean, boolean];
   /** True while inside an active detector radius or revealed by a Ghost EMP. */
   detected: boolean;
   /** Remaining decloak seconds from a Dominion Ghost EMP hit. */
   empRevealTimer: number;
-  /** Remaining nuke charges (4 unlocked upon capturing Base 2). */
+  /** Remaining nuke charges. */
   nukeCharges: number;
   maxNukeCharges: number;
-  /** Lowest HP Tosh reached (for the "Cool Hand Tosh" achievement!). */
+  /** Lowest HP Hero reached (for "Cool Hand Tosh" / survival tracking). */
   lowestHp: number;
+  /** Currently mind-controlled unit ID for Nova's Domination (null if none). */
+  dominatedUnitId: number | null;
+  /** Kills scored by Dominated units ("Dominate Tricks" tracking). */
+  dominatedKills: number;
 }
 
 export type MissionOutcome = 'playing' | 'victory' | 'defeat';
@@ -196,10 +318,15 @@ export interface MissionSnapshot {
 }
 
 export interface MissionState {
-  readonly id: string;
+  readonly id: MissionId;
   readonly title: string;
+  readonly heroName: string;
+  readonly heroKit: HeroKitId;
+  readonly theme: MissionTheme;
   readonly difficulty: Difficulty;
   readonly map: GameMap;
+  readonly spells: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec];
+  readonly hasWaves: boolean;
   readonly laneWaypoints: readonly Vec2[];
   readonly psiShieldTrigger: { readonly x: number; readonly y: number; readonly radius: number };
   readonly consumptionTrigger: { readonly x: number; readonly y: number; readonly radius: number };
@@ -209,6 +336,14 @@ export interface MissionState {
     readonly x1: number;
     readonly y1: number;
   };
+  readonly sections: readonly SectionTransitionSpec[];
+  sectionIndex: number;
+  gates: SecurityGateState[];
+  silos: NukeSiloState[];
+  reinforcementZones: ReinforcementZoneState[];
+  squadOrder: SquadOrderState | null;
+  spectresKilled: number;
+  readonly spectresTotal: number;
   hero: HeroRuntimeState;
   units: MissionUnit[];
   outposts: OutpostState[];
@@ -231,14 +366,37 @@ export interface MissionState {
   checkpoint: MissionSnapshot | null;
 }
 
-export type SpellSlot = 0 | 1 | 2 | 3;
-
 export type MissionCommand =
   | { readonly type: 'moveHero'; readonly x: number; readonly y: number }
   | { readonly type: 'attackTarget'; readonly targetId: number }
+  | {
+      readonly type: 'castSpell';
+      readonly slot: SpellSlot;
+      readonly x?: number;
+      readonly y?: number;
+      readonly targetId?: number;
+    }
   | { readonly type: 'castMindBlast'; readonly x: number; readonly y: number }
   | { readonly type: 'castPsiShield' }
   | { readonly type: 'castConsumption'; readonly targetId?: number }
   | { readonly type: 'castNuke'; readonly x: number; readonly y: number }
+  | {
+      readonly type: 'castSnipe';
+      readonly x: number;
+      readonly y: number;
+      readonly targetId?: number;
+    }
+  | {
+      readonly type: 'castDomination';
+      readonly x: number;
+      readonly y: number;
+      readonly targetId?: number;
+    }
+  | {
+      readonly type: 'orderSquad';
+      readonly x: number;
+      readonly y: number;
+      readonly targetId?: number;
+    }
   | { readonly type: 'togglePause' }
   | { readonly type: 'reloadCheckpoint' };

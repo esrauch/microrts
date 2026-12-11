@@ -1,12 +1,20 @@
 /**
- * Compact Terran Industrial Console HUD (Phase 2):
+ * Compact Terran Industrial Console HUD + Mission Level Selector:
  * - Chamfered gunmetal console chrome (375px phone-safe).
- * - Painted HD ability icons (`./art/icons/*.png`) with smooth radial cooldown sweeps.
- * - Zero DOM thrashing: mutates existing Text nodes in-place and skips unchanged attributes.
+ * - Generalized 4-slot command deck driven by `mission.spells` (supports Tosh & Nova + future kits).
+ * - Built-in Level Selector modal (`☰` button) to switch between Breakout & Ghost of a Chance.
+ * - Zero DOM thrashing: mutates existing Text nodes & attributes in-place.
  */
-import { BREAKOUT_SPELLS } from '../game/loadout';
-import { findConsumptionTarget, getHero } from '../game/mission_sim';
-import type { Difficulty, MissionCommand, MissionState, SpellSlot } from '../game/mission_types';
+import { MISSION_UNIT_DEFS } from '../game/loadout';
+import { findConsumptionTarget, getDominatedUnit, getHero } from '../game/mission_sim';
+import { MISSION_CATALOG } from '../game/missions';
+import type {
+  Difficulty,
+  MissionCommand,
+  MissionId,
+  MissionState,
+  SpellSlot,
+} from '../game/mission_types';
 import type { MissionUiState } from '../render/mission_canvas';
 
 export interface MissionHudCallbacks {
@@ -14,20 +22,14 @@ export interface MissionHudCallbacks {
   getUi(): MissionUiState;
   setUi(patch: Partial<MissionUiState>): void;
   dispatch(cmd: MissionCommand): void;
-  restartMission(difficulty: Difficulty): void;
+  selectMission(id: MissionId, difficulty: Difficulty): void;
   snapCamera(): void;
 }
 
 export interface MissionHudController {
   sync(): void;
+  openMissionSelector(): void;
 }
-
-const SPELL_ICONS: readonly [string, string, string, string] = [
-  './art/icons/icon_mind_blast.png',
-  './art/icons/icon_psi_shield.png',
-  './art/icons/icon_consumption.png',
-  './art/icons/icon_nuke.png',
-];
 
 function req<T extends Element>(root: ParentNode, sel: string): T {
   const el = root.querySelector<T>(sel);
@@ -72,6 +74,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
           <span class="cloak-pill cloaked" id="hud-cloak">CLOAKED</span>
         </div>
         <div class="top-group">
+          <button class="pill-btn" id="hud-missions-btn" title="Mission Selector (M)">☰ OPS</button>
           <button class="pill-btn" id="hud-snap-btn" title="Snap camera (Space)">◎</button>
           <button class="pill-btn" id="hud-pause-btn" title="Pause (P)">II</button>
         </div>
@@ -84,10 +87,10 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     <div id="banner-toast" class="hidden"></div>
     <div id="bottom-controls">
       <div id="ability-bar">
-        <button class="ab-btn" data-slot="0"><img class="ic-img" src="${SPELL_ICONS[0]}" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">Q</span><span class="nm">BLAST</span><span class="cd">50E</span></button>
-        <button class="ab-btn" data-slot="1"><img class="ic-img" src="${SPELL_ICONS[1]}" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">W</span><span class="nm">SHIELD</span><span class="cd">30E</span></button>
-        <button class="ab-btn" data-slot="2"><img class="ic-img" src="${SPELL_ICONS[2]}" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">E</span><span class="nm">SIPHON</span><span class="cd">2×E</span></button>
-        <button class="ab-btn calldown nuke-mode" data-slot="3"><img class="ic-img" src="${SPELL_ICONS[3]}" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">R</span><span class="nm">NUKE</span><span class="cd">LOCK</span></button>
+        <button class="ab-btn" data-slot="0"><img class="ic-img" src="./art/icons/icon_mind_blast.png" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">Q</span><span class="nm">BLAST</span><span class="cd">50E</span></button>
+        <button class="ab-btn" data-slot="1"><img class="ic-img" src="./art/icons/icon_psi_shield.png" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">W</span><span class="nm">SHIELD</span><span class="cd">30E</span></button>
+        <button class="ab-btn" data-slot="2"><img class="ic-img" src="./art/icons/icon_consumption.png" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">E</span><span class="nm">SIPHON</span><span class="cd">2×E</span></button>
+        <button class="ab-btn calldown nuke-mode" data-slot="3"><img class="ic-img" src="./art/icons/icon_nuke.png" alt="" /><span class="scrim"></span><span class="cd-sweep"></span><span class="hk">R</span><span class="nm">NUKE</span><span class="cd">LOCK</span></button>
       </div>
     </div>
     <div id="phase-modal" class="modal-backdrop hidden"></div>
@@ -98,6 +101,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
   const cloakEl = req<HTMLSpanElement>(root, '#hud-cloak');
   const objEl = req<HTMLSpanElement>(root, '#hud-obj');
   const waveEl = req<HTMLSpanElement>(root, '#hud-wave');
+  const missionsBtn = req<HTMLButtonElement>(root, '#hud-missions-btn');
   const snapBtn = req<HTMLButtonElement>(root, '#hud-snap-btn');
   const pauseBtn = req<HTMLButtonElement>(root, '#hud-pause-btn');
   const bannerEl = req<HTMLDivElement>(root, '#banner-toast');
@@ -105,6 +109,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     (btn) => ({
       btn,
       slot: Number(btn.dataset['slot']) as SpellSlot,
+      imgEl: btn.querySelector<HTMLImageElement>('.ic-img'),
       nmEl: btn.querySelector('.nm'),
       cdEl: btn.querySelector('.cd'),
       sweepEl: btn.querySelector<HTMLElement>('.cd-sweep'),
@@ -112,21 +117,42 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
   );
   const phaseModal = req<HTMLDivElement>(root, '#phase-modal');
 
+  let selectorOpen = false;
+  let selectorPickedId: MissionId = cb.getMission().id;
+  let selectorPickedDiff: Difficulty = cb.getMission().difficulty;
   let lastModalKey = '';
 
+  const openMissionSelector = (): void => {
+    const m = cb.getMission();
+    selectorPickedId = m.id;
+    selectorPickedDiff = m.difficulty;
+    selectorOpen = true;
+    if (!m.paused && m.outcome === 'playing') {
+      cb.dispatch({ type: 'togglePause' });
+    }
+    lastModalKey = '';
+  };
+
+  missionsBtn.addEventListener('click', () => {
+    if (selectorOpen) {
+      selectorOpen = false;
+      const m = cb.getMission();
+      if (m.paused && m.outcome === 'playing') cb.dispatch({ type: 'togglePause' });
+      lastModalKey = '';
+    } else {
+      openMissionSelector();
+    }
+  });
   snapBtn.addEventListener('click', () => cb.snapCamera());
   pauseBtn.addEventListener('click', () => cb.dispatch({ type: 'togglePause' }));
 
   for (const { btn, slot } of abSlots) {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
-      if (slot === 1) {
-        cb.dispatch({ type: 'castPsiShield' });
-        cb.setUi({ armed: null });
-        return;
-      }
-      if (slot === 2) {
-        cb.dispatch({ type: 'castConsumption' });
+      const m = cb.getMission();
+      const spec = m.spells[slot];
+      if (spec.instant) {
+        cb.dispatch({ type: 'castSpell', slot });
         cb.setUi({ armed: null });
         return;
       }
@@ -135,10 +161,111 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     });
   }
 
+  const renderSelectorModal = (m: MissionState, card: HTMLDivElement): void => {
+    const h = document.createElement('h2');
+    h.style.color = '#6df8ff';
+    h.textContent = 'MISSION SELECTOR';
+    card.appendChild(h);
+
+    const sub = document.createElement('p');
+    sub.className = 'modal-sub';
+    sub.textContent = 'Choose a single-hero tactical operation and difficulty.';
+    card.appendChild(sub);
+
+    const list = document.createElement('div');
+    list.className = 'mission-list';
+    for (const entry of MISSION_CATALOG) {
+      const btn = document.createElement('button');
+      btn.className = `mission-card ${entry.id === selectorPickedId ? 'selected' : ''}`;
+      btn.type = 'button';
+
+      const head = document.createElement('div');
+      head.className = 'mission-card-head';
+      const title = document.createElement('span');
+      title.className = 'mission-card-title';
+      title.textContent = `${entry.code} · ${entry.name.toUpperCase()}`;
+      const heroSpan = document.createElement('span');
+      heroSpan.className = 'mission-card-hero';
+      heroSpan.textContent = entry.heroName;
+      head.appendChild(title);
+      head.appendChild(heroSpan);
+      btn.appendChild(head);
+
+      const desc = document.createElement('p');
+      desc.className = 'mission-card-desc';
+      desc.textContent = entry.summary;
+      btn.appendChild(desc);
+
+      const tags = document.createElement('div');
+      tags.className = 'mission-tags';
+      for (const mech of entry.mechanics) {
+        const tag = document.createElement('span');
+        tag.className = 'mission-tag';
+        tag.textContent = mech;
+        tags.appendChild(tag);
+      }
+      btn.appendChild(tags);
+
+      btn.addEventListener('click', () => {
+        selectorPickedId = entry.id;
+        lastModalKey = '';
+      });
+      list.appendChild(btn);
+    }
+    card.appendChild(list);
+
+    const diffHead = document.createElement('h3');
+    diffHead.className = 'modal-section';
+    diffHead.textContent = 'Difficulty';
+    card.appendChild(diffHead);
+
+    const diffRow = document.createElement('div');
+    diffRow.className = 'btn-row';
+    for (const diff of ['standard', 'hard', 'brutal'] as const) {
+      const b = document.createElement('button');
+      b.className = `action-btn ${diff === selectorPickedDiff ? 'good' : 'secondary'}`;
+      b.textContent = diff.toUpperCase();
+      b.addEventListener('click', () => {
+        selectorPickedDiff = diff;
+        lastModalKey = '';
+      });
+      diffRow.appendChild(b);
+    }
+    card.appendChild(diffRow);
+
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    const deploy = document.createElement('button');
+    deploy.className = 'action-btn good';
+    deploy.textContent =
+      selectorPickedId === m.id && selectorPickedDiff === m.difficulty
+        ? 'RESTART MISSION'
+        : 'DEPLOY MISSION';
+    deploy.addEventListener('click', () => {
+      selectorOpen = false;
+      cb.selectMission(selectorPickedId, selectorPickedDiff);
+      lastModalKey = '';
+    });
+    actions.appendChild(deploy);
+
+    if (m.outcome === 'playing') {
+      const resume = document.createElement('button');
+      resume.className = 'action-btn secondary';
+      resume.textContent = 'RESUME';
+      resume.addEventListener('click', () => {
+        selectorOpen = false;
+        if (m.paused) cb.dispatch({ type: 'togglePause' });
+        lastModalKey = '';
+      });
+      actions.appendChild(resume);
+    }
+    card.appendChild(actions);
+  };
+
   const renderDefeatModal = (m: MissionState, card: HTMLDivElement): void => {
     const h = document.createElement('h2');
     h.style.color = '#ff6b5e';
-    h.textContent = 'TOSH FALLEN';
+    h.textContent = `${m.heroName.toUpperCase()} FALLEN`;
     card.appendChild(h);
 
     const sub = document.createElement('p');
@@ -163,49 +290,77 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     }
     const restart = document.createElement('button');
     restart.className = 'action-btn secondary';
-    restart.textContent = 'Restart Mission';
+    restart.textContent = 'Restart';
     restart.addEventListener('click', () => {
-      cb.restartMission(m.difficulty);
+      cb.selectMission(m.id, m.difficulty);
       lastModalKey = '';
     });
     row.appendChild(restart);
+
+    const ops = document.createElement('button');
+    ops.className = 'action-btn secondary';
+    ops.textContent = 'Missions';
+    ops.addEventListener('click', () => openMissionSelector());
+    row.appendChild(ops);
     card.appendChild(row);
   };
 
   const renderVictoryModal = (m: MissionState, card: HTMLDivElement): void => {
     const h = document.createElement('h2');
     h.style.color = '#56ff9a';
-    h.textContent = 'BREAKOUT COMPLETE';
+    h.textContent =
+      m.id === 'ghost_of_a_chance' ? 'GHOST OF A CHANCE COMPLETE' : 'BREAKOUT COMPLETE';
     card.appendChild(h);
 
     const mins = Math.floor(m.time / 60);
     const secs = Math.floor(m.time % 60)
       .toString()
       .padStart(2, '0');
-    const freed = m.cells.filter((c) => c.freed).length;
-    const coolHand = m.hero.lowestHp >= 100 ? '✓ Cool Hand Tosh' : '—';
     const sub = document.createElement('p');
     sub.className = 'modal-sub';
-    sub.textContent = `Time ${mins}:${secs} · ${m.difficulty.toUpperCase()} · Kills: ${m.kills} (Nuke: ${m.nukeKills}) · Cells: ${freed}/2 · ${coolHand}`;
+    if (m.id === 'ghost_of_a_chance') {
+      const domBadge =
+        m.hero.dominatedKills >= 15 ? '✓ Dominate Tricks' : `Dom Kills: ${m.hero.dominatedKills}`;
+      sub.textContent = `Time ${mins}:${secs} · ${m.difficulty.toUpperCase()} · Kills: ${m.kills} · Spectres: ${m.spectresKilled}/${m.spectresTotal} · ${domBadge}`;
+    } else {
+      const freed = m.cells.filter((c) => c.freed).length;
+      const coolHand = m.hero.lowestHp >= 100 ? '✓ Cool Hand Tosh' : '—';
+      sub.textContent = `Time ${mins}:${secs} · ${m.difficulty.toUpperCase()} · Kills: ${m.kills} (Nuke: ${m.nukeKills}) · Cells: ${freed}/2 · ${coolHand}`;
+    }
     card.appendChild(sub);
 
     const sec = document.createElement('h3');
     sec.className = 'modal-section';
-    sec.textContent = 'Replay Difficulty';
+    sec.textContent = 'Next Operation / Replay';
     card.appendChild(sec);
 
     const row = document.createElement('div');
     row.className = 'btn-row';
-    for (const diff of ['standard', 'hard', 'brutal'] as const) {
-      const b = document.createElement('button');
-      b.className = `action-btn ${diff === m.difficulty ? 'good' : 'secondary'}`;
-      b.textContent = diff.toUpperCase();
-      b.addEventListener('click', () => {
-        cb.restartMission(diff);
+    const nextEntry = MISSION_CATALOG.find((c) => c.id !== m.id);
+    if (nextEntry) {
+      const nextBtn = document.createElement('button');
+      nextBtn.className = 'action-btn good';
+      nextBtn.textContent = `Play ${nextEntry.name}`;
+      nextBtn.addEventListener('click', () => {
+        cb.selectMission(nextEntry.id, m.difficulty);
         lastModalKey = '';
       });
-      row.appendChild(b);
+      row.appendChild(nextBtn);
     }
+    const replay = document.createElement('button');
+    replay.className = 'action-btn secondary';
+    replay.textContent = 'Replay';
+    replay.addEventListener('click', () => {
+      cb.selectMission(m.id, m.difficulty);
+      lastModalKey = '';
+    });
+    row.appendChild(replay);
+
+    const ops = document.createElement('button');
+    ops.className = 'action-btn secondary';
+    ops.textContent = 'Missions';
+    ops.addEventListener('click', () => openMissionSelector());
+    row.appendChild(ops);
     card.appendChild(row);
   };
 
@@ -222,11 +377,28 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const cloakCls = `cloak-pill ${m.hero.detected ? 'detected' : 'cloaked'}`;
     if (cloakEl.className !== cloakCls) cloakEl.className = cloakCls;
 
-    const opsDone = m.outposts.filter((o) => o.captured).length;
-    const cellsDone = m.cells.filter((c) => c.freed).length;
-    setText(objEl, `BASES ${opsDone}/${m.outposts.length} · CELLS ${cellsDone}/${m.cells.length}`);
-    setText(waveEl, `RAYNOR ${Math.ceil(m.waveTimer)}s`);
+    if (m.sections.length > 0) {
+      const sec = m.sections[m.sectionIndex];
+      setText(
+        objEl,
+        `SEC ${m.sectionIndex + 1}/${m.sections.length} · ${sec?.objectiveLabel ?? ''}`,
+      );
+      const dom = getDominatedUnit(m);
+      const domLabel = dom
+        ? ` · DOM: ${(dom.label ?? MISSION_UNIT_DEFS[dom.kind].name).toUpperCase()}`
+        : '';
+      setText(waveEl, `SPECTRES ${m.spectresKilled}/${m.spectresTotal}${domLabel}`);
+    } else {
+      const opsDone = m.outposts.filter((o) => o.captured).length;
+      const cellsDone = m.cells.filter((c) => c.freed).length;
+      setText(
+        objEl,
+        `BASES ${opsDone}/${m.outposts.length} · CELLS ${cellsDone}/${m.cells.length}`,
+      );
+      setText(waveEl, `RAYNOR ${Math.ceil(m.waveTimer)}s`);
+    }
 
+    setClass(missionsBtn, 'active', selectorOpen);
     setClass(pauseBtn, 'active', m.paused);
     setText(pauseBtn, m.paused ? '▶' : 'II');
     setClass(snapBtn, 'active', ui.cameraFree);
@@ -243,17 +415,15 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const consumeGain = consumeTarget
       ? Math.min(Math.floor(consumeTarget.hp * 0.5), consumeTarget.hp - 10) * 2
       : 0;
+    const dominated = getDominatedUnit(m);
 
-    for (const { btn, slot, nmEl, cdEl, sweepEl } of abSlots) {
-      const spec = BREAKOUT_SPELLS[slot];
-      const unlocked =
-        slot === 0
-          ? m.hero.unlocked.mindBlast
-          : slot === 1
-            ? m.hero.unlocked.psiShield
-            : slot === 2
-              ? m.hero.unlocked.consumption
-              : m.hero.unlocked.nuke;
+    for (const { btn, slot, imgEl, nmEl, cdEl, sweepEl } of abSlots) {
+      const spec = m.spells[slot];
+      if (imgEl && imgEl.getAttribute('src') !== spec.iconPath) {
+        imgEl.setAttribute('src', spec.iconPath);
+      }
+
+      const unlocked = m.hero.unlockedSlots[slot];
       const cd = m.hero.cooldowns[slot] ?? 0;
       const cdFrac = spec.cooldown > 0 ? cd / spec.cooldown : 0;
 
@@ -269,11 +439,12 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
 
       setSweep(sweepEl, cdFrac);
 
-      if (slot === 3) {
+      if (spec.id === 'nuke') {
         const ready = m.hero.nukeCharges > 0 && cd <= 0 && m.outcome === 'playing';
         setDisabled(btn, !ready);
-        const armed = ui.armed === 3 && ready;
+        const armed = ui.armed === slot && ready;
         setClass(btn, 'armed', armed);
+        setClass(btn, 'siphon-ready', false);
         setText(nmEl, `NUKE ×${m.hero.nukeCharges}`);
         setText(
           cdEl,
@@ -288,9 +459,10 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
         continue;
       }
 
-      if (slot === 2) {
+      if (spec.id === 'consumption') {
         const ready = cd <= 0 && consumeGain > 0 && m.outcome === 'playing';
         setDisabled(btn, !ready);
+        setClass(btn, 'armed', false);
         setClass(btn, 'siphon-ready', ready);
         setText(nmEl, spec.shortName);
         setText(
@@ -300,21 +472,34 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
         continue;
       }
 
+      if (spec.id === 'squad_order') {
+        const ready = cd <= 0 && m.outcome === 'playing';
+        setDisabled(btn, !ready);
+        const armed = ui.armed === slot && ready;
+        setClass(btn, 'armed', armed);
+        setClass(btn, 'siphon-ready', false);
+        const yamatoReady = dominated?.kind === 'battlecruiser' && dominated.specialCd <= 0;
+        setText(nmEl, yamatoReady ? 'YAMATO' : spec.shortName);
+        setText(cdEl, armed ? 'TAP MAP' : cd > 0 ? `${Math.ceil(cd)}s` : 'SQUAD');
+        continue;
+      }
+
       const ready = cd <= 0 && m.hero.energy >= spec.energyCost && m.outcome === 'playing';
       setDisabled(btn, !ready);
-      const armed = ui.armed === slot && ready;
+      const armed = !spec.instant && ui.armed === slot && ready;
       setClass(btn, 'armed', armed);
+      setClass(btn, 'siphon-ready', spec.id === 'domination' && dominated !== null);
       setText(
         nmEl,
-        slot === 1 && m.hero.psiShieldTimer > 0
+        spec.id === 'psi_shield' && m.hero.psiShieldTimer > 0
           ? `SHLD ${Math.ceil(m.hero.psiShieldTimer)}s`
           : spec.shortName,
       );
       setText(cdEl, armed ? 'TAP MAP' : cd > 0 ? `${Math.ceil(cd)}s` : `${spec.energyCost}E`);
     }
 
-    const modalMode = m.outcome !== 'playing' ? m.outcome : 'none';
-    const modalKey = `${modalMode}:${m.checkpoint?.label ?? ''}:${m.kills}`;
+    const modalMode = selectorOpen ? 'selector' : m.outcome !== 'playing' ? m.outcome : 'none';
+    const modalKey = `${modalMode}:${selectorPickedId}:${selectorPickedDiff}:${m.id}:${m.checkpoint?.label ?? ''}:${m.kills}`;
     if (modalKey !== lastModalKey) {
       lastModalKey = modalKey;
       if (modalMode === 'none') {
@@ -322,7 +507,8 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       } else {
         const card = document.createElement('div');
         card.className = 'modal-card';
-        if (modalMode === 'defeat') renderDefeatModal(m, card);
+        if (modalMode === 'selector') renderSelectorModal(m, card);
+        else if (modalMode === 'defeat') renderDefeatModal(m, card);
         else renderVictoryModal(m, card);
         phaseModal.replaceChildren(card);
         phaseModal.classList.remove('hidden');
@@ -330,5 +516,5 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     }
   };
 
-  return { sync };
+  return { sync, openMissionSelector };
 }

@@ -386,6 +386,190 @@ function buildTurret(_anim: string, frame: number, total: number): SceneNode {
   ]);
 }
 
+function buildNova(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.22 : 0;
+  const bob = anim === 'walk' ? Math.abs(Math.sin(phase)) * 0.05 : 0;
+  const rec = anim === 'attack' && frame === 1 ? 0.14 : 0;
+  return node(matIdentity(), undefined, [
+    // Legs
+    node(matTRS(v3(-0.13, 0.28, stride)), box(0.14, 0.52, 0.16, STEEL_DARK)),
+    node(matTRS(v3(0.13, 0.28, -stride)), box(0.14, 0.52, 0.16, STEEL_DARK)),
+    // Sleek silver-graphite Terran Hostile Environment Suit
+    node(matTRS(v3(0, 0.76 + bob, 0)), undefined, [
+      node(matTRS(v3(0, 0, 0)), box(0.42, 0.46, 0.26, STEEL)),
+      node(matTRS(v3(-0.25, 0.12, 0)), sphere(0.13, WHITE, 6, 8)),
+      node(matTRS(v3(0.25, 0.12, 0)), sphere(0.13, WHITE, 6, 8)),
+      // Glowing cyan Ghost cloak emitter spine
+      node(matTRS(v3(0, 0.04, 0.17)), box(0.16, 0.3, 0.08, CHARCOAL)),
+      node(matTRS(v3(0, 0.06, 0.22)), box(0.08, 0.22, 0.04, VISOR_CYAN)),
+      // Head + iconic golden ponytail + cyan Ghost optics
+      node(matTRS(v3(0, 0.36, -0.02)), sphere(0.17, WHITE, 8, 10)),
+      node(matTRS(v3(0, 0.37, -0.15)), box(0.2, 0.07, 0.07, VISOR_CYAN)),
+      node(matTRS(v3(0, 0.36, 0.18), v3(0.35, 0, 0)), box(0.12, 0.34, 0.1, VISOR_GOLD)),
+      // Long C-20A Canister Sniper Rifle pointing -Z
+      node(
+        matTRS(v3(0.2, 0.03, -0.48 + rec), v3(Math.PI / 2, 0, 0)),
+        cylinder(0.04, 0.05, 0.98, GUN, 8),
+      ),
+      node(matTRS(v3(0.2, 0.08, -0.52 + rec)), box(0.04, 0.04, 0.58, VISOR_CYAN)),
+      ...(anim === 'attack' && frame === 1
+        ? [node(matTRS(v3(0.2, 0.03, -1.0)), sphere(0.15, FLASH, 6, 8))]
+        : []),
+    ]),
+  ]);
+}
+
+function buildSpectre(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.22 : 0;
+  const bob = anim === 'walk' ? Math.abs(Math.sin(phase)) * 0.05 : 0;
+  const rec = anim === 'attack' && frame === 1 ? 0.14 : 0;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(-0.14, 0.28, stride)), box(0.16, 0.54, 0.18, CHARCOAL)),
+    node(matTRS(v3(0.14, 0.28, -stride)), box(0.16, 0.54, 0.18, CHARCOAL)),
+    node(matTRS(v3(0, 0.44 + bob, 0.2), v3(0.24, 0, 0)), box(0.42, 0.52, 0.08, CHARCOAL)),
+    node(matTRS(v3(0, 0.78 + bob, 0)), undefined, [
+      node(matTRS(v3(0, 0, 0)), box(0.46, 0.48, 0.3, STEEL_DARK)),
+      node(matTRS(v3(-0.29, 0.12, 0)), sphere(0.15, TEAM, 6, 8)),
+      node(matTRS(v3(0.29, 0.12, 0)), sphere(0.15, TEAM, 6, 8)),
+      node(matTRS(v3(0, 0.04, 0.2)), box(0.2, 0.32, 0.12, CHARCOAL)),
+      node(matTRS(v3(0, 0.06, 0.27)), box(0.1, 0.22, 0.04, VISOR_VIOLET)),
+      node(matTRS(v3(0, 0.38, -0.02)), sphere(0.19, CHARCOAL, 8, 10)),
+      node(matTRS(v3(0, 0.39, -0.17)), box(0.22, 0.08, 0.08, VISOR_VIOLET)),
+      node(
+        matTRS(v3(0.22, 0.02, -0.44 + rec), v3(Math.PI / 2, 0, 0)),
+        cylinder(0.045, 0.055, 0.9, GUN, 8),
+      ),
+      node(matTRS(v3(0.22, 0.06, -0.5 + rec)), box(0.04, 0.04, 0.56, VISOR_VIOLET)),
+    ]),
+  ]);
+}
+
+function buildReaper(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.26 : 0;
+  const bob = anim === 'walk' ? 0.08 + Math.abs(Math.sin(phase)) * 0.08 : 0;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(-0.13, 0.26, stride)), box(0.15, 0.5, 0.16, CHARCOAL)),
+    node(matTRS(v3(0.13, 0.26, -stride)), box(0.15, 0.5, 0.16, CHARCOAL)),
+    node(matTRS(v3(0, 0.74 + bob, 0)), undefined, [
+      node(matTRS(v3(0, 0, 0)), box(0.42, 0.42, 0.28, TEAM)),
+      node(matTRS(v3(0, 0.32, -0.02)), sphere(0.17, CHARCOAL, 8, 10)),
+      node(matTRS(v3(0, 0.33, -0.15)), box(0.18, 0.08, 0.08, AMBER)),
+      // Twin Jump-Jet pack + thruster glow
+      node(matTRS(v3(-0.14, 0.06, 0.22)), cylinder(0.09, 0.1, 0.38, STEEL_DARK, 8)),
+      node(matTRS(v3(0.14, 0.06, 0.22)), cylinder(0.09, 0.1, 0.38, STEEL_DARK, 8)),
+      node(matTRS(v3(-0.14, -0.18, 0.24)), sphere(0.09, AMBER, 6, 8)),
+      node(matTRS(v3(0.14, -0.18, 0.24)), sphere(0.09, AMBER, 6, 8)),
+      // Dual P-45 Gauss Pistols
+      node(matTRS(v3(-0.28, 0.0, -0.26)), box(0.1, 0.1, 0.36, GUN)),
+      node(matTRS(v3(0.28, 0.0, -0.26)), box(0.1, 0.1, 0.36, GUN)),
+      ...(anim === 'attack' && frame === 1
+        ? [
+            node(matTRS(v3(-0.28, 0.0, -0.48)), sphere(0.09, FLASH, 6, 8)),
+            node(matTRS(v3(0.28, 0.0, -0.48)), sphere(0.09, FLASH, 6, 8)),
+          ]
+        : []),
+    ]),
+  ]);
+}
+
+function buildViking(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const hover = 1.12 + Math.sin(phase) * 0.06;
+  return node(matTRS(v3(0, hover, 0)), undefined, [
+    // Sleek central fighter fuselage + armored cockpit
+    node(matTRS(v3(0, 0, -0.1)), box(0.42, 0.26, 1.48, STEEL)),
+    node(matTRS(v3(0, 0.15, -0.34)), box(0.28, 0.14, 0.44, VISOR_CYAN)),
+    // Swept variable-geometry wings + team stripes
+    node(matTRS(v3(-0.62, -0.02, 0.08), v3(0, 0.32, 0)), box(0.95, 0.1, 0.48, STEEL_DARK)),
+    node(matTRS(v3(0.62, -0.02, 0.08), v3(0, -0.32, 0)), box(0.95, 0.1, 0.48, STEEL_DARK)),
+    node(matTRS(v3(-0.56, 0.04, 0.06), v3(0, 0.32, 0)), box(0.55, 0.1, 0.3, TEAM)),
+    node(matTRS(v3(0.56, 0.04, 0.06), v3(0, -0.32, 0)), box(0.55, 0.1, 0.3, TEAM)),
+    // Dual rear ion afterburners
+    node(matTRS(v3(-0.18, 0, 0.72)), sphere(0.14, ION, 6, 8)),
+    node(matTRS(v3(0.18, 0, 0.72)), sphere(0.14, ION, 6, 8)),
+    // Wing-mounted Lanzer torpedo pods
+    node(matTRS(v3(-0.46, -0.08, -0.25)), box(0.16, 0.14, 0.5, GUN)),
+    node(matTRS(v3(0.46, -0.08, -0.25)), box(0.16, 0.14, 0.5, GUN)),
+    ...(anim === 'attack' && frame === 1
+      ? [
+          node(matTRS(v3(-0.46, -0.08, -0.58)), sphere(0.14, ION, 6, 8)),
+          node(matTRS(v3(0.46, -0.08, -0.58)), sphere(0.14, ION, 6, 8)),
+        ]
+      : []),
+  ]);
+}
+
+function buildBanshee(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const hover = 1.08 + Math.sin(phase) * 0.06;
+  return node(matTRS(v3(0, hover, 0)), undefined, [
+    // Sleek stealth gunship hull + tinted canopy
+    node(matTRS(v3(0, 0, -0.1)), box(0.48, 0.28, 1.38, STEEL_DARK)),
+    node(matTRS(v3(0, 0.15, -0.45)), box(0.32, 0.14, 0.42, AMBER)),
+    node(matTRS(v3(0, 0.08, 0.1)), box(0.52, 0.18, 0.65, TEAM)),
+    // Twin shrouded ducted-fan turbo-rotors
+    node(matTRS(v3(-0.68, 0.02, 0.08)), cylinder(0.34, 0.34, 0.14, STEEL, 10)),
+    node(matTRS(v3(0.68, 0.02, 0.08)), cylinder(0.34, 0.34, 0.14, STEEL, 10)),
+    node(matTRS(v3(-0.68, 0.02, 0.08)), cylinder(0.22, 0.22, 0.16, ION, 8)),
+    node(matTRS(v3(0.68, 0.02, 0.08)), cylinder(0.22, 0.22, 0.16, ION, 8)),
+    // Under-wing Backlash rocket pods
+    node(matTRS(v3(-0.34, -0.12, -0.22)), box(0.18, 0.14, 0.48, GUN)),
+    node(matTRS(v3(0.34, -0.12, -0.22)), box(0.18, 0.14, 0.48, GUN)),
+    ...(anim === 'attack' && frame === 1
+      ? [
+          node(matTRS(v3(-0.34, -0.12, -0.52)), sphere(0.13, AMBER, 6, 8)),
+          node(matTRS(v3(0.34, -0.12, -0.52)), sphere(0.13, AMBER, 6, 8)),
+        ]
+      : []),
+  ]);
+}
+
+function buildGateControl(_anim: string, frame: number, total: number): SceneNode {
+  const pulse = (frame / Math.max(1, total)) * Math.PI * 2;
+  const glowY = 0.96 + Math.sin(pulse) * 0.05;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.2, 0)), box(1.05, 0.4, 1.05, STEEL_DARK)),
+    node(matTRS(v3(0, 0.56, 0)), box(0.76, 0.42, 0.76, STEEL)),
+    node(matTRS(v3(0, 0.56, -0.4)), box(0.44, 0.22, 0.08, TEAM)),
+    node(matTRS(v3(0, glowY, 0)), cylinder(0.2, 0.24, 0.46, AMBER, 8)),
+    node(matTRS(v3(0, glowY + 0.26, 0)), sphere(0.16, RED_GLOW, 8, 10)),
+  ]);
+}
+
+function buildObjectiveReactor(_anim: string, frame: number, total: number): SceneNode {
+  const spin = (frame / Math.max(1, total)) * Math.PI * 2;
+  return node(matIdentity(), undefined, [
+    // Heavy octagonal industrial reactor plinth
+    node(matTRS(v3(0, 0.22, 0)), cylinder(1.55, 1.72, 0.44, STEEL_DARK, 8)),
+    node(matTRS(v3(0, 0.58, 0)), cylinder(1.18, 1.32, 0.36, STEEL, 8)),
+    // 4 armored containment buttresses
+    node(matTRS(v3(-1.1, 0.92, -0.9)), box(0.42, 1.25, 0.42, TEAM)),
+    node(matTRS(v3(1.1, 0.92, -0.9)), box(0.42, 1.25, 0.42, TEAM)),
+    node(matTRS(v3(-1.1, 0.92, 0.9)), box(0.42, 1.25, 0.42, TEAM)),
+    node(matTRS(v3(1.1, 0.92, 0.9)), box(0.42, 1.25, 0.42, TEAM)),
+    // Glowing emerald-cyan Jorium/Terrazine/Psi reactor core + rotating energy collar
+    node(matTRS(v3(0, 1.08, 0)), cylinder(0.62, 0.62, 1.12, EMERALD, 12)),
+    node(matTRS(v3(0, 1.15, 0), v3(0, spin, 0)), undefined, [
+      node(matTRS(v3(0, 0, 0)), cylinder(0.92, 0.92, 0.2, CHARCOAL, 8)),
+      node(matTRS(v3(-0.92, 0, 0)), box(0.24, 0.34, 0.24, VISOR_CYAN)),
+      node(matTRS(v3(0.92, 0, 0)), box(0.24, 0.34, 0.24, VISOR_CYAN)),
+    ]),
+    node(matTRS(v3(0, 1.72, 0)), sphere(0.36, VISOR_CYAN, 8, 10)),
+  ]);
+}
+
+function buildDebris(_anim: string, _frame: number, _total: number): SceneNode {
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(-0.35, 0.38, 0.1), v3(0.2, 0.4, -0.15)), box(0.85, 0.72, 0.78, CHARCOAL)),
+    node(matTRS(v3(0.38, 0.32, -0.14), v3(-0.15, -0.35, 0.2)), box(0.76, 0.62, 0.72, STEEL_DARK)),
+    node(matTRS(v3(0.04, 0.64, 0.08), v3(0.1, 0.25, 0.3)), box(0.62, 0.5, 0.56, STEEL)),
+    node(matTRS(v3(-0.12, 0.42, -0.45), v3(0.4, 0.1, 0.5)), box(0.95, 0.12, 0.16, AMBER)),
+  ]);
+}
+
 const INF_ANIMS = [
   { name: 'idle', frames: 1, fps: 1, loop: true },
   { name: 'walk', frames: 4, fps: 8, loop: true },
@@ -557,5 +741,101 @@ export const BREAKOUT_HD_MODELS: readonly SpriteModelSpec[] = [
       { name: 'attack', frames: 8, fps: 8, loop: true },
     ],
     build: buildTurret,
+  },
+  {
+    id: 'nova',
+    size: 72,
+    tiles: 1.55,
+    pixelsPerUnit: 36,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildNova,
+  },
+  {
+    id: 'spectre',
+    size: 68,
+    tiles: 1.4,
+    pixelsPerUnit: 34,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: true,
+    animations: INF_ANIMS,
+    build: buildSpectre,
+  },
+  {
+    id: 'reaper',
+    size: 64,
+    tiles: 1.25,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: true,
+    animations: INF_ANIMS,
+    build: buildReaper,
+  },
+  {
+    id: 'viking',
+    size: 96,
+    tiles: 2.1,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.64,
+    directions: 17,
+    hasTeamColor: true,
+    animations: [
+      { name: 'idle', frames: 2, fps: 6, loop: true },
+      { name: 'walk', frames: 2, fps: 6, loop: true },
+      { name: 'attack', frames: 2, fps: 10, loop: true },
+    ],
+    build: buildViking,
+  },
+  {
+    id: 'banshee',
+    size: 96,
+    tiles: 2.1,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.64,
+    directions: 17,
+    hasTeamColor: true,
+    animations: [
+      { name: 'idle', frames: 2, fps: 6, loop: true },
+      { name: 'walk', frames: 2, fps: 6, loop: true },
+      { name: 'attack', frames: 2, fps: 10, loop: true },
+    ],
+    build: buildBanshee,
+  },
+  {
+    id: 'gate_control',
+    size: 84,
+    tiles: 1.8,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.64,
+    directions: 1,
+    hasTeamColor: true,
+    animations: [{ name: 'idle', frames: 4, fps: 4, loop: true }],
+    build: buildGateControl,
+  },
+  {
+    id: 'objective_reactor',
+    size: 136,
+    tiles: 3.4,
+    pixelsPerUnit: 30,
+    pivotYFrac: 0.64,
+    directions: 1,
+    hasTeamColor: true,
+    animations: [{ name: 'idle', frames: 6, fps: 5, loop: true }],
+    build: buildObjectiveReactor,
+  },
+  {
+    id: 'debris',
+    size: 88,
+    tiles: 2.0,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.64,
+    directions: 1,
+    hasTeamColor: false,
+    animations: [{ name: 'idle', frames: 1, fps: 1, loop: true }],
+    build: buildDebris,
   },
 ];

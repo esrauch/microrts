@@ -14,22 +14,9 @@
  *   Mind Blast deals 35 dmg + 2.5s stun, Consumption drains half HP for 2x Energy (10s cd),
  *   and Tactical Nukes drop in 4.5s for 750 (+200 vs structures).
  */
-import type { ArmorClass, MissionUnitKind, SpellSlot } from './mission_types';
+import type { ArmorClass, MissionUnitKind, SpellSpec } from './mission_types';
 
-export interface SpellSpec {
-  readonly slot: SpellSlot;
-  readonly id: 'mind_blast' | 'psi_shield' | 'consumption' | 'nuke';
-  readonly name: string;
-  readonly shortName: string;
-  readonly hotkey: string;
-  readonly icon: string;
-  readonly energyCost: number;
-  readonly cooldown: number;
-  readonly range: number;
-  readonly radius: number;
-  readonly instant: boolean;
-  readonly desc: string;
-}
+export type { SpellSpec };
 
 export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec] = [
   {
@@ -39,11 +26,13 @@ export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSp
     shortName: 'BLAST',
     hotkey: 'Q',
     icon: '✦',
+    iconPath: './art/icons/icon_mind_blast.png',
     energyCost: 50,
     cooldown: 3.0,
     range: 8.6,
     radius: 2.5,
     instant: false,
+    aimColor: '#d480ff',
     desc: '35 AoE dmg + 2.5s stun on units, Tanks, Ravens & Turrets (disables detection!).',
   },
   {
@@ -53,6 +42,7 @@ export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSp
     shortName: 'SHIELD',
     hotkey: 'W',
     icon: '🛡',
+    iconPath: './art/icons/icon_psi_shield.png',
     energyCost: 30,
     cooldown: 18.0,
     range: 0,
@@ -67,6 +57,7 @@ export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSp
     shortName: 'SIPHON',
     hotkey: 'E',
     icon: '⚡',
+    iconPath: './art/icons/icon_consumption.png',
     energyCost: 0,
     cooldown: 10.0,
     range: 7.5,
@@ -81,12 +72,81 @@ export const BREAKOUT_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSp
     shortName: 'NUKE',
     hotkey: 'R',
     icon: '☢',
+    iconPath: './art/icons/icon_nuke.png',
     energyCost: 0,
     cooldown: 5.0,
     range: 12.0,
     radius: 5.8,
     instant: false,
+    aimColor: '#ff6b57',
     desc: '4.5s nuclear strike dealing 750 dmg (+200 vs structures) in a massive radius (4 charges).',
+  },
+];
+
+export const NOVA_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec] = [
+  {
+    slot: 0,
+    id: 'snipe',
+    name: 'Snipe',
+    shortName: 'SNIPE',
+    hotkey: 'Q',
+    icon: '⌖',
+    iconPath: './art/icons/icon_snipe.png',
+    energyCost: 25,
+    cooldown: 2.0,
+    range: 10.5,
+    radius: 1.6,
+    instant: false,
+    aimColor: '#66f5ff',
+    desc: '125 armor-ignoring dmg to target biological unit (one-shots Spectres & infantry!).',
+  },
+  {
+    slot: 1,
+    id: 'domination',
+    name: 'Domination',
+    shortName: 'DOMINATE',
+    hotkey: 'W',
+    icon: '◎',
+    iconPath: './art/icons/icon_domination.png',
+    energyCost: 50,
+    cooldown: 6.0,
+    range: 9.5,
+    radius: 2.0,
+    instant: false,
+    aimColor: '#d480ff',
+    desc: 'Mind-controls 1 enemy unit (Siege Tank, Raven, Battlecruiser, Thor) until killed or replaced!',
+  },
+  {
+    slot: 2,
+    id: 'squad_order',
+    name: 'Squad Order',
+    shortName: 'ORDER',
+    hotkey: 'E',
+    icon: '⚑',
+    iconPath: './art/icons/icon_squad_order.png',
+    energyCost: 0,
+    cooldown: 1.0,
+    range: 28.0,
+    radius: 2.2,
+    instant: false,
+    aimColor: '#56d8ff',
+    desc: 'Directs Dominated unit & Strike Squad to advance/focus target (BC fires Yamato Cannon!).',
+  },
+  {
+    slot: 3,
+    id: 'nuke',
+    name: 'Tactical Nuke',
+    shortName: 'NUKE',
+    hotkey: 'R',
+    icon: '☢',
+    iconPath: './art/icons/icon_nuke.png',
+    energyCost: 0,
+    cooldown: 5.0,
+    range: 12.0,
+    radius: 5.8,
+    instant: false,
+    aimColor: '#ff6b57',
+    desc: '4.5s nuclear strike (750 + 200 vs structures). Capture Nuke Silos in Sections 2 & 3!',
   },
 ];
 
@@ -200,6 +260,26 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     isBio: true,
     isHealer: true,
   },
+  reaper: {
+    kind: 'reaper',
+    name: 'Reaper',
+    spriteId: 'trooper',
+    hp: 60,
+    armor: 0,
+    armorClass: 'light',
+    speed: 4.1, // Agile jump-pack flanker
+    range: 4.8,
+    damage: 8,
+    bonusLight: 8, // 16 vs Light infantry & Spectres!
+    bonusStructure: 20, // D-8 demolition charges vs structures/gate controls!
+    splashRadius: 0,
+    attackCooldown: 0.9,
+    radius: 0.44,
+    tracerColor: '#ffae52',
+    canHitGround: true,
+    canHitAir: false,
+    isBio: true,
+  },
   scv: {
     kind: 'scv',
     name: 'SCV',
@@ -297,6 +377,45 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     canHitAir: true,
     isMech: true,
   },
+  viking: {
+    kind: 'viking',
+    name: 'Viking',
+    spriteId: 'gunship',
+    hp: 125,
+    armor: 0,
+    armorClass: 'armored',
+    speed: 3.3,
+    range: 8.5, // Long-range air superiority fighter (outranges Turrets & BCs!)
+    damage: 20,
+    bonusArmored: 8, // 28 vs Armored Air (Battlecruisers & Ravens!)
+    splashRadius: 0,
+    attackCooldown: 1.6,
+    radius: 0.64,
+    tracerColor: '#78e6ff',
+    canHitGround: false,
+    canHitAir: true,
+    isAir: true,
+    isMech: true,
+  },
+  banshee: {
+    kind: 'banshee',
+    name: 'Banshee',
+    spriteId: 'drone',
+    hp: 140,
+    armor: 0,
+    armorClass: 'light',
+    speed: 3.2,
+    range: 6.2,
+    damage: 24, // Twin Backlash Rockets (12x2 ground-only!)
+    splashRadius: 0,
+    attackCooldown: 1.25,
+    radius: 0.66,
+    tracerColor: '#ff9642',
+    canHitGround: true,
+    canHitAir: false,
+    isAir: true,
+    isMech: true,
+  },
   battlecruiser: {
     kind: 'battlecruiser',
     name: 'Battlecruiser',
@@ -335,6 +454,26 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     canHitAir: true,
     isBio: true,
     // Faithful SC2: Ghosts are NOT passive detectors — only EMP reveals Tosh!
+  },
+  spectre: {
+    kind: 'spectre',
+    name: 'Tosh Spectre',
+    spriteId: 'spotter',
+    hp: 100, // Exact 1-shot by Nova's 125-dmg Snipe!
+    armor: 0,
+    armorClass: 'light',
+    speed: 2.8,
+    range: 6.2,
+    damage: 16,
+    bonusLight: 8,
+    splashRadius: 0,
+    attackCooldown: 1.2,
+    radius: 0.5,
+    tracerColor: '#d966ff',
+    canHitGround: true,
+    canHitAir: true,
+    isBio: true,
+    // Calls down Enemy Tactical Nukes when non-cloaked player units enter sight!
   },
   raven: {
     kind: 'raven',
@@ -476,5 +615,65 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     isStatic: true,
     isStructure: true,
     isMech: true,
+  },
+  gate_control: {
+    kind: 'gate_control',
+    name: 'Gate Control',
+    spriteId: 'tower',
+    hp: 220,
+    armor: 1,
+    armorClass: 'armored',
+    speed: 0,
+    range: 0,
+    damage: 0,
+    splashRadius: 0,
+    attackCooldown: 1.0,
+    radius: 0.85,
+    tracerColor: '#ffaa44',
+    canHitGround: false,
+    canHitAir: false,
+    isStatic: true,
+    isStructure: true,
+    isMech: true,
+  },
+  objective_reactor: {
+    kind: 'objective_reactor',
+    name: 'Spectre Facility Target',
+    spriteId: 'hq',
+    hp: 950,
+    armor: 1,
+    armorClass: 'armored',
+    speed: 0,
+    range: 0,
+    damage: 0,
+    splashRadius: 0,
+    attackCooldown: 1.0,
+    radius: 1.6,
+    tracerColor: '#56ff9a',
+    canHitGround: false,
+    canHitAir: false,
+    isStatic: true,
+    isStructure: true,
+    isMech: true,
+  },
+  debris: {
+    kind: 'debris',
+    name: 'Containment Debris',
+    spriteId: 'barricade',
+    hp: 260,
+    armor: 1,
+    armorClass: 'armored',
+    speed: 0,
+    range: 0,
+    damage: 0,
+    splashRadius: 0,
+    attackCooldown: 1.0,
+    radius: 1.0,
+    tracerColor: '#998877',
+    canHitGround: false,
+    canHitAir: false,
+    isStatic: true,
+    isStructure: true,
+    isMech: false,
   },
 };
