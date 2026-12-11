@@ -33,14 +33,26 @@ export interface EnemyWithinUnitSpec {
   readonly purgePrey?: boolean;
   readonly clearGateId?: string;
   readonly zoneTag?: string;
+  /** Optional patrol waypoints for enemy patrols (e.g. Chamber 1 Zealots). */
+  readonly patrol?: readonly Vec2[];
   readonly label?: string;
+}
+
+export interface EnemyWithinZone {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
 }
 
 export interface EnemyWithinLayout {
   readonly map: GameMap;
   readonly heroSpawn: Vec2;
   readonly gates: readonly SecurityGateState[];
-  readonly stasisSafeZone: { readonly x: number; readonly y: number; readonly radius: number };
+  /** Chamber 1 steam vent alcoves where Larva Niadra can hide from patrolling Zealots. */
+  readonly steamVents: readonly EnemyWithinZone[];
+  /** Chamber 1 ventilation shaft where Larva Niadra cocoons into Broodmother Stage 1 at >=100 Biomass. */
+  readonly ventZone: EnemyWithinZone;
+  readonly stasisSafeZone: EnemyWithinZone;
   readonly warpBlastRect: {
     readonly x0: number;
     readonly y0: number;
@@ -81,8 +93,8 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
 
   // --- Chamber 1: SW Stasis Zoo Bay (x=6..34, y=58..79) ---
   paintRect(tiles, w, h, 6, 58, 34, 79, 'grass');
-  paintRect(tiles, w, h, 14, 66, 16, 71, 'rock');
-  paintRect(tiles, w, h, 26, 71, 28, 74, 'rock');
+  paintRect(tiles, w, h, 14, 68, 16, 72, 'rock');
+  paintRect(tiles, w, h, 26, 72, 28, 75, 'rock');
 
   // --- Chamber 2: Lower NW Biolab (x=10..38, y=35..57) ---
   paintRect(tiles, w, h, 18, 55, 28, 59, 'grass'); // Choke 1 -> 2
@@ -209,35 +221,42 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
 
   const units: EnemyWithinUnitSpec[] = [
     // =========================================================================
-    // CHAMBER 1: SW Stasis Zoo Bay (4 Cubs + Giant Ursadon #1 + 3 Opening Guards)
+    // CHAMBER 1: SW Stasis Zoo Bay — Stealth Larva Phase!
+    // Sneak past patrolling Zealots using Steam Vents, hijack & pilot Giant Ursadon #1,
+    // smash the Protoss guards, Consume Host (+100 Biomass), then crawl into the Vent Shaft!
     // =========================================================================
-    { side: 'enemy', kind: 'critter', x: 9.5, y: 65.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 11.5, y: 61.5, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 19.0, y: 75.0, passivePrey: true, biomassValue: 30 },
-    { side: 'enemy', kind: 'critter', x: 30.0, y: 68.5, passivePrey: true, biomassValue: 30 },
+    { side: 'enemy', kind: 'critter', x: 9.0, y: 69.0, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'critter', x: 18.5, y: 76.0, passivePrey: true, biomassValue: 25 },
     {
       side: 'enemy',
       kind: 'ursadon',
-      x: 20.5,
-      y: 67.5,
+      x: 23.0,
+      y: 69.0,
       passivePrey: true,
-      biomassValue: 45,
+      biomassValue: 100,
+      zoneTag: 'opening_ursadon',
       label: 'Giant Ursadon',
     },
     {
       side: 'enemy',
       kind: 'zealot',
-      x: 21.0,
-      y: 61.0,
-      biomassValue: 10,
+      x: 13.5,
+      y: 64.5,
+      patrol: [
+        { x: 12.0, y: 64.5 },
+        { x: 20.5, y: 64.5 },
+      ],
       clearGateId: 'gate_bio_wing',
     },
     {
       side: 'enemy',
       kind: 'zealot',
-      x: 25.0,
-      y: 61.5,
-      biomassValue: 10,
+      x: 23.0,
+      y: 62.0,
+      patrol: [
+        { x: 18.0, y: 62.0 },
+        { x: 28.5, y: 62.0 },
+      ],
       clearGateId: 'gate_bio_wing',
     },
     {
@@ -245,37 +264,37 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
       kind: 'stalker',
       x: 23.0,
       y: 59.5,
-      biomassValue: 12,
       clearGateId: 'gate_bio_wing',
     },
 
     // =========================================================================
-    // CHAMBER 2: Lower NW Biolab (3 Cubs + Protoss Purge Squad + Cannon)
+    // CHAMBER 2: Lower NW Biolab (4 Cubs + Protoss Purge Squad + Cannon = +100 Biomass)
     // =========================================================================
     { side: 'enemy', kind: 'critter', x: 14.0, y: 47.0, passivePrey: true, biomassValue: 25 },
     { side: 'enemy', kind: 'critter', x: 15.0, y: 40.0, passivePrey: true, biomassValue: 25 },
     { side: 'enemy', kind: 'critter', x: 33.5, y: 49.0, passivePrey: true, biomassValue: 25 },
-    { side: 'enemy', kind: 'zealot', x: 18.5, y: 50.0, biomassValue: 10, purgePrey: true },
-    { side: 'enemy', kind: 'zealot', x: 28.0, y: 50.0, biomassValue: 10, purgePrey: true },
-    { side: 'enemy', kind: 'zealot', x: 20.0, y: 41.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 28.0, y: 40.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'stalker', x: 16.5, y: 43.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 31.0, y: 42.5, biomassValue: 12 },
-    { side: 'enemy', kind: 'photon_cannon', x: 24.0, y: 38.0, biomassValue: 16 },
+    { side: 'enemy', kind: 'critter', x: 32.5, y: 39.5, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'zealot', x: 18.5, y: 50.0, purgePrey: true },
+    { side: 'enemy', kind: 'zealot', x: 28.0, y: 50.0, purgePrey: true },
+    { side: 'enemy', kind: 'zealot', x: 20.0, y: 41.0 },
+    { side: 'enemy', kind: 'zealot', x: 28.0, y: 40.0 },
+    { side: 'enemy', kind: 'stalker', x: 16.5, y: 43.0 },
+    { side: 'enemy', kind: 'stalker', x: 31.0, y: 42.5 },
+    { side: 'enemy', kind: 'photon_cannon', x: 24.0, y: 38.0 },
 
     // =========================================================================
-    // CHAMBER 3: Upper NW Thruster Deck (Gateway #1 + Immortal #1 -> Unseals Central!)
+    // CHAMBER 3: Upper NW Thruster Deck (4 Cubs + Gateway #1 + Immortal #1 = +100 Biomass)
     // =========================================================================
     { side: 'enemy', kind: 'critter', x: 16.0, y: 24.0, passivePrey: true, biomassValue: 25 },
     { side: 'enemy', kind: 'critter', x: 18.0, y: 14.0, passivePrey: true, biomassValue: 25 },
     { side: 'enemy', kind: 'critter', x: 32.0, y: 13.0, passivePrey: true, biomassValue: 25 },
-    { side: 'enemy', kind: 'zealot', x: 22.0, y: 27.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'critter', x: 41.0, y: 14.5, passivePrey: true, biomassValue: 25 },
+    { side: 'enemy', kind: 'zealot', x: 22.0, y: 27.0, purgePrey: true },
     {
       side: 'enemy',
       kind: 'zealot',
       x: 34.0,
       y: 26.0,
-      biomassValue: 10,
       clearGateId: 'gate_central',
     },
     {
@@ -283,16 +302,14 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
       kind: 'zealot',
       x: 40.0,
       y: 24.0,
-      biomassValue: 10,
       clearGateId: 'gate_central',
     },
-    { side: 'enemy', kind: 'stalker', x: 29.0, y: 25.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 29.0, y: 25.0 },
     {
       side: 'enemy',
       kind: 'stalker',
       x: 39.0,
       y: 21.0,
-      biomassValue: 12,
       clearGateId: 'gate_central',
     },
     {
@@ -300,16 +317,14 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
       kind: 'immortal',
       x: 36.0,
       y: 24.5,
-      biomassValue: 20,
       clearGateId: 'gate_central',
     },
-    { side: 'enemy', kind: 'photon_cannon', x: 41.5, y: 26.5, biomassValue: 16 },
+    { side: 'enemy', kind: 'photon_cannon', x: 41.5, y: 26.5 },
     {
       side: 'enemy',
       kind: 'gateway',
       x: 28.0,
       y: 16.5,
-      biomassValue: 25,
       clearGateId: 'gate_central',
       label: 'Warp Gateway',
     },
@@ -317,19 +332,19 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
     // =========================================================================
     // CHAMBER 4: Central Ship Atrium (Skylight Cross + Immortal #2)
     // =========================================================================
-    { side: 'enemy', kind: 'zealot', x: 52.0, y: 25.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 52.0, y: 37.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 64.0, y: 26.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 64.0, y: 38.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'stalker', x: 54.0, y: 22.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 66.0, y: 32.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 58.0, y: 41.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'immortal', x: 63.0, y: 34.0, biomassValue: 20 },
-    { side: 'enemy', kind: 'photon_cannon', x: 53.5, y: 31.5, biomassValue: 16 },
-    { side: 'enemy', kind: 'photon_cannon', x: 68.5, y: 35.5, biomassValue: 16 },
+    { side: 'enemy', kind: 'zealot', x: 52.0, y: 25.0 },
+    { side: 'enemy', kind: 'zealot', x: 52.0, y: 37.0 },
+    { side: 'enemy', kind: 'zealot', x: 64.0, y: 26.0 },
+    { side: 'enemy', kind: 'zealot', x: 64.0, y: 38.0 },
+    { side: 'enemy', kind: 'stalker', x: 54.0, y: 22.0 },
+    { side: 'enemy', kind: 'stalker', x: 66.0, y: 32.0 },
+    { side: 'enemy', kind: 'stalker', x: 58.0, y: 41.0 },
+    { side: 'enemy', kind: 'immortal', x: 63.0, y: 34.0 },
+    { side: 'enemy', kind: 'photon_cannon', x: 53.5, y: 31.5 },
+    { side: 'enemy', kind: 'photon_cannon', x: 68.5, y: 35.5 },
 
     // =========================================================================
-    // CHAMBER 5: NE Stasis Arboretum (Bonus Alpha Ursadon + Purge Patrol + Gateway #2!)
+    // CHAMBER 5: NE Stasis Arboretum (Bonus Alpha Ursadon + Purge Patrol + Gateway #2 = +150 Bio!)
     // =========================================================================
     { side: 'enemy', kind: 'critter', x: 69.0, y: 12.0, passivePrey: true, biomassValue: 25 },
     { side: 'enemy', kind: 'critter', x: 80.0, y: 9.0, passivePrey: true, biomassValue: 25 },
@@ -345,27 +360,26 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
       zoneTag: 'bonus_ursadon',
       label: 'Alpha Ursadon (Bonus)',
     },
-    { side: 'enemy', kind: 'zealot', x: 78.0, y: 18.0, biomassValue: 10, purgePrey: true },
-    { side: 'enemy', kind: 'zealot', x: 81.5, y: 19.5, biomassValue: 10, purgePrey: true },
-    { side: 'enemy', kind: 'stalker', x: 83.0, y: 21.0, biomassValue: 12, purgePrey: true },
-    { side: 'enemy', kind: 'zealot', x: 70.0, y: 18.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'stalker', x: 72.0, y: 11.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 88.0, y: 19.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'photon_cannon', x: 68.0, y: 15.5, biomassValue: 16 },
-    { side: 'enemy', kind: 'gateway', x: 79.5, y: 11.5, biomassValue: 25, label: 'Warp Gateway' },
+    { side: 'enemy', kind: 'zealot', x: 78.0, y: 18.0, purgePrey: true },
+    { side: 'enemy', kind: 'zealot', x: 81.5, y: 19.5, purgePrey: true },
+    { side: 'enemy', kind: 'stalker', x: 83.0, y: 21.0, purgePrey: true },
+    { side: 'enemy', kind: 'zealot', x: 70.0, y: 18.0 },
+    { side: 'enemy', kind: 'stalker', x: 72.0, y: 11.0 },
+    { side: 'enemy', kind: 'stalker', x: 88.0, y: 19.0 },
+    { side: 'enemy', kind: 'photon_cannon', x: 68.0, y: 15.5 },
+    { side: 'enemy', kind: 'gateway', x: 79.5, y: 11.5, label: 'Warp Gateway' },
 
     // =========================================================================
-    // CHAMBER 6: South Engine Antechamber (Immortal #3 -> Unseals Warp Core!)
+    // CHAMBER 6: South Engine Antechamber (2 Cubs + Immortal #3 -> Unseals Warp Core = +50 Bio)
     // =========================================================================
     { side: 'enemy', kind: 'critter', x: 50.0, y: 61.0, passivePrey: true, biomassValue: 25 },
     { side: 'enemy', kind: 'critter', x: 66.0, y: 62.0, passivePrey: true, biomassValue: 25 },
-    { side: 'enemy', kind: 'zealot', x: 52.0, y: 51.0, biomassValue: 10 },
+    { side: 'enemy', kind: 'zealot', x: 52.0, y: 51.0 },
     {
       side: 'enemy',
       kind: 'zealot',
       x: 62.0,
       y: 52.0,
-      biomassValue: 10,
       clearGateId: 'gate_warp_core',
     },
     {
@@ -373,7 +387,6 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
       kind: 'zealot',
       x: 68.0,
       y: 53.5,
-      biomassValue: 10,
       clearGateId: 'gate_warp_core',
     },
     {
@@ -381,16 +394,14 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
       kind: 'zealot',
       x: 68.0,
       y: 58.0,
-      biomassValue: 10,
       clearGateId: 'gate_warp_core',
     },
-    { side: 'enemy', kind: 'stalker', x: 59.0, y: 59.0, biomassValue: 12 },
+    { side: 'enemy', kind: 'stalker', x: 59.0, y: 59.0 },
     {
       side: 'enemy',
       kind: 'stalker',
       x: 66.0,
       y: 51.0,
-      biomassValue: 12,
       clearGateId: 'gate_warp_core',
     },
     {
@@ -398,7 +409,6 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
       kind: 'stalker',
       x: 69.5,
       y: 55.5,
-      biomassValue: 12,
       clearGateId: 'gate_warp_core',
     },
     {
@@ -406,51 +416,49 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
       kind: 'immortal',
       x: 65.5,
       y: 56.0,
-      biomassValue: 20,
       clearGateId: 'gate_warp_core',
     },
-    { side: 'enemy', kind: 'photon_cannon', x: 60.5, y: 51.0, biomassValue: 16 },
-    { side: 'enemy', kind: 'photon_cannon', x: 62.5, y: 61.0, biomassValue: 16 },
+    { side: 'enemy', kind: 'photon_cannon', x: 60.5, y: 51.0 },
+    { side: 'enemy', kind: 'photon_cannon', x: 62.5, y: 61.0 },
 
     // =========================================================================
     // CHAMBER 7: SE Warp Drive Engine Core (Gateway #3 + Immortal #4 + Warp Drive!)
     // =========================================================================
-    { side: 'enemy', kind: 'zealot', x: 78.0, y: 55.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 78.5, y: 65.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 84.0, y: 63.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 89.0, y: 72.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'stalker', x: 81.0, y: 71.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 91.0, y: 64.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 86.0, y: 54.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'immortal', x: 82.5, y: 67.0, biomassValue: 20 },
-    { side: 'enemy', kind: 'photon_cannon', x: 80.5, y: 53.0, biomassValue: 16 },
-    { side: 'enemy', kind: 'photon_cannon', x: 80.5, y: 74.0, biomassValue: 16 },
-    { side: 'enemy', kind: 'gateway', x: 90.5, y: 56.0, biomassValue: 25, label: 'Warp Gateway' },
+    { side: 'enemy', kind: 'zealot', x: 78.0, y: 55.0 },
+    { side: 'enemy', kind: 'zealot', x: 78.5, y: 65.0 },
+    { side: 'enemy', kind: 'zealot', x: 84.0, y: 63.0 },
+    { side: 'enemy', kind: 'zealot', x: 89.0, y: 72.0 },
+    { side: 'enemy', kind: 'stalker', x: 81.0, y: 71.0 },
+    { side: 'enemy', kind: 'stalker', x: 91.0, y: 64.0 },
+    { side: 'enemy', kind: 'stalker', x: 86.0, y: 54.0 },
+    { side: 'enemy', kind: 'immortal', x: 82.5, y: 67.0 },
+    { side: 'enemy', kind: 'photon_cannon', x: 80.5, y: 53.0 },
+    { side: 'enemy', kind: 'photon_cannon', x: 80.5, y: 74.0 },
+    { side: 'enemy', kind: 'gateway', x: 90.5, y: 56.0, label: 'Warp Gateway' },
     {
       side: 'enemy',
       kind: 'warp_drive',
       x: 88.0,
       y: 68.0,
-      biomassValue: 40,
       label: 'Protoss Warp Drive',
     },
 
     // =========================================================================
     // CHAMBER 8: Far-East Starship Bridge (4 Escape Pods + Gateway #4 + Immortal #5!)
     // =========================================================================
-    { side: 'enemy', kind: 'zealot', x: 99.5, y: 26.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 99.5, y: 34.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 99.5, y: 40.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 100.5, y: 49.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'zealot', x: 106.0, y: 36.0, biomassValue: 10 },
-    { side: 'enemy', kind: 'stalker', x: 104.0, y: 22.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 105.0, y: 32.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 105.0, y: 45.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'stalker', x: 105.0, y: 52.0, biomassValue: 12 },
-    { side: 'enemy', kind: 'immortal', x: 105.5, y: 38.0, biomassValue: 20 },
-    { side: 'enemy', kind: 'photon_cannon', x: 100.5, y: 22.0, biomassValue: 16 },
-    { side: 'enemy', kind: 'photon_cannon', x: 100.5, y: 52.0, biomassValue: 16 },
-    { side: 'enemy', kind: 'gateway', x: 104.5, y: 26.5, biomassValue: 25, label: 'Warp Gateway' },
+    { side: 'enemy', kind: 'zealot', x: 99.5, y: 26.0 },
+    { side: 'enemy', kind: 'zealot', x: 99.5, y: 34.0 },
+    { side: 'enemy', kind: 'zealot', x: 99.5, y: 40.0 },
+    { side: 'enemy', kind: 'zealot', x: 100.5, y: 49.0 },
+    { side: 'enemy', kind: 'zealot', x: 106.0, y: 36.0 },
+    { side: 'enemy', kind: 'stalker', x: 104.0, y: 22.0 },
+    { side: 'enemy', kind: 'stalker', x: 105.0, y: 32.0 },
+    { side: 'enemy', kind: 'stalker', x: 105.0, y: 45.0 },
+    { side: 'enemy', kind: 'stalker', x: 105.0, y: 52.0 },
+    { side: 'enemy', kind: 'immortal', x: 105.5, y: 38.0 },
+    { side: 'enemy', kind: 'photon_cannon', x: 100.5, y: 22.0 },
+    { side: 'enemy', kind: 'photon_cannon', x: 100.5, y: 52.0 },
+    { side: 'enemy', kind: 'gateway', x: 104.5, y: 26.5, label: 'Warp Gateway' },
     { side: 'enemy', kind: 'escape_pod', x: 111.5, y: 21.0, label: 'Escape Pod Alpha' },
     { side: 'enemy', kind: 'escape_pod', x: 112.0, y: 31.0, label: 'Escape Pod Beta' },
     { side: 'enemy', kind: 'escape_pod', x: 112.0, y: 42.0, label: 'Escape Pod Gamma' },
@@ -462,8 +470,14 @@ export function buildEnemyWithinLayout(): EnemyWithinLayout {
 
   return {
     map,
-    heroSpawn: { x: 11.5, y: 73.5 },
+    heroSpawn: { x: 9.5, y: 76.0 },
     gates,
+    steamVents: [
+      { x: 10.5, y: 71.0, radius: 2.3 },
+      { x: 18.0, y: 72.5, radius: 2.3 },
+      { x: 24.5, y: 74.5, radius: 2.3 },
+    ],
+    ventZone: { x: 30.5, y: 65.5, radius: 2.6 },
     stasisSafeZone: { x: 86.0, y: 36.0, radius: 5.0 },
     warpBlastRect: { x0: 48, y0: 50, x1: 96, y1: 78 },
     escapePodsTotal,

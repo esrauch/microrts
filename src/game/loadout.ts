@@ -160,12 +160,12 @@ export const NIADRA_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec
     icon: '❖',
     iconPath: './art/icons/icon_parasite.png',
     energyCost: 0,
-    cooldown: 2.5,
+    cooldown: 1.5,
     range: 5.4,
     radius: 1.8,
     instant: false,
     aimColor: '#66ff88',
-    desc: 'Consume prey (+30 Biomass & +45 HP), Infest Giant Ursadons, or deal 75 acid dmg to Protoss (spawns 2 Zerglings on kill!).',
+    desc: 'Larva: hijack & pilot a Giant Ursadon, or devour Cubs (+25 Bio). Broodmother: devour wildlife (+25 Bio, +40 HP) or infest Bonus Ursadon!',
   },
   {
     slot: 1,
@@ -175,12 +175,12 @@ export const NIADRA_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec
     hotkey: 'W',
     icon: '◈',
     iconPath: './art/icons/icon_zergling.png',
-    energyCost: 35,
+    energyCost: 0,
     cooldown: 4.0,
     range: 0,
     radius: 0,
     instant: true,
-    desc: 'Birthing 4 swift Zerglings (4 supply). Unlocked at Broodmother Tier 1 (100 Biomass).',
+    desc: 'Free! Births 4 swift Zerglings (4 supply). Unlocked when Niadra hatches in the Vent (Stage 1).',
   },
   {
     slot: 2,
@@ -190,12 +190,12 @@ export const NIADRA_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec
     hotkey: 'E',
     icon: '◉',
     iconPath: './art/icons/icon_roach.png',
-    energyCost: 50,
+    energyCost: 0,
     cooldown: 6.0,
     range: 0,
     radius: 0,
     instant: true,
-    desc: 'Birthing 2 armored regenerating Roaches (4 supply). Unlocked at Tier 2 (220 Biomass).',
+    desc: 'Free! Births 2 armored regenerating Roaches (4 supply). Unlocked at Broodmother Stage 2 (220 Biomass).',
   },
   {
     slot: 3,
@@ -205,12 +205,47 @@ export const NIADRA_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec
     hotkey: 'R',
     icon: '✧',
     iconPath: './art/icons/icon_hydralisk.png',
-    energyCost: 60,
+    energyCost: 0,
     cooldown: 7.0,
     range: 0,
     radius: 0,
     instant: true,
-    desc: 'Birthing 2 high-DPS ranged Hydralisks (4 supply) to shred Escape Pods! Unlocked at Tier 3 (340 Biomass).',
+    desc: 'Free! Births 2 high-DPS ranged Hydralisks (4 supply) to shred Escape Pods! Unlocked at Stage 3 (340 Biomass).',
+  },
+];
+
+/** Dynamic command bar while Larva Niadra is piloting a hijacked Giant Ursadon! */
+export const URSADON_HOST_SPELLS: readonly [SpellSpec, SpellSpec] = [
+  {
+    slot: 0,
+    id: 'parasitic_consume',
+    name: 'Ursadon Leap',
+    shortName: 'LEAP',
+    hotkey: 'Q',
+    icon: '⚡',
+    iconPath: './art/icons/icon_parasite.png',
+    energyCost: 0,
+    cooldown: 6.0,
+    range: 6.0,
+    radius: 2.4,
+    instant: false,
+    aimColor: '#b8ff5c',
+    desc: 'Leap into Protoss enemies for 45 AoE damage and a 2.2s stun!',
+  },
+  {
+    slot: 1,
+    id: 'spawn_zerglings',
+    name: 'Consume Host',
+    shortName: 'CONSUME',
+    hotkey: 'W',
+    icon: '❖',
+    iconPath: './art/icons/icon_consumption.png',
+    energyCost: 0,
+    cooldown: 0,
+    range: 0,
+    radius: 0,
+    instant: true,
+    desc: 'Burst out and devour the Giant Ursadon for +100 Biomass, then crawl into the Vent Shaft to evolve!',
   },
 ];
 
@@ -223,11 +258,18 @@ export interface HeroCombatProfile {
   readonly attackCooldown: number;
   readonly tracerColor: string;
   readonly canHitAir: boolean;
+  /** Passive Regeneration Aura HP/sec healed to nearby friendly Zerg & Ursadons (Broodmother Niadra). */
+  readonly regenAura?: number;
+  /** Visual render scale multiplier (lets Niadra visibly grow from tiny Larva to Apex Broodmother!). */
+  readonly visualScale?: number;
 }
 
 /** Authentic SC2 per-hero combat profiles (1.2x Marine speed scale). */
 export const HERO_COMBAT_PROFILES: Readonly<
-  Record<'tosh' | 'nova' | 'niadra_larva' | 'niadra_queen', HeroCombatProfile>
+  Record<
+    'tosh' | 'nova' | 'niadra_larva' | 'niadra_stage1' | 'niadra_stage2' | 'niadra_stage3',
+    HeroCombatProfile
+  >
 > = {
   tosh: {
     hp: 300,
@@ -238,6 +280,7 @@ export const HERO_COMBAT_PROFILES: Readonly<
     attackCooldown: 0.95, // 36.8 DPS (SC2 WoL Tosh)
     tracerColor: '#8cf5ff',
     canHitAir: true,
+    visualScale: 1.0,
   },
   nova: {
     hp: 250,
@@ -248,26 +291,54 @@ export const HERO_COMBAT_PROFILES: Readonly<
     attackCooldown: 1.4, // 21.4 DPS (SC2 WoL Nova; burst via 125-dmg Snipe!)
     tracerColor: '#8cf5ff',
     canHitAir: true,
+    visualScale: 1.0,
   },
   niadra_larva: {
-    hp: 100,
+    hp: 45,
     armor: 0,
-    speed: 3.5,
-    range: 1.1, // Melee larval bite!
-    damage: 10,
-    attackCooldown: 1.0, // 10 DPS
+    speed: 3.6,
+    range: 1.0,
+    damage: 0, // Tiny stealth parasite — CANNOT fight Protoss! Must hide in vents & hijack Giant Ursadon!
+    attackCooldown: 1.0,
     tracerColor: '#78ff6e',
     canHitAir: false,
+    visualScale: 0.55,
   },
-  niadra_queen: {
-    hp: 420,
-    armor: 2,
-    speed: 2.9,
-    range: 1.6, // Broodmother melee scythe/acid cleave!
-    damage: 24,
-    attackCooldown: 1.0, // 24 DPS (fights up front alongside her Zerg swarm)
+  niadra_stage1: {
+    hp: 300,
+    armor: 1,
+    speed: 2.95,
+    range: 5.0, // SC2 HotS Broodmother ranged acid spine (range 5, ground + air)
+    damage: 18,
+    attackCooldown: 1.1, // 16.4 DPS ranged support + Regeneration Aura
     tracerColor: '#78ff6e',
-    canHitAir: false,
+    canHitAir: true,
+    regenAura: 4.5,
+    visualScale: 1.0,
+  },
+  niadra_stage2: {
+    hp: 450,
+    armor: 2,
+    speed: 2.95,
+    range: 5.2,
+    damage: 26,
+    attackCooldown: 1.05, // 24.8 DPS
+    tracerColor: '#78ff6e',
+    canHitAir: true,
+    regenAura: 6.5,
+    visualScale: 1.22,
+  },
+  niadra_stage3: {
+    hp: 650,
+    armor: 3,
+    speed: 3.0,
+    range: 5.5,
+    damage: 36,
+    attackCooldown: 1.0, // 36.0 DPS Apex Broodmother!
+    tracerColor: '#8cff66',
+    canHitAir: true,
+    regenAura: 8.5,
+    visualScale: 1.45,
   },
 };
 

@@ -6,7 +6,13 @@
  * - Zero DOM thrashing: mutates existing Text nodes & attributes in-place.
  */
 import { MISSION_UNIT_DEFS } from '../game/loadout';
-import { findConsumptionTarget, getDominatedUnit, getHero } from '../game/mission_sim';
+import {
+  findConsumptionTarget,
+  getActiveSpellSpec,
+  getDominatedUnit,
+  getHero,
+  getHostedUrsadon,
+} from '../game/mission_sim';
 import { MISSION_CATALOG } from '../game/missions';
 import type {
   Difficulty,
@@ -150,7 +156,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
       const m = cb.getMission();
-      const spec = m.spells[slot];
+      const spec = getActiveSpellSpec(m, slot);
       if (spec.instant) {
         cb.dispatch({ type: 'castSpell', slot });
         cb.setUi({ armed: null });
@@ -381,14 +387,32 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const ui = cb.getUi();
     const hero = getHero(m);
 
-    const hpText = hero ? `${Math.ceil(hero.hp)}` : '0';
-    setText(hpEl, hero && hero.shield > 0 ? `${hpText}+${Math.ceil(hero.shield)}` : hpText);
-    setText(energyEl, `${Math.floor(m.hero.energy)}E`);
+    const hostedUrsadon = getHostedUrsadon(m);
+    const activeHeroUnit = hostedUrsadon ?? hero;
+    const hpText = activeHeroUnit ? `${Math.ceil(activeHeroUnit.hp)}` : '0';
+    setText(
+      hpEl,
+      activeHeroUnit && activeHeroUnit.shield > 0
+        ? `${hpText}+${Math.ceil(activeHeroUnit.shield)}`
+        : hpText,
+    );
+    setText(
+      energyEl,
+      m.enemyWithin ? `${m.enemyWithin.biomass} BIO` : `${Math.floor(m.hero.energy)}E`,
+    );
 
     if (m.enemyWithin) {
       const ew = m.enemyWithin;
       const tierNames = ['LARVA', 'BROOD LV1', 'BROOD LV2', 'APEX LV3'] as const;
-      setText(cloakEl, tierNames[ew.evolutionTier]);
+      const pillLabel =
+        ew.cocoonTimer !== null
+          ? 'COCOON'
+          : hostedUrsadon
+            ? 'URSADON'
+            : ew.larvaHidden
+              ? 'HIDDEN'
+              : tierNames[ew.evolutionTier];
+      setText(cloakEl, pillLabel);
       const tierCls = 'cloak-pill cloaked';
       if (cloakEl.className !== tierCls) cloakEl.className = tierCls;
 
@@ -407,10 +431,22 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
             ? `PODS ${ew.escapePodsTotal - podsLeft}/${ew.escapePodsTotal} · LAUNCH ${Math.ceil(ew.podLaunchTimer ?? 0)}s`
             : `PODS CLEARED · PURGE BRIDGE (${bridgeLeft})`,
         );
+      } else if (ew.stage === 'find_vent' || (ew.evolutionTier === 0 && ew.biomass >= 100)) {
+        setText(
+          objEl,
+          hostedUrsadon
+            ? 'PRESS W (CONSUME HOST) → ENTER VENT SHAFT'
+            : 'CRAWL INTO GREEN VENT SHAFT TO EVOLVE!',
+        );
       } else if (ew.evolutionTier === 0) {
-        setText(objEl, `BIOMASS ${ew.biomass}/100 · EVOLVE BROODMOTHER`);
+        setText(
+          objEl,
+          hostedUrsadon
+            ? 'SMASH GUARDS (Q: LEAP) · W: CONSUME (+100 BIO)'
+            : `HIDE IN VENTS · HIJACK URSADON (Q) · ${ew.biomass}/100 BIO`,
+        );
       } else {
-        setText(objEl, `BIOMASS ${ew.biomass} · DESTROY WARP DRIVE`);
+        setText(objEl, `CONSUME WILDLIFE (${ew.biomass} BIO) · DESTROY WARP DRIVE`);
       }
       setText(waveEl, `SWARM ${ew.supplyUsed}/${ew.maxSupply}`);
     } else {
@@ -460,7 +496,7 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const dominated = getDominatedUnit(m);
 
     for (const { btn, slot, imgEl, nmEl, cdEl, sweepEl } of abSlots) {
-      const spec = m.spells[slot];
+      const spec = getActiveSpellSpec(m, slot);
       if (imgEl && imgEl.getAttribute('src') !== spec.iconPath) {
         imgEl.setAttribute('src', spec.iconPath);
       }
@@ -545,7 +581,16 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
           ? `SHLD ${Math.ceil(m.hero.psiShieldTimer)}s`
           : spec.shortName,
       );
-      setText(cdEl, armed ? 'TAP MAP' : cd > 0 ? `${Math.ceil(cd)}s` : `${spec.energyCost}E`);
+      setText(
+        cdEl,
+        armed
+          ? 'TAP MAP'
+          : cd > 0
+            ? `${Math.ceil(cd)}s`
+            : spec.energyCost === 0
+              ? 'FREE'
+              : `${spec.energyCost}E`,
+      );
     }
 
     const modalMode = selectorOpen ? 'selector' : m.outcome !== 'playing' ? m.outcome : 'none';

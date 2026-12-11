@@ -279,7 +279,9 @@ export interface MissionEffect {
     | 'yamato_hit'
     | 'bio_consume'
     | 'swarm_spawn'
-    | 'warp_overload';
+    | 'warp_overload'
+    | 'ursadon_leap'
+    | 'cocoon_hatch';
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -364,7 +366,21 @@ export interface EnemyWithinState {
   biomass: number;
   supplyUsed: number;
   maxSupply: number;
-  stage: 'hunt_biomass' | 'destroy_warp' | 'escape_meltdown' | 'destroy_pods';
+  stage: 'hunt_biomass' | 'find_vent' | 'destroy_warp' | 'escape_meltdown' | 'destroy_pods';
+  /** ID of the Giant Ursadon currently hijacked & directly piloted by Larva Niadra (null if outside). */
+  hostedUrsadonId: number | null;
+  /** True while Larva Niadra (Tier 0) is concealed inside a Chamber 1 Steam Vent. */
+  larvaHidden: boolean;
+  /** Countdown (s) while Larva Niadra cocoons inside the Ventilation Shaft before hatching into Stage 1. */
+  cocoonTimer: number | null;
+  /** True once the Chamber 5 Protoss purge alarm for the Bonus Alpha Ursadon has fired. */
+  bonusPurgeAlerted: boolean;
+  readonly steamVents: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly radius: number;
+  }[];
+  readonly ventZone: { readonly x: number; readonly y: number; readonly radius: number };
   readonly stasisSafeZone: { readonly x: number; readonly y: number; readonly radius: number };
   readonly warpBlastRect: {
     readonly x0: number;

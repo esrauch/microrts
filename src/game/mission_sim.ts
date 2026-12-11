@@ -13,6 +13,7 @@ import {
   MISSION_UNIT_DEFS,
   NIADRA_SPELLS,
   NOVA_SPELLS,
+  URSADON_HOST_SPELLS,
   type HeroCombatProfile,
 } from './loadout';
 import { walkable, type GameMap } from './map';
@@ -25,6 +26,7 @@ import type {
   MissionUnitKind,
   ReinforcementDropSpec,
   SpellSlot,
+  SpellSpec,
   Vec2,
 } from './mission_types';
 import { findNextWaypoint, stepToward } from './path';
@@ -103,12 +105,32 @@ export function getDominatedUnit(mission: MissionState): MissionUnit | null {
   );
 }
 
+export function getHostedUrsadon(mission: MissionState): MissionUnit | null {
+  const id = mission.enemyWithin?.hostedUrsadonId;
+  if (id === null || id === undefined) return null;
+  return mission.units.find((u) => u.id === id && u.hp > 0) ?? null;
+}
+
+/** Active command-bar spell spec for slot 0..3 (swaps to Ursadon Leap / Consume Host while piloting!). */
+export function getActiveSpellSpec(mission: MissionState, slot: 0 | 1 | 2 | 3): SpellSpec {
+  if (
+    mission.enemyWithin?.hostedUrsadonId !== null &&
+    mission.enemyWithin?.hostedUrsadonId !== undefined
+  ) {
+    if (slot === 0) return URSADON_HOST_SPELLS[0];
+    if (slot === 1) return URSADON_HOST_SPELLS[1];
+  }
+  return mission.spells[slot];
+}
+
 export function getHeroCombatProfile(mission: MissionState): HeroCombatProfile {
   if (mission.heroKit === 'nova') return HERO_COMBAT_PROFILES.nova;
   if (mission.heroKit === 'niadra') {
-    return (mission.enemyWithin?.evolutionTier ?? 0) >= 1
-      ? HERO_COMBAT_PROFILES.niadra_queen
-      : HERO_COMBAT_PROFILES.niadra_larva;
+    const tier = mission.enemyWithin?.evolutionTier ?? 0;
+    if (tier >= 3) return HERO_COMBAT_PROFILES.niadra_stage3;
+    if (tier === 2) return HERO_COMBAT_PROFILES.niadra_stage2;
+    if (tier === 1) return HERO_COMBAT_PROFILES.niadra_stage1;
+    return HERO_COMBAT_PROFILES.niadra_larva;
   }
   return HERO_COMBAT_PROFILES.tosh;
 }
@@ -120,7 +142,9 @@ export function canAttackTarget(
   mission?: MissionState,
 ): boolean {
   if (attacker.isHero && mission) {
-    return target.isAir ? getHeroCombatProfile(mission).canHitAir : true;
+    const prof = getHeroCombatProfile(mission);
+    if (prof.damage <= 0) return false;
+    return target.isAir ? prof.canHitAir : true;
   }
   const def = MISSION_UNIT_DEFS[attacker.kind];
   if (target.isAir) return def.canHitAir;
@@ -681,8 +705,14 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
       evolutionTier: 0,
       biomass: 0,
       supplyUsed: 0,
-      maxSupply: 18,
+      maxSupply: 12,
       stage: 'hunt_biomass',
+      hostedUrsadonId: null,
+      larvaHidden: false,
+      cocoonTimer: null,
+      bonusPurgeAlerted: false,
+      steamVents: layout.steamVents,
+      ventZone: layout.ventZone,
       stasisSafeZone: layout.stasisSafeZone,
       warpBlastRect: layout.warpBlastRect,
       meltdownTimer: null,
@@ -733,14 +763,14 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
     outcome: 'playing',
     nextId: 100,
     banner: {
-      text: 'Parasitic Larva! Press Q to Infest the Giant Ursadon & Consume Cubs -> 100 Biomass to Evolve!',
+      text: 'Tiny Zerg Larva! Hide in Steam Vents to slip past patrols, then press Q to hijack the Giant Ursadon!',
       tone: 'info',
-      remaining: 7.0,
+      remaining: 7.5,
     },
     checkpoint: null,
   };
 
-  // Niadra starts as a nimble melee Larval Parasite (100 HP), evolving to a 420-580 HP Broodmother!
+  // Niadra starts as a tiny 45-HP non-combat stealth Parasite, growing up to a 650-HP Apex Broodmother!
   const niadra = spawnUnit(mission, {
     side: 'player',
     kind: 'hero',
@@ -760,6 +790,7 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
       ...(spec.passivePrey ? { passivePrey: true } : {}),
       ...(spec.biomassValue !== undefined ? { biomassValue: spec.biomassValue } : {}),
       ...(spec.purgePrey ? { purgePrey: true } : {}),
+      ...(spec.patrol ? { patrol: spec.patrol } : {}),
       clearGateId: spec.clearGateId ?? null,
       zoneTag: spec.zoneTag ?? null,
       label: spec.label ?? null,
@@ -863,7 +894,108 @@ function recomputeSwarmSupply(mission: MissionState): number {
   return used;
 }
 
-/** Award Biomass to Niadra and trigger Broodmother Evolution Tiers (100 -> 220 -> 340)! */
+/** Complete the Vent Shaft Cocoon transformation into Broodmother Niadra (Stage 1)! */
+function hatchIntoBroodmother(mission: MissionState, hero: MissionUnit): void {
+  const ew = mission.enemyWithin;
+  if (!ew || ew.evolutionTier >= 1) return;
+  ew.evolutionTier = 1;
+  ew.cocoonTimer = null;
+  ew.larvaHidden = false;
+  ew.maxSupply = 12;
+  mission.hero.unlockedSlots[1] = true;
+  hero.maxHp = HERO_COMBAT_PROFILES.niadra_stage1.hp;
+  hero.hp = HERO_COMBAT_PROFILES.niadra_stage1.hp;
+  if (ew.stage === 'hunt_biomass' || ew.stage === 'find_vent') {
+    ew.stage = 'destroy_warp';
+  }
+  // Birth 4 starter Zerglings right out of the vent!
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const pos = nearestWalkable(
+      mission.map,
+      hero.x + Math.cos(a) * 1.4,
+      hero.y + Math.sin(a) * 1.4,
+    );
+    spawnUnit(mission, {
+      side: 'player',
+      kind: 'zergling',
+      x: pos.x,
+      y: pos.y,
+      isSwarm: true,
+      supplyCost: 1,
+    });
+  }
+  recomputeSwarmSupply(mission);
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'cocoon_hatch',
+    x: hero.x,
+    y: hero.y,
+    radius: 3.0,
+    elapsed: 0,
+    duration: 0.75,
+  });
+  saveCheckpoint(mission, 'Broodmother Hatched');
+  setBanner(
+    mission,
+    '✦ HATCHED INTO BROODMOTHER NIADRA! Free Zerglings (W), ranged spines & Regen Aura — hunt wildlife to grow!',
+    'good',
+    6.5,
+  );
+  // Check higher tiers in case player already banked >= 220 Biomass before cocooning
+  checkHigherBroodmotherTiers(mission, hero);
+}
+
+function checkHigherBroodmotherTiers(mission: MissionState, hero: MissionUnit): void {
+  const ew = mission.enemyWithin;
+  if (!ew || ew.evolutionTier < 1) return;
+  if (ew.biomass >= 220 && ew.evolutionTier < 2) {
+    ew.evolutionTier = 2;
+    ew.maxSupply = 20;
+    mission.hero.unlockedSlots[2] = true;
+    hero.maxHp = HERO_COMBAT_PROFILES.niadra_stage2.hp;
+    hero.hp = Math.min(hero.maxHp, hero.hp + 150);
+    mission.effects.push({
+      id: mission.nextId++,
+      kind: 'cocoon_hatch',
+      x: hero.x,
+      y: hero.y,
+      radius: 2.8,
+      elapsed: 0,
+      duration: 0.65,
+    });
+    setBanner(
+      mission,
+      '✦ STAGE 2 MATURE BROODMOTHER! Larger carapace, 20 Supply & free SPAWN ROACHES (E)!',
+      'good',
+      5.5,
+    );
+  }
+  if (ew.biomass >= 340 && ew.evolutionTier < 3) {
+    ew.evolutionTier = 3;
+    ew.maxSupply = 28;
+    mission.hero.unlockedSlots[3] = true;
+    hero.maxHp = HERO_COMBAT_PROFILES.niadra_stage3.hp;
+    hero.hp = Math.min(hero.maxHp, hero.hp + 200);
+    mission.effects.push({
+      id: mission.nextId++,
+      kind: 'cocoon_hatch',
+      x: hero.x,
+      y: hero.y,
+      radius: 3.2,
+      elapsed: 0,
+      duration: 0.7,
+    });
+    setBanner(
+      mission,
+      '✦ STAGE 3 APEX BROODMOTHER! Max size, 28 Supply & free SPAWN HYDRALISKS (R)!',
+      'good',
+      5.5,
+    );
+  }
+}
+
+/** Award Biomass to Niadra from consumed wildlife & infested Giant Ursadons! */
 function awardBiomass(mission: MissionState, amount: number): void {
   const ew = mission.enemyWithin;
   if (!ew || amount <= 0) return;
@@ -871,69 +1003,26 @@ function awardBiomass(mission: MissionState, amount: number): void {
   const hero = getHero(mission);
   if (!hero) return;
 
-  if (ew.biomass >= 100 && ew.evolutionTier < 1) {
-    ew.evolutionTier = 1;
-    ew.maxSupply = 18;
-    mission.hero.unlockedSlots[1] = true;
-    hero.maxHp = 420;
-    hero.hp = 420;
-    if (ew.stage === 'hunt_biomass') ew.stage = 'destroy_warp';
-    // Birth 4 starter Zerglings right on Broodmother evolution!
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      spawnUnit(mission, {
-        side: 'player',
-        kind: 'zergling',
-        x: hero.x + Math.cos(a) * 1.4,
-        y: hero.y + Math.sin(a) * 1.4,
-        isSwarm: true,
-        supplyCost: 1,
-      });
+  if (ew.biomass >= 100 && ew.evolutionTier === 0 && ew.stage === 'hunt_biomass') {
+    ew.stage = 'find_vent';
+    if (ew.hostedUrsadonId !== null) {
+      setBanner(
+        mission,
+        '✦ 100 Biomass ready! Press W (Consume Host) then crawl into the glowing VENT SHAFT to evolve!',
+        'good',
+        6.0,
+      );
+    } else {
+      setBanner(
+        mission,
+        '✦ 100 Biomass gathered! Crawl into the glowing green VENT SHAFT to cocoon into Broodmother Niadra!',
+        'good',
+        6.0,
+      );
     }
-    recomputeSwarmSupply(mission);
-    mission.effects.push({
-      id: mission.nextId++,
-      kind: 'swarm_spawn',
-      x: hero.x,
-      y: hero.y,
-      radius: 2.6,
-      elapsed: 0,
-      duration: 0.6,
-    });
-    saveCheckpoint(mission, 'Broodmother Evolved');
-    setBanner(
-      mission,
-      '✦ EVOLVED INTO BROODMOTHER! Spawn Zerglings (W) — hunt Biomass & destroy the Warp Drive!',
-      'good',
-      6.0,
-    );
+    return;
   }
-  if (ew.biomass >= 220 && ew.evolutionTier < 2) {
-    ew.evolutionTier = 2;
-    ew.maxSupply = 24;
-    mission.hero.unlockedSlots[2] = true;
-    hero.maxHp = 500;
-    hero.hp = Math.min(500, hero.hp + 120);
-    setBanner(
-      mission,
-      '✦ TIER 2 EVOLUTION! Unlocked SPAWN ROACHES (E) & 24 Swarm Supply!',
-      'good',
-      5.5,
-    );
-  }
-  if (ew.biomass >= 340 && ew.evolutionTier < 3) {
-    ew.evolutionTier = 3;
-    ew.maxSupply = 30;
-    mission.hero.unlockedSlots[3] = true;
-    hero.maxHp = 580;
-    hero.hp = Math.min(580, hero.hp + 140);
-    setBanner(
-      mission,
-      '✦ TIER 3 APEX BROODMOTHER! Unlocked SPAWN HYDRALISKS (R) & 30 Swarm Supply!',
-      'good',
-      5.5,
-    );
-  }
+  checkHigherBroodmotherTiers(mission, hero);
 }
 
 function dealDamage(
@@ -982,6 +1071,27 @@ function dealDamage(
       mission.hero.dominatedUnitId = null;
     }
 
+    // If Larva Niadra's piloted Giant Ursadon is slain in battle, eject Niadra alive at its position!
+    if (mission.enemyWithin && target.id === mission.enemyWithin.hostedUrsadonId) {
+      mission.enemyWithin.hostedUrsadonId = null;
+      if (mission.enemyWithin.evolutionTier === 0) {
+        mission.hero.unlockedSlots[1] = false;
+      }
+      const hero = getHero(mission);
+      if (hero) {
+        hero.x = target.x;
+        hero.y = target.y;
+        hero.moveGoal = null;
+        hero.targetId = null;
+      }
+      setBanner(
+        mission,
+        '⚠ Giant Ursadon slain — Larva Niadra ejected! Hide in Steam Vents!',
+        'warn',
+        4.5,
+      );
+    }
+
     if (target.side === 'enemy') {
       mission.kills += 1;
       if (source === 'nuke') mission.nukeKills += 1;
@@ -989,7 +1099,10 @@ function dealDamage(
       if (mission.enemyWithin) {
         if (source === 'ursadon') mission.enemyWithin.ursadonKills += 1;
         if (!target.passivePrey) mission.enemyWithin.protossKilled += 1;
-        if (target.biomassValue) awardBiomass(mission, target.biomassValue);
+        // Only award wildlife Biomass if Niadra/player forces consumed it (Protoss purge DENIES Biomass!).
+        if (target.biomassValue && source !== 'other') {
+          awardBiomass(mission, target.biomassValue);
+        }
       }
       if (target.kind === 'spectre') {
         mission.spectresKilled += 1;
@@ -1070,7 +1183,8 @@ function applyRadialSplash(
       u.hp <= 0 ||
       u.side === attackerSide ||
       u.sectionIndex !== mission.sectionIndex ||
-      u.caged
+      u.caged ||
+      (attackerSide === 'player' && u.passivePrey)
     ) {
       continue;
     }
@@ -1567,6 +1681,118 @@ function castNukeImpl(mission: MissionState, hero: MissionUnit, x: number, y: nu
   return true;
 }
 
+/** Giant Ursadon Leap Slam: vaults onto target point, dealing 45 AoE damage + 2.2s stun! */
+function executeUrsadonLeap(
+  mission: MissionState,
+  ursadon: MissionUnit,
+  targetX: number,
+  targetY: number,
+): boolean {
+  const dx = targetX - ursadon.x;
+  const dy = targetY - ursadon.y;
+  const d = Math.hypot(dx, dy);
+  const maxRange = 6.0;
+  const destRaw =
+    d > maxRange && d > 1e-4
+      ? { x: ursadon.x + (dx / d) * maxRange, y: ursadon.y + (dy / d) * maxRange }
+      : { x: targetX, y: targetY };
+  const dest = nearestWalkable(mission.map, destRaw.x, destRaw.y);
+  const oldX = ursadon.x;
+  const oldY = ursadon.y;
+  ursadon.x = dest.x;
+  ursadon.y = dest.y;
+  ursadon.heading = Math.atan2(dest.y - oldY, dest.x - oldX);
+  ursadon.anim = 'attack';
+  ursadon.moveGoal = null;
+
+  mission.tracers.push({
+    id: mission.nextId++,
+    x1: oldX,
+    y1: oldY,
+    x2: dest.x,
+    y2: dest.y,
+    color: '#c6ff6b',
+    width: 3.4,
+    ttl: 0.25,
+    maxTtl: 0.25,
+  });
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'ursadon_leap',
+    x: dest.x,
+    y: dest.y,
+    radius: 2.5,
+    elapsed: 0,
+    duration: 0.5,
+  });
+
+  // Stun & slam all non-passive Protoss within 2.4 tiles!
+  for (const e of mission.units) {
+    if (e.side !== 'enemy' || e.hp <= 0 || e.passivePrey || e.isAir) continue;
+    if (dist(dest.x, dest.y, e.x, e.y) <= 2.4 + MISSION_UNIT_DEFS[e.kind].radius) {
+      if (!e.isStructure) e.stunTimer = Math.max(e.stunTimer, 2.2);
+      const dmg = computeWeaponDamage(45, e);
+      dealDamage(mission, e, dmg, 'ursadon');
+    }
+  }
+  return true;
+}
+
+/** Larva Niadra bursts out of her piloted Giant Ursadon, consuming it for +100 Biomass! */
+function castConsumeHostImpl(mission: MissionState, hero: MissionUnit): boolean {
+  const ew = mission.enemyWithin;
+  if (!ew || ew.hostedUrsadonId === null) return false;
+  const host = getHostedUrsadon(mission);
+  if (!host) {
+    ew.hostedUrsadonId = null;
+    if (ew.evolutionTier === 0) mission.hero.unlockedSlots[1] = false;
+    return false;
+  }
+
+  const bio = Math.max(100, host.biomassValue ?? 100);
+  hero.x = host.x;
+  hero.y = host.y;
+  hero.hp = hero.maxHp;
+  hero.moveGoal = null;
+  hero.targetId = null;
+
+  ew.hostedUrsadonId = null;
+  if (ew.evolutionTier === 0) {
+    mission.hero.unlockedSlots[1] = false;
+  }
+  mission.hero.cooldowns[0] = 0;
+
+  // Destroy the consumed host cleanly without triggering the "slain in battle" warning
+  host.hp = 0;
+  mission.deaths.push({
+    id: mission.nextId++,
+    spriteId: MISSION_UNIT_DEFS.ursadon.spriteId,
+    side: 'player',
+    x: host.x,
+    y: host.y,
+    elapsed: 0,
+    duration: 0.7,
+  });
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'bio_consume',
+    x: host.x,
+    y: host.y,
+    radius: 2.5,
+    elapsed: 0,
+    duration: 0.55,
+  });
+
+  awardBiomass(mission, bio);
+  setBanner(
+    mission,
+    `✦ CONSUMED GIANT URSADON (+${bio} Biomass)! Crawl into the glowing green VENT SHAFT to evolve!`,
+    'good',
+    6.0,
+  );
+  return true;
+}
+
 function castParasiticConsumeImpl(
   mission: MissionState,
   hero: MissionUnit,
@@ -1574,29 +1800,40 @@ function castParasiticConsumeImpl(
   y: number,
   targetId?: number,
 ): boolean {
-  const spec = mission.spells[0];
   const ew = mission.enemyWithin;
-  if (
-    spec.id !== 'parasitic_consume' ||
-    !ew ||
-    !mission.hero.unlockedSlots[0] ||
-    mission.hero.cooldowns[0] > 0
-  ) {
+  if (!ew || !mission.hero.unlockedSlots[0] || mission.hero.cooldowns[0] > 0) {
     return false;
   }
+  if (ew.cocoonTimer !== null) return false;
+
+  // While Larva Niadra is piloting a Giant Ursadon, Q is Giant Ursadon LEAP SLAM!
+  const hosted = getHostedUrsadon(mission);
+  if (hosted) {
+    mission.hero.cooldowns[0] = URSADON_HOST_SPELLS[0].cooldown;
+    executeUrsadonLeap(mission, hosted, x, y);
+    hero.x = hosted.x;
+    hero.y = hosted.y;
+    return true;
+  }
+
+  const spec = mission.spells[0];
+  if (spec.id !== 'parasitic_consume') return false;
 
   let target: MissionUnit | null = null;
   if (targetId !== undefined) {
-    target = mission.units.find((u) => u.id === targetId && u.side === 'enemy' && u.hp > 0) ?? null;
+    target =
+      mission.units.find(
+        (u) => u.id === targetId && u.side === 'enemy' && u.hp > 0 && u.passivePrey,
+      ) ?? null;
   }
   if (!target) {
-    // Prefer nearby Ursadon or Critter within snap radius, else nearest Protoss enemy
+    // Only target passive wildlife (Giant Ursadons & Stasis Critters/Cubs) — authentic SC2!
     let bestScore = -Infinity;
     for (const u of mission.units) {
-      if (u.side !== 'enemy' || u.hp <= 0) continue;
+      if (u.side !== 'enemy' || u.hp <= 0 || !u.passivePrey) continue;
       const dTap = dist(x, y, u.x, u.y);
-      if (dTap > 2.8 + MISSION_UNIT_DEFS[u.kind].radius) continue;
-      const bonus = u.kind === 'ursadon' ? 10 : u.kind === 'critter' ? 6 : 0;
+      if (dTap > 3.2 + MISSION_UNIT_DEFS[u.kind].radius) continue;
+      const bonus = u.kind === 'ursadon' ? 10 : 6;
       const score = bonus - dTap;
       if (score > bestScore) {
         bestScore = score;
@@ -1607,9 +1844,11 @@ function castParasiticConsumeImpl(
   if (!target) {
     setBanner(
       mission,
-      'Tap a Critter, Giant Ursadon, or Protoss enemy to use Parasitic Invasion (Q)!',
+      ew.evolutionTier === 0
+        ? 'Parasitic Invasion (Q) targets the Giant Ursadon or Cubs — avoid Protoss patrols!'
+        : 'Parasitic Invasion (Q) devours native Wildlife for Biomass or infests Giant Ursadons!',
       'info',
-      2.4,
+      2.6,
     );
     return false;
   }
@@ -1617,7 +1856,6 @@ function castParasiticConsumeImpl(
     dist(hero.x, hero.y, target.x, target.y) >
     spec.range + MISSION_UNIT_DEFS[target.kind].radius
   ) {
-    // Auto-walk Niadra toward the prey if slightly out of bite range!
     hero.moveGoal = nearestWalkable(mission.map, target.x, target.y);
     setBanner(mission, 'Moving closer to Infest / Consume...', 'info', 1.8);
     return false;
@@ -1648,55 +1886,62 @@ function castParasiticConsumeImpl(
     duration: 0.45,
   });
 
-  // 1. Infest Giant Ursadon -> joins Niadra's swarm as a 520-HP melee cleaver!
-  if (target.kind === 'ursadon' && target.passivePrey) {
+  // 1A. As Larva (Tier 0): crawl INSIDE & directly pilot Giant Ursadon #1!
+  if (target.kind === 'ursadon' && ew.evolutionTier === 0) {
+    target.side = 'player';
+    target.passivePrey = false;
+    target.isSwarm = false;
+    target.supplyCost = 0;
+    target.moveGoal = null;
+    target.targetId = null;
+    ew.hostedUrsadonId = target.id;
+    ew.larvaHidden = false;
+    hero.x = target.x;
+    hero.y = target.y;
+    hero.moveGoal = null;
+    hero.targetId = null;
+    mission.hero.cooldowns[0] = 0; // Leap ready immediately!
+    mission.hero.unlockedSlots[1] = true; // Unlock W: Consume Host while piloting!
+    setBanner(
+      mission,
+      '✦ HIJACKED GIANT URSADON! Smash the Protoss guards (Q: Leap Stun), then press W (Consume Host) for +100 Biomass!',
+      'good',
+      6.5,
+    );
+    return true;
+  }
+
+  // 1B. As Broodmother (Tier >= 1): infest Bonus Giant Ursadon #2 as a permanent 0-supply allied cleaver!
+  if (target.kind === 'ursadon') {
     target.side = 'player';
     target.passivePrey = false;
     target.isSwarm = true;
     target.supplyCost = 0;
-    const bio = target.biomassValue ?? 45;
+    const bio = target.biomassValue ?? 50;
     target.biomassValue = 0;
     awardBiomass(mission, bio);
     if (target.zoneTag === 'bonus_ursadon') {
       ew.bonusUrsadonInfested = true;
-      setBanner(mission, `★ BONUS: Alpha Giant Ursadon infested! +${bio} Biomass!`, 'good', 5.0);
-    } else {
       setBanner(
         mission,
-        `✦ Giant Ursadon infested! +${bio} Biomass — smash the Protoss patrol!`,
+        `★ BONUS: Alpha Giant Ursadon infested! +${bio} Biomass — joins your Swarm!`,
         'good',
-        4.5,
+        5.5,
       );
+    } else {
+      setBanner(mission, `✦ Giant Ursadon infested! +${bio} Biomass!`, 'good', 4.5);
     }
     return true;
   }
 
-  // 2. Consume Ursadon Cub -> instant kill, +30 Biomass & +45 HP heal!
+  // 2. Consume Stasis Critter / Ursadon Cub -> instant devour for Biomass & HP heal!
   if (target.kind === 'critter') {
-    hero.hp = Math.min(hero.maxHp, hero.hp + 45);
+    hero.hp = Math.min(hero.maxHp, hero.hp + (ew.evolutionTier === 0 ? 20 : 40));
     dealDamage(mission, target, 999, 'hero');
     return true;
   }
 
-  // 3. Acid-Parasite Bite on Protoss -> 75 armor-ignoring dmg + 2 bonus Zerglings if fatal!
-  hero.hp = Math.min(hero.maxHp, hero.hp + 20);
-  const killed = dealDamage(mission, target, 75, 'hero');
-  if (killed && !target.isStructure && ew.evolutionTier >= 1) {
-    const used = recomputeSwarmSupply(mission);
-    const toSpawn = Math.min(2, Math.max(0, ew.maxSupply - used));
-    for (let i = 0; i < toSpawn; i++) {
-      spawnUnit(mission, {
-        side: 'player',
-        kind: 'zergling',
-        x: target.x + (i === 0 ? -0.5 : 0.5),
-        y: target.y,
-        isSwarm: true,
-        supplyCost: 1,
-      });
-    }
-    recomputeSwarmSupply(mission);
-  }
-  return true;
+  return false;
 }
 
 function castSpawnSwarmImpl(
@@ -1770,12 +2015,30 @@ export function issueMissionCommand(mission: MissionState, cmd: MissionCommand):
   if (!hero) return false;
 
   if (cmd.type === 'moveHero') {
+    if (
+      mission.enemyWithin?.cocoonTimer !== null &&
+      mission.enemyWithin?.cocoonTimer !== undefined
+    ) {
+      return false;
+    }
+    const hosted = getHostedUrsadon(mission);
+    if (hosted) {
+      hosted.moveGoal = nearestWalkable(mission.map, cmd.x, cmd.y);
+      hosted.targetId = null;
+      return true;
+    }
     hero.moveGoal = nearestWalkable(mission.map, cmd.x, cmd.y);
     hero.targetId = null;
     return true;
   }
 
   if (cmd.type === 'attackTarget') {
+    if (
+      mission.enemyWithin?.cocoonTimer !== null &&
+      mission.enemyWithin?.cocoonTimer !== undefined
+    ) {
+      return false;
+    }
     const t = mission.units.find(
       (u) =>
         u.id === cmd.targetId &&
@@ -1784,13 +2047,41 @@ export function issueMissionCommand(mission: MissionState, cmd: MissionCommand):
         u.sectionIndex === mission.sectionIndex &&
         !u.caged,
     );
-    if (!t || !canAttackTarget(hero, t, mission)) return false;
+    if (!t) return false;
+    const hosted = getHostedUrsadon(mission);
+    if (hosted) {
+      if (!canAttackTarget(hosted, t, mission)) return false;
+      hosted.targetId = t.id;
+      hosted.moveGoal = null;
+      return true;
+    }
+    // Clicking passive wildlife in Enemy Within conveniently triggers Parasitic Invasion (Q)!
+    if (mission.enemyWithin && t.passivePrey) {
+      return castParasiticConsumeImpl(mission, hero, t.x, t.y, t.id);
+    }
+    if (!canAttackTarget(hero, t, mission)) {
+      if (mission.enemyWithin?.evolutionTier === 0) {
+        setBanner(
+          mission,
+          'Larva cannot fight Protoss! Hide in Steam Vents and press Q to hijack the Giant Ursadon!',
+          'warn',
+          3.2,
+        );
+      }
+      return false;
+    }
     hero.targetId = t.id;
     hero.moveGoal = null;
     return true;
   }
 
   if (cmd.type === 'castSpell') {
+    if (
+      mission.enemyWithin?.hostedUrsadonId !== null &&
+      mission.enemyWithin?.hostedUrsadonId !== undefined
+    ) {
+      if (cmd.slot === 1) return castConsumeHostImpl(mission, hero);
+    }
     const spec = mission.spells[cmd.slot];
     const x = cmd.x ?? hero.x;
     const y = cmd.y ?? hero.y;
@@ -1838,8 +2129,19 @@ export function issueMissionCommand(mission: MissionState, cmd: MissionCommand):
 export function isHeroDetected(mission: MissionState): boolean {
   const hero = getHero(mission);
   if (!hero) return false;
-  // Niadra is a visible Zerg Broodmother/Parasite (not a cloaked Terran Ghost/Spectre).
-  if (mission.heroKit === 'niadra') return true;
+  if (mission.heroKit === 'niadra') {
+    const ew = mission.enemyWithin;
+    if (!ew) return true;
+    // Hidden inside a hijacked Giant Ursadon or invulnerable inside the Vent Cocoon!
+    if (ew.hostedUrsadonId !== null || ew.cocoonTimer !== null) return false;
+    // Tiny Larva (Stage 0) hides from patrolling Zealots inside Chamber 1 Steam Vents!
+    if (ew.evolutionTier === 0) {
+      ew.larvaHidden = ew.steamVents.some((v) => dist(hero.x, hero.y, v.x, v.y) <= v.radius);
+      return !ew.larvaHidden;
+    }
+    ew.larvaHidden = false;
+    return true;
+  }
   if (mission.hero.empRevealTimer > 0) return true;
   for (const u of mission.units) {
     if (
@@ -2050,10 +2352,23 @@ function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
         ? NOVA_PASSIVE_ENERGY_REGEN
         : TOSH_PASSIVE_ENERGY_REGEN;
   mission.hero.energy = Math.min(mission.hero.maxEnergy, mission.hero.energy + regen * dt);
-  // Zerg Broodmother passive organic carapace regeneration
-  if (mission.heroKit === 'niadra' && hero.hp < hero.maxHp) {
-    const hpRegen = (mission.enemyWithin?.evolutionTier ?? 0) >= 1 ? 4.5 : 2.0;
-    hero.hp = Math.min(hero.maxHp, hero.hp + hpRegen * dt);
+  // Zerg Broodmother organic regeneration + SC2 Regeneration Aura healing nearby Swarm & Ursadon!
+  if (mission.heroKit === 'niadra') {
+    const ew = mission.enemyWithin;
+    if (hero.hp < hero.maxHp) {
+      const hpRegen = (ew?.evolutionTier ?? 0) >= 1 ? 5.0 : 1.5;
+      hero.hp = Math.min(hero.maxHp, hero.hp + hpRegen * dt);
+    }
+    if (ew && ew.evolutionTier >= 1 && def.regenAura) {
+      for (const ally of mission.units) {
+        if (ally.side !== 'player' || !ally.isSwarm || ally.hp <= 0 || ally.hp >= ally.maxHp) {
+          continue;
+        }
+        if (dist(hero.x, hero.y, ally.x, ally.y) <= 6.5) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + def.regenAura * dt);
+        }
+      }
+    }
   }
   for (let i = 0; i < 4; i++) {
     mission.hero.cooldowns[i] = Math.max(0, (mission.hero.cooldowns[i] ?? 0) - dt);
@@ -2066,6 +2381,115 @@ function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
     if (mission.hero.psiShieldTimer <= 0) {
       hero.shield = 0;
       hero.maxShield = 0;
+    }
+  }
+
+  // --- Enemy Within: Cocoon Evolution in Ventilation Shaft ---
+  if (mission.enemyWithin) {
+    const ew = mission.enemyWithin;
+    if (ew.cocoonTimer !== null) {
+      hero.moveGoal = null;
+      hero.targetId = null;
+      hero.anim = 'idle';
+      ew.cocoonTimer = Math.max(0, ew.cocoonTimer - dt);
+      if (ew.cocoonTimer <= 0) {
+        hatchIntoBroodmother(mission, hero);
+      }
+      return;
+    }
+
+    // --- Enemy Within: Directly Piloting Hijacked Giant Ursadon ---
+    const hosted = getHostedUrsadon(mission);
+    if (hosted) {
+      const uDef = MISSION_UNIT_DEFS.ursadon;
+      if (hosted.hp < hosted.maxHp) {
+        hosted.hp = Math.min(hosted.maxHp, hosted.hp + 3.5 * dt);
+      }
+      let acted = false;
+      if (hosted.targetId !== null) {
+        const target = mission.units.find(
+          (e) => e.id === hosted.targetId && e.side === 'enemy' && e.hp > 0 && !e.passivePrey,
+        );
+        if (!target || !canAttackTarget(hosted, target, mission)) {
+          hosted.targetId = null;
+        } else {
+          const reach = uDef.range + MISSION_UNIT_DEFS[target.kind].radius;
+          if (dist(hosted.x, hosted.y, target.x, target.y) <= reach) {
+            if (hosted.attackCd <= 0) {
+              hosted.attackCd = uDef.attackCooldown;
+              fireAttack(mission, hosted, target, 1.0);
+            } else {
+              hosted.heading = Math.atan2(target.y - hosted.y, target.x - hosted.x);
+              hosted.anim = 'idle';
+            }
+          } else {
+            moveUnit(mission.map, hosted, target, uDef.speed * dt);
+          }
+          acted = true;
+        }
+      }
+      if (!acted && hosted.moveGoal) {
+        if (dist(hosted.x, hosted.y, hosted.moveGoal.x, hosted.moveGoal.y) > 0.45) {
+          moveUnit(mission.map, hosted, hosted.moveGoal, uDef.speed * dt);
+          acted = true;
+        } else {
+          hosted.moveGoal = null;
+        }
+      }
+      if (!acted) {
+        const inRange = findNearestEnemy(
+          mission,
+          hosted.x,
+          hosted.y,
+          uDef.range + 0.6,
+          0,
+          hosted,
+          true,
+        );
+        if (inRange) {
+          if (hosted.attackCd <= 0) {
+            hosted.attackCd = uDef.attackCooldown;
+            fireAttack(mission, hosted, inRange, 1.0);
+          } else {
+            hosted.heading = Math.atan2(inRange.y - hosted.y, inRange.x - hosted.x);
+            hosted.anim = 'idle';
+          }
+        } else {
+          hosted.anim = 'idle';
+        }
+      }
+      hero.x = hosted.x;
+      hero.y = hosted.y;
+      hero.heading = hosted.heading;
+      hero.anim = 'idle';
+      return;
+    }
+
+    // --- Enemy Within: Larva crawling into the Vent Shaft at >= 100 Biomass ---
+    if (
+      ew.evolutionTier === 0 &&
+      ew.biomass >= 100 &&
+      dist(hero.x, hero.y, ew.ventZone.x, ew.ventZone.y) <= ew.ventZone.radius
+    ) {
+      ew.cocoonTimer = 2.2;
+      hero.moveGoal = null;
+      hero.targetId = null;
+      mission.effects.push({
+        id: mission.nextId++,
+        kind: 'cocoon_hatch',
+        x: hero.x,
+        y: hero.y,
+        radius: 2.0,
+        elapsed: 0,
+        duration: 0.9,
+      });
+      setBanner(
+        mission,
+        '✦ COCOONING IN VENT SHAFT — Evolving into Broodmother Niadra...',
+        'good',
+        2.5,
+      );
+      return;
     }
   }
 
@@ -2110,6 +2534,10 @@ function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
   }
 
   // Idle auto-fire at nearest hostile enemy in hero weapon range (skip passive prey for Niadra!)
+  if (def.damage <= 0) {
+    hero.anim = 'idle';
+    return;
+  }
   const inRange = findNearestEnemy(
     mission,
     hero.x,
@@ -2306,10 +2734,21 @@ function stepSquadUnit(mission: MissionState, u: MissionUnit, dt: number): void 
 
 function stepSwarmUnit(mission: MissionState, u: MissionUnit, dt: number): void {
   const def = MISSION_UNIT_DEFS[u.kind];
+  u.specialCd = Math.max(0, u.specialCd - dt);
   // Zerg organic HP regeneration (Roaches regenerate rapidly!)
   if (u.hp < u.maxHp) {
     const regen = u.kind === 'roach' ? 4.5 : u.kind === 'ursadon' ? 3.5 : 1.2;
     u.hp = Math.min(u.maxHp, u.hp + regen * dt);
+  }
+
+  // Infested Bonus Giant Ursadon auto-casts Leap Slam on Protoss packs!
+  if (u.kind === 'ursadon' && u.specialCd <= 0) {
+    const leapTarget = findNearestEnemy(mission, u.x, u.y, 5.6, 2.2, u, true);
+    if (leapTarget) {
+      u.specialCd = 8.0;
+      executeUrsadonLeap(mission, u, leapTarget.x, leapTarget.y);
+      return;
+    }
   }
 
   const hero = getHero(mission);
@@ -2363,6 +2802,7 @@ function stepSwarmUnit(mission: MissionState, u: MissionUnit, dt: number): void 
 }
 
 function stepAllyUnit(mission: MissionState, u: MissionUnit, dt: number): void {
+  if (mission.enemyWithin?.hostedUrsadonId === u.id) return;
   if (u.isSwarm) {
     stepSwarmUnit(mission, u, dt);
     return;
@@ -2553,7 +2993,6 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
           kind: warpKind,
           x: u.x,
           y: u.y + 1.8,
-          biomassValue: warpKind === 'zealot' ? 8 : 10,
         });
       }
     }
@@ -2817,8 +3256,10 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
 
   const isImmobile = u.isStatic || (u.kind === 'siege_tank' && u.sieged);
 
+  const isStealthLarva =
+    mission.enemyWithin?.evolutionTier === 0 && mission.enemyWithin.hostedUrsadonId === null;
   let target: MissionUnit | null = null;
-  let bestDist = isImmobile ? r : Math.max(r + 2.0, 8.5);
+  let bestDist = isImmobile ? r : isStealthLarva ? 5.2 : Math.max(r + 2.0, 8.5);
   for (const p of mission.units) {
     if (p.side !== 'player' || p.hp <= 0 || p.sectionIndex !== mission.sectionIndex) continue;
     if (!canAttackTarget(u, p)) continue;
@@ -2847,6 +3288,19 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
         }
       }
       if (bestPrey) {
+        if (
+          mission.enemyWithin &&
+          !mission.enemyWithin.bonusPurgeAlerted &&
+          bestPrey.zoneTag === 'bonus_ursadon'
+        ) {
+          mission.enemyWithin.bonusPurgeAlerted = true;
+          setBanner(
+            mission,
+            '⚠ Protoss Purge Squad executing the Alpha Giant Ursadon! Rush in and INFEST (Q) it!',
+            'warn',
+            5.5,
+          );
+        }
         const reach = r + MISSION_UNIT_DEFS[bestPrey.kind].radius;
         if (dist(u.x, u.y, bestPrey.x, bestPrey.y) <= reach) {
           if (u.attackCd <= 0) {
@@ -2874,8 +3328,21 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
       }
       return;
     }
-    if (!isImmobile && dist(u.x, u.y, u.guardPos.x, u.guardPos.y) <= 6.5) {
+    if (!isImmobile && (u.patrol?.length || dist(u.x, u.y, u.guardPos.x, u.guardPos.y) <= 6.5)) {
       moveUnit(mission.map, u, target, def.speed * dt);
+      return;
+    }
+  }
+
+  // Non-raven patrolling guards (e.g., Chamber 1 Zealots) walk their patrol waypoints!
+  if (!isImmobile && u.patrol && u.patrol.length > 0) {
+    const wp = u.patrol[u.patrolIndex % u.patrol.length];
+    if (wp) {
+      if (dist(u.x, u.y, wp.x, wp.y) <= 0.55) {
+        u.patrolIndex = (u.patrolIndex + 1) % u.patrol.length;
+      } else {
+        moveUnit(mission.map, u, wp, def.speed * 0.72 * dt);
+      }
       return;
     }
   }
@@ -3112,7 +3579,7 @@ function checkObjectives(mission: MissionState): void {
     const ew = mission.enemyWithin;
     recomputeSwarmSupply(mission);
 
-    if (ew.stage === 'hunt_biomass' || ew.stage === 'destroy_warp') {
+    if (ew.stage === 'hunt_biomass' || ew.stage === 'find_vent' || ew.stage === 'destroy_warp') {
       const warpAlive = mission.units.some(
         (u) => u.side === 'enemy' && u.kind === 'warp_drive' && u.hp > 0,
       );

@@ -3,7 +3,7 @@
  * Supports Mission 1 ("Breakout") & Mission 2 ("Ghost of a Chance") via the Level Selector.
  */
 import buildInfo from 'virtual:build-info';
-import { getHero, issueMissionCommand, stepMission } from './game/mission_sim';
+import { getActiveSpellSpec, getHero, issueMissionCommand, stepMission } from './game/mission_sim';
 import { launchMission } from './game/missions';
 import type {
   Difficulty,
@@ -176,7 +176,7 @@ attachMissionInput(canvas, {
 
 const triggerHotkeySlot = (slot: SpellSlot): void => {
   if (!mission.hero.unlockedSlots[slot]) return;
-  const spec = mission.spells[slot];
+  const spec = getActiveSpellSpec(mission, slot);
   if (spec.instant) {
     dispatch({ type: 'castSpell', slot });
     setUi({ armed: null });

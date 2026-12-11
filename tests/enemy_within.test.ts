@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { MISSION_UNIT_DEFS } from '../src/game/loadout';
 import { walkable } from '../src/game/map';
 import {
+  getActiveSpellSpec,
   getHero,
   getHeroCombatProfile,
+  getHostedUrsadon,
   issueMissionCommand,
   stepMission,
 } from '../src/game/mission_sim';
@@ -14,46 +16,73 @@ function stepFor(m: MissionState, seconds: number): void {
   for (let t = 0; t < seconds; t += 0.05) stepMission(m, 0.05);
 }
 
-describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
-  it('registers Enemy Within in MISSION_CATALOG and starts Niadra as a Larval Parasite', () => {
+describe('Mission 3: Enemy Within (Authentic SC2 HotS Larva Stealth -> Host Pilot -> Broodmother Growth)', () => {
+  it('starts Niadra as a tiny 45-HP non-combat stealth Larva that hides in Steam Vents from patrolling Zealots', () => {
     const ids = MISSION_CATALOG.map((c) => c.id);
     expect(ids).toEqual(['breakout', 'ghost_of_a_chance', 'enemy_within']);
 
     const m = launchMission('enemy_within', 'standard');
+    const hero = getHero(m)!;
+    const ew = m.enemyWithin!;
+
     expect(m.theme).toBe('protoss_ship');
     expect(m.heroKit).toBe('niadra');
-    expect(m.enemyWithin?.evolutionTier).toBe(0);
-    expect(m.enemyWithin?.biomass).toBe(0);
-    expect(m.enemyWithin?.protossTotal).toBeGreaterThanOrEqual(70);
-    expect(m.enemyWithin?.escapePodsTotal).toBe(4);
+    expect(ew.evolutionTier).toBe(0);
+    expect(ew.biomass).toBe(0);
+    expect(ew.steamVents.length).toBeGreaterThanOrEqual(3);
     expect(m.gates.length).toBe(4);
     expect(m.map.width).toBe(120);
     expect(m.map.height).toBe(84);
     expect(m.hero.unlockedSlots).toEqual([true, false, false, false]);
-    expect(getHero(m)?.maxHp).toBe(100);
-    // Authentic SC2 melee Larva stats (not Tosh's 5.4-range rifle!) & Zerg/Protoss SC2 baselines
+
+    // Tiny helpless stealth parasite — cannot fight Protoss!
     const larvaProfile = getHeroCombatProfile(m);
-    expect(larvaProfile.range).toBeLessThan(1.5);
-    expect(larvaProfile.damage).toBe(10);
+    expect(hero.maxHp).toBe(45);
+    expect(larvaProfile.damage).toBe(0);
+    expect(larvaProfile.visualScale).toBeLessThan(0.7);
+
+    const patrolZealot = m.units.find(
+      (u) => u.side === 'enemy' && u.kind === 'zealot' && (u.patrol?.length ?? 0) > 0,
+    )!;
+    // Larva cannot attack Protoss directly or nuke them with Q
+    expect(issueMissionCommand(m, { type: 'attackTarget', targetId: patrolZealot.id })).toBe(false);
+    expect(
+      issueMissionCommand(m, {
+        type: 'castSpell',
+        slot: 0,
+        x: patrolZealot.x,
+        y: patrolZealot.y,
+        targetId: patrolZealot.id,
+      }),
+    ).toBe(false);
+
+    // Standing inside a Chamber 1 Steam Vent conceals Larva from patrols!
+    const vent = ew.steamVents[0]!;
+    hero.x = vent.x;
+    hero.y = vent.y;
+    stepMission(m, 0.05);
+    expect(ew.larvaHidden).toBe(true);
+    expect(m.hero.detected).toBe(false);
+
+    // Authentic SC2 HotS Zerg/Protoss unit stats
     expect(MISSION_UNIT_DEFS.zergling.hp).toBe(35);
     expect(MISSION_UNIT_DEFS.zergling.damage).toBe(5);
     expect(MISSION_UNIT_DEFS.roach.hp).toBe(145);
     expect(MISSION_UNIT_DEFS.roach.damage).toBe(16);
     expect(MISSION_UNIT_DEFS.hydralisk.hp).toBe(80);
     expect(MISSION_UNIT_DEFS.hydralisk.damage).toBe(12);
-    expect(MISSION_UNIT_DEFS.hydralisk.bonusStructure).toBeUndefined();
     expect(MISSION_UNIT_DEFS.stalker.speed).toBeGreaterThan(MISSION_UNIT_DEFS.roach.speed);
     expect(MISSION_UNIT_DEFS.immortal.bonusArmored).toBe(30);
   });
 
-  it('infests Giant Ursadons, consumes Cubs to evolve Tiers 1-3, and spawns Zerglings, Roaches & Hydralisks', () => {
+  it('hijacks & pilots Giant Ursadon (Leap Stun + Consume Host), cocoons in Vent Shaft, and grows Stages 1-3 via wildlife Biomass only', () => {
     const m = launchMission('enemy_within', 'standard');
     const hero = getHero(m)!;
     const ew = m.enemyWithin!;
 
-    // 1. Infest Giant Ursadon #1 with Parasitic Invasion (Q)
-    const ursadon1 = m.units.find((u) => u.kind === 'ursadon' && !u.zoneTag)!;
-    hero.x = ursadon1.x - 2.0;
+    // 1. Hijack Giant Ursadon #1 as Larva -> Niadra crawls INSIDE and pilots it directly!
+    const ursadon1 = m.units.find((u) => u.zoneTag === 'opening_ursadon')!;
+    hero.x = ursadon1.x - 1.8;
     hero.y = ursadon1.y;
     expect(
       issueMissionCommand(m, {
@@ -64,39 +93,56 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
         targetId: ursadon1.id,
       }),
     ).toBe(true);
-    expect(ursadon1.side).toBe('player');
-    expect(ursadon1.isSwarm).toBe(true);
-    expect(ursadon1.passivePrey).toBe(false);
-    expect(ew.biomass).toBe(45);
-
-    // 2. Consume 2 Ursadon Cubs (+30 Biomass each -> 105 Biomass) -> Evolves into Broodmother Tier 1!
-    const cubs = m.units.filter((u) => u.kind === 'critter');
-    for (let i = 0; i < 2; i++) {
-      const cub = cubs[i]!;
-      m.hero.cooldowns[0] = 0;
-      hero.x = cub.x - 1.5;
-      hero.y = cub.y;
-      expect(
-        issueMissionCommand(m, {
-          type: 'castSpell',
-          slot: 0,
-          x: cub.x,
-          y: cub.y,
-          targetId: cub.id,
-        }),
-      ).toBe(true);
-    }
-    expect(ew.biomass).toBeGreaterThanOrEqual(100);
-    expect(ew.evolutionTier).toBe(1);
-    expect(hero.maxHp).toBe(420);
-    expect(getHeroCombatProfile(m).range).toBe(1.6);
-    expect(getHeroCombatProfile(m).damage).toBe(24);
-    expect(getHeroCombatProfile(m).speed).toBe(2.9);
+    expect(ew.hostedUrsadonId).toBe(ursadon1.id);
+    expect(getHostedUrsadon(m)?.id).toBe(ursadon1.id);
+    expect(getActiveSpellSpec(m, 0).shortName).toBe('LEAP');
+    expect(getActiveSpellSpec(m, 1).shortName).toBe('CONSUME');
     expect(m.hero.unlockedSlots[1]).toBe(true);
-    expect(m.units.filter((u) => u.side === 'player' && u.kind === 'zergling').length).toBe(4);
-    expect(m.checkpoint?.label).toBe('Broodmother Evolved');
 
-    // 3. Consume remaining cubs + infest Alpha Ursadon Bonus -> reaches Tier 2 (Roaches) & Tier 3 (Hydralisks)!
+    // 2. Giant Ursadon Leap Slam (Q) stuns & damages Protoss guards (and Protoss kills grant 0 Biomass!)
+    const guard = m.units.find((u) => u.side === 'enemy' && u.clearGateId === 'gate_bio_wing')!;
+    ursadon1.x = guard.x;
+    ursadon1.y = guard.y + 3.5;
+    const bioBefore = ew.biomass;
+    expect(issueMissionCommand(m, { type: 'castSpell', slot: 0, x: guard.x, y: guard.y })).toBe(
+      true,
+    );
+    expect(guard.stunTimer).toBeGreaterThan(1.5);
+    expect(ew.biomass).toBe(bioBefore); // Protoss never grant passive Biomass!
+
+    // 3. Consume Host (W) bursts Larva out & devours Giant Ursadon for +100 Biomass -> Find Vent!
+    expect(issueMissionCommand(m, { type: 'castSpell', slot: 1 })).toBe(true);
+    expect(ew.hostedUrsadonId).toBeNull();
+    expect(ew.biomass).toBeGreaterThanOrEqual(100);
+    expect(ew.evolutionTier).toBe(0); // Must still crawl into Vent Shaft to evolve!
+    expect(ew.stage).toBe('find_vent');
+    expect(m.hero.unlockedSlots[1]).toBe(false);
+
+    // 4. Crawl into Ventilation Shaft -> 2.2s Cocoon -> Hatches into Broodmother Stage 1!
+    hero.x = ew.ventZone.x;
+    hero.y = ew.ventZone.y;
+    stepMission(m, 0.05);
+    expect(ew.cocoonTimer).not.toBeNull();
+    stepFor(m, 2.5);
+    expect(ew.cocoonTimer).toBeNull();
+    expect(ew.evolutionTier).toBe(1);
+    expect(ew.stage).toBe('destroy_warp');
+    expect(hero.maxHp).toBe(300);
+    expect(getHeroCombatProfile(m).range).toBe(5.0);
+    expect(getHeroCombatProfile(m).canHitAir).toBe(true);
+    expect(getHeroCombatProfile(m).regenAura).toBeGreaterThan(0);
+    expect(m.hero.unlockedSlots[1]).toBe(true);
+    expect(m.checkpoint?.label).toBe('Broodmother Hatched');
+
+    // Verify Broodmother Regeneration Aura heals an injured nearby Zergling!
+    const ling = m.units.find((u) => u.side === 'player' && u.kind === 'zergling')!;
+    ling.x = hero.x + 1.0;
+    ling.y = hero.y;
+    ling.hp = 10;
+    stepFor(m, 1.0);
+    expect(ling.hp).toBeGreaterThan(14);
+
+    // 5. Infest Bonus Alpha Ursadon #2 + consume wildlife across rooms -> grows to Stage 2 & Apex Stage 3!
     const alphaUrsadon = m.units.find((u) => u.zoneTag === 'bonus_ursadon')!;
     m.hero.cooldowns[0] = 0;
     hero.x = alphaUrsadon.x - 2.0;
@@ -111,10 +157,12 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
       }),
     ).toBe(true);
     expect(ew.bonusUrsadonInfested).toBe(true);
+    expect(alphaUrsadon.side).toBe('player');
+    expect(alphaUrsadon.isSwarm).toBe(true);
 
-    for (let i = 2; i < cubs.length; i++) {
-      const cub = cubs[i]!;
-      if (cub.hp <= 0) continue;
+    const cubs = m.units.filter((u) => u.kind === 'critter' && u.hp > 0);
+    for (const cub of cubs) {
+      if (ew.evolutionTier >= 3) break;
       m.hero.cooldowns[0] = 0;
       hero.x = cub.x - 1.5;
       hero.y = cub.y;
@@ -128,10 +176,12 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     }
     expect(ew.biomass).toBeGreaterThanOrEqual(340);
     expect(ew.evolutionTier).toBe(3);
+    expect(hero.maxHp).toBe(650);
+    expect(getHeroCombatProfile(m).visualScale).toBeGreaterThan(1.3);
     expect(m.hero.unlockedSlots).toEqual([true, true, true, true]);
 
-    // 4. Spawn Zerglings (W), Roaches (E), and Hydralisks (R) directly from Niadra!
-    m.hero.energy = 200;
+    // 6. Free supply-gated spawns work even at 0 energy!
+    m.hero.energy = 0;
     expect(issueMissionCommand(m, { type: 'castSpell', slot: 1 })).toBe(true);
     expect(issueMissionCommand(m, { type: 'castSpell', slot: 2 })).toBe(true);
     expect(issueMissionCommand(m, { type: 'castSpell', slot: 3 })).toBe(true);
@@ -140,7 +190,7 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     expect(ew.supplyUsed).toBeGreaterThanOrEqual(12);
   });
 
-  it('regenerates Protoss plasma shields out of combat, survives Warp Drive Meltdown in Stasis Zone, opens Bridge, and wins on Escape Pod destruction', () => {
+  it('regenerates Protoss plasma shields, survives Warp Drive Meltdown in Stasis Zone, opens Bridge, and wins on Escape Pod destruction', () => {
     const m = launchMission('enemy_within', 'standard');
     const hero = getHero(m)!;
     const ew = m.enemyWithin!;
@@ -164,7 +214,7 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     expect(bioGate.open).toBe(true);
     expect(walkable(m.map, bioTile.x + 0.5, bioTile.y + 0.5)).toBe(true);
 
-    // Protoss Gateway warps in reinforcements once its room defenders are thinned & Niadra nears it
+    // Protoss Gateway warps in reinforcements once room defenders are thinned & Niadra nears it
     const gw = m.units.find((u) => u.kind === 'gateway')!;
     for (const u of m.units) {
       if (
@@ -214,7 +264,7 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     stepMission(m, 0.05);
     expect(ew.podLaunchTimer).toBeNull();
     expect(ew.minPodTimerAtClear).toBeGreaterThan(20);
-    expect(m.outcome).toBe('playing'); // Bridge Protoss still alive!
+    expect(m.outcome).toBe('playing');
 
     for (const u of m.units) {
       if (u.side === 'enemy' && !u.passivePrey && u.x >= ew.bridgeMinX) u.hp = 0;

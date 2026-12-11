@@ -758,6 +758,64 @@ export class VfxEngine {
           age: 0,
           life: 1.1,
         });
+      } else if (ef.kind === 'ursadon_leap') {
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 3.4,
+          color: '198, 255, 107',
+          peakAlpha: 0.7,
+          age: 0,
+          life: 0.45,
+        });
+        this.pushFlipbook({
+          kind: 'psionic_burst',
+          x: ef.x,
+          y: ef.y,
+          size: 3.1,
+          angle: Math.random() * Math.PI * 2,
+          spin: 2.0,
+          age: 0,
+          life: 0.45,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 1.1,
+          vy: -1.4,
+          text: 'LEAP STUN!',
+          color: '#c6ff6b',
+          age: 0,
+          life: 1.0,
+        });
+      } else if (ef.kind === 'cocoon_hatch') {
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 3.8,
+          color: '120, 255, 110',
+          peakAlpha: 0.75,
+          age: 0,
+          life: 0.65,
+        });
+        this.pushFlipbook({
+          kind: 'psionic_burst',
+          x: ef.x,
+          y: ef.y,
+          size: 3.4,
+          angle: Math.random() * Math.PI * 2,
+          spin: 1.4,
+          age: 0,
+          life: 0.6,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 1.2,
+          vy: -1.2,
+          text: 'EVOLVED!',
+          color: '#8cff66',
+          age: 0,
+          life: 1.25,
+        });
       } else if (ef.kind === 'bio_consume') {
         this.pushFlipbook({
           kind: 'psionic_burst',

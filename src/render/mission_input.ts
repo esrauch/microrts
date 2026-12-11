@@ -5,7 +5,7 @@
  * - Tap/drag corner minimap: peek anywhere along the prison bridges.
  * - Drag battlefield (> 18px) when no spell is armed: pan camera to scout.
  */
-import { findNearestEnemy } from '../game/mission_sim';
+import { findNearestEnemy, getActiveSpellSpec } from '../game/mission_sim';
 import type { MissionCommand, MissionState, Vec2 } from '../game/mission_types';
 import { getMinimapRect, type MissionUiState } from './mission_canvas';
 import type { Viewport } from './viewport';
@@ -81,7 +81,7 @@ export function attachMissionInput(
       e.button === 0 &&
       m.outcome === 'playing' &&
       ui.armed !== null &&
-      !m.spells[ui.armed].instant
+      !getActiveSpellSpec(m, ui.armed).instant
     ) {
       cb.dispatch({ type: 'castSpell', slot: ui.armed, x: world.x, y: world.y });
       cb.setUi({ armed: null });
@@ -138,7 +138,7 @@ export function attachMissionInput(
     const ui = cb.getUi();
 
     // 1. Cast any armed aimed spell
-    if (ui.armed !== null && !m.spells[ui.armed].instant) {
+    if (ui.armed !== null && !getActiveSpellSpec(m, ui.armed).instant) {
       cb.dispatch({ type: 'castSpell', slot: ui.armed, x: world.x, y: world.y });
       cb.setUi({ armed: null });
       return;

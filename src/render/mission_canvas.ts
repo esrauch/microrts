@@ -10,7 +10,7 @@
  * 5. Foreground VFX (additive tracers, volumetric flames, explosions, Nuke spectacle, embers)
  * 6. Atmospheric volcanic edge vignette + tactical floating labels + 3:2 landscape minimap
  */
-import { getDominatedUnit, getHero } from '../game/mission_sim';
+import { getActiveSpellSpec, getDominatedUnit, getHero } from '../game/mission_sim';
 import type { MissionState, SpellSlot, Vec2 } from '../game/mission_types';
 import type { PaintedArtBank } from './art_bank';
 import { drawNewFolsomTerrain } from './new_folsom_terrain';
@@ -213,9 +213,72 @@ function drawGroundOverlays(
     ctx.restore();
   }
 
-  // 1e. Enemy Within: Warp Drive Blast Zone & Stasis Safe Zone during Meltdown!
+  // 1e. Enemy Within: Steam Vent Stealth Cover, Evolution Vent Shaft, Patrol Sight & Meltdown Safe Zone!
   if (mission.enemyWithin) {
     const ew = mission.enemyWithin;
+
+    // Chamber 1 Steam Vents (Larva stealth cover from patrolling Zealots!)
+    if (ew.evolutionTier === 0) {
+      for (const v of ew.steamVents) {
+        const vpPos = vp.worldToScreen(v.x, v.y);
+        const vr = v.radius * vp.tileSize;
+        const pulse = 0.16 + 0.06 * Math.sin(t * 3.5 + v.x);
+        ctx.save();
+        ctx.fillStyle = `rgba(175, 245, 255, ${pulse})`;
+        ctx.beginPath();
+        ctx.arc(vpPos.x, vpPos.y, vr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(130, 245, 220, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(vpPos.x, vpPos.y, vr, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Chamber 1 Ventilation Shaft (Safe Place to cocoon into Broodmother at >=100 Biomass!)
+      const vz = ew.ventZone;
+      const vzPos = vp.worldToScreen(vz.x, vz.y);
+      const vzR = vz.radius * vp.tileSize;
+      const readyToEvolve = ew.biomass >= 100;
+      ctx.save();
+      ctx.fillStyle = readyToEvolve
+        ? `rgba(100, 255, 110, ${0.18 + 0.1 * Math.sin(t * 7)})`
+        : 'rgba(90, 210, 120, 0.08)';
+      ctx.beginPath();
+      ctx.arc(vzPos.x, vzPos.y, vzR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = readyToEvolve ? '#8cff66' : 'rgba(120, 230, 130, 0.45)';
+      ctx.lineWidth = readyToEvolve ? 2.8 : 1.6;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(vzPos.x, vzPos.y, vzR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Subtle amber sight rings around patrolling Chamber 1 guards while Larva is outside a host!
+      if (ew.hostedUrsadonId === null) {
+        for (const u of mission.units) {
+          if (u.side !== 'enemy' || u.hp <= 0 || u.passivePrey || !u.patrol?.length) continue;
+          const up = vp.worldToScreen(u.x, u.y);
+          const ur = 5.2 * vp.tileSize;
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 195, 70, 0.05)';
+          ctx.beginPath();
+          ctx.arc(up.x, up.y, ur, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 200, 80, 0.45)';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.arc(up.x, up.y, ur, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
     const sz = ew.stasisSafeZone;
     const sp = vp.worldToScreen(sz.x, sz.y);
     const sr = sz.radius * vp.tileSize;
@@ -388,7 +451,7 @@ function drawArmedSpellPreview(
 ): void {
   const hero = getHero(mission);
   if (!hero || ui.armed === null) return;
-  const spec = mission.spells[ui.armed];
+  const spec = getActiveSpellSpec(mission, ui.armed);
   if (spec.instant) return;
 
   const hp = vp.worldToScreen(hero.x, hero.y);
@@ -582,15 +645,36 @@ export function renderMissionFrame(
     }
   }
 
-  if (mission.enemyWithin && mission.enemyWithin.stage === 'escape_meltdown') {
-    const sz = mission.enemyWithin.stasisSafeZone;
-    const left = Math.ceil(mission.enemyWithin.meltdownTimer ?? 0);
-    label(sz.x, sz.y - 3.6, `STASIS SAFE ZONE (${left}s)`, '#66f8ff');
+  if (mission.enemyWithin) {
+    const ew = mission.enemyWithin;
+    if (ew.evolutionTier === 0) {
+      for (const v of ew.steamVents) {
+        label(v.x, v.y - 2.3, 'STEAM COVER', '#9ef5ff');
+      }
+      label(
+        ew.ventZone.x,
+        ew.ventZone.y - 2.7,
+        ew.biomass >= 100 ? 'VENT SHAFT — EVOLVE!' : 'VENT SHAFT (100 BIO)',
+        ew.biomass >= 100 ? '#8cff66' : '#85c990',
+      );
+    }
+    if (ew.stage === 'escape_meltdown') {
+      const sz = ew.stasisSafeZone;
+      const left = Math.ceil(ew.meltdownTimer ?? 0);
+      label(sz.x, sz.y - 3.6, `STASIS SAFE ZONE (${left}s)`, '#66f8ff');
+    }
   }
 
   const hero = getHero(mission);
   if (hero) {
-    if (mission.heroKit !== 'niadra' && mission.hero.detected) {
+    const ew = mission.enemyWithin;
+    if (ew?.cocoonTimer !== null && ew?.cocoonTimer !== undefined) {
+      label(hero.x, hero.y - 2.1, `COCOON ${ew.cocoonTimer.toFixed(1)}s`, '#8cff66');
+    } else if (ew?.hostedUrsadonId !== null && ew?.hostedUrsadonId !== undefined) {
+      label(hero.x, hero.y - 2.4, 'PILOTING URSADON · W: CONSUME', '#c6ff6b');
+    } else if (ew?.larvaHidden) {
+      label(hero.x, hero.y - 1.9, 'HIDDEN (STEAM)', '#66ffaa');
+    } else if (mission.heroKit !== 'niadra' && mission.hero.detected) {
       label(hero.x, hero.y - 2.1, '! DETECTED !', '#ff4d4d');
     } else {
       const hp = vp.worldToScreen(hero.x, hero.y - 1.75);

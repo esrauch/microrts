@@ -9,6 +9,7 @@
  *   hexagonal Psi Shield forcefield, Mind Blast static arcs, and SC2 segmented HP/shield bars.
  */
 import { MISSION_UNIT_DEFS } from '../game/loadout';
+import { getHeroCombatProfile } from '../game/mission_sim';
 import type { MissionState, MissionUnit } from '../game/mission_types';
 import type { PaintedArtBank } from './art_bank';
 import { drawSprite } from './sprites';
@@ -107,15 +108,25 @@ export function drawHdUnit(
 
   const ts = vp.tileSize;
   const time = mission.time;
-  const cloakedHero = u.isHero && !mission.hero.detected;
+  const ew = mission.enemyWithin;
 
-  // --- 1. Tosh unmistakable tactical ground selection ring & move reticle ---
-  if (u.isHero) {
+  // While Larva Niadra is physically inside & piloting a Giant Ursadon, hide her separate larva sprite!
+  if (u.isHero && ew?.hostedUrsadonId !== null && ew?.hostedUrsadonId !== undefined) {
+    return;
+  }
+
+  const isHostedUrsadon = ew !== null && ew.hostedUrsadonId === u.id;
+  const isCocooning = u.isHero && ew !== null && ew.cocoonTimer !== null;
+  const isVentHidden = u.isHero && ew !== null && ew.larvaHidden;
+  const cloakedHero = u.isHero && mission.heroKit !== 'niadra' && !mission.hero.detected;
+
+  // --- 1. Unmistakable Hero / Piloted Giant Ursadon selection ring & move reticle ---
+  if (u.isHero || isHostedUrsadon) {
     if (u.moveGoal) {
       const g = vp.worldToScreen(u.moveGoal.x, u.moveGoal.y);
       const pulse = 5 + Math.sin(time * 8) * 1.6;
       ctx.save();
-      ctx.strokeStyle = 'rgba(82, 255, 255, 0.88)';
+      ctx.strokeStyle = isHostedUrsadon ? 'rgba(184, 255, 92, 0.9)' : 'rgba(82, 255, 255, 0.88)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(g.x, g.y, pulse, 0, Math.PI * 2);
@@ -124,14 +135,22 @@ export function drawHdUnit(
     }
 
     const isNiadra = mission.heroKit === 'niadra';
-    const ringR = Math.max(
-      14,
-      ts * (isNiadra && (mission.enemyWithin?.evolutionTier ?? 0) >= 1 ? 0.96 : 0.72),
-    );
-    const ringCol = isNiadra ? '#78ff6e' : mission.hero.detected ? '#ff4444' : '#52ffff';
+    const heroScale = isHostedUrsadon ? 1.15 : (getHeroCombatProfile(mission).visualScale ?? 1.0);
+    const ringR = Math.max(13, ts * (isNiadra ? 0.78 * heroScale : 0.72));
+    const ringCol = isHostedUrsadon
+      ? '#b8ff5c'
+      : isVentHidden
+        ? '#52ff9a'
+        : isNiadra
+          ? '#78ff6e'
+          : mission.hero.detected
+            ? '#ff4444'
+            : '#52ffff';
     ctx.save();
     ctx.fillStyle = isNiadra
-      ? 'rgba(110, 255, 100, 0.16)'
+      ? isVentHidden
+        ? 'rgba(82, 255, 154, 0.14)'
+        : 'rgba(110, 255, 100, 0.16)'
       : mission.hero.detected
         ? 'rgba(255, 68, 68, 0.22)'
         : 'rgba(82, 255, 255, 0.13)';
@@ -140,9 +159,11 @@ export function drawHdUnit(
     ctx.fill();
     ctx.strokeStyle = ringCol;
     ctx.lineWidth = 2;
+    if (isVentHidden) ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + ts * 0.08, ringR, ringR * 0.78, 0, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.setLineDash([]);
 
     const rot = time * 1.8;
     for (let k = 0; k < 4; k++) {
@@ -158,7 +179,41 @@ export function drawHdUnit(
       );
       ctx.stroke();
     }
+
+    // Broodmother Niadra passive Regeneration Aura ring (heals nearby Zerg & Ursadon!)
+    if (u.isHero && isNiadra && (ew?.evolutionTier ?? 0) >= 1) {
+      const auraR = 6.5 * ts;
+      ctx.strokeStyle = 'rgba(110, 255, 120, 0.22)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([7, 7]);
+      ctx.lineDashOffset = -time * 16;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, auraR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
+  }
+
+  // Pulsing organic Zerg Cocoon while evolving inside the Vent Shaft!
+  if (isCocooning && ew && ew.cocoonTimer !== null) {
+    const progress = 1 - Math.max(0, ew.cocoonTimer) / 2.2;
+    const pulse = 1 + Math.sin(time * 14) * 0.08;
+    const eggR = ts * 0.62 * pulse;
+    ctx.save();
+    ctx.fillStyle = 'rgba(38, 18, 48, 0.92)';
+    ctx.strokeStyle = '#7eff6e';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y - ts * 0.06, eggR * 0.85, eggR * 1.05, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#c8ff88';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - ts * 0.06, eggR * 1.28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+    ctx.stroke();
+    ctx.restore();
+    return;
   }
 
   // --- 1b. Dominated Unit Violet Psionic Ring (Ghost of a Chance) ---
@@ -286,6 +341,11 @@ export function drawHdUnit(
       ctx.fillStyle = '#75ffff';
       ctx.fillRect(p.x - ts * 0.35, p.y + scan, ts * 0.7, 2);
     } else {
+      const heroVisualScale =
+        u.isHero && mission.heroKit === 'niadra'
+          ? (getHeroCombatProfile(mission).visualScale ?? 1.0)
+          : 1.0;
+      if (isVentHidden) ctx.globalAlpha = 0.52;
       drawSprite(ctx, bank, {
         id: hdSpriteId,
         anim: animName,
@@ -294,7 +354,7 @@ export function drawHdUnit(
         team: u.isHero ? 'neutral' : u.side,
         x: p.x,
         y: p.y + hoverBob,
-        tileSize: ts,
+        tileSize: ts * heroVisualScale,
       });
     }
 
