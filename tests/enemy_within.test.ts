@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { MISSION_UNIT_DEFS } from '../src/game/loadout';
 import { walkable } from '../src/game/map';
-import { getHero, issueMissionCommand, stepMission } from '../src/game/mission_sim';
+import {
+  getHero,
+  getHeroCombatProfile,
+  issueMissionCommand,
+  stepMission,
+} from '../src/game/mission_sim';
 import { launchMission, MISSION_CATALOG } from '../src/game/missions';
 import type { MissionState } from '../src/game/mission_types';
 
@@ -24,7 +30,20 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     expect(m.map.width).toBe(120);
     expect(m.map.height).toBe(84);
     expect(m.hero.unlockedSlots).toEqual([true, false, false, false]);
-    expect(getHero(m)?.maxHp).toBe(110);
+    expect(getHero(m)?.maxHp).toBe(100);
+    // Authentic SC2 melee Larva stats (not Tosh's 5.4-range rifle!) & Zerg/Protoss SC2 baselines
+    const larvaProfile = getHeroCombatProfile(m);
+    expect(larvaProfile.range).toBeLessThan(1.5);
+    expect(larvaProfile.damage).toBe(10);
+    expect(MISSION_UNIT_DEFS.zergling.hp).toBe(35);
+    expect(MISSION_UNIT_DEFS.zergling.damage).toBe(5);
+    expect(MISSION_UNIT_DEFS.roach.hp).toBe(145);
+    expect(MISSION_UNIT_DEFS.roach.damage).toBe(16);
+    expect(MISSION_UNIT_DEFS.hydralisk.hp).toBe(80);
+    expect(MISSION_UNIT_DEFS.hydralisk.damage).toBe(12);
+    expect(MISSION_UNIT_DEFS.hydralisk.bonusStructure).toBeUndefined();
+    expect(MISSION_UNIT_DEFS.stalker.speed).toBeGreaterThan(MISSION_UNIT_DEFS.roach.speed);
+    expect(MISSION_UNIT_DEFS.immortal.bonusArmored).toBe(30);
   });
 
   it('infests Giant Ursadons, consumes Cubs to evolve Tiers 1-3, and spawns Zerglings, Roaches & Hydralisks', () => {
@@ -70,6 +89,9 @@ describe('Mission 3: Enemy Within (Zerg Mobile-Hive & Evolution)', () => {
     expect(ew.biomass).toBeGreaterThanOrEqual(100);
     expect(ew.evolutionTier).toBe(1);
     expect(hero.maxHp).toBe(420);
+    expect(getHeroCombatProfile(m).range).toBe(1.6);
+    expect(getHeroCombatProfile(m).damage).toBe(24);
+    expect(getHeroCombatProfile(m).speed).toBe(2.9);
     expect(m.hero.unlockedSlots[1]).toBe(true);
     expect(m.units.filter((u) => u.side === 'player' && u.kind === 'zergling').length).toBe(4);
     expect(m.checkpoint?.label).toBe('Broodmother Evolved');

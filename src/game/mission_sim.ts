@@ -7,7 +7,14 @@
  */
 import { buildEnemyWithinLayout } from './enemy_within';
 import { buildGhostOfAChanceLayout } from './ghost_of_a_chance';
-import { BREAKOUT_SPELLS, MISSION_UNIT_DEFS, NIADRA_SPELLS, NOVA_SPELLS } from './loadout';
+import {
+  BREAKOUT_SPELLS,
+  HERO_COMBAT_PROFILES,
+  MISSION_UNIT_DEFS,
+  NIADRA_SPELLS,
+  NOVA_SPELLS,
+  type HeroCombatProfile,
+} from './loadout';
 import { walkable, type GameMap } from './map';
 import type {
   Difficulty,
@@ -96,8 +103,25 @@ export function getDominatedUnit(mission: MissionState): MissionUnit | null {
   );
 }
 
+export function getHeroCombatProfile(mission: MissionState): HeroCombatProfile {
+  if (mission.heroKit === 'nova') return HERO_COMBAT_PROFILES.nova;
+  if (mission.heroKit === 'niadra') {
+    return (mission.enemyWithin?.evolutionTier ?? 0) >= 1
+      ? HERO_COMBAT_PROFILES.niadra_queen
+      : HERO_COMBAT_PROFILES.niadra_larva;
+  }
+  return HERO_COMBAT_PROFILES.tosh;
+}
+
 /** Whether `attacker` is allowed to shoot `target` (enforces SC2 ground-only & air-only weapons!). */
-export function canAttackTarget(attacker: MissionUnit, target: MissionUnit): boolean {
+export function canAttackTarget(
+  attacker: MissionUnit,
+  target: MissionUnit,
+  mission?: MissionState,
+): boolean {
+  if (attacker.isHero && mission) {
+    return target.isAir ? getHeroCombatProfile(mission).canHitAir : true;
+  }
   const def = MISSION_UNIT_DEFS[attacker.kind];
   if (target.isAir) return def.canHitAir;
   return def.canHitGround;
@@ -112,6 +136,7 @@ export function computeWeaponDamage(
     bonusArmored?: number;
     bonusStructure?: number;
     ignoreArmor?: boolean;
+    armorOverride?: number;
   },
 ): number {
   const tDef = MISSION_UNIT_DEFS[target.kind];
@@ -119,7 +144,7 @@ export function computeWeaponDamage(
   if (tDef.armorClass === 'light' && opts?.bonusLight) raw += opts.bonusLight;
   if (tDef.armorClass === 'armored' && opts?.bonusArmored) raw += opts.bonusArmored;
   if (target.isStructure && opts?.bonusStructure) raw += opts.bonusStructure;
-  const armor = opts?.ignoreArmor ? 0 : tDef.armor;
+  const armor = opts?.ignoreArmor ? 0 : (opts?.armorOverride ?? tDef.armor);
   return Math.max(1, Math.round(raw - armor));
 }
 
@@ -463,7 +488,7 @@ export function createPrisonBreakMission(difficulty: Difficulty = 'standard'): M
       empRevealTimer: 0,
       nukeCharges: 0,
       maxNukeCharges: 4,
-      lowestHp: MISSION_UNIT_DEFS.hero.hp,
+      lowestHp: HERO_COMBAT_PROFILES.tosh.hp,
       dominatedUnitId: null,
       dominatedKills: 0,
     },
@@ -561,7 +586,7 @@ export function createGhostOfAChanceMission(difficulty: Difficulty = 'standard')
       empRevealTimer: 0,
       nukeCharges: 0,
       maxNukeCharges: 4,
-      lowestHp: MISSION_UNIT_DEFS.hero.hp,
+      lowestHp: HERO_COMBAT_PROFILES.nova.hp,
       dominatedUnitId: null,
       dominatedKills: 0,
     },
@@ -590,7 +615,7 @@ export function createGhostOfAChanceMission(difficulty: Difficulty = 'standard')
     checkpoint: null,
   };
 
-  spawnUnit(mission, {
+  const nova = spawnUnit(mission, {
     side: 'player',
     kind: 'hero',
     x: sec0.heroSpawn.x,
@@ -598,6 +623,8 @@ export function createGhostOfAChanceMission(difficulty: Difficulty = 'standard')
     sectionIndex: 0,
     isHero: true,
   });
+  nova.hp = HERO_COMBAT_PROFILES.nova.hp;
+  nova.maxHp = HERO_COMBAT_PROFILES.nova.hp;
 
   const squadPos = spawnSquadGroup(mission, sec0.heroSpawn, sec0.startSquad, 0);
   if (squadPos) {
@@ -684,7 +711,7 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
       empRevealTimer: 0,
       nukeCharges: 0,
       maxNukeCharges: 0,
-      lowestHp: 110,
+      lowestHp: HERO_COMBAT_PROFILES.niadra_larva.hp,
       dominatedUnitId: null,
       dominatedKills: 0,
     },
@@ -713,7 +740,7 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
     checkpoint: null,
   };
 
-  // Niadra starts as a nimble Larval Parasite (110 HP), evolving to a 420-580 HP Broodmother!
+  // Niadra starts as a nimble melee Larval Parasite (100 HP), evolving to a 420-580 HP Broodmother!
   const niadra = spawnUnit(mission, {
     side: 'player',
     kind: 'hero',
@@ -721,8 +748,8 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
     y: layout.heroSpawn.y,
     isHero: true,
   });
-  niadra.hp = 110;
-  niadra.maxHp = 110;
+  niadra.hp = HERO_COMBAT_PROFILES.niadra_larva.hp;
+  niadra.maxHp = HERO_COMBAT_PROFILES.niadra_larva.hp;
 
   for (const spec of layout.units) {
     spawnUnit(mission, {
@@ -811,7 +838,7 @@ export function findNearestEnemy(
       continue;
     }
     if (skipPassivePrey && u.passivePrey) continue;
-    if (attacker && !canAttackTarget(attacker, u)) continue;
+    if (attacker && !canAttackTarget(attacker, u, mission)) continue;
     const d = dist(x, y, u.x, u.y);
     if (d < minRadius) continue;
     if (d <= bestD + MISSION_UNIT_DEFS[u.kind].radius) {
@@ -1059,6 +1086,7 @@ function applyRadialSplash(
     const dmg = computeWeaponDamage(Math.round(baseDamage * mult), u, {
       ...(opts?.bonusStructure ? { bonusStructure: Math.round(opts.bonusStructure * mult) } : {}),
       ...(opts?.ignoreArmor ? { ignoreArmor: true } : {}),
+      ...(u.isHero ? { armorOverride: getHeroCombatProfile(mission).armor } : {}),
     });
     if (dealDamage(mission, u, dmg, source)) kills++;
   }
@@ -1093,7 +1121,10 @@ function applyLineFlame(
     }
     const perp = pointToSegmentDist(u.x, u.y, attacker.x, attacker.y, ex, ey);
     if (perp <= halfWidth + MISSION_UNIT_DEFS[u.kind].radius) {
-      const dmg = computeWeaponDamage(baseDamage, u, { bonusLight });
+      const dmg = computeWeaponDamage(baseDamage, u, {
+        bonusLight,
+        ...(u.isHero ? { armorOverride: getHeroCombatProfile(mission).armor } : {}),
+      });
       dealDamage(mission, u, dmg, attacker.dominated ? 'dominated' : 'other');
     }
   }
@@ -1753,7 +1784,7 @@ export function issueMissionCommand(mission: MissionState, cmd: MissionCommand):
         u.sectionIndex === mission.sectionIndex &&
         !u.caged,
     );
-    if (!t || !canAttackTarget(hero, t)) return false;
+    if (!t || !canAttackTarget(hero, t, mission)) return false;
     hero.targetId = t.id;
     hero.moveGoal = null;
     return true;
@@ -1943,21 +1974,25 @@ function fireAttack(
     return;
   }
 
-  const baseDmg =
-    u.kind === 'siege_tank'
+  const heroProf = u.isHero ? getHeroCombatProfile(mission) : null;
+  const baseDmg = heroProf
+    ? Math.round(heroProf.damage * dmgScale)
+    : u.kind === 'siege_tank'
       ? Math.round(TANK_MODE_DAMAGE * dmgScale)
       : Math.round(def.damage * dmgScale);
-  const bonusArmored =
-    u.kind === 'siege_tank'
+  const bonusArmored = heroProf
+    ? 0
+    : u.kind === 'siege_tank'
       ? Math.round(TANK_MODE_BONUS_ARMORED * dmgScale)
       : Math.round((def.bonusArmored ?? 0) * dmgScale);
-  const bonusLight = Math.round((def.bonusLight ?? 0) * dmgScale);
-  const bonusStructure = Math.round((def.bonusStructure ?? 0) * dmgScale);
+  const bonusLight = heroProf ? 0 : Math.round((def.bonusLight ?? 0) * dmgScale);
+  const bonusStructure = heroProf ? 0 : Math.round((def.bonusStructure ?? 0) * dmgScale);
 
   const finalDmg = computeWeaponDamage(baseDmg, target, {
     bonusLight,
     bonusArmored,
     bonusStructure,
+    ...(target.isHero ? { armorOverride: getHeroCombatProfile(mission).armor } : {}),
   });
   dealDamage(mission, target, finalDmg, src);
 
@@ -1967,7 +2002,7 @@ function fireAttack(
     y1: u.y,
     x2: target.x,
     y2: target.y,
-    color: def.tracerColor,
+    color: heroProf ? heroProf.tracerColor : def.tracerColor,
     width: u.kind === 'diamondback' || u.kind === 'thor' ? 2.2 : 1.5,
     ttl: 0.14,
     maxTtl: 0.14,
@@ -2007,7 +2042,7 @@ function checkProgressiveUnlocks(mission: MissionState, hero: MissionUnit): void
 }
 
 function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
-  const def = MISSION_UNIT_DEFS.hero;
+  const def = getHeroCombatProfile(mission);
   const regen =
     mission.heroKit === 'niadra'
       ? NIADRA_PASSIVE_ENERGY_REGEN
@@ -2046,7 +2081,7 @@ function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
         u.sectionIndex === mission.sectionIndex &&
         !u.caged,
     );
-    if (!target) {
+    if (!target || !canAttackTarget(hero, target, mission)) {
       hero.targetId = null;
     } else {
       const reach = def.range + MISSION_UNIT_DEFS[target.kind].radius;
@@ -2074,14 +2109,12 @@ function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
     hero.moveGoal = null;
   }
 
-  // Idle auto-fire at nearest hostile enemy in range (skip passive prey so Niadra doesn't accidentally kill Ursadons!)
+  // Idle auto-fire at nearest hostile enemy in hero weapon range (skip passive prey for Niadra!)
   const inRange = findNearestEnemy(
     mission,
     hero.x,
     hero.y,
-    mission.heroKit === 'niadra' && (mission.enemyWithin?.evolutionTier ?? 0) === 0
-      ? 1.8
-      : def.range,
+    def.range,
     0,
     hero,
     mission.heroKit === 'niadra',

@@ -3,6 +3,7 @@ import { walkable } from '../src/game/map';
 import {
   getDominatedUnit,
   getHero,
+  getHeroCombatProfile,
   issueMissionCommand,
   stepMission,
 } from '../src/game/mission_sim';
@@ -29,6 +30,9 @@ describe('Mission 2: Ghost of a Chance & Multi-Mission Catalog', () => {
     expect(m2.hasWaves).toBe(false);
     expect(m2.sections.length).toBe(3);
     expect(m2.spectresTotal).toBe(10);
+    expect(getHero(m2)?.maxHp).toBe(250);
+    expect(getHeroCombatProfile(m2).damage).toBe(30);
+    expect(getHeroCombatProfile(m2).attackCooldown).toBe(1.4);
   });
 
   it('one-shots enemy Spectres with Nova Snipe (125 dmg) and cancels channeled Enemy Spectre Nukes', () => {

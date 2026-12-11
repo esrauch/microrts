@@ -214,6 +214,63 @@ export const NIADRA_SPELLS: readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec
   },
 ];
 
+export interface HeroCombatProfile {
+  readonly hp: number;
+  readonly armor: number;
+  readonly speed: number;
+  readonly range: number;
+  readonly damage: number;
+  readonly attackCooldown: number;
+  readonly tracerColor: string;
+  readonly canHitAir: boolean;
+}
+
+/** Authentic SC2 per-hero combat profiles (1.2x Marine speed scale). */
+export const HERO_COMBAT_PROFILES: Readonly<
+  Record<'tosh' | 'nova' | 'niadra_larva' | 'niadra_queen', HeroCombatProfile>
+> = {
+  tosh: {
+    hp: 300,
+    armor: 2,
+    speed: 3.4,
+    range: 5.4,
+    damage: 35,
+    attackCooldown: 0.95, // 36.8 DPS (SC2 WoL Tosh)
+    tracerColor: '#8cf5ff',
+    canHitAir: true,
+  },
+  nova: {
+    hp: 250,
+    armor: 1,
+    speed: 3.3,
+    range: 5.8, // Still strictly < Turret/Raven 8.4 detection!
+    damage: 30,
+    attackCooldown: 1.4, // 21.4 DPS (SC2 WoL Nova; burst via 125-dmg Snipe!)
+    tracerColor: '#8cf5ff',
+    canHitAir: true,
+  },
+  niadra_larva: {
+    hp: 100,
+    armor: 0,
+    speed: 3.5,
+    range: 1.1, // Melee larval bite!
+    damage: 10,
+    attackCooldown: 1.0, // 10 DPS
+    tracerColor: '#78ff6e',
+    canHitAir: false,
+  },
+  niadra_queen: {
+    hp: 420,
+    armor: 2,
+    speed: 2.9,
+    range: 1.6, // Broodmother melee scythe/acid cleave!
+    damage: 24,
+    attackCooldown: 1.0, // 24 DPS (fights up front alongside her Zerg swarm)
+    tracerColor: '#78ff6e',
+    canHitAir: false,
+  },
+};
+
 export interface MissionUnitDef {
   readonly kind: MissionUnitKind;
   readonly name: string;
@@ -329,16 +386,16 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     kind: 'reaper',
     name: 'Reaper',
     spriteId: 'trooper',
-    hp: 60,
+    hp: 50, // Authentic SC2 WoL Reaper HP
     armor: 0,
     armorClass: 'light',
-    speed: 4.1, // Agile jump-pack flanker
-    range: 4.8,
-    damage: 8,
-    bonusLight: 8, // 16 vs Light infantry & Spectres!
+    speed: 4.1, // Agile Nitro-Pack flanker
+    range: 4.5,
+    damage: 8, // 4x2 Gauss pistols
+    bonusLight: 10, // 18 vs Light infantry & Spectres!
     bonusStructure: 20, // D-8 demolition charges vs structures/gate controls!
     splashRadius: 0,
-    attackCooldown: 0.9,
+    attackCooldown: 1.1,
     radius: 0.44,
     tracerColor: '#ffae52',
     canHitGround: true,
@@ -450,11 +507,11 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     armor: 0,
     armorClass: 'armored',
     speed: 3.3,
-    range: 8.5, // Long-range air superiority fighter (outranges Turrets & BCs!)
-    damage: 20,
+    range: 9.0, // Authentic SC2 range-9 air superiority fighter (outranges Turrets & BCs!)
+    damage: 20, // 10x2 Lanzer torpedoes
     bonusArmored: 8, // 28 vs Armored Air (Battlecruisers & Ravens!)
     splashRadius: 0,
-    attackCooldown: 1.6,
+    attackCooldown: 2.0, // Authentic SC2 WoL 2.0s cooldown
     radius: 0.64,
     tracerColor: '#78e6ff',
     canHitGround: false,
@@ -528,11 +585,11 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     armor: 0,
     armorClass: 'light',
     speed: 2.8,
-    range: 6.2,
-    damage: 16,
-    bonusLight: 8,
+    range: 6.0,
+    damage: 10,
+    bonusArmored: 10, // Authentic SC2 WoL Spectre: 10 (+10 vs Armored) / 1.25s!
     splashRadius: 0,
-    attackCooldown: 1.2,
+    attackCooldown: 1.25,
     radius: 0.5,
     tracerColor: '#d966ff',
     canHitGround: true,
@@ -741,19 +798,19 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     isStructure: true,
     isMech: false,
   },
-  // --- Zerg Swarm & Infestable Starship Fauna (Enemy Within) ---
+  // --- Zerg Swarm & Infestable Starship Fauna (Enemy Within — authentic SC2 HotS stats) ---
   zergling: {
     kind: 'zergling',
     name: 'Zergling',
     spriteId: 'zergling',
-    hp: 45,
+    hp: 35, // Authentic SC2 Zergling HP
     armor: 0,
     armorClass: 'light',
-    speed: 4.4, // Blistering swarm runner!
+    speed: 4.4, // Fast metabolic swarm runner
     range: 1.15,
-    damage: 7,
+    damage: 5,
     splashRadius: 0,
-    attackCooldown: 0.55, // Rapid claws (~12.7 DPS)
+    attackCooldown: 0.7, // Authentic SC2 7.1 DPS claws
     radius: 0.38,
     tracerColor: '#78ff6e',
     canHitGround: true,
@@ -764,14 +821,14 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     kind: 'roach',
     name: 'Roach',
     spriteId: 'roach',
-    hp: 155,
+    hp: 145, // Authentic SC2 Roach HP
     armor: 1,
     armorClass: 'armored',
     speed: 3.0,
-    range: 4.2,
-    damage: 18, // Acid saliva
+    range: 4.0,
+    damage: 16, // Authentic SC2 8.0 DPS regenerating tank
     splashRadius: 0,
-    attackCooldown: 1.35,
+    attackCooldown: 2.0,
     radius: 0.56,
     tracerColor: '#8dff47',
     canHitGround: true,
@@ -782,15 +839,14 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     kind: 'hydralisk',
     name: 'Hydralisk',
     spriteId: 'hydralisk',
-    hp: 95,
+    hp: 80, // Authentic SC2 HotS Hydralisk HP
     armor: 0,
     armorClass: 'light',
-    speed: 3.1,
-    range: 6.2,
-    damage: 15, // Needle spines (~22 DPS!) — shreds Escape Pods & Zealots!
-    bonusStructure: 6,
+    speed: 2.8,
+    range: 5.8,
+    damage: 12, // Authentic SC2 14.5 DPS ranged needle spines (no artificial structure bonus!)
     splashRadius: 0,
-    attackCooldown: 0.68,
+    attackCooldown: 0.83,
     radius: 0.52,
     tracerColor: '#b4ff5e',
     canHitGround: true,
@@ -819,21 +875,21 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     kind: 'ursadon',
     name: 'Giant Ursadon',
     spriteId: 'ursadon',
-    hp: 520,
+    hp: 450,
     armor: 2,
     armorClass: 'armored',
-    speed: 3.1,
+    speed: 2.9,
     range: 1.5,
-    damage: 42, // Heavy melee maul + splash!
+    damage: 34, // Heavy melee maul + splash (28.3 DPS)
     splashRadius: 1.35,
-    attackCooldown: 1.05,
+    attackCooldown: 1.2,
     radius: 0.92,
     tracerColor: '#c6ff6b',
     canHitGround: true,
     canHitAir: false,
     isBio: true,
   },
-  // --- Protoss Starship Defenders & Objectives (Enemy Within) ---
+  // --- Protoss Starship Defenders & Objectives (Enemy Within — authentic SC2 HotS stats) ---
   zealot: {
     kind: 'zealot',
     name: 'Protoss Zealot',
@@ -842,11 +898,11 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     maxShield: 50,
     armor: 1,
     armorClass: 'light',
-    speed: 2.95,
+    speed: 2.7, // Matches Marine 2.25 * 1.2
     range: 1.25,
-    damage: 16, // Twin psi-blades (8x2)
+    damage: 16, // Twin psi-blades (8x2, 13.3 DPS at 1.2s cd)
     splashRadius: 0,
-    attackCooldown: 1.0,
+    attackCooldown: 1.2,
     radius: 0.5,
     tracerColor: '#5cf0ff',
     canHitGround: true,
@@ -861,12 +917,12 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     maxShield: 80,
     armor: 1,
     armorClass: 'armored',
-    speed: 3.25,
+    speed: 3.5, // Authentic SC2 nimble Stalker (2.95 * 1.2)
     range: 6.0,
-    damage: 11,
-    bonusArmored: 5, // 16 vs Armored (Roaches & Ursadons!)
+    damage: 10,
+    bonusArmored: 4, // Authentic SC2: 10 (+4 vs Armored) / 1.44s!
     splashRadius: 0,
-    attackCooldown: 1.28,
+    attackCooldown: 1.44,
     radius: 0.62,
     tracerColor: '#5ce1ff',
     canHitGround: true,
@@ -878,13 +934,13 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     name: 'Protoss Immortal',
     spriteId: 'immortal',
     hp: 200,
-    maxShield: 140, // Heavy Hardened Plasma Shield!
-    armor: 2,
+    maxShield: 120,
+    armor: 1,
     armorClass: 'armored',
-    speed: 2.35,
-    range: 6.2,
+    speed: 2.7, // Matches Marine/Roach 2.25 * 1.2
+    range: 6.0,
     damage: 20,
-    bonusArmored: 30, // 50 vs Armored — shreds Roaches & Ursadons; swarm with Zerglings/Hydras!
+    bonusArmored: 30, // Exact SC2 HotS: 50 vs Armored / 1.45s!
     splashRadius: 0,
     attackCooldown: 1.45,
     radius: 0.82,
@@ -897,8 +953,8 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     kind: 'gateway',
     name: 'Protoss Gateway',
     spriteId: 'gateway',
-    hp: 480,
-    maxShield: 360,
+    hp: 500,
+    maxShield: 500,
     armor: 1,
     armorClass: 'armored',
     speed: 0,
@@ -923,10 +979,10 @@ export const MISSION_UNIT_DEFS: Record<MissionUnitKind, MissionUnitDef> = {
     armor: 1,
     armorClass: 'armored',
     speed: 0,
-    range: 6.8,
-    damage: 20, // Ground & Air plasma orb + detector!
+    range: 7.0,
+    damage: 20, // Exact SC2: 20 dmg / 1.25s = 16.0 DPS!
     splashRadius: 0,
-    attackCooldown: 1.15,
+    attackCooldown: 1.25,
     radius: 0.78,
     tracerColor: '#66f0ff',
     canHitGround: true,
