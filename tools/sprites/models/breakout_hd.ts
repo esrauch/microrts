@@ -28,6 +28,10 @@ const ACID_GLOW = mat(0x88ff44, { emissive: 0.92, castShadow: false });
 const PROTOSS_GOLD = mat(0xdcb454, { shininess: 62, specular: 0.8 });
 const PROTOSS_BRONZE = mat(0x785d32, { shininess: 48, specular: 0.6 });
 const ICE_FUR = mat(0xd5e4ef, { shininess: 18, specular: 0.22 });
+const PRIMAL_MOSS = mat(0x3a643c, { shininess: 32, specular: 0.4 });
+const PRIMAL_CRIMSON = mat(0x8c2824, { shininess: 44, specular: 0.56 });
+const PRIMAL_AMBER = mat(0xd47e28, { shininess: 46, specular: 0.58 });
+const LAVA_GLOW = mat(0xff6820, { emissive: 0.96, castShadow: false });
 const TEAM = teamMat({ shininess: 38, specular: 0.5 });
 
 function buildTosh(anim: string, frame: number, total: number): SceneNode {
@@ -837,6 +841,170 @@ function buildEscapePod(_anim: string, frame: number, total: number): SceneNode 
   ]);
 }
 
+function buildKerrigan(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.22 : 0;
+  const bob = anim === 'walk' ? Math.abs(Math.sin(phase)) * 0.06 : 0;
+  const wingFlap = Math.sin(phase) * 0.14;
+  return node(matIdentity(), undefined, [
+    // Agile chitinous legs
+    node(matTRS(v3(-0.15, 0.3, stride)), box(0.14, 0.58, 0.16, ZERG_CHITIN)),
+    node(matTRS(v3(0.15, 0.3, -stride)), box(0.14, 0.58, 0.16, ZERG_CHITIN)),
+    // Primal Queen torso + glowing violet psionic core
+    node(matTRS(v3(0, 0.82 + bob, 0)), undefined, [
+      node(matTRS(v3(0, 0, 0)), box(0.42, 0.52, 0.28, ZERG_CHITIN)),
+      node(matTRS(v3(0, 0.05, -0.14)), sphere(0.14, VISOR_VIOLET, 6, 8)),
+      // Head + glowing violet eyes + primal hair-spines sweeping back
+      node(matTRS(v3(0, 0.4, -0.02)), sphere(0.18, ZERG_FLESH, 8, 10)),
+      node(matTRS(v3(0, 0.41, -0.16)), box(0.18, 0.07, 0.06, VISOR_VIOLET)),
+      node(matTRS(v3(0, 0.42, 0.24), v3(-0.4, 0, 0)), box(0.28, 0.14, 0.42, PRIMAL_AMBER)),
+      // Iconic curved Primal Bone-Blade Wings!
+      node(
+        matTRS(v3(-0.42, 0.22, 0.2), v3(0.2, 0.2, 0.65 + wingFlap)),
+        box(0.1, 0.95, 0.14, ZERG_BONE),
+      ),
+      node(
+        matTRS(v3(0.42, 0.22, 0.2), v3(0.2, -0.2, -0.65 - wingFlap)),
+        box(0.1, 0.95, 0.14, ZERG_BONE),
+      ),
+      node(
+        matTRS(v3(-0.52, 0.48, 0.3), v3(0.3, 0.15, 0.95 + wingFlap)),
+        box(0.08, 0.72, 0.1, VISOR_VIOLET),
+      ),
+      node(
+        matTRS(v3(0.52, 0.48, 0.3), v3(0.3, -0.15, -0.95 - wingFlap)),
+        box(0.08, 0.72, 0.1, VISOR_VIOLET),
+      ),
+      // Psionic energy flare on attack
+      ...(anim === 'attack' && frame === 1
+        ? [node(matTRS(v3(0, 0.12, -0.68)), sphere(0.22, VISOR_VIOLET, 8, 10))]
+        : []),
+    ]),
+  ]);
+}
+
+function buildPrimalEgg(_anim: string, frame: number, total: number): SceneNode {
+  const pulse = 1 + Math.sin((frame / Math.max(1, total)) * Math.PI * 2) * 0.08;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.12, 0)), cylinder(0.46, 0.54, 0.22, PRIMAL_MOSS, 8)),
+    node(
+      matTRS(v3(0, 0.48, 0), v3(0, 0, 0), v3(pulse, 1.25 * pulse, pulse)),
+      sphere(0.38, PRIMAL_AMBER, 8, 10),
+    ),
+    node(matTRS(v3(0, 0.68, -0.12)), sphere(0.14, LAVA_GLOW, 6, 8)),
+  ]);
+}
+
+function buildBaneling(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const roll = anim === 'walk' ? phase : 0;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.38, 0.12), v3(roll, 0, 0)), sphere(0.38, ACID_GLOW, 8, 10)),
+    node(matTRS(v3(0, 0.32, -0.26)), box(0.34, 0.24, 0.28, ZERG_CHITIN)),
+    node(matTRS(v3(-0.22, 0.18, -0.2)), box(0.12, 0.24, 0.16, ZERG_BONE)),
+    node(matTRS(v3(0.22, 0.18, -0.2)), box(0.12, 0.24, 0.16, ZERG_BONE)),
+  ]);
+}
+
+function buildYagdra(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const sway = Math.sin(phase) * 0.16;
+  return node(matIdentity(), undefined, [
+    // Massive coiled molten Primal Wurm body + blazing dorsal magma crest!
+    node(matTRS(v3(0, 0.34, 0.55)), sphere(0.74, PRIMAL_CRIMSON, 10, 12)),
+    node(matTRS(v3(sway, 0.62, 0.08)), sphere(0.84, PRIMAL_CRIMSON, 10, 12)),
+    node(matTRS(v3(-sway * 0.7, 1.02, -0.42)), sphere(0.68, PRIMAL_AMBER, 10, 12)),
+    // Blazing molten dorsal ridge plates
+    node(matTRS(v3(0, 1.15, 0.45)), box(0.3, 0.48, 0.42, LAVA_GLOW)),
+    node(matTRS(v3(sway, 1.44, 0.02)), box(0.34, 0.56, 0.48, LAVA_GLOW)),
+    // Wide armored flame-maw + glowing molten eyes
+    node(matTRS(v3(0, 1.05, -0.96)), box(0.76, 0.52, 0.54, PRIMAL_CRIMSON)),
+    node(matTRS(v3(-0.34, 1.24, -1.16)), sphere(0.16, LAVA_GLOW, 6, 8)),
+    node(matTRS(v3(0.34, 1.24, -1.16)), sphere(0.16, LAVA_GLOW, 6, 8)),
+    node(matTRS(v3(-0.48, 0.92, -1.24), v3(0.3, 0.25, 0)), box(0.16, 0.18, 0.58, ZERG_BONE)),
+    node(matTRS(v3(0.48, 0.92, -1.24), v3(0.3, -0.25, 0)), box(0.16, 0.18, 0.58, ZERG_BONE)),
+    ...(anim === 'attack' && frame === 1
+      ? [node(matTRS(v3(0, 0.98, -1.5)), sphere(0.34, LAVA_GLOW, 8, 10))]
+      : []),
+  ]);
+}
+
+function buildKraith(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.24 : 0;
+  return node(matIdentity(), undefined, [
+    // Colossal horned Primal Charger Ultralisk-brute!
+    node(matTRS(v3(-0.78, 0.48, -0.45 + stride)), box(0.34, 0.96, 0.36, PRIMAL_CRIMSON)),
+    node(matTRS(v3(0.78, 0.48, -0.45 - stride)), box(0.34, 0.96, 0.36, PRIMAL_CRIMSON)),
+    node(matTRS(v3(-0.78, 0.48, 0.58 - stride)), box(0.34, 0.96, 0.36, PRIMAL_CRIMSON)),
+    node(matTRS(v3(0.78, 0.48, 0.58 + stride)), box(0.34, 0.96, 0.36, PRIMAL_CRIMSON)),
+    // Massive armored crimson carapace hump + bone spikes
+    node(matTRS(v3(0, 1.15, 0.08)), box(1.58, 0.92, 1.72, PRIMAL_CRIMSON)),
+    node(matTRS(v3(0, 1.68, 0.05)), box(1.06, 0.38, 1.24, ZERG_BONE)),
+    node(matTRS(v3(0, 1.18, -0.96)), box(0.92, 0.66, 0.58, CHARCOAL)),
+    node(matTRS(v3(-0.28, 1.32, -1.24)), sphere(0.14, RED_GLOW, 6, 8)),
+    node(matTRS(v3(0.28, 1.32, -1.24)), sphere(0.14, RED_GLOW, 6, 8)),
+    // Twin colossal forward-swept Kaiser Charge Tusks!
+    node(matTRS(v3(-0.74, 0.92, -1.28), v3(0.15, 0.22, 0)), box(0.22, 0.24, 1.15, ZERG_BONE)),
+    node(matTRS(v3(0.74, 0.92, -1.28), v3(0.15, -0.22, 0)), box(0.22, 0.24, 1.15, ZERG_BONE)),
+  ]);
+}
+
+function buildSlivan(_anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const pulse = 1 + Math.sin(phase) * 0.07;
+  return node(matIdentity(), undefined, [
+    // Bloated Eternal Mother acid abdomen + chitinous spider legs
+    node(matTRS(v3(-0.88, 0.4, -0.35)), box(0.24, 0.82, 0.24, ZERG_CHITIN)),
+    node(matTRS(v3(0.88, 0.4, -0.35)), box(0.24, 0.82, 0.24, ZERG_CHITIN)),
+    node(matTRS(v3(-0.92, 0.4, 0.48)), box(0.24, 0.82, 0.24, ZERG_CHITIN)),
+    node(matTRS(v3(0.92, 0.4, 0.48)), box(0.24, 0.82, 0.24, ZERG_CHITIN)),
+    node(
+      matTRS(v3(0, 0.96, 0.45), v3(0, 0, 0), v3(pulse, pulse, pulse)),
+      sphere(0.92, ACID_GLOW, 10, 12),
+    ),
+    node(matTRS(v3(0, 1.12, -0.45)), box(1.12, 0.74, 0.86, PRIMAL_MOSS)),
+    node(matTRS(v3(0, 1.56, -0.52)), sphere(0.46, ZERG_CHITIN, 8, 10)),
+    node(matTRS(v3(-0.26, 1.62, -0.88)), sphere(0.14, ACID_GLOW, 6, 8)),
+    node(matTRS(v3(0.26, 1.62, -0.88)), sphere(0.14, ACID_GLOW, 6, 8)),
+  ]);
+}
+
+function buildZurvan(_anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const sway = Math.sin(phase) * 0.14;
+  return node(matIdentity(), undefined, [
+    // Colossal Ancient One torso rising from the shrine + sweeping colossal claws!
+    node(matTRS(v3(0, 0.48, 0)), cylinder(1.75, 1.98, 0.92, PRIMAL_MOSS, 10)),
+    node(matTRS(v3(0, 1.38, -0.15)), box(2.1, 1.25, 1.65, PRIMAL_MOSS)),
+    node(matTRS(v3(0, 2.08, -0.35)), sphere(0.96, ZERG_BONE, 10, 12)),
+    // Glowing Ancient Gold eyes & psionic crown crest
+    node(matTRS(v3(-0.46, 2.22, -1.16)), sphere(0.22, VISOR_GOLD, 8, 10)),
+    node(matTRS(v3(0.46, 2.22, -1.16)), sphere(0.22, VISOR_GOLD, 8, 10)),
+    node(matTRS(v3(0, 2.86, -0.15)), box(1.4, 0.34, 0.52, VISOR_GOLD)),
+    // Colossal sweeping left/right Ancient Claws!
+    node(
+      matTRS(v3(-1.62, 1.1 + sway, -0.85), v3(0.25, 0.35, 0.4)),
+      box(0.42, 0.46, 1.85, ZERG_BONE),
+    ),
+    node(
+      matTRS(v3(1.62, 1.1 - sway, -0.85), v3(0.25, -0.35, -0.4)),
+      box(0.42, 0.46, 1.85, ZERG_BONE),
+    ),
+    node(matTRS(v3(0, 1.48, -1.15)), sphere(0.44, LAVA_GLOW, 8, 10)),
+  ]);
+}
+
+function buildXelNagaRelic(_anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const hover = 0.82 + Math.sin(phase) * 0.12;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.18, 0)), cylinder(0.54, 0.66, 0.36, PROTOSS_BRONZE, 6)),
+    node(matTRS(v3(0, hover, 0), v3(0, phase, 0)), box(0.42, 0.88, 0.42, VISOR_CYAN)),
+    node(matTRS(v3(0, hover + 0.56, 0)), sphere(0.2, VISOR_GOLD, 8, 10)),
+  ]);
+}
+
 const INF_ANIMS = [
   { name: 'idle', frames: 1, fps: 1, loop: true },
   { name: 'walk', frames: 4, fps: 8, loop: true },
@@ -1261,5 +1429,94 @@ export const BREAKOUT_HD_MODELS: readonly SpriteModelSpec[] = [
     hasTeamColor: false,
     animations: [{ name: 'idle', frames: 4, fps: 4, loop: true }],
     build: buildEscapePod,
+  },
+  // --- Mission 4: Supreme (Primal Kerrigan, 4 Primal Bosses, Eggs, Banelings, Relics) ---
+  {
+    id: 'kerrigan',
+    size: 84,
+    tiles: 1.75,
+    pixelsPerUnit: 34,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildKerrigan,
+  },
+  {
+    id: 'primal_egg',
+    size: 56,
+    tiles: 1.15,
+    pixelsPerUnit: 30,
+    pivotYFrac: 0.68,
+    directions: 1,
+    hasTeamColor: false,
+    animations: [{ name: 'idle', frames: 4, fps: 4, loop: true }],
+    build: buildPrimalEgg,
+  },
+  {
+    id: 'baneling',
+    size: 52,
+    tiles: 1.0,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: true,
+    animations: INF_ANIMS,
+    build: buildBaneling,
+  },
+  {
+    id: 'yagdra',
+    size: 132,
+    tiles: 3.15,
+    pixelsPerUnit: 28,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildYagdra,
+  },
+  {
+    id: 'kraith',
+    size: 140,
+    tiles: 3.4,
+    pixelsPerUnit: 28,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildKraith,
+  },
+  {
+    id: 'slivan',
+    size: 136,
+    tiles: 3.3,
+    pixelsPerUnit: 28,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildSlivan,
+  },
+  {
+    id: 'zurvan',
+    size: 164,
+    tiles: 4.35,
+    pixelsPerUnit: 26,
+    pivotYFrac: 0.64,
+    directions: 1,
+    hasTeamColor: false,
+    animations: [{ name: 'idle', frames: 6, fps: 5, loop: true }],
+    build: buildZurvan,
+  },
+  {
+    id: 'xelnaga_relic',
+    size: 68,
+    tiles: 1.45,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.68,
+    directions: 1,
+    hasTeamColor: false,
+    animations: [{ name: 'idle', frames: 4, fps: 4, loop: true }],
+    build: buildXelNagaRelic,
   },
 ];

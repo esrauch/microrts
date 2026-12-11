@@ -758,6 +758,135 @@ export class VfxEngine {
           age: 0,
           life: 1.1,
         });
+      } else if (ef.kind === 'leap_strike') {
+        this.shakeMag = Math.max(this.shakeMag, 4.5);
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 3.4,
+          color: '217, 107, 255',
+          peakAlpha: 0.78,
+          age: 0,
+          life: 0.45,
+        });
+        this.pushFlipbook({
+          kind: 'psionic_burst',
+          x: ef.x,
+          y: ef.y,
+          size: 3.2,
+          angle: Math.random() * Math.PI * 2,
+          spin: 2.2,
+          age: 0,
+          life: 0.44,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 1.1,
+          vy: -1.5,
+          text: 'LEAP STRIKE!',
+          color: '#e599ff',
+          age: 0,
+          life: 0.9,
+        });
+      } else if (ef.kind === 'psi_shift') {
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 2.8,
+          color: '255, 112, 224',
+          peakAlpha: 0.68,
+          age: 0,
+          life: 0.36,
+        });
+        this.pushFlipbook({
+          kind: 'psionic_burst',
+          x: ef.x,
+          y: ef.y,
+          size: 2.5,
+          angle: Math.random() * Math.PI * 2,
+          spin: 3.0,
+          age: 0,
+          life: 0.35,
+        });
+      } else if (ef.kind === 'mend_wave') {
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 4.5,
+          color: '82, 255, 154',
+          peakAlpha: 0.65,
+          age: 0,
+          life: 0.55,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 1.2,
+          vy: -1.3,
+          text: '+MEND!',
+          color: '#66ffaa',
+          age: 0,
+          life: 1.0,
+        });
+      } else if (ef.kind === 'boss_slam') {
+        this.shakeMag = Math.max(this.shakeMag, 6.5);
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: Math.max(4.0, ef.radius * 1.15),
+          color: '255, 86, 42',
+          peakAlpha: 0.85,
+          age: 0,
+          life: 0.52,
+        });
+        this.pushFlipbook({
+          kind: 'explosion',
+          x: ef.x,
+          y: ef.y,
+          size: Math.min(6.2, Math.max(2.6, ef.radius * 0.95)),
+          angle: Math.random() * Math.PI * 2,
+          spin: 0.8,
+          age: 0,
+          life: 0.58,
+        });
+      } else if (ef.kind === 'baneling_pop') {
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 3.0,
+          color: '141, 255, 77',
+          peakAlpha: 0.72,
+          age: 0,
+          life: 0.42,
+        });
+        this.pushFlipbook({
+          kind: 'psionic_burst',
+          x: ef.x,
+          y: ef.y,
+          size: 2.7,
+          angle: Math.random() * Math.PI * 2,
+          spin: 2.0,
+          age: 0,
+          life: 0.4,
+        });
+      } else if (ef.kind === 'relic_pickup') {
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 3.5,
+          color: '102, 244, 255',
+          peakAlpha: 0.78,
+          age: 0,
+          life: 0.65,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 1.2,
+          vy: -1.4,
+          text: '★ RELIC!',
+          color: '#7ef8ff',
+          age: 0,
+          life: 1.3,
+        });
       } else if (ef.kind === 'ursadon_leap') {
         this.pushLight({
           x: ef.x,

@@ -1165,6 +1165,247 @@
           "directional": false
         }
       }
+    },
+    "kerrigan": {
+      "id": "kerrigan",
+      "sheet": "kerrigan.png",
+      "frameWidth": 84,
+      "frameHeight": 84,
+      "tiles": 1.75,
+      "pivotX": 42,
+      "pivotY": 57,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "primal_egg": {
+      "id": "primal_egg",
+      "sheet": "primal_egg.png",
+      "frameWidth": 56,
+      "frameHeight": 56,
+      "tiles": 1.15,
+      "pivotX": 28,
+      "pivotY": 38,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "baneling": {
+      "id": "baneling",
+      "sheet": "baneling.png",
+      "mask": "baneling.mask.png",
+      "frameWidth": 52,
+      "frameHeight": 52,
+      "tiles": 1,
+      "pivotX": 26,
+      "pivotY": 35,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "yagdra": {
+      "id": "yagdra",
+      "sheet": "yagdra.png",
+      "frameWidth": 132,
+      "frameHeight": 132,
+      "tiles": 3.15,
+      "pivotX": 66,
+      "pivotY": 87,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "kraith": {
+      "id": "kraith",
+      "sheet": "kraith.png",
+      "frameWidth": 140,
+      "frameHeight": 140,
+      "tiles": 3.4,
+      "pivotX": 70,
+      "pivotY": 92,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "slivan": {
+      "id": "slivan",
+      "sheet": "slivan.png",
+      "frameWidth": 136,
+      "frameHeight": 136,
+      "tiles": 3.3,
+      "pivotX": 68,
+      "pivotY": 90,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "zurvan": {
+      "id": "zurvan",
+      "sheet": "zurvan.png",
+      "frameWidth": 164,
+      "frameHeight": 164,
+      "tiles": 4.35,
+      "pivotX": 82,
+      "pivotY": 105,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 6,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "xelnaga_relic": {
+      "id": "xelnaga_relic",
+      "sheet": "xelnaga_relic.png",
+      "frameWidth": 68,
+      "frameHeight": 68,
+      "tiles": 1.45,
+      "pivotX": 34,
+      "pivotY": 46,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
     }
   }
 }

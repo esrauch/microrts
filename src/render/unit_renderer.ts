@@ -118,7 +118,26 @@ export function drawHdUnit(
   const isHostedUrsadon = ew !== null && ew.hostedUrsadonId === u.id;
   const isCocooning = u.isHero && ew !== null && ew.cocoonTimer !== null;
   const isVentHidden = u.isHero && ew !== null && ew.larvaHidden;
-  const cloakedHero = u.isHero && mission.heroKit !== 'niadra' && !mission.hero.detected;
+  const cloakedHero =
+    u.isHero &&
+    mission.heroKit !== 'niadra' &&
+    mission.heroKit !== 'kerrigan' &&
+    !mission.hero.detected;
+
+  // Burrowed Primal Boss (e.g., Yagdra underground during Egg phase): pulsing cracked magma mound!
+  if (u.burrowed) {
+    const moundR = ts * 1.15 * (1 + Math.sin(time * 9) * 0.06);
+    ctx.save();
+    ctx.fillStyle = 'rgba(68, 36, 22, 0.9)';
+    ctx.strokeStyle = '#ff6b2e';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, moundR, moundR * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
 
   // --- 1. Unmistakable Hero / Piloted Giant Ursadon selection ring & move reticle ---
   if (u.isHero || isHostedUrsadon) {
@@ -126,7 +145,11 @@ export function drawHdUnit(
       const g = vp.worldToScreen(u.moveGoal.x, u.moveGoal.y);
       const pulse = 5 + Math.sin(time * 8) * 1.6;
       ctx.save();
-      ctx.strokeStyle = isHostedUrsadon ? 'rgba(184, 255, 92, 0.9)' : 'rgba(82, 255, 255, 0.88)';
+      ctx.strokeStyle = isHostedUrsadon
+        ? 'rgba(184, 255, 92, 0.9)'
+        : mission.heroKit === 'kerrigan'
+          ? 'rgba(225, 118, 255, 0.92)'
+          : 'rgba(82, 255, 255, 0.88)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(g.x, g.y, pulse, 0, Math.PI * 2);
@@ -135,25 +158,30 @@ export function drawHdUnit(
     }
 
     const isNiadra = mission.heroKit === 'niadra';
+    const isKerrigan = mission.heroKit === 'kerrigan';
     const heroScale = isHostedUrsadon ? 1.15 : (getHeroCombatProfile(mission).visualScale ?? 1.0);
-    const ringR = Math.max(13, ts * (isNiadra ? 0.78 * heroScale : 0.72));
+    const ringR = Math.max(13, ts * (isNiadra ? 0.78 * heroScale : isKerrigan ? 0.84 : 0.72));
     const ringCol = isHostedUrsadon
       ? '#b8ff5c'
-      : isVentHidden
-        ? '#52ff9a'
-        : isNiadra
-          ? '#78ff6e'
-          : mission.hero.detected
-            ? '#ff4444'
-            : '#52ffff';
+      : isKerrigan
+        ? '#df78ff'
+        : isVentHidden
+          ? '#52ff9a'
+          : isNiadra
+            ? '#78ff6e'
+            : mission.hero.detected
+              ? '#ff4444'
+              : '#52ffff';
     ctx.save();
-    ctx.fillStyle = isNiadra
-      ? isVentHidden
-        ? 'rgba(82, 255, 154, 0.14)'
-        : 'rgba(110, 255, 100, 0.16)'
-      : mission.hero.detected
-        ? 'rgba(255, 68, 68, 0.22)'
-        : 'rgba(82, 255, 255, 0.13)';
+    ctx.fillStyle = isKerrigan
+      ? 'rgba(215, 105, 255, 0.17)'
+      : isNiadra
+        ? isVentHidden
+          ? 'rgba(82, 255, 154, 0.14)'
+          : 'rgba(110, 255, 100, 0.16)'
+        : mission.hero.detected
+          ? 'rgba(255, 68, 68, 0.22)'
+          : 'rgba(82, 255, 255, 0.13)';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + ts * 0.08, ringR, ringR * 0.78, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -248,6 +276,20 @@ export function drawHdUnit(
     ctx.restore();
   }
 
+  // --- 1d. Xel'Naga Relic Radiant Cyan-Gold Pickup Halo (Supreme) ---
+  if (u.kind === 'xelnaga_relic') {
+    const rHalo = ts * (0.95 + Math.sin(time * 5) * 0.1);
+    ctx.save();
+    ctx.fillStyle = 'rgba(102, 244, 255, 0.16)';
+    ctx.strokeStyle = '#66f4ff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + ts * 0.08, rHalo, rHalo * 0.76, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // --- 2. Painted 2.5D Static Structures (`prison_hq`, `ally_hq`, `bunker`, `factory`, `starport`) ---
   const structKey = getPaintedStructureKey(u);
   const structImg = structKey ? art.structures[structKey] : undefined;
@@ -255,11 +297,13 @@ export function drawHdUnit(
   const hdSpriteId = u.isHero
     ? mission.heroKit === 'nova'
       ? 'nova'
-      : mission.heroKit === 'niadra'
-        ? (mission.enemyWithin?.evolutionTier ?? 0) >= 1
-          ? 'niadra_queen'
-          : 'niadra_larva'
-        : 'hero'
+      : mission.heroKit === 'kerrigan'
+        ? 'kerrigan'
+        : mission.heroKit === 'niadra'
+          ? (mission.enemyWithin?.evolutionTier ?? 0) >= 1
+            ? 'niadra_queen'
+            : 'niadra_larva'
+          : 'hero'
     : u.kind;
 
   if (structImg) {

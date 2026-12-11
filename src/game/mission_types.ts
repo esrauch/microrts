@@ -12,11 +12,11 @@ export type Side = 'player' | 'enemy';
 
 export type Difficulty = 'standard' | 'hard' | 'brutal';
 
-export type MissionId = 'breakout' | 'ghost_of_a_chance' | 'enemy_within';
+export type MissionId = 'breakout' | 'ghost_of_a_chance' | 'enemy_within' | 'supreme';
 
-export type MissionTheme = 'volcanic' | 'orbital' | 'protoss_ship';
+export type MissionTheme = 'volcanic' | 'orbital' | 'protoss_ship' | 'zerus_jungle';
 
-export type HeroKitId = 'tosh' | 'nova' | 'niadra';
+export type HeroKitId = 'tosh' | 'nova' | 'niadra' | 'kerrigan';
 
 export type ArmorClass = 'light' | 'armored' | 'none';
 
@@ -33,7 +33,11 @@ export type SpellId =
   | 'parasitic_consume'
   | 'spawn_zerglings'
   | 'spawn_roaches'
-  | 'spawn_hydralisks';
+  | 'spawn_hydralisks'
+  | 'leaping_strike'
+  | 'psionic_shift'
+  | 'mend'
+  | 'spawn_banelings';
 
 export interface SpellSpec {
   readonly slot: SpellSlot;
@@ -90,7 +94,14 @@ export type MissionUnitKind =
   | 'gateway'
   | 'photon_cannon'
   | 'warp_drive'
-  | 'escape_pod';
+  | 'escape_pod'
+  | 'primal_egg'
+  | 'baneling'
+  | 'yagdra'
+  | 'kraith'
+  | 'slivan'
+  | 'zurvan'
+  | 'xelnaga_relic';
 
 export type UnitAnimState = 'idle' | 'walk' | 'attack';
 
@@ -174,6 +185,16 @@ export interface MissionUnit {
   purgePrey?: boolean;
   /** Optional gate ID: when all enemies with this `clearGateId` die, that security gate opens! */
   readonly clearGateId?: string | null;
+  /** True while a Primal Boss (e.g. Yagdra) is burrowed invulnerably underground during an egg phase. */
+  burrowed?: boolean;
+  /** Remaining phase/burrow timer for bosses or hatch countdown for Primal Eggs. */
+  phaseTimer?: number;
+  /** Current boss phase index (0 = opening, 1 = mid, 2 = enraged). */
+  bossPhase?: number;
+  /** Alternating telegraph pattern counter for bosses. */
+  bossPatternIndex?: number;
+  /** True for Primal Boss units that project telegraphed attacks and display the Boss Health Bar. */
+  isBoss?: boolean;
 }
 
 export interface OutpostState {
@@ -281,7 +302,13 @@ export interface MissionEffect {
     | 'swarm_spawn'
     | 'warp_overload'
     | 'ursadon_leap'
-    | 'cocoon_hatch';
+    | 'cocoon_hatch'
+    | 'leap_strike'
+    | 'psi_shift'
+    | 'mend_wave'
+    | 'boss_slam'
+    | 'baneling_pop'
+    | 'relic_pickup';
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -401,6 +428,62 @@ export interface EnemyWithinState {
   readonly protossTotal: number;
 }
 
+export type HazardShape = 'circle' | 'line' | 'cone' | 'sector';
+
+/**
+ * Generalized ground-telegraphed boss attack (circle slam/lob, charge lane, flame cone,
+ * or 1/3-arena sector sweep). Draws a crisp red telegraph with wind-up fill bar, then resolves!
+ */
+export interface TelegraphedHazard {
+  readonly id: number;
+  readonly bossId: number;
+  readonly attackerSide: Side;
+  readonly shape: HazardShape;
+  readonly x: number;
+  readonly y: number;
+  /** Endpoint for 'line' hazards (Kraith Charge, Zurvan Lightning Beam). */
+  readonly x2?: number;
+  readonly y2?: number;
+  /** Radius for 'circle', 'cone', and 'sector' hazards. */
+  readonly radius: number;
+  /** Half-width for 'line' hazards. */
+  readonly halfWidth?: number;
+  /** Center angle (radians) for 'cone' / 'sector' hazards. */
+  readonly angle?: number;
+  /** Half-angle spread (radians) for 'cone' / 'sector' hazards. */
+  readonly halfArc?: number;
+  elapsed: number;
+  readonly delay: number;
+  readonly damage: number;
+  readonly stun?: number;
+  /** If true, boss physically charges along the line from (x, y) to (x2, y2) on resolution (Kraith!). */
+  readonly bossCharge?: boolean;
+  /** Optional Primal Zerglings dropped when Kraith completes a Charge! */
+  readonly spawnOnResolve?: number;
+  readonly label?: string;
+}
+
+export interface SupremeBossArena {
+  readonly id: string;
+  readonly bossKind: 'yagdra' | 'kraith' | 'slivan' | 'zurvan';
+  readonly bossName: string;
+  readonly x: number;
+  readonly y: number;
+  readonly triggerRadius: number;
+  triggered: boolean;
+  defeated: boolean;
+}
+
+export interface SupremeState {
+  bossesKilled: number;
+  readonly bossesTotal: number;
+  activeBossId: number | null;
+  relicsCollected: number;
+  readonly relicsTotal: number;
+  kerriganKills: number;
+  readonly arenas: SupremeBossArena[];
+}
+
 export interface MissionState {
   readonly id: MissionId;
   readonly title: string;
@@ -429,6 +512,8 @@ export interface MissionState {
   spectresKilled: number;
   readonly spectresTotal: number;
   enemyWithin: EnemyWithinState | null;
+  supreme: SupremeState | null;
+  hazards: TelegraphedHazard[];
   hero: HeroRuntimeState;
   units: MissionUnit[];
   outposts: OutpostState[];

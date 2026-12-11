@@ -443,6 +443,128 @@ function drawGroundOverlays(
   }
 }
 
+function drawTelegraphedHazards(
+  ctx: CanvasRenderingContext2D,
+  vp: Viewport,
+  mission: MissionState,
+): void {
+  const ts = vp.tileSize;
+  const t = mission.time;
+  for (const h of mission.hazards) {
+    const frac = Math.max(0, Math.min(1, h.elapsed / Math.max(0.05, h.delay)));
+    const pulse = 0.72 + 0.28 * Math.sin(t * 18);
+    const p = vp.worldToScreen(h.x, h.y);
+    ctx.save();
+
+    if (h.shape === 'circle') {
+      const r = h.radius * ts;
+      ctx.fillStyle = `rgba(255, 38, 28, ${0.14 + frac * 0.16})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Expanding inner wind-up progress circle!
+      ctx.fillStyle = `rgba(255, 84, 48, ${0.22 + frac * 0.26})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(3, r * frac), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(255, 78, 56, ${0.75 + 0.25 * pulse})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (h.shape === 'line' && h.x2 !== undefined && h.y2 !== undefined) {
+      const p2 = vp.worldToScreen(h.x2, h.y2);
+      const dx = p2.x - p.x;
+      const dy = p2.y - p.y;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const ang = Math.atan2(dy, dx);
+      const hw = (h.halfWidth ?? 1.8) * ts;
+
+      ctx.translate(p.x, p.y);
+      ctx.rotate(ang);
+      ctx.fillStyle = `rgba(255, 38, 28, ${0.15 + frac * 0.16})`;
+      ctx.fillRect(0, -hw, len, hw * 2);
+
+      // Sweeping charge/beam wind-up bar along length!
+      ctx.fillStyle = `rgba(255, 92, 52, ${0.25 + frac * 0.28})`;
+      ctx.fillRect(0, -hw, len * frac, hw * 2);
+
+      ctx.strokeStyle = `rgba(255, 72, 52, ${0.8 + 0.2 * pulse})`;
+      ctx.lineWidth = 2.6;
+      ctx.strokeRect(0, -hw, len, hw * 2);
+
+      // Centerline directional chevron arrows
+      ctx.strokeStyle = 'rgba(255, 215, 110, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(6, 0);
+      ctx.lineTo(len - 6, 0);
+      ctx.stroke();
+    } else if (
+      (h.shape === 'cone' || h.shape === 'sector') &&
+      h.angle !== undefined &&
+      h.halfArc !== undefined
+    ) {
+      const r = h.radius * ts;
+      const a0 = h.angle - h.halfArc;
+      const a1 = h.angle + h.halfArc;
+
+      ctx.fillStyle = `rgba(255, 36, 26, ${0.16 + frac * 0.16})`;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.arc(p.x, p.y, r, a0, a1);
+      ctx.closePath();
+      ctx.fill();
+
+      // Expanding radial sweep fill showing exact detonation timing!
+      ctx.fillStyle = `rgba(255, 86, 44, ${0.24 + frac * 0.28})`;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.arc(p.x, p.y, Math.max(4, r * frac), a0, a1);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(255, 78, 52, ${0.82 + 0.18 * pulse})`;
+      ctx.lineWidth = h.shape === 'sector' ? 3.2 : 2.4;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.arc(p.x, p.y, r, a0, a1);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (h.label) {
+      const lx =
+        h.shape === 'line' && h.x2 !== undefined
+          ? (h.x + h.x2) * 0.5
+          : h.shape === 'cone' || h.shape === 'sector'
+            ? h.x + Math.cos(h.angle ?? 0) * (h.radius * 0.55)
+            : h.x;
+      const ly =
+        h.shape === 'line' && h.y2 !== undefined
+          ? (h.y + h.y2) * 0.5
+          : h.shape === 'cone' || h.shape === 'sector'
+            ? h.y + Math.sin(h.angle ?? 0) * (h.radius * 0.55)
+            : h.y;
+      const lp = vp.worldToScreen(lx, ly);
+      ctx.save();
+      ctx.font = '900 10.5px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(18, 6, 6, 0.84)';
+      const txt = `${h.label} ${Math.max(0.1, h.delay - h.elapsed).toFixed(1)}s`;
+      const tw = ctx.measureText(txt).width + 10;
+      ctx.fillRect(lp.x - tw / 2, lp.y - 10, tw, 15);
+      ctx.fillStyle = '#ffcf70';
+      ctx.fillText(txt, lp.x, lp.y + 1);
+      ctx.restore();
+    }
+  }
+}
+
 function drawArmedSpellPreview(
   ctx: CanvasRenderingContext2D,
   vp: Viewport,
@@ -524,6 +646,11 @@ export function renderMissionFrame(
 
   // 3. Tactical overlays & non-stacking radar-sweeping detector rings
   drawGroundOverlays(ctx, vp, mission);
+
+  // 3b. Red Ground-Telegraphed Boss Hazards (Supreme: circles, charge lanes, flame cones, 1/3 sectors!)
+  if (mission.hazards.length > 0) {
+    drawTelegraphedHazards(ctx, vp, mission);
+  }
 
   // 4. Layered Y-sorted HD units (active section only!): structures (0) -> ground (1) -> air (2)
   const layerOf = (u: { isAir: boolean; isStructure: boolean }): number =>
@@ -642,6 +769,17 @@ export function renderMissionFrame(
       label(u.x, u.y - 2.1, (u.label ?? 'ESCAPE POD').toUpperCase(), '#ffd24d');
     } else if (u.kind === 'ursadon' && u.passivePrey) {
       label(u.x, u.y - 2.2, `INFEST (Q) · ${u.label ?? 'GIANT URSADON'}`, '#88ff66');
+    } else if (u.isBoss) {
+      label(
+        u.x,
+        u.y - (u.kind === 'zurvan' ? 3.2 : 2.5),
+        u.burrowed ? 'YAGDRA (BURROWED)' : (u.label ?? u.kind).toUpperCase(),
+        '#ff6b52',
+      );
+    } else if (u.kind === 'xelnaga_relic') {
+      label(u.x, u.y - 1.6, '★ XEL’NAGA RELIC', '#72f6ff');
+    } else if (u.kind === 'primal_egg' && (u.phaseTimer ?? 99) < 7.4) {
+      label(u.x, u.y - 1.2, `EGG ${Math.ceil(u.phaseTimer ?? 0)}s`, '#ffb84d');
     }
   }
 
@@ -674,7 +812,11 @@ export function renderMissionFrame(
       label(hero.x, hero.y - 2.4, 'PILOTING URSADON · W: CONSUME', '#c6ff6b');
     } else if (ew?.larvaHidden) {
       label(hero.x, hero.y - 1.9, 'HIDDEN (STEAM)', '#66ffaa');
-    } else if (mission.heroKit !== 'niadra' && mission.hero.detected) {
+    } else if (
+      mission.heroKit !== 'niadra' &&
+      mission.heroKit !== 'kerrigan' &&
+      mission.hero.detected
+    ) {
       label(hero.x, hero.y - 2.1, '! DETECTED !', '#ff4d4d');
     } else {
       const hp = vp.worldToScreen(hero.x, hero.y - 1.75);
@@ -743,26 +885,32 @@ export function renderMissionFrame(
     ctx.fillStyle = u.isHero
       ? mission.heroKit === 'niadra'
         ? '#78ff6e'
-        : '#66ffff'
+        : mission.heroKit === 'kerrigan'
+          ? '#e078ff'
+          : '#66ffff'
       : u.dominated
         ? '#e08aff'
         : u.side === 'player'
           ? u.isSwarm
             ? '#64e678'
             : '#4da3ff'
-          : u.passivePrey
-            ? '#b8ff75'
-            : u.kind === 'prison_hq' ||
-                u.kind === 'objective_reactor' ||
-                u.kind === 'warp_drive' ||
-                u.kind === 'escape_pod' ||
-                u.kind === 'gateway'
-              ? '#ff3333'
-              : u.kind === 'spectre'
-                ? '#ff75e0'
-                : '#e04f42';
+          : u.kind === 'xelnaga_relic'
+            ? '#66f4ff'
+            : u.passivePrey
+              ? '#b8ff75'
+              : u.isBoss ||
+                  u.kind === 'prison_hq' ||
+                  u.kind === 'objective_reactor' ||
+                  u.kind === 'warp_drive' ||
+                  u.kind === 'escape_pod' ||
+                  u.kind === 'gateway'
+                ? '#ff3333'
+                : u.kind === 'spectre'
+                  ? '#ff75e0'
+                  : '#e04f42';
     const sz =
       u.isHero ||
+      u.isBoss ||
       u.kind === 'prison_hq' ||
       u.kind === 'objective_reactor' ||
       u.kind === 'warp_drive' ||

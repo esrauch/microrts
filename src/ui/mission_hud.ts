@@ -8,6 +8,7 @@
 import { MISSION_UNIT_DEFS } from '../game/loadout';
 import {
   findConsumptionTarget,
+  getActiveBoss,
   getActiveSpellSpec,
   getDominatedUnit,
   getHero,
@@ -90,6 +91,13 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
         <span class="stat-pill" id="hud-wave">RAYNOR 22s</span>
       </div>
     </div>
+    <div id="boss-bar" class="hidden">
+      <div class="boss-head">
+        <span id="boss-name">BOSS</span>
+        <span id="boss-hp">0 / 0</span>
+      </div>
+      <div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div>
+    </div>
     <div id="banner-toast" class="hidden"></div>
     <div id="bottom-controls">
       <div id="ability-bar">
@@ -111,6 +119,10 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
   const snapBtn = req<HTMLButtonElement>(root, '#hud-snap-btn');
   const pauseBtn = req<HTMLButtonElement>(root, '#hud-pause-btn');
   const bannerEl = req<HTMLDivElement>(root, '#banner-toast');
+  const bossBarEl = req<HTMLDivElement>(root, '#boss-bar');
+  const bossNameEl = req<HTMLSpanElement>(root, '#boss-name');
+  const bossHpEl = req<HTMLSpanElement>(root, '#boss-hp');
+  const bossFillEl = req<HTMLDivElement>(root, '#boss-fill');
   const abSlots = Array.from(root.querySelectorAll<HTMLButtonElement>('.ab-btn[data-slot]')).map(
     (btn) => ({
       btn,
@@ -315,11 +327,13 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const h = document.createElement('h2');
     h.style.color = '#56ff9a';
     h.textContent =
-      m.id === 'enemy_within'
-        ? 'ENEMY WITHIN COMPLETE'
-        : m.id === 'ghost_of_a_chance'
-          ? 'GHOST OF A CHANCE COMPLETE'
-          : 'BREAKOUT COMPLETE';
+      m.id === 'supreme'
+        ? 'SUPREME COMPLETE'
+        : m.id === 'enemy_within'
+          ? 'ENEMY WITHIN COMPLETE'
+          : m.id === 'ghost_of_a_chance'
+            ? 'GHOST OF A CHANCE COMPLETE'
+            : 'BREAKOUT COMPLETE';
     card.appendChild(h);
 
     const mins = Math.floor(m.time / 60);
@@ -328,7 +342,15 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       .padStart(2, '0');
     const sub = document.createElement('p');
     sub.className = 'modal-sub';
-    if (m.enemyWithin) {
+    if (m.supreme) {
+      const sup = m.supreme;
+      const relicBadge =
+        sup.relicsCollected === sup.relicsTotal
+          ? `★ All ${sup.relicsTotal}/${sup.relicsTotal} Relics`
+          : `Relics: ${sup.relicsCollected}/${sup.relicsTotal}`;
+      const jungleBadge = m.hero.lowestHp >= 100 ? ' · ✓ Queen of the Jungle' : '';
+      sub.textContent = `Time ${mins}:${secs} · ${m.difficulty.toUpperCase()} · Bosses ${sup.bossesKilled}/${sup.bossesTotal} · ${relicBadge} · Kerrigan Kills: ${sup.kerriganKills}${jungleBadge}`;
+    } else if (m.enemyWithin) {
       const ew = m.enemyWithin;
       const bioBadge = ew.biomass >= 450 ? '✓ Biomass Effect' : `Biomass ${ew.biomass}`;
       const podBadge =
@@ -401,7 +423,34 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       m.enemyWithin ? `${m.enemyWithin.biomass} BIO` : `${Math.floor(m.hero.energy)}E`,
     );
 
-    if (m.enemyWithin) {
+    // Active Boss Health Bar (Supreme)
+    const activeBoss = getActiveBoss(m);
+    if (activeBoss) {
+      bossBarEl.classList.remove('hidden');
+      const phaseNote = activeBoss.burrowed
+        ? ' · BURROWED (EGGS!)'
+        : activeBoss.kind === 'zurvan' && (activeBoss.bossPhase ?? 0) >= 1
+          ? ' · ENRAGE (1/3 SWEEPS!)'
+          : '';
+      setText(bossNameEl, `${(activeBoss.label ?? activeBoss.kind).toUpperCase()}${phaseNote}`);
+      setText(bossHpEl, `${Math.ceil(activeBoss.hp)} / ${activeBoss.maxHp}`);
+      const pct = `${Math.max(0, Math.min(100, (activeBoss.hp / Math.max(1, activeBoss.maxHp)) * 100)).toFixed(1)}%`;
+      if (bossFillEl.style.width !== pct) bossFillEl.style.width = pct;
+    } else if (!bossBarEl.classList.contains('hidden')) {
+      bossBarEl.classList.add('hidden');
+    }
+
+    if (m.supreme) {
+      const sup = m.supreme;
+      setText(cloakEl, 'PRIMAL');
+      const primalCls = 'cloak-pill cloaked';
+      if (cloakEl.className !== primalCls) cloakEl.className = primalCls;
+      setText(
+        objEl,
+        `BOSSES ${sup.bossesKilled}/${sup.bossesTotal} · RELICS ${sup.relicsCollected}/${sup.relicsTotal}`,
+      );
+      setText(waveEl, activeBoss ? '⚠ DODGE RED!' : `KILLS ${m.kills}`);
+    } else if (m.enemyWithin) {
       const ew = m.enemyWithin;
       const tierNames = ['LARVA', 'BROOD LV1', 'BROOD LV2', 'APEX LV3'] as const;
       const pillLabel =

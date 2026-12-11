@@ -72,6 +72,24 @@ export const MISSION_CATALOG: readonly MissionCatalogEntry[] = [
       'Timed Escape Pods',
     ],
   },
+  {
+    id: 'supreme',
+    code: 'M4',
+    name: 'Supreme',
+    location: 'Zerus · Primal Volcanic Jungle',
+    heroName: 'Primal Kerrigan',
+    heroKit: 'kerrigan',
+    theme: 'zerus_jungle',
+    summary:
+      'Action-RTS telegraphed boss gauntlet! Dodge red flame cones, lane charges, acid pools, and Zurvan’s 1/3-arena sector sweeps as Primal Kerrigan.',
+    mechanics: [
+      'Leaping Strike (Q)',
+      'Psionic Shift Dash (W)',
+      'Mend AoE Heal (E)',
+      'Spawn Banelings (R)',
+      '4 Telegraphed Primal Bosses',
+    ],
+  },
 ];
 
 export function getMissionMeta(id: MissionId): MissionCatalogEntry {

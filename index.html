@@ -470,6 +470,43 @@
       .hidden {
         display: none !important;
       }
+      /* Telegraphed Boss Health Bar (Supreme) */
+      #boss-bar {
+        position: fixed;
+        top: calc(max(6px, env(safe-area-inset-top)) + 60px);
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(calc(100vw - 24px), 380px);
+        padding: 5px 10px 7px;
+        background: linear-gradient(180deg, rgba(46, 16, 18, 0.94) 0%, rgba(22, 9, 12, 0.96) 100%);
+        border: 1.5px solid #e84b3c;
+        box-shadow:
+          0 0 16px rgba(255, 62, 48, 0.35),
+          0 4px 12px rgba(0, 0, 0, 0.72);
+        pointer-events: none;
+      }
+      .boss-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        color: #ffcf9e;
+        margin-bottom: 4px;
+      }
+      .boss-track {
+        height: 8px;
+        background: rgba(12, 6, 8, 0.9);
+        border: 1px solid rgba(255, 110, 88, 0.45);
+        overflow: hidden;
+      }
+      .boss-fill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #e02828 0%, #ff6b33 65%, #ffd24d 100%);
+        transition: width 0.08s linear;
+      }
       #build-stamp {
         position: fixed;
         left: 8px;

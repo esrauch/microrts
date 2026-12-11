@@ -10,6 +10,7 @@ import { buildGhostOfAChanceLayout } from './ghost_of_a_chance';
 import {
   BREAKOUT_SPELLS,
   HERO_COMBAT_PROFILES,
+  KERRIGAN_SPELLS,
   MISSION_UNIT_DEFS,
   NIADRA_SPELLS,
   NOVA_SPELLS,
@@ -31,6 +32,7 @@ import type {
 } from './mission_types';
 import { findNextWaypoint, stepToward } from './path';
 import { buildPrisonBreakLayout } from './prison_break';
+import { buildSupremeLayout } from './supreme';
 
 const DIFFICULTY_SCALE: Record<Difficulty, { hp: number; dmg: number }> = {
   standard: { hp: 1.0, dmg: 1.0 },
@@ -42,6 +44,7 @@ const DIFFICULTY_SCALE: Record<Difficulty, { hp: number; dmg: number }> = {
 const TOSH_PASSIVE_ENERGY_REGEN = 0.85;
 const NOVA_PASSIVE_ENERGY_REGEN = 2.4;
 const NIADRA_PASSIVE_ENERGY_REGEN = 6.2;
+const KERRIGAN_PASSIVE_ENERGY_REGEN = 14.0; // Authentic SC2 Supreme rapid energy regen!
 
 /** Tank Mode (mobile) stats for Siege Tanks when unsieged. */
 const TANK_MODE_RANGE = 6.8;
@@ -123,8 +126,15 @@ export function getActiveSpellSpec(mission: MissionState, slot: 0 | 1 | 2 | 3): 
   return mission.spells[slot];
 }
 
+export function getActiveBoss(mission: MissionState): MissionUnit | null {
+  const id = mission.supreme?.activeBossId;
+  if (id === null || id === undefined) return null;
+  return mission.units.find((u) => u.id === id && u.hp > 0) ?? null;
+}
+
 export function getHeroCombatProfile(mission: MissionState): HeroCombatProfile {
   if (mission.heroKit === 'nova') return HERO_COMBAT_PROFILES.nova;
+  if (mission.heroKit === 'kerrigan') return HERO_COMBAT_PROFILES.kerrigan;
   if (mission.heroKit === 'niadra') {
     const tier = mission.enemyWithin?.evolutionTier ?? 0;
     if (tier >= 3) return HERO_COMBAT_PROFILES.niadra_stage3;
@@ -141,6 +151,7 @@ export function canAttackTarget(
   target: MissionUnit,
   mission?: MissionState,
 ): boolean {
+  if (target.burrowed || target.kind === 'xelnaga_relic') return false;
   if (attacker.isHero && mission) {
     const prof = getHeroCombatProfile(mission);
     if (prof.damage <= 0) return false;
@@ -318,6 +329,8 @@ function spawnUnit(
     supplyCost?: number;
     purgePrey?: boolean;
     clearGateId?: string | null;
+    isBoss?: boolean;
+    phaseTimer?: number;
   },
 ): MissionUnit {
   const def = MISSION_UNIT_DEFS[opts.kind];
@@ -386,6 +399,8 @@ function spawnUnit(
     ...(opts.purgePrey ? { purgePrey: true } : {}),
     clearGateId: opts.clearGateId ?? null,
     shieldRegenDelay: 0,
+    ...(opts.isBoss ? { isBoss: true, bossPhase: 0, bossPatternIndex: 0 } : {}),
+    ...(opts.phaseTimer !== undefined ? { phaseTimer: opts.phaseTimer } : {}),
   };
   mission.units.push(unit);
   return unit;
@@ -407,7 +422,8 @@ function spawnSquadGroup(
       x: origin.x + s.dx,
       y: origin.y + s.dy,
       sectionIndex,
-      isSquad: true,
+      isSquad: !mission.supreme,
+      ...(mission.supreme ? { isSwarm: true } : {}),
       sieged: false,
     });
     sx += u.x;
@@ -450,6 +466,8 @@ function restoreCheckpoint(mission: MissionState): boolean {
   mission.squadOrder = parsed.squadOrder;
   mission.spectresKilled = parsed.spectresKilled;
   mission.enemyWithin = parsed.enemyWithin;
+  mission.supreme = parsed.supreme;
+  mission.hazards = parsed.hazards;
   mission.tracers = parsed.tracers;
   mission.effects = parsed.effects;
   mission.pendingStrikes = parsed.pendingStrikes;
@@ -496,6 +514,8 @@ export function createPrisonBreakMission(difficulty: Difficulty = 'standard'): M
     spectresKilled: 0,
     spectresTotal: 0,
     enemyWithin: null,
+    supreme: null,
+    hazards: [],
     hero: {
       energy: 150,
       maxEnergy: 250,
@@ -594,6 +614,8 @@ export function createGhostOfAChanceMission(difficulty: Difficulty = 'standard')
     spectresKilled: 0,
     spectresTotal: layout.spectresTotal,
     enemyWithin: null,
+    supreme: null,
+    hazards: [],
     hero: {
       energy: 150,
       maxEnergy: 250,
@@ -725,6 +747,8 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
       protossKilled: 0,
       protossTotal: layout.protossTotal,
     },
+    supreme: null,
+    hazards: [],
     hero: {
       energy: 100,
       maxEnergy: 200,
@@ -801,6 +825,116 @@ export function createEnemyWithinMission(difficulty: Difficulty = 'standard'): M
   return mission;
 }
 
+/** Create Mission 4: SC2 HotS "Supreme" (Primal Kerrigan Telegraphed-Boss Gauntlet). */
+export function createSupremeMission(difficulty: Difficulty = 'standard'): MissionState {
+  const layout = buildSupremeLayout();
+  const mission: MissionState = {
+    id: 'supreme',
+    title: 'Supreme · Zerus Volcanic Jungle',
+    heroName: 'Primal Kerrigan',
+    heroKit: 'kerrigan',
+    theme: 'zerus_jungle',
+    difficulty,
+    map: layout.map,
+    spells: KERRIGAN_SPELLS,
+    hasWaves: false,
+    laneWaypoints: [],
+    psiShieldTrigger: { x: -100, y: -100, radius: 0 },
+    consumptionTrigger: { x: -100, y: -100, radius: 0 },
+    fortressRect: { x0: 0, y0: 0, x1: 0, y1: 0 },
+    sections: [],
+    sectionIndex: 0,
+    gates: layout.gates.map((g) => ({ ...g, tiles: g.tiles.map((t) => ({ ...t })) })),
+    silos: [],
+    reinforcementZones: layout.reinforcementZones.map((rz) => ({ ...rz })),
+    squadOrder: null,
+    spectresKilled: 0,
+    spectresTotal: 0,
+    enemyWithin: null,
+    supreme: {
+      bossesKilled: 0,
+      bossesTotal: 4,
+      activeBossId: null,
+      relicsCollected: 0,
+      relicsTotal: layout.relicsTotal,
+      kerriganKills: 0,
+      arenas: layout.arenas.map((a) => ({ ...a })),
+    },
+    hazards: [],
+    hero: {
+      energy: 150,
+      maxEnergy: 150,
+      psiShieldTimer: 0,
+      cooldowns: [0, 0, 0, 0],
+      unlocked: {
+        mindBlast: true,
+        psiShield: true,
+        consumption: true,
+        nuke: true,
+      },
+      unlockedSlots: [true, true, true, true],
+      detected: true,
+      empRevealTimer: 0,
+      nukeCharges: 0,
+      maxNukeCharges: 0,
+      lowestHp: HERO_COMBAT_PROFILES.kerrigan.hp,
+      dominatedUnitId: null,
+      dominatedKills: 0,
+    },
+    units: [],
+    outposts: [],
+    cells: [],
+    tracers: [],
+    effects: [],
+    pendingStrikes: [],
+    deaths: [],
+    waveTimer: 0,
+    waveInterval: 0,
+    waveCount: 0,
+    camera: { x: layout.heroSpawn.x, y: layout.heroSpawn.y + 1 },
+    time: 0,
+    kills: 0,
+    nukeKills: 0,
+    paused: false,
+    outcome: 'playing',
+    nextId: 100,
+    banner: {
+      text: 'PRIMAL KERRIGAN AWAKENED! Leap (Q), Shift-Dash (W), Mend (E), Banelings (R) — dodge red boss telegraphs!',
+      tone: 'info',
+      remaining: 7.5,
+    },
+    checkpoint: null,
+  };
+
+  const kerrigan = spawnUnit(mission, {
+    side: 'player',
+    kind: 'hero',
+    x: layout.heroSpawn.x,
+    y: layout.heroSpawn.y,
+    isHero: true,
+  });
+  kerrigan.hp = HERO_COMBAT_PROFILES.kerrigan.hp;
+  kerrigan.maxHp = HERO_COMBAT_PROFILES.kerrigan.hp;
+
+  for (const spec of layout.units) {
+    spawnUnit(mission, {
+      side: spec.side,
+      kind: spec.kind,
+      x: spec.x,
+      y: spec.y,
+      ...(spec.side === 'player' ? { isSwarm: true } : {}),
+      ...(spec.isBoss ? { isBoss: true } : {}),
+      ...(spec.kind === 'primal_egg' ? { phaseTimer: 7.5 } : {}),
+      clearGateId: spec.clearGateId ?? null,
+      zoneTag: spec.zoneTag ?? null,
+      label: spec.label ?? null,
+    });
+  }
+
+  saveCheckpoint(mission, 'Zerus Landing');
+  return mission;
+}
+
 /** Generalized mission factory used by the Level Selector & main loop. */
 export function createMission(id: MissionId, difficulty: Difficulty = 'standard'): MissionState {
   if (id === 'ghost_of_a_chance') {
@@ -808,6 +942,9 @@ export function createMission(id: MissionId, difficulty: Difficulty = 'standard'
   }
   if (id === 'enemy_within') {
     return createEnemyWithinMission(difficulty);
+  }
+  if (id === 'supreme') {
+    return createSupremeMission(difficulty);
   }
   return createPrisonBreakMission(difficulty);
 }
@@ -1096,6 +1233,30 @@ function dealDamage(
       mission.kills += 1;
       if (source === 'nuke') mission.nukeKills += 1;
       if (source === 'dominated') mission.hero.dominatedKills += 1;
+      if (mission.supreme) {
+        if (source === 'hero') mission.supreme.kerriganKills += 1;
+        if (target.isBoss) {
+          mission.supreme.bossesKilled += 1;
+          if (mission.supreme.activeBossId === target.id) {
+            mission.supreme.activeBossId = null;
+          }
+          for (const a of mission.supreme.arenas) {
+            if (a.bossKind === target.kind) a.defeated = true;
+          }
+          // Cancel any active telegraphed hazards projected by the slain boss!
+          for (let hi = mission.hazards.length - 1; hi >= 0; hi--) {
+            if (mission.hazards[hi]?.bossId === target.id) mission.hazards.splice(hi, 1);
+          }
+          if (target.kind !== 'zurvan') {
+            setBanner(
+              mission,
+              `✦ ${(target.label ?? target.kind).toUpperCase()} SLAIN (${mission.supreme.bossesKilled}/${mission.supreme.bossesTotal})! Push onward!`,
+              'good',
+              5.5,
+            );
+          }
+        }
+      }
       if (mission.enemyWithin) {
         if (source === 'ursadon') mission.enemyWithin.ursadonKills += 1;
         if (!target.passivePrey) mission.enemyWithin.protossKilled += 1;
@@ -2001,6 +2162,245 @@ function castSpawnSwarmImpl(
   return true;
 }
 
+// =============================================================================
+// Primal Kerrigan Abilities (Mission 4: Supreme)
+// =============================================================================
+
+function castLeapingStrikeImpl(
+  mission: MissionState,
+  hero: MissionUnit,
+  x: number,
+  y: number,
+  targetId?: number,
+): boolean {
+  const spec = mission.spells[0];
+  if (
+    spec.id !== 'leaping_strike' ||
+    !mission.hero.unlockedSlots[0] ||
+    mission.hero.cooldowns[0] > 0 ||
+    mission.hero.energy < spec.energyCost
+  ) {
+    return false;
+  }
+  let tx = x;
+  let ty = y;
+  let primary: MissionUnit | null = null;
+  if (targetId !== undefined) {
+    primary =
+      mission.units.find(
+        (u) =>
+          u.id === targetId &&
+          u.side === 'enemy' &&
+          u.hp > 0 &&
+          !u.burrowed &&
+          u.kind !== 'xelnaga_relic',
+      ) ?? null;
+    if (primary) {
+      tx = primary.x;
+      ty = primary.y;
+    }
+  }
+  const dx = tx - hero.x;
+  const dy = ty - hero.y;
+  const d = Math.hypot(dx, dy);
+  const clamped =
+    d > spec.range && d > 1e-4
+      ? { x: hero.x + (dx / d) * spec.range, y: hero.y + (dy / d) * spec.range }
+      : { x: tx, y: ty };
+  const dest = nearestWalkable(mission.map, clamped.x, clamped.y);
+  const oldX = hero.x;
+  const oldY = hero.y;
+
+  mission.hero.energy -= spec.energyCost;
+  mission.hero.cooldowns[0] = spec.cooldown;
+  hero.x = dest.x;
+  hero.y = dest.y;
+  hero.heading = Math.atan2(dest.y - oldY, dest.x - oldX);
+  hero.anim = 'attack';
+  hero.moveGoal = null;
+
+  mission.tracers.push({
+    id: mission.nextId++,
+    x1: oldX,
+    y1: oldY,
+    x2: dest.x,
+    y2: dest.y,
+    color: '#d96bff',
+    width: 3.4,
+    ttl: 0.28,
+    maxTtl: 0.28,
+  });
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'leap_strike',
+    x: dest.x,
+    y: dest.y,
+    radius: spec.radius,
+    elapsed: 0,
+    duration: 0.5,
+  });
+
+  // Heavy 150 primary strike on nearest target within impact + 60 AoE shockwave!
+  if (!primary) {
+    primary = findNearestEnemy(mission, dest.x, dest.y, spec.radius + 0.6, 0, hero);
+  }
+  for (const e of mission.units) {
+    if (e.side !== 'enemy' || e.hp <= 0 || e.burrowed || e.kind === 'xelnaga_relic') continue;
+    if (dist(dest.x, dest.y, e.x, e.y) <= spec.radius + MISSION_UNIT_DEFS[e.kind].radius) {
+      const dmg = e.id === primary?.id ? 150 : 60;
+      dealDamage(mission, e, dmg, 'hero');
+    }
+  }
+  return true;
+}
+
+function castPsionicShiftImpl(
+  mission: MissionState,
+  hero: MissionUnit,
+  x: number,
+  y: number,
+): boolean {
+  const spec = mission.spells[1];
+  if (
+    spec.id !== 'psionic_shift' ||
+    !mission.hero.unlockedSlots[1] ||
+    mission.hero.cooldowns[1] > 0 ||
+    mission.hero.energy < spec.energyCost
+  ) {
+    return false;
+  }
+  const dx = x - hero.x;
+  const dy = y - hero.y;
+  const rawD = Math.hypot(dx, dy);
+  const ux = rawD > 1e-4 ? dx / rawD : Math.cos(hero.heading);
+  const uy = rawD > 1e-4 ? dy / rawD : Math.sin(hero.heading);
+  const dashLen = Math.min(spec.range, Math.max(2.5, rawD));
+
+  // Walk ray in 0.4-tile increments so Psionic Shift dashes cleanly across arena floor without clipping walls!
+  let destX = hero.x;
+  let destY = hero.y;
+  const steps = Math.max(1, Math.ceil(dashLen / 0.4));
+  for (let i = 1; i <= steps; i++) {
+    const nx = hero.x + ux * ((dashLen * i) / steps);
+    const ny = hero.y + uy * ((dashLen * i) / steps);
+    if (!walkable(mission.map, nx, ny)) break;
+    destX = nx;
+    destY = ny;
+  }
+
+  const oldX = hero.x;
+  const oldY = hero.y;
+  mission.hero.energy -= spec.energyCost;
+  mission.hero.cooldowns[1] = spec.cooldown;
+  hero.x = destX;
+  hero.y = destY;
+  hero.heading = Math.atan2(uy, ux);
+  hero.anim = 'attack';
+  hero.moveGoal = null;
+  hero.targetId = null;
+
+  mission.tracers.push({
+    id: mission.nextId++,
+    x1: oldX,
+    y1: oldY,
+    x2: destX,
+    y2: destY,
+    color: '#ff70e0',
+    width: 5.5,
+    ttl: 0.34,
+    maxTtl: 0.34,
+  });
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'psi_shift',
+    x: destX,
+    y: destY,
+    radius: 1.8,
+    elapsed: 0,
+    duration: 0.45,
+  });
+
+  // Slice every enemy, Primal Egg, and Baneling along the dash path for 85 damage!
+  for (const e of mission.units) {
+    if (e.side !== 'enemy' || e.hp <= 0 || e.burrowed || e.kind === 'xelnaga_relic') continue;
+    const perp = pointToSegmentDist(e.x, e.y, oldX, oldY, destX, destY);
+    if (perp <= spec.radius + MISSION_UNIT_DEFS[e.kind].radius) {
+      dealDamage(mission, e, 85, 'hero');
+    }
+  }
+  return true;
+}
+
+function castMendImpl(mission: MissionState, hero: MissionUnit): boolean {
+  const spec = mission.spells[2];
+  if (
+    spec.id !== 'mend' ||
+    !mission.hero.unlockedSlots[2] ||
+    mission.hero.cooldowns[2] > 0 ||
+    mission.hero.energy < spec.energyCost
+  ) {
+    return false;
+  }
+  mission.hero.energy -= spec.energyCost;
+  mission.hero.cooldowns[2] = spec.cooldown;
+  hero.hp = Math.min(hero.maxHp, hero.hp + 160);
+  for (const u of mission.units) {
+    if (u.side !== 'player' || u.isHero || u.hp <= 0) continue;
+    if (dist(hero.x, hero.y, u.x, u.y) <= spec.radius) {
+      u.hp = Math.min(u.maxHp, u.hp + 110);
+    }
+  }
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'mend_wave',
+    x: hero.x,
+    y: hero.y,
+    radius: spec.radius,
+    elapsed: 0,
+    duration: 0.65,
+  });
+  return true;
+}
+
+function castSpawnBanelingsImpl(mission: MissionState, hero: MissionUnit): boolean {
+  const spec = mission.spells[3];
+  if (
+    spec.id !== 'spawn_banelings' ||
+    !mission.hero.unlockedSlots[3] ||
+    mission.hero.cooldowns[3] > 0 ||
+    mission.hero.energy < spec.energyCost
+  ) {
+    return false;
+  }
+  mission.hero.energy -= spec.energyCost;
+  mission.hero.cooldowns[3] = spec.cooldown;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + mission.time;
+    const pos = nearestWalkable(
+      mission.map,
+      hero.x + Math.cos(a) * 1.4,
+      hero.y + Math.sin(a) * 1.4,
+    );
+    spawnUnit(mission, {
+      side: 'player',
+      kind: 'baneling',
+      x: pos.x,
+      y: pos.y,
+      isSwarm: true,
+    });
+  }
+  mission.effects.push({
+    id: mission.nextId++,
+    kind: 'swarm_spawn',
+    x: hero.x,
+    y: hero.y,
+    radius: 2.2,
+    elapsed: 0,
+    duration: 0.45,
+  });
+  return true;
+}
+
 export function issueMissionCommand(mission: MissionState, cmd: MissionCommand): boolean {
   if (cmd.type === 'togglePause') {
     mission.paused = !mission.paused;
@@ -2108,6 +2508,14 @@ export function issueMissionCommand(mission: MissionState, cmd: MissionCommand):
         return castSpawnSwarmImpl(mission, hero, 2, 'roach', 2, 2);
       case 'spawn_hydralisks':
         return castSpawnSwarmImpl(mission, hero, 3, 'hydralisk', 2, 2);
+      case 'leaping_strike':
+        return castLeapingStrikeImpl(mission, hero, x, y, cmd.targetId);
+      case 'psionic_shift':
+        return castPsionicShiftImpl(mission, hero, x, y);
+      case 'mend':
+        return castMendImpl(mission, hero);
+      case 'spawn_banelings':
+        return castSpawnBanelingsImpl(mission, hero);
     }
   }
 
@@ -2129,6 +2537,7 @@ export function issueMissionCommand(mission: MissionState, cmd: MissionCommand):
 export function isHeroDetected(mission: MissionState): boolean {
   const hero = getHero(mission);
   if (!hero) return false;
+  if (mission.heroKit === 'kerrigan') return true;
   if (mission.heroKit === 'niadra') {
     const ew = mission.enemyWithin;
     if (!ew) return true;
@@ -2207,6 +2616,31 @@ function fireAttack(
       : u.kind === 'ursadon'
         ? 'ursadon'
         : 'other';
+
+  // Volatile Primal Baneling suicide acid detonation!
+  if (u.kind === 'baneling') {
+    applyRadialSplash(
+      mission,
+      u.side,
+      u.x,
+      u.y,
+      def.splashRadius,
+      Math.round(def.damage * dmgScale),
+      u.side === 'player' ? 'hero' : 'other',
+      { groundOnly: true },
+    );
+    mission.effects.push({
+      id: mission.nextId++,
+      kind: 'baneling_pop',
+      x: u.x,
+      y: u.y,
+      radius: def.splashRadius,
+      elapsed: 0,
+      duration: 0.48,
+    });
+    u.hp = 0;
+    return;
+  }
 
   // Giant Ursadon heavy melee cleave splash!
   if (u.kind === 'ursadon' && def.splashRadius > 0) {
@@ -2346,12 +2780,43 @@ function checkProgressiveUnlocks(mission: MissionState, hero: MissionUnit): void
 function stepHero(mission: MissionState, hero: MissionUnit, dt: number): void {
   const def = getHeroCombatProfile(mission);
   const regen =
-    mission.heroKit === 'niadra'
-      ? NIADRA_PASSIVE_ENERGY_REGEN
-      : mission.heroKit === 'nova'
-        ? NOVA_PASSIVE_ENERGY_REGEN
-        : TOSH_PASSIVE_ENERGY_REGEN;
+    mission.heroKit === 'kerrigan'
+      ? KERRIGAN_PASSIVE_ENERGY_REGEN
+      : mission.heroKit === 'niadra'
+        ? NIADRA_PASSIVE_ENERGY_REGEN
+        : mission.heroKit === 'nova'
+          ? NOVA_PASSIVE_ENERGY_REGEN
+          : TOSH_PASSIVE_ENERGY_REGEN;
   mission.hero.energy = Math.min(mission.hero.maxEnergy, mission.hero.energy + regen * dt);
+  // Primal Kerrigan organic regeneration + Xel'Naga Relic auto-collection!
+  if (mission.heroKit === 'kerrigan' && mission.supreme) {
+    if (hero.hp < hero.maxHp) {
+      hero.hp = Math.min(hero.maxHp, hero.hp + 3.5 * dt);
+    }
+    for (const r of mission.units) {
+      if (r.kind !== 'xelnaga_relic' || r.hp <= 0) continue;
+      if (dist(hero.x, hero.y, r.x, r.y) <= 2.2) {
+        r.hp = 0;
+        mission.supreme.relicsCollected += 1;
+        hero.hp = Math.min(hero.maxHp, hero.hp + 120);
+        mission.effects.push({
+          id: mission.nextId++,
+          kind: 'relic_pickup',
+          x: r.x,
+          y: r.y,
+          radius: 2.2,
+          elapsed: 0,
+          duration: 0.7,
+        });
+        setBanner(
+          mission,
+          `★ BONUS: Xel'Naga Relic collected (${mission.supreme.relicsCollected}/${mission.supreme.relicsTotal}) · +120 HP!`,
+          'good',
+          4.5,
+        );
+      }
+    }
+  }
   // Zerg Broodmother organic regeneration + SC2 Regeneration Aura healing nearby Swarm & Ursadon!
   if (mission.heroKit === 'niadra') {
     const ew = mission.enemyWithin;
@@ -2939,6 +3404,40 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
     u.anim = 'idle';
     return;
   }
+  if (u.kind === 'xelnaga_relic') {
+    u.anim = 'idle';
+    return;
+  }
+  // Primal Egg countdown -> hatches into 2 Primal Zerglings if Kerrigan doesn't Shift-dash through them!
+  if (u.kind === 'primal_egg') {
+    const hero = getHero(mission);
+    if (hero && dist(hero.x, hero.y, u.x, u.y) <= 22) {
+      u.phaseTimer = Math.max(0, (u.phaseTimer ?? 7.5) - dt);
+      if (u.phaseTimer <= 0) {
+        u.hp = 0;
+        for (let k = 0; k < 2; k++) {
+          const pos = nearestWalkable(mission.map, u.x + (k === 0 ? -0.5 : 0.5), u.y);
+          spawnUnit(mission, { side: 'enemy', kind: 'zergling', x: pos.x, y: pos.y });
+        }
+        mission.effects.push({
+          id: mission.nextId++,
+          kind: 'swarm_spawn',
+          x: u.x,
+          y: u.y,
+          radius: 1.5,
+          elapsed: 0,
+          duration: 0.4,
+        });
+      }
+    }
+    u.anim = 'idle';
+    return;
+  }
+  // Supreme Telegraphed Primal Bosses (Yagdra, Kraith, Slivan, Zurvan)
+  if (u.isBoss) {
+    stepBossUnit(mission, u, dt);
+    return;
+  }
   // Protoss Plasma Shield passive regeneration after 5s out of combat!
   if (u.maxShield > 0 && u.shield < u.maxShield) {
     const delay = (u.shieldRegenDelay ?? 0) - dt;
@@ -3354,6 +3853,467 @@ function stepEnemyUnit(mission: MissionState, u: MissionUnit, dt: number): void 
   }
 }
 
+function angleDiff(a: number, b: number): number {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+/** Tick & resolve all active red ground-telegraphed boss hazards (circles, lines, cones, 1/3 sectors). */
+function stepTelegraphedHazards(mission: MissionState, dt: number): void {
+  for (let i = mission.hazards.length - 1; i >= 0; i--) {
+    const h = mission.hazards[i];
+    if (!h) continue;
+    const boss = mission.units.find((u) => u.id === h.bossId && u.hp > 0);
+    if (!boss) {
+      mission.hazards.splice(i, 1);
+      continue;
+    }
+    h.elapsed += dt;
+    if (h.elapsed < h.delay) continue;
+
+    // Resolve hazard impact!
+    const dmgScale = DIFFICULTY_SCALE[mission.difficulty].dmg;
+    const rawDmg = Math.round(h.damage * dmgScale);
+    for (const u of mission.units) {
+      if (u.hp <= 0 || u.side === h.attackerSide || u.sectionIndex !== mission.sectionIndex) {
+        continue;
+      }
+      const uR = MISSION_UNIT_DEFS[u.kind].radius;
+      let hit = false;
+      if (h.shape === 'circle') {
+        hit = dist(u.x, u.y, h.x, h.y) <= h.radius + uR;
+      } else if (h.shape === 'line' && h.x2 !== undefined && h.y2 !== undefined) {
+        hit = pointToSegmentDist(u.x, u.y, h.x, h.y, h.x2, h.y2) <= (h.halfWidth ?? 1.6) + uR;
+      } else if (
+        (h.shape === 'cone' || h.shape === 'sector') &&
+        h.angle !== undefined &&
+        h.halfArc !== undefined
+      ) {
+        const d = dist(u.x, u.y, h.x, h.y);
+        if (d <= h.radius + uR) {
+          const ang = Math.atan2(u.y - h.y, u.x - h.x);
+          hit = Math.abs(angleDiff(ang, h.angle)) <= h.halfArc;
+        }
+      }
+      if (hit) {
+        if (h.stun && !u.isStructure) u.stunTimer = Math.max(u.stunTimer, h.stun);
+        const finalDmg = computeWeaponDamage(rawDmg, u, {
+          ...(u.isHero ? { armorOverride: getHeroCombatProfile(mission).armor } : {}),
+        });
+        dealDamage(mission, u, finalDmg, 'other');
+      }
+    }
+
+    // If Kraith Charge, physically vault Kraith down the red lane & drop ceiling Primal Zerglings!
+    if (h.bossCharge && h.x2 !== undefined && h.y2 !== undefined) {
+      const dest = nearestWalkable(mission.map, h.x2, h.y2);
+      mission.tracers.push({
+        id: mission.nextId++,
+        x1: boss.x,
+        y1: boss.y,
+        x2: dest.x,
+        y2: dest.y,
+        color: '#ff5247',
+        width: 6.0,
+        ttl: 0.35,
+        maxTtl: 0.35,
+      });
+      boss.x = dest.x;
+      boss.y = dest.y;
+      boss.heading = Math.atan2(h.y2 - h.y, h.x2 - h.x);
+      boss.anim = 'attack';
+    }
+    if (h.spawnOnResolve && h.x2 !== undefined && h.y2 !== undefined) {
+      for (let k = 0; k < h.spawnOnResolve; k++) {
+        const frac = (k + 1) / (h.spawnOnResolve + 1);
+        const sx = h.x + (h.x2 - h.x) * frac + (k % 2 === 0 ? -1.4 : 1.4);
+        const sy = h.y + (h.y2 - h.y) * frac + (k % 2 === 0 ? 1.2 : -1.2);
+        const pos = nearestWalkable(mission.map, sx, sy);
+        spawnUnit(mission, { side: 'enemy', kind: 'zergling', x: pos.x, y: pos.y });
+      }
+    }
+
+    // Impact VFX burst at hazard center/endpoint
+    const fxX =
+      h.shape === 'line' && h.x2 !== undefined
+        ? (h.x + h.x2) * 0.5
+        : h.shape === 'cone' || h.shape === 'sector'
+          ? h.x + Math.cos(h.angle ?? 0) * (h.radius * 0.55)
+          : h.x;
+    const fxY =
+      h.shape === 'line' && h.y2 !== undefined
+        ? (h.y + h.y2) * 0.5
+        : h.shape === 'cone' || h.shape === 'sector'
+          ? h.y + Math.sin(h.angle ?? 0) * (h.radius * 0.55)
+          : h.y;
+    mission.effects.push({
+      id: mission.nextId++,
+      kind: 'boss_slam',
+      x: fxX,
+      y: fxY,
+      radius: h.shape === 'sector' ? 8.5 : Math.min(5.5, h.radius),
+      elapsed: 0,
+      duration: 0.65,
+    });
+    mission.hazards.splice(i, 1);
+  }
+}
+
+/** Telegraphed Boss AI for all 4 Supreme Primal Leaders (Yagdra, Kraith, Slivan, Zurvan)! */
+function stepBossUnit(mission: MissionState, boss: MissionUnit, dt: number): void {
+  const sup = mission.supreme;
+  const hero = getHero(mission);
+  if (!sup || !hero) return;
+
+  const arena = sup.arenas.find((a) => a.bossKind === boss.kind);
+  if (!arena || !arena.triggered) {
+    boss.anim = 'idle';
+    return;
+  }
+
+  const def = MISSION_UNIT_DEFS[boss.kind];
+  const dmgScale = DIFFICULTY_SCALE[mission.difficulty].dmg;
+  const hpRatio = boss.hp / Math.max(1, boss.maxHp);
+  boss.specialCd = Math.max(0, boss.specialCd - dt);
+
+  // --- YAGDRA: Burrow + Egg Phase (at <=65% and <=30% HP) ---
+  if (boss.kind === 'yagdra') {
+    if (boss.burrowed) {
+      boss.phaseTimer = Math.max(0, (boss.phaseTimer ?? 0) - dt);
+      if (boss.phaseTimer <= 0) {
+        boss.burrowed = false;
+        boss.specialCd = 1.6;
+        setBanner(mission, '⚠ YAGDRA RESURFACED! Dodge his red Flame Cone!', 'warn', 3.5);
+      }
+      boss.anim = 'idle';
+      return;
+    }
+    const phase = boss.bossPhase ?? 0;
+    if ((phase === 0 && hpRatio <= 0.65) || (phase === 1 && hpRatio <= 0.3)) {
+      boss.bossPhase = phase + 1;
+      boss.burrowed = true;
+      boss.phaseTimer = 4.2;
+      // Erupt 6 Primal Eggs around the Molten Pit (Psionic Shift W destroys them before hatching!)
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI * 2) / 6 + mission.time;
+        const pos = nearestWalkable(
+          mission.map,
+          arena.x + Math.cos(a) * 6.0,
+          arena.y + Math.sin(a) * 5.0,
+        );
+        spawnUnit(mission, {
+          side: 'enemy',
+          kind: 'primal_egg',
+          x: pos.x,
+          y: pos.y,
+          phaseTimer: 7.0,
+        });
+      }
+      setBanner(
+        mission,
+        '⚠ YAGDRA BURROWED! Dash (W: Psionic Shift) through the Primal Eggs before they hatch!',
+        'warn',
+        4.5,
+      );
+      return;
+    }
+    if (boss.specialCd <= 0) {
+      const pat = (boss.bossPatternIndex ?? 0) % 2;
+      boss.bossPatternIndex = pat + 1;
+      boss.specialCd = 3.8;
+      if (pat === 0) {
+        // Telegraphed Flame Cone aimed at Kerrigan!
+        const ang = Math.atan2(hero.y - boss.y, hero.x - boss.x);
+        mission.hazards.push({
+          id: mission.nextId++,
+          bossId: boss.id,
+          attackerSide: 'enemy',
+          shape: 'cone',
+          x: boss.x,
+          y: boss.y,
+          radius: 9.5,
+          angle: ang,
+          halfArc: (26 * Math.PI) / 180,
+          elapsed: 0,
+          delay: 1.45,
+          damage: 120,
+          label: 'FLAME CONE',
+        });
+      } else {
+        // 3 Staggered Molten Lob Red Circles!
+        for (let k = 0; k < 3; k++) {
+          const ox = k === 0 ? 0 : Math.cos(mission.time + k * 2.1) * 3.8;
+          const oy = k === 0 ? 0 : Math.sin(mission.time + k * 2.1) * 3.8;
+          mission.hazards.push({
+            id: mission.nextId++,
+            bossId: boss.id,
+            attackerSide: 'enemy',
+            shape: 'circle',
+            x: hero.x + ox,
+            y: hero.y + oy,
+            radius: 2.6,
+            elapsed: 0,
+            delay: 1.35 + k * 0.25,
+            damage: 105,
+            label: 'MOLTEN LOB',
+          });
+        }
+      }
+    }
+  }
+
+  // --- KRAITH: Wide Red Charge Lanes (dropping Primal Zerglings!) + Seismic Slam ---
+  if (boss.kind === 'kraith' && boss.specialCd <= 0) {
+    const pat = (boss.bossPatternIndex ?? 0) % 2;
+    boss.bossPatternIndex = pat + 1;
+    boss.specialCd = 4.2;
+    if (pat === 0) {
+      const dx = hero.x - boss.x;
+      const dy = hero.y - boss.y;
+      const len = Math.max(1e-4, Math.hypot(dx, dy));
+      const chargeLen = 13.0;
+      const rawEnd = {
+        x: Math.max(48, Math.min(76, boss.x + (dx / len) * chargeLen)),
+        y: Math.max(12, Math.min(33, boss.y + (dy / len) * chargeLen)),
+      };
+      const end = nearestWalkable(mission.map, rawEnd.x, rawEnd.y);
+      mission.hazards.push({
+        id: mission.nextId++,
+        bossId: boss.id,
+        attackerSide: 'enemy',
+        shape: 'line',
+        x: boss.x,
+        y: boss.y,
+        x2: end.x,
+        y2: end.y,
+        radius: chargeLen,
+        halfWidth: 2.0,
+        elapsed: 0,
+        delay: 1.55,
+        damage: 165,
+        stun: 1.4,
+        bossCharge: true,
+        spawnOnResolve: 4,
+        label: 'PRIMAL CHARGE!',
+      });
+    } else {
+      mission.hazards.push({
+        id: mission.nextId++,
+        bossId: boss.id,
+        attackerSide: 'enemy',
+        shape: 'circle',
+        x: boss.x,
+        y: boss.y,
+        radius: 5.0,
+        elapsed: 0,
+        delay: 1.4,
+        damage: 135,
+        stun: 1.2,
+        label: 'SEISMIC SLAM',
+      });
+    }
+  }
+
+  // --- SLIVAN: Acid Pools + Caustic Nova + Rolling Primal Baneling Swarms ---
+  if (boss.kind === 'slivan' && boss.specialCd <= 0) {
+    const pat = (boss.bossPatternIndex ?? 0) % 3;
+    boss.bossPatternIndex = pat + 1;
+    boss.specialCd = 3.8;
+    if (pat === 0) {
+      for (let k = 0; k < 3; k++) {
+        const ox = k === 0 ? 0 : Math.cos(mission.time * 1.3 + k * 2.2) * 4.0;
+        const oy = k === 0 ? 0 : Math.sin(mission.time * 1.3 + k * 2.2) * 4.0;
+        mission.hazards.push({
+          id: mission.nextId++,
+          bossId: boss.id,
+          attackerSide: 'enemy',
+          shape: 'circle',
+          x: hero.x + ox,
+          y: hero.y + oy,
+          radius: 2.8,
+          elapsed: 0,
+          delay: 1.4 + k * 0.2,
+          damage: 115,
+          label: 'ACID POOL',
+        });
+      }
+    } else if (pat === 1) {
+      // Spawn 5 volatile enemy Primal Banelings!
+      for (let k = 0; k < 5; k++) {
+        const a = (k * Math.PI * 2) / 5 + mission.time;
+        const pos = nearestWalkable(
+          mission.map,
+          boss.x + Math.cos(a) * 2.5,
+          boss.y + Math.sin(a) * 2.5,
+        );
+        spawnUnit(mission, { side: 'enemy', kind: 'baneling', x: pos.x, y: pos.y });
+      }
+      setBanner(
+        mission,
+        '⚠ SLIVAN SPAWNED BANELINGS! Slice them with Psionic Shift (W) before they explode!',
+        'warn',
+        3.5,
+      );
+    } else {
+      mission.hazards.push({
+        id: mission.nextId++,
+        bossId: boss.id,
+        attackerSide: 'enemy',
+        shape: 'circle',
+        x: boss.x,
+        y: boss.y,
+        radius: 5.5,
+        elapsed: 0,
+        delay: 1.55,
+        damage: 145,
+        label: 'CAUSTIC NOVA',
+      });
+    }
+  }
+
+  // --- ZURVAN, THE ANCIENT ONE: Tentacle Slams, Lightning Beams, Maw Waves & 1/3-Arena Sector Sweeps (<=25% HP)! ---
+  if (boss.kind === 'zurvan') {
+    if ((boss.bossPhase ?? 0) === 0 && hpRatio <= 0.25) {
+      boss.bossPhase = 1;
+      boss.specialCd = 1.2;
+      setBanner(
+        mission,
+        '⚠ ZURVAN STANDS UP (≤25% HP)! Dodge out of his massive 1/3-ARENA SECTOR SWEEPS!',
+        'warn',
+        6.0,
+      );
+    }
+    if (boss.specialCd <= 0) {
+      if ((boss.bossPhase ?? 0) >= 1) {
+        // Phase 2 Enrage: 1/3-Arena Sector Sweep aimed at whichever third Kerrigan is standing in!
+        boss.specialCd = 3.3;
+        const angToHero = Math.atan2(hero.y - boss.y, hero.x - boss.x);
+        // Three thirds across the southern semicircular platform: Right (~42°), Center (~90°), Left (~138°)
+        const sectors = [(42 * Math.PI) / 180, (90 * Math.PI) / 180, (138 * Math.PI) / 180];
+        let bestSector = sectors[1] ?? Math.PI / 2;
+        let bestDelta = Infinity;
+        for (const s of sectors) {
+          const d = Math.abs(angleDiff(angToHero, s));
+          if (d < bestDelta) {
+            bestDelta = d;
+            bestSector = s;
+          }
+        }
+        mission.hazards.push({
+          id: mission.nextId++,
+          bossId: boss.id,
+          attackerSide: 'enemy',
+          shape: 'sector',
+          x: boss.x,
+          y: boss.y,
+          radius: 25.0,
+          angle: bestSector,
+          halfArc: (24 * Math.PI) / 180,
+          elapsed: 0,
+          delay: 1.95,
+          damage: 220,
+          stun: 1.2,
+          label: 'SECTOR SWEEP!',
+        });
+      } else {
+        const pat = (boss.bossPatternIndex ?? 0) % 3;
+        boss.bossPatternIndex = pat + 1;
+        boss.specialCd = 3.6;
+        if (pat === 0) {
+          // 3 Large Tentacle Slams!
+          for (let k = 0; k < 3; k++) {
+            const ox = k === 0 ? 0 : Math.cos(mission.time + k * 2.1) * 4.8;
+            const oy = k === 0 ? 0 : Math.sin(mission.time + k * 2.1) * 4.8;
+            mission.hazards.push({
+              id: mission.nextId++,
+              bossId: boss.id,
+              attackerSide: 'enemy',
+              shape: 'circle',
+              x: hero.x + ox,
+              y: Math.max(53, hero.y + oy),
+              radius: 3.2,
+              elapsed: 0,
+              delay: 1.45 + k * 0.22,
+              damage: 135,
+              stun: 1.0,
+              label: 'TENTACLE SLAM',
+            });
+          }
+        } else if (pat === 1) {
+          // Ancient Lightning Beam across the platform!
+          const dx = hero.x - boss.x;
+          const dy = hero.y - boss.y;
+          const len = Math.max(1e-4, Math.hypot(dx, dy));
+          mission.hazards.push({
+            id: mission.nextId++,
+            bossId: boss.id,
+            attackerSide: 'enemy',
+            shape: 'line',
+            x: boss.x,
+            y: boss.y,
+            x2: boss.x + (dx / len) * 20.0,
+            y2: boss.y + (dy / len) * 20.0,
+            radius: 20.0,
+            halfWidth: 2.1,
+            elapsed: 0,
+            delay: 1.65,
+            damage: 160,
+            label: 'ANCIENT BEAM',
+          });
+        } else {
+          // Maw Spawn: spits 4 Primal Zerglings + 2 Roaches onto the platform!
+          const spawnKinds: MissionUnitKind[] = [
+            'zergling',
+            'zergling',
+            'zergling',
+            'zergling',
+            'roach',
+            'roach',
+          ];
+          for (let k = 0; k < spawnKinds.length; k++) {
+            const kind = spawnKinds[k];
+            if (!kind) continue;
+            const pos = nearestWalkable(mission.map, boss.x + (k - 2.5) * 1.6, boss.y + 4.2);
+            spawnUnit(mission, { side: 'enemy', kind, x: pos.x, y: pos.y });
+          }
+        }
+      }
+    }
+  }
+
+  // Standard Boss Auto-Attack & Arena Pursuit (except stationary Zurvan)
+  let target: MissionUnit | null = null;
+  let bestD = 16.0;
+  for (const p of mission.units) {
+    if (p.side !== 'player' || p.hp <= 0) continue;
+    const d = dist(boss.x, boss.y, p.x, p.y);
+    if (d < bestD) {
+      bestD = d;
+      target = p;
+    }
+  }
+  if (target) {
+    const reach = def.range + MISSION_UNIT_DEFS[target.kind].radius;
+    if (bestD <= reach) {
+      if (boss.attackCd <= 0) {
+        boss.attackCd = def.attackCooldown;
+        fireAttack(mission, boss, target, dmgScale);
+      } else {
+        boss.heading = Math.atan2(target.y - boss.y, target.x - boss.x);
+        boss.anim = 'idle';
+      }
+    } else if (!def.isStatic && dist(boss.x, boss.y, arena.x, arena.y) <= 13.0) {
+      moveUnit(mission.map, boss, target, def.speed * dt);
+    } else {
+      boss.anim = 'idle';
+    }
+  } else {
+    boss.anim = 'idle';
+  }
+}
+
 function stepPendingStrikes(mission: MissionState, dt: number): void {
   for (let i = mission.pendingStrikes.length - 1; i >= 0; i--) {
     const s = mission.pendingStrikes[i];
@@ -3574,6 +4534,44 @@ function checkObjectives(mission: MissionState): void {
     }
   }
 
+  // --- Supreme: Boss Arena Engagement Checkpoints & Victory on Zurvan's Death ---
+  if (mission.supreme) {
+    const sup = mission.supreme;
+    for (const arena of sup.arenas) {
+      if (arena.triggered || arena.defeated) continue;
+      if (dist(hero.x, hero.y, arena.x, arena.y) <= arena.triggerRadius) {
+        arena.triggered = true;
+        const boss = mission.units.find(
+          (u) => u.side === 'enemy' && u.kind === arena.bossKind && u.hp > 0,
+        );
+        if (boss) {
+          sup.activeBossId = boss.id;
+          boss.specialCd = 1.6;
+          saveCheckpoint(mission, arena.bossName);
+          setBanner(
+            mission,
+            `⚠ BOSS ENGAGED: ${arena.bossName.toUpperCase()}! Dodge red telegraphs with movement & Psionic Shift (W)!`,
+            'warn',
+            5.5,
+          );
+        }
+      }
+    }
+    const zurvanAlive = mission.units.some(
+      (u) => u.side === 'enemy' && u.kind === 'zurvan' && u.hp > 0,
+    );
+    if (!zurvanAlive) {
+      mission.outcome = 'victory';
+      setBanner(
+        mission,
+        'SUPREME COMPLETE — Zurvan & all Primal Pack Leaders defeated! Kerrigan reigns supreme!',
+        'good',
+        10,
+      );
+    }
+    return;
+  }
+
   // --- Enemy Within: Warp Drive Meltdown, Stasis Safe Zone & Timed Escape Pods ---
   if (mission.enemyWithin) {
     const ew = mission.enemyWithin;
@@ -3757,6 +4755,9 @@ export function stepMission(mission: MissionState, dt: number): void {
   }
 
   stepPendingStrikes(mission, clampedDt);
+  if (mission.hazards.length > 0) {
+    stepTelegraphedHazards(mission, clampedDt);
+  }
   for (let i = mission.tracers.length - 1; i >= 0; i--) {
     const t = mission.tracers[i];
     if (!t) continue;

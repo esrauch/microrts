@@ -19,7 +19,7 @@ function stepFor(m: MissionState, seconds: number): void {
 describe('Mission 3: Enemy Within (Authentic SC2 HotS Larva Stealth -> Host Pilot -> Broodmother Growth)', () => {
   it('starts Niadra as a tiny 45-HP non-combat stealth Larva that hides in Steam Vents from patrolling Zealots', () => {
     const ids = MISSION_CATALOG.map((c) => c.id);
-    expect(ids).toEqual(['breakout', 'ghost_of_a_chance', 'enemy_within']);
+    expect(ids).toEqual(['breakout', 'ghost_of_a_chance', 'enemy_within', 'supreme']);
 
     const m = launchMission('enemy_within', 'standard');
     const hero = getHero(m)!;

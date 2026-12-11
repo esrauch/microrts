@@ -170,6 +170,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
 
   const isOrbital = mission.theme === 'orbital';
   const isProtoss = mission.theme === 'protoss_ship';
+  const isZerus = mission.theme === 'zerus_jungle';
   const isSpace = isOrbital || isProtoss;
   const gateTileSet = new Set<string>();
   for (const g of mission.gates) {
@@ -179,7 +180,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
   }
 
   // --- Pass 0: Spanning industrial lava conduit pipes (volcanic prison theme only) ---
-  if (!isSpace) {
+  if (!isSpace && !isZerus) {
     drawSpanningLavaPipes(ctx, s);
   }
 
@@ -218,7 +219,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       if (at(tx, ty) === 'water' || at(tx, ty + 1) !== 'water') continue;
       const px = tx * s;
       const py = (ty + 1) * s;
-      const isBeach = !isSpace && tx >= 74 && ty >= 45;
+      const isBeach = !isSpace && (isZerus || (tx >= 74 && ty >= 45));
 
       const grad = ctx.createLinearGradient(px, py, px, py + dropH);
       if (isBeach) {
@@ -285,7 +286,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       if (t === 'water') continue;
       const px = tx * s;
       const py = ty * s;
-      const isBeach = !isSpace && tx >= 74 && ty >= 45;
+      const isBeach = !isSpace && (isZerus || (tx >= 74 && ty >= 45));
       const wN = at(tx, ty - 1) === 'water';
       const wS = at(tx, ty + 1) === 'water';
       const wW = at(tx - 1, ty) === 'water';
@@ -325,6 +326,16 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
           ctx.fillStyle = 'rgba(82, 224, 255, 0.08)';
           ctx.fill();
         }
+      } else if (isZerus) {
+        // Lush Zerus primal volcanic-jungle moss & warm earth organic mottling!
+        const jn = hash2(tx * 2 + 13, ty * 2 + 7);
+        ctx.fillStyle =
+          jn > 0.55
+            ? 'rgba(42, 92, 46, 0.34)'
+            : jn > 0.25
+              ? 'rgba(68, 56, 36, 0.22)'
+              : 'rgba(128, 72, 28, 0.18)';
+        ctx.fill();
       }
 
       // Subtle grime/soot variation across macro tiles to break any repetition
@@ -479,7 +490,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       if (gateTileSet.has(`${tx},${ty}`)) continue;
       const px = tx * s;
       const py = ty * s;
-      const isBeach = !isSpace && tx >= 74 && ty >= 45;
+      const isBeach = !isSpace && (isZerus || (tx >= 74 && ty >= 45));
 
       // Cast directional SE shadow onto steel deck
       ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
