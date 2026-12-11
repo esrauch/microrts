@@ -1250,10 +1250,10 @@ export class VfxEngine {
   ): void {
     const { explosion, nuke, flamethrower, muzzleHit, smoke: smokeSheet } = art.vfx;
 
-    // 1. Billowing painted dark soot smoke clouds (normal alpha pass under fire!)
+    // 1. Billowing painted dark soot smoke clouds (retro pixelated pass under fire!)
     if (this.smoke.length > 0) {
       ctx.save();
-      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingEnabled = false;
       for (const sm of this.smoke) {
         const p = vp.worldToScreen(sm.x, sm.y);
         const f = sm.age / sm.life;
@@ -1418,9 +1418,9 @@ export class VfxEngine {
       ctx.restore();
     }
 
-    // 4. Painted HD Raster Flipbooks (Volumetric Explosions, Nuke Mushroom Cloud, Hellion Fire, Muzzles & Psionics!)
+    // 4. Painted Raster Flipbooks (Volumetric Explosions, Nuke Mushroom Cloud, Hellion Fire, Muzzles & Psionics!)
     ctx.save();
-    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingEnabled = false;
     for (const fb of this.flipbooks) {
       if (fb.age < 0) continue;
       const p = vp.worldToScreen(fb.x, fb.y);
@@ -1523,44 +1523,44 @@ export class VfxEngine {
       ctx.restore();
     }
 
-    // 6. Ambient drifting volcanic embers
+    // 6. Ambient drifting volcanic embers (crisp 1-2px retro sparks)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const em of this.embers) {
-      const ex = em.x * vp.screenWidth;
-      const ey = em.y * vp.screenHeight;
+      const ex = Math.round(em.x * vp.screenWidth);
+      const ey = Math.round(em.y * vp.screenHeight);
       const flicker = 0.45 + 0.45 * Math.sin(mission.time * 5 + em.phase);
       ctx.globalAlpha = flicker * 0.65;
       ctx.fillStyle = em.size > 2.0 ? '#ffb84d' : '#ff6b26';
-      ctx.beginPath();
-      ctx.arc(ex, ey, em.size, 0, Math.PI * 2);
-      ctx.fill();
+      const sz = em.size > 2.0 ? 2 : 1;
+      ctx.fillRect(ex, ey, sz, sz);
     }
     ctx.restore();
 
-    // 7. Floating combat callouts
-    if (this.texts.length > 0) {
-      ctx.save();
-      ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      for (const ft of this.texts) {
-        const p = vp.worldToScreen(ft.x, ft.y);
-        const alpha = Math.max(0, 1 - ft.age / ft.life);
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
-        ctx.fillText(ft.text, p.x + 1, p.y + 1);
-        ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, p.x, p.y);
-      }
-      ctx.restore();
-    }
-
-    // 8. Brief blinding thermal flash on Tactical Nuke detonation
+    // 7. Brief blinding thermal flash on Tactical Nuke detonation
     if (this.whiteFlash > 0.01) {
       ctx.save();
       ctx.fillStyle = `rgba(255, 248, 225, ${Math.min(0.68, this.whiteFlash)})`;
       ctx.fillRect(0, 0, vp.screenWidth, vp.screenHeight);
       ctx.restore();
     }
+  }
+
+  /** Crisp native-resolution floating combat callouts (drawn above the upscaled retro world buffer). */
+  public drawFloatingTexts(ctx: CanvasRenderingContext2D, vp: Viewport): void {
+    if (this.texts.length === 0) return;
+    ctx.save();
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    for (const ft of this.texts) {
+      const p = vp.worldToScreen(ft.x, ft.y);
+      const alpha = Math.max(0, 1 - ft.age / ft.life);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+      ctx.fillText(ft.text, p.x + 1, p.y + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, p.x, p.y);
+    }
+    ctx.restore();
   }
 }

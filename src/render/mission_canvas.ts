@@ -16,7 +16,7 @@ import type { PaintedArtBank } from './art_bank';
 import { drawNewFolsomTerrain } from './new_folsom_terrain';
 import { drawHdUnit } from './unit_renderer';
 import type { VfxEngine } from './vfx';
-import type { Viewport } from './viewport';
+import { viewportAt, type Viewport } from './viewport';
 
 export interface MissionUiState {
   /** Armed aimed spell slot (`0` Mind Blast or `3` Tactical Nuke), or `null`. */
@@ -536,32 +536,39 @@ function drawTelegraphedHazards(
       ctx.stroke();
     }
     ctx.restore();
+  }
+}
 
-    if (h.label) {
-      const lx =
-        h.shape === 'line' && h.x2 !== undefined
-          ? (h.x + h.x2) * 0.5
-          : h.shape === 'cone' || h.shape === 'sector'
-            ? h.x + Math.cos(h.angle ?? 0) * (h.radius * 0.55)
-            : h.x;
-      const ly =
-        h.shape === 'line' && h.y2 !== undefined
-          ? (h.y + h.y2) * 0.5
-          : h.shape === 'cone' || h.shape === 'sector'
-            ? h.y + Math.sin(h.angle ?? 0) * (h.radius * 0.55)
-            : h.y;
-      const lp = vp.worldToScreen(lx, ly);
-      ctx.save();
-      ctx.font = '900 10.5px "Segoe UI", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(18, 6, 6, 0.84)';
-      const txt = `${h.label} ${Math.max(0.1, h.delay - h.elapsed).toFixed(1)}s`;
-      const tw = ctx.measureText(txt).width + 10;
-      ctx.fillRect(lp.x - tw / 2, lp.y - 10, tw, 15);
-      ctx.fillStyle = '#ffcf70';
-      ctx.fillText(txt, lp.x, lp.y + 1);
-      ctx.restore();
-    }
+function drawTelegraphLabels(
+  ctx: CanvasRenderingContext2D,
+  vp: Viewport,
+  mission: MissionState,
+): void {
+  for (const h of mission.hazards) {
+    if (!h.label) continue;
+    const lx =
+      h.shape === 'line' && h.x2 !== undefined
+        ? (h.x + h.x2) * 0.5
+        : h.shape === 'cone' || h.shape === 'sector'
+          ? h.x + Math.cos(h.angle ?? 0) * (h.radius * 0.55)
+          : h.x;
+    const ly =
+      h.shape === 'line' && h.y2 !== undefined
+        ? (h.y + h.y2) * 0.5
+        : h.shape === 'cone' || h.shape === 'sector'
+          ? h.y + Math.sin(h.angle ?? 0) * (h.radius * 0.55)
+          : h.y;
+    const lp = vp.worldToScreen(lx, ly);
+    ctx.save();
+    ctx.font = '900 10.5px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(18, 6, 6, 0.86)';
+    const txt = `${h.label} ${Math.max(0.1, h.delay - h.elapsed).toFixed(1)}s`;
+    const tw = ctx.measureText(txt).width + 10;
+    ctx.fillRect(Math.round(lp.x - tw / 2), Math.round(lp.y - 10), Math.round(tw), 15);
+    ctx.fillStyle = '#ffcf70';
+    ctx.fillText(txt, Math.round(lp.x), Math.round(lp.y + 1));
+    ctx.restore();
   }
 }
 
@@ -616,8 +623,24 @@ export function getMinimapRect(screenW: number): MinimapRect {
   return { x: screenW - w - 10, y: 74, w, h };
 }
 
+let cachedRetroCanvas: HTMLCanvasElement | null = null;
+function getRetroCanvas(w: number, h: number): HTMLCanvasElement {
+  if (!cachedRetroCanvas) {
+    cachedRetroCanvas = document.createElement('canvas');
+  }
+  if (cachedRetroCanvas.width !== w || cachedRetroCanvas.height !== h) {
+    cachedRetroCanvas.width = w;
+    cachedRetroCanvas.height = h;
+  }
+  return cachedRetroCanvas;
+}
+
 /**
- * Full native-HD frame render (terrain, decals, overlays, units, VFX, vignette, labels & minimap).
+ * Deliberate Retro Pixelated World Pass + Crisp Native Tactical Overlay:
+ * - Renders the entire world (terrain, decals, red boss telegraphs, Y-sorted units, VFX, vignette)
+ *   into a chunky low-res retro pixel buffer (~440 px desktop / ~220 px mobile) with
+ *   `imageSmoothingEnabled = false` and exact integer pixel upscaling for an authentic SC1/C&C look.
+ * - Draws tactical labels, combat callouts, telegraph countdowns, and the minimap crisply on top.
  */
 export function renderMissionFrame(
   ctx: CanvasRenderingContext2D,
@@ -628,73 +651,121 @@ export function renderMissionFrame(
   art: PaintedArtBank,
   dpr: number,
 ): void {
+  const devW = Math.max(1, Math.round(vp.screenWidth * dpr));
+  const devH = Math.max(1, Math.round(vp.screenHeight * dpr));
+  const targetRetroW = vp.screenWidth < 600 ? 220 : 440;
+  const devPixelScale = Math.max(2, Math.round(devW / targetRetroW));
+  const rw = Math.max(1, Math.ceil(devW / devPixelScale));
+  const rh = Math.max(1, Math.ceil(devH / devPixelScale));
+  const ratio = dpr / devPixelScale;
+
+  // Snap camera origin to whole retro pixels so the pixel grid never shimmers while panning!
+  const retroVp = viewportAt(
+    vp.mapWidth,
+    vp.mapHeight,
+    rw,
+    rh,
+    vp.tileSize * ratio,
+    Math.round(vp.originX * ratio),
+    Math.round(vp.originY * ratio),
+  );
+
+  const retroCanvas = getRetroCanvas(rw, rh);
+  const rctx = retroCanvas.getContext('2d');
+  if (rctx) {
+    rctx.save();
+    rctx.imageSmoothingEnabled = false;
+    rctx.clearRect(0, 0, rw, rh);
+
+    // Subtle camera screen shake snapped to retro pixels!
+    const shakeX =
+      vfx.shakeMag > 0.1 ? Math.round((Math.random() - 0.5) * 2 * vfx.shakeMag * ratio) : 0;
+    const shakeY =
+      vfx.shakeMag > 0.1 ? Math.round((Math.random() - 0.5) * 2 * vfx.shakeMag * ratio) : 0;
+
+    rctx.save();
+    rctx.translate(shakeX, shakeY);
+
+    // 1. Live scrolling lava / space + textured platforms & props (retro pixelated!)
+    drawNewFolsomTerrain(rctx, retroVp, mission, art);
+
+    // 2. Persistent scorch craters, wreckage decals & dynamic ground flash lights
+    vfx.drawDecalsAndLights(rctx, retroVp, art);
+
+    // 3. Tactical ground overlays & non-stacking detector rings
+    drawGroundOverlays(rctx, retroVp, mission);
+
+    // 3b. Red Ground-Telegraphed Boss Hazards (Supreme: circles, charge lanes, flame cones, 1/3 sectors!)
+    if (mission.hazards.length > 0) {
+      drawTelegraphedHazards(rctx, retroVp, mission);
+    }
+
+    // 4. Layered Y-sorted units: structures (0) -> ground (1) -> air (2)
+    const layerOf = (u: { isAir: boolean; isStructure: boolean }): number =>
+      u.isAir ? 2 : u.isStructure ? 0 : 1;
+    const sorted = [...mission.units]
+      .filter((u) => u.hp > 0 && u.sectionIndex === mission.sectionIndex)
+      .sort((a, b) => {
+        const la = layerOf(a);
+        const lb = layerOf(b);
+        return la === lb ? a.y - b.y : la - lb;
+      });
+    for (const u of sorted) {
+      drawHdUnit(
+        rctx,
+        retroVp,
+        mission,
+        u,
+        art,
+        vfx.getHitFlash(u.id),
+        vfx.getDisplayHeading(u.id, u.heading),
+      );
+    }
+
+    // 5. Armed spell aim reticle
+    drawArmedSpellPreview(rctx, retroVp, mission, ui);
+
+    // 6. Explosions, nukes, Hellion flames, muzzles, smoke & retro sparks
+    vfx.drawForeground(rctx, retroVp, mission, art);
+
+    rctx.restore(); // end shake transform
+
+    // 7. Subtle atmospheric edge vignette baked into retro pixel space
+    const vig = rctx.createRadialGradient(
+      rw * 0.5,
+      rh * 0.5,
+      Math.min(rw, rh) * 0.35,
+      rw * 0.5,
+      rh * 0.5,
+      Math.max(rw, rh) * 0.72,
+    );
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(18, 6, 4, 0.42)');
+    rctx.fillStyle = vig;
+    rctx.fillRect(0, 0, rw, rh);
+    rctx.restore();
+
+    // Crisp nearest-neighbor integer upscale onto main display canvas!
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(retroCanvas, 0, 0, rw * devPixelScale, rh * devPixelScale);
+
+    // Subtle 90s CRT scanline sheen along retro pixel rows
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+    for (let y = 0; y < devH; y += devPixelScale) {
+      ctx.fillRect(0, y, devW, 1);
+    }
+    ctx.restore();
+  }
+
   ctx.save();
   ctx.scale(dpr, dpr);
 
-  // Subtle camera screen shake offset for explosions & Tactical Nukes
-  const shakeX = vfx.shakeMag > 0.1 ? (Math.random() - 0.5) * 2 * vfx.shakeMag : 0;
-  const shakeY = vfx.shakeMag > 0.1 ? (Math.random() - 0.5) * 2 * vfx.shakeMag : 0;
-
-  ctx.save();
-  ctx.translate(shakeX, shakeY);
-
-  // 1. Live scrolling AI-painted lava + textured 3D-extruded New Folsom steel architecture & props
-  drawNewFolsomTerrain(ctx, vp, mission, art);
-
-  // 2. Persistent painted scorch craters, twisted wreckage decals & dynamic ground flash lights
-  vfx.drawDecalsAndLights(ctx, vp, art);
-
-  // 3. Tactical overlays & non-stacking radar-sweeping detector rings
-  drawGroundOverlays(ctx, vp, mission);
-
-  // 3b. Red Ground-Telegraphed Boss Hazards (Supreme: circles, charge lanes, flame cones, 1/3 sectors!)
+  // 7b. Crisp native floating combat callouts & boss telegraph countdown labels
+  vfx.drawFloatingTexts(ctx, vp);
   if (mission.hazards.length > 0) {
-    drawTelegraphedHazards(ctx, vp, mission);
+    drawTelegraphLabels(ctx, vp, mission);
   }
-
-  // 4. Layered Y-sorted HD units (active section only!): structures (0) -> ground (1) -> air (2)
-  const layerOf = (u: { isAir: boolean; isStructure: boolean }): number =>
-    u.isAir ? 2 : u.isStructure ? 0 : 1;
-  const sorted = [...mission.units]
-    .filter((u) => u.hp > 0 && u.sectionIndex === mission.sectionIndex)
-    .sort((a, b) => {
-      const la = layerOf(a);
-      const lb = layerOf(b);
-      return la === lb ? a.y - b.y : la - lb;
-    });
-  for (const u of sorted) {
-    drawHdUnit(
-      ctx,
-      vp,
-      mission,
-      u,
-      art,
-      vfx.getHitFlash(u.id),
-      vfx.getDisplayHeading(u.id, u.heading),
-    );
-  }
-
-  // 5. Armed spell aim reticle
-  drawArmedSpellPreview(ctx, vp, mission, ui);
-
-  // 6. Painted raster flipbooks (explosions, nukes, Hellion flames, muzzles, psionics) & smoke
-  vfx.drawForeground(ctx, vp, mission, art);
-
-  ctx.restore(); // end shake transform
-
-  // 7. Subtle atmospheric volcanic vignette around screen edges
-  const vig = ctx.createRadialGradient(
-    vp.screenWidth * 0.5,
-    vp.screenHeight * 0.5,
-    Math.min(vp.screenWidth, vp.screenHeight) * 0.35,
-    vp.screenWidth * 0.5,
-    vp.screenHeight * 0.5,
-    Math.max(vp.screenWidth, vp.screenHeight) * 0.72,
-  );
-  vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  vig.addColorStop(1, 'rgba(18, 6, 4, 0.42)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, vp.screenWidth, vp.screenHeight);
 
   // 8. World labels (Outposts, Cell Blocks, Main Prison Base, Hero beacon & Nuke timer)
   ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';

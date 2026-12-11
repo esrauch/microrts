@@ -33,13 +33,13 @@ function drawHealthBar(
   width: number,
   u: MissionUnit,
 ): void {
-  const w = Math.max(20, Math.round(width));
-  const h = u.isStructure ? 5 : 4;
+  const w = Math.max(12, Math.round(width));
+  const h = u.isStructure ? 3 : 2;
   const left = Math.round(x - w / 2);
   const top = Math.round(y);
   const ratio = Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp)));
 
-  ctx.fillStyle = 'rgba(6, 10, 16, 0.88)';
+  ctx.fillStyle = 'rgba(6, 10, 16, 0.92)';
   ctx.fillRect(left - 1, top - 1, w + 2, h + 2);
   ctx.fillStyle = '#1f252e';
   ctx.fillRect(left, top, w, h);
@@ -56,9 +56,9 @@ function drawHealthBar(
   ctx.fillStyle = color;
   ctx.fillRect(left, top, Math.round(w * ratio), h);
 
-  if (w >= 28) {
-    const segs = u.isStructure ? 8 : 5;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  if (w >= 20) {
+    const segs = u.isStructure ? 6 : 4;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     for (let i = 1; i < segs; i++) {
       ctx.fillRect(Math.round(left + (w * i) / segs), top, 1, h);
     }
@@ -323,9 +323,15 @@ export function drawHdUnit(
     );
     ctx.fill();
 
-    // Draw crisp painted 2.5D structure image!
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(structImg, p.x - drawSz * 0.5, p.y - drawSz * 0.56, drawSz, drawSz);
+    // Draw crisp pixelated retro 2.5D structure image!
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      structImg,
+      Math.round(p.x - drawSz * 0.5),
+      Math.round(p.y - drawSz * 0.56),
+      Math.round(drawSz),
+      Math.round(drawSz),
+    );
 
     // Subtle additive flash when damaged
     if (hitFlash > 0) {
@@ -349,7 +355,7 @@ export function drawHdUnit(
     const elapsed = u.kind === 'turret' && u.stunTimer > 0 ? 0 : u.animTime;
 
     ctx.save();
-    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingEnabled = false;
 
     if (cloakedHero) {
       // Predator-style translucent glass-refraction shimmer: offset cyan chromatic echo + translucent body!
@@ -396,8 +402,8 @@ export function drawHdUnit(
         elapsedSeconds: elapsed,
         heading: displayHeading,
         team: u.isHero ? 'neutral' : u.side,
-        x: p.x,
-        y: p.y + hoverBob,
+        x: Math.round(p.x),
+        y: Math.round(p.y + hoverBob),
         tileSize: ts * heroVisualScale,
       });
     }
@@ -481,7 +487,7 @@ export function drawHdUnit(
       ? spriteDrawTiles * ts * 0.78
       : u.isHero
         ? ts * 1.15
-        : Math.max(22, def.radius * ts * 1.75);
+        : Math.max(12, def.radius * ts * 1.65);
     const barY = u.isStructure
       ? p.y - spriteDrawTiles * ts * 0.56
       : p.y - Math.max(ts * 0.9, def.radius * ts * 1.45);

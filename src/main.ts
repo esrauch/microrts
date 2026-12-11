@@ -61,8 +61,9 @@ let cssH = 1;
 let zoom = 1.0;
 
 function makeHdCameraViewport(): Viewport {
-  const baseTilesW = cssW < cssH ? 17.5 : 30.5;
-  const tileSize = Math.max(16, (cssW / baseTilesW) * zoom);
+  // Zoomed-in classic SC1 / Red Alert tactical framing (~20.5 tiles desktop, ~12 tiles mobile)
+  const baseTilesW = cssW < cssH ? 12.0 : 20.5;
+  const tileSize = Math.max(18, (cssW / baseTilesW) * zoom);
   const viewTilesW = cssW / tileSize;
   const viewTilesH = cssH / tileSize;
 
