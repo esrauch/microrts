@@ -732,6 +732,383 @@
           "directional": false
         }
       }
+    },
+    "niadra_larva": {
+      "id": "niadra_larva",
+      "sheet": "niadra_larva.png",
+      "frameWidth": 56,
+      "frameHeight": 56,
+      "tiles": 1.05,
+      "pivotX": 28,
+      "pivotY": 37,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "niadra_queen": {
+      "id": "niadra_queen",
+      "sheet": "niadra_queen.png",
+      "frameWidth": 108,
+      "frameHeight": 108,
+      "tiles": 2.3,
+      "pivotX": 54,
+      "pivotY": 73,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "zergling": {
+      "id": "zergling",
+      "sheet": "zergling.png",
+      "frameWidth": 56,
+      "frameHeight": 56,
+      "tiles": 1.05,
+      "pivotX": 28,
+      "pivotY": 37,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "roach": {
+      "id": "roach",
+      "sheet": "roach.png",
+      "frameWidth": 76,
+      "frameHeight": 76,
+      "tiles": 1.55,
+      "pivotX": 38,
+      "pivotY": 50,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "hydralisk": {
+      "id": "hydralisk",
+      "sheet": "hydralisk.png",
+      "frameWidth": 76,
+      "frameHeight": 76,
+      "tiles": 1.55,
+      "pivotX": 38,
+      "pivotY": 52,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "critter": {
+      "id": "critter",
+      "sheet": "critter.png",
+      "frameWidth": 56,
+      "frameHeight": 56,
+      "tiles": 1.05,
+      "pivotX": 28,
+      "pivotY": 37,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "ursadon": {
+      "id": "ursadon",
+      "sheet": "ursadon.png",
+      "mask": "ursadon.mask.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "tiles": 2.55,
+      "pivotX": 56,
+      "pivotY": 76,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "zealot": {
+      "id": "zealot",
+      "sheet": "zealot.png",
+      "frameWidth": 68,
+      "frameHeight": 68,
+      "tiles": 1.35,
+      "pivotX": 34,
+      "pivotY": 46,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "stalker": {
+      "id": "stalker",
+      "sheet": "stalker.png",
+      "frameWidth": 84,
+      "frameHeight": 84,
+      "tiles": 1.75,
+      "pivotX": 42,
+      "pivotY": 55,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "photon_cannon": {
+      "id": "photon_cannon",
+      "sheet": "photon_cannon.png",
+      "frameWidth": 84,
+      "frameHeight": 84,
+      "tiles": 1.8,
+      "pivotX": 42,
+      "pivotY": 54,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "warp_drive": {
+      "id": "warp_drive",
+      "sheet": "warp_drive.png",
+      "frameWidth": 136,
+      "frameHeight": 136,
+      "tiles": 3.4,
+      "pivotX": 68,
+      "pivotY": 87,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 6,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "escape_pod": {
+      "id": "escape_pod",
+      "sheet": "escape_pod.png",
+      "frameWidth": 108,
+      "frameHeight": 108,
+      "tiles": 2.4,
+      "pivotX": 54,
+      "pivotY": 69,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
     }
   }
 }

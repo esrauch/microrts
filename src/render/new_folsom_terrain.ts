@@ -169,6 +169,8 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
   };
 
   const isOrbital = mission.theme === 'orbital';
+  const isProtoss = mission.theme === 'protoss_ship';
+  const isSpace = isOrbital || isProtoss;
   const gateTileSet = new Set<string>();
   for (const g of mission.gates) {
     for (const gt of g.tiles) {
@@ -177,11 +179,11 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
   }
 
   // --- Pass 0: Spanning industrial lava conduit pipes (volcanic prison theme only) ---
-  if (!isOrbital) {
+  if (!isSpace) {
     drawSpanningLavaPipes(ctx, s);
   }
 
-  // --- Pass 1: Perimeter bounce-light halo (molten magma for volcanic, cool orbital nebula for space) ---
+  // --- Pass 1: Perimeter bounce-light halo ---
   for (let ty = 0; ty < height; ty++) {
     for (let tx = 0; tx < width; tx++) {
       if (at(tx, ty) !== 'water') continue;
@@ -194,7 +196,10 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       const cx = (tx + 0.5) * s;
       const cy = (ty + 0.5) * s;
       const glow = ctx.createRadialGradient(cx, cy, s * 0.12, cx, cy, s * 0.95);
-      if (isOrbital) {
+      if (isProtoss) {
+        glow.addColorStop(0, 'rgba(92, 220, 255, 0.25)');
+        glow.addColorStop(1, 'rgba(30, 82, 120, 0)');
+      } else if (isOrbital) {
         glow.addColorStop(0, 'rgba(62, 130, 175, 0.22)');
         glow.addColorStop(1, 'rgba(20, 45, 72, 0)');
       } else {
@@ -213,13 +218,17 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       if (at(tx, ty) === 'water' || at(tx, ty + 1) !== 'water') continue;
       const px = tx * s;
       const py = (ty + 1) * s;
-      const isBeach = !isOrbital && tx >= 74 && ty >= 45;
+      const isBeach = !isSpace && tx >= 74 && ty >= 45;
 
       const grad = ctx.createLinearGradient(px, py, px, py + dropH);
       if (isBeach) {
         grad.addColorStop(0, '#3e302a');
         grad.addColorStop(0.65, '#251a17');
         grad.addColorStop(1, '#6e2812');
+      } else if (isProtoss) {
+        grad.addColorStop(0, '#6e5730');
+        grad.addColorStop(0.55, '#3b2e1b');
+        grad.addColorStop(1, '#1a1612');
       } else if (isOrbital) {
         grad.addColorStop(0, '#3a2c31');
         grad.addColorStop(0.55, '#1d1c24');
@@ -236,9 +245,17 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
         ctx.fillStyle = 'rgba(8, 12, 16, 0.6)';
         ctx.fillRect(px + 2, py, 4, dropH);
         ctx.fillRect(px + s - 6, py, 4, dropH);
-        ctx.fillStyle = isOrbital ? 'rgba(185, 110, 105, 0.24)' : 'rgba(145, 170, 195, 0.22)';
+        ctx.fillStyle = isProtoss
+          ? 'rgba(240, 200, 110, 0.32)'
+          : isOrbital
+            ? 'rgba(185, 110, 105, 0.24)'
+            : 'rgba(145, 170, 195, 0.22)';
         ctx.fillRect(px + 6, py, 1, dropH - 3);
-        ctx.fillStyle = isOrbital ? 'rgba(100, 195, 255, 0.22)' : 'rgba(255, 125, 42, 0.38)';
+        ctx.fillStyle = isProtoss
+          ? 'rgba(92, 232, 255, 0.36)'
+          : isOrbital
+            ? 'rgba(100, 195, 255, 0.22)'
+            : 'rgba(255, 125, 42, 0.38)';
         ctx.fillRect(px, py + dropH - 3, s, 3);
       } else {
         ctx.fillStyle = 'rgba(18, 10, 8, 0.5)';
@@ -268,7 +285,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       if (t === 'water') continue;
       const px = tx * s;
       const py = ty * s;
-      const isBeach = !isOrbital && tx >= 74 && ty >= 45;
+      const isBeach = !isSpace && tx >= 74 && ty >= 45;
       const wN = at(tx, ty - 1) === 'water';
       const wS = at(tx, ty + 1) === 'water';
       const wW = at(tx - 1, ty) === 'water';
@@ -300,6 +317,16 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       }
       ctx.fill();
 
+      // Golden-bronze Khalai starship deck tint & subtle cyan conduit seams for Enemy Within
+      if (isProtoss) {
+        ctx.fillStyle = 'rgba(135, 106, 54, 0.24)';
+        ctx.fill();
+        if (((tx + ty) & 3) === 0) {
+          ctx.fillStyle = 'rgba(82, 224, 255, 0.08)';
+          ctx.fill();
+        }
+      }
+
       // Subtle grime/soot variation across macro tiles to break any repetition
       const n = hash2(tx, ty);
       if (n > 0.72) {
@@ -310,17 +337,21 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
         ctx.fill();
       }
 
-      // Chasm steel guardrail rim + hazard trim (amber for New Folsom, rusty crimson for Orbital Spectre Complex)
+      // Chasm steel guardrail rim + hazard trim
       if (!isBeach && (wN || wS || wW || wE)) {
         ctx.clip();
         const rim = 4;
-        ctx.fillStyle = isOrbital ? '#6b494a' : '#586776';
+        ctx.fillStyle = isProtoss ? '#b89448' : isOrbital ? '#6b494a' : '#586776';
         if (wN) ctx.fillRect(px, py, s, rim);
         if (wS) ctx.fillRect(px, py + s - rim, s, rim);
         if (wW) ctx.fillRect(px, py, rim, s);
         if (wE) ctx.fillRect(px + s - rim, py, rim, s);
 
-        ctx.fillStyle = isOrbital ? 'rgba(235, 92, 68, 0.65)' : 'rgba(222, 154, 40, 0.65)';
+        ctx.fillStyle = isProtoss
+          ? 'rgba(86, 238, 255, 0.72)'
+          : isOrbital
+            ? 'rgba(235, 92, 68, 0.65)'
+            : 'rgba(222, 154, 40, 0.65)';
         for (let k = 2; k < s - 2; k += 8) {
           if (wN) ctx.fillRect(px + k, py + 1, 4, 2);
           if (wS) ctx.fillRect(px + k, py + s - 3, 4, 2);
@@ -336,9 +367,26 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
     }
   }
 
-  // --- Pass 4: Curated Props — Bridge Grates, Prison Cages, Nuke Silo Pads & Floodlights ---
-  if (!isOrbital) {
+  // --- Pass 4: Curated Props — Bridge Grates, Prison Cages, Nuke Silo Pads & Stasis Safe Zone ---
+  if (!isSpace) {
     drawBridgeGrates(ctx, s);
+  }
+
+  if (mission.enemyWithin) {
+    const sz = mission.enemyWithin.stasisSafeZone;
+    const cx = sz.x * s;
+    const cy = sz.y * s;
+    const r = sz.radius * s;
+    ctx.save();
+    const sg = ctx.createRadialGradient(cx, cy, r * 0.12, cx, cy, r);
+    sg.addColorStop(0, 'rgba(72, 232, 255, 0.28)');
+    sg.addColorStop(0.75, 'rgba(32, 128, 175, 0.16)');
+    sg.addColorStop(1, 'rgba(20, 60, 90, 0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   for (const silo of mission.silos) {
@@ -431,7 +479,7 @@ function buildStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank): 
       if (gateTileSet.has(`${tx},${ty}`)) continue;
       const px = tx * s;
       const py = ty * s;
-      const isBeach = !isOrbital && tx >= 74 && ty >= 45;
+      const isBeach = !isSpace && tx >= 74 && ty >= 45;
 
       // Cast directional SE shadow onto steel deck
       ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
@@ -480,12 +528,23 @@ function ensureStaticPlatformCanvas(mission: MissionState, art: PaintedArtBank):
   return canvas;
 }
 
-/** Draw deep orbital starfield & drifting cyan-slate space dust for Ghost of a Chance. */
-function drawOrbitalBackdrop(ctx: CanvasRenderingContext2D, vp: Viewport, t: number): void {
+/** Draw deep orbital or amber Protoss starship space backdrop. */
+function drawOrbitalBackdrop(
+  ctx: CanvasRenderingContext2D,
+  vp: Viewport,
+  t: number,
+  warmAmber = false,
+): void {
   const bg = ctx.createLinearGradient(0, 0, vp.screenWidth, vp.screenHeight);
-  bg.addColorStop(0, '#050810');
-  bg.addColorStop(0.55, '#09111f');
-  bg.addColorStop(1, '#0d0c18');
+  if (warmAmber) {
+    bg.addColorStop(0, '#140c08');
+    bg.addColorStop(0.55, '#26170d');
+    bg.addColorStop(1, '#0e0a0e');
+  } else {
+    bg.addColorStop(0, '#050810');
+    bg.addColorStop(0.55, '#09111f');
+    bg.addColorStop(1, '#0d0c18');
+  }
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, vp.screenWidth, vp.screenHeight);
 
@@ -497,7 +556,7 @@ function drawOrbitalBackdrop(ctx: CanvasRenderingContext2D, vp: Viewport, t: num
     vp.screenHeight * 0.3,
     Math.max(vp.screenWidth, vp.screenHeight) * 0.55,
   );
-  neb1.addColorStop(0, 'rgba(32, 82, 118, 0.22)');
+  neb1.addColorStop(0, warmAmber ? 'rgba(150, 88, 34, 0.26)' : 'rgba(32, 82, 118, 0.22)');
   neb1.addColorStop(1, 'rgba(10, 20, 35, 0)');
   ctx.fillStyle = neb1;
   ctx.fillRect(0, 0, vp.screenWidth, vp.screenHeight);
@@ -510,7 +569,7 @@ function drawOrbitalBackdrop(ctx: CanvasRenderingContext2D, vp: Viewport, t: num
     vp.screenHeight * 0.72,
     Math.max(vp.screenWidth, vp.screenHeight) * 0.45,
   );
-  neb2.addColorStop(0, 'rgba(92, 42, 74, 0.16)');
+  neb2.addColorStop(0, warmAmber ? 'rgba(42, 108, 138, 0.16)' : 'rgba(92, 42, 74, 0.16)');
   neb2.addColorStop(1, 'rgba(10, 12, 22, 0)');
   ctx.fillStyle = neb2;
   ctx.fillRect(0, 0, vp.screenWidth, vp.screenHeight);
@@ -536,8 +595,8 @@ function drawOrbitalBackdrop(ctx: CanvasRenderingContext2D, vp: Viewport, t: num
 }
 
 /**
- * Draw live scrolling lava (Volcanic theme) or parallax starfield (Orbital theme)
- * + textured HD steel platforms & props.
+ * Draw live scrolling lava (Volcanic), orbital starfield (Orbital), or amber nebula (Protoss Ship)
+ * + textured HD steel/Khalai platforms & props.
  */
 export function drawNewFolsomTerrain(
   ctx: CanvasRenderingContext2D,
@@ -546,8 +605,8 @@ export function drawNewFolsomTerrain(
   art: PaintedArtBank,
 ): void {
   const t = mission.time;
-  if (mission.theme === 'orbital') {
-    drawOrbitalBackdrop(ctx, vp, t);
+  if (mission.theme === 'orbital' || mission.theme === 'protoss_ship') {
+    drawOrbitalBackdrop(ctx, vp, t, mission.theme === 'protoss_ship');
   } else {
     const lavaImg = art.terrainLava ?? ensureFallbackLava();
     const tileWorldSpan = 10.5;

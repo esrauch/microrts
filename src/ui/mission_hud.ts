@@ -309,7 +309,11 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     const h = document.createElement('h2');
     h.style.color = '#56ff9a';
     h.textContent =
-      m.id === 'ghost_of_a_chance' ? 'GHOST OF A CHANCE COMPLETE' : 'BREAKOUT COMPLETE';
+      m.id === 'enemy_within'
+        ? 'ENEMY WITHIN COMPLETE'
+        : m.id === 'ghost_of_a_chance'
+          ? 'GHOST OF A CHANCE COMPLETE'
+          : 'BREAKOUT COMPLETE';
     card.appendChild(h);
 
     const mins = Math.floor(m.time / 60);
@@ -318,7 +322,15 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
       .padStart(2, '0');
     const sub = document.createElement('p');
     sub.className = 'modal-sub';
-    if (m.id === 'ghost_of_a_chance') {
+    if (m.enemyWithin) {
+      const ew = m.enemyWithin;
+      const bioBadge = ew.biomass >= 450 ? '✓ Biomass Effect' : `Biomass ${ew.biomass}`;
+      const podBadge =
+        ew.minPodTimerAtClear >= 20
+          ? '✓ Failure to Launch'
+          : `${Math.ceil(ew.minPodTimerAtClear)}s left`;
+      sub.textContent = `Time ${mins}:${secs} · ${m.difficulty.toUpperCase()} · ${bioBadge} · Ursadon Kills: ${ew.ursadonKills} · ${podBadge}`;
+    } else if (m.id === 'ghost_of_a_chance') {
       const domBadge =
         m.hero.dominatedKills >= 15 ? '✓ Dominate Tricks' : `Dom Kills: ${m.hero.dominatedKills}`;
       sub.textContent = `Time ${mins}:${secs} · ${m.difficulty.toUpperCase()} · Kills: ${m.kills} · Spectres: ${m.spectresKilled}/${m.spectresTotal} · ${domBadge}`;
@@ -373,29 +385,54 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
     setText(hpEl, hero && hero.shield > 0 ? `${hpText}+${Math.ceil(hero.shield)}` : hpText);
     setText(energyEl, `${Math.floor(m.hero.energy)}E`);
 
-    setText(cloakEl, m.hero.detected ? 'DETECTED!' : 'CLOAKED');
-    const cloakCls = `cloak-pill ${m.hero.detected ? 'detected' : 'cloaked'}`;
-    if (cloakEl.className !== cloakCls) cloakEl.className = cloakCls;
+    if (m.enemyWithin) {
+      const ew = m.enemyWithin;
+      const tierNames = ['LARVA', 'BROOD LV1', 'BROOD LV2', 'APEX LV3'] as const;
+      setText(cloakEl, tierNames[ew.evolutionTier]);
+      const tierCls = 'cloak-pill cloaked';
+      if (cloakEl.className !== tierCls) cloakEl.className = tierCls;
 
-    if (m.sections.length > 0) {
-      const sec = m.sections[m.sectionIndex];
-      setText(
-        objEl,
-        `SEC ${m.sectionIndex + 1}/${m.sections.length} · ${sec?.objectiveLabel ?? ''}`,
-      );
-      const dom = getDominatedUnit(m);
-      const domLabel = dom
-        ? ` · DOM: ${(dom.label ?? MISSION_UNIT_DEFS[dom.kind].name).toUpperCase()}`
-        : '';
-      setText(waveEl, `SPECTRES ${m.spectresKilled}/${m.spectresTotal}${domLabel}`);
+      if (ew.stage === 'escape_meltdown') {
+        setText(objEl, `⚠ MELTDOWN ${Math.ceil(ew.meltdownTimer ?? 0)}s → STASIS ZONE`);
+      } else if (ew.stage === 'destroy_pods') {
+        const podsLeft = m.units.filter(
+          (u) => u.side === 'enemy' && u.kind === 'escape_pod' && u.hp > 0,
+        ).length;
+        setText(
+          objEl,
+          `ESCAPE PODS ${3 - podsLeft}/3 · LAUNCH ${Math.ceil(ew.podLaunchTimer ?? 0)}s`,
+        );
+      } else if (ew.evolutionTier === 0) {
+        setText(objEl, `BIOMASS ${ew.biomass}/100 · EVOLVE BROODMOTHER`);
+      } else {
+        setText(objEl, `BIOMASS ${ew.biomass} · DESTROY WARP DRIVE`);
+      }
+      setText(waveEl, `SWARM ${ew.supplyUsed}/${ew.maxSupply}`);
     } else {
-      const opsDone = m.outposts.filter((o) => o.captured).length;
-      const cellsDone = m.cells.filter((c) => c.freed).length;
-      setText(
-        objEl,
-        `BASES ${opsDone}/${m.outposts.length} · CELLS ${cellsDone}/${m.cells.length}`,
-      );
-      setText(waveEl, `RAYNOR ${Math.ceil(m.waveTimer)}s`);
+      setText(cloakEl, m.hero.detected ? 'DETECTED!' : 'CLOAKED');
+      const cloakCls = `cloak-pill ${m.hero.detected ? 'detected' : 'cloaked'}`;
+      if (cloakEl.className !== cloakCls) cloakEl.className = cloakCls;
+
+      if (m.sections.length > 0) {
+        const sec = m.sections[m.sectionIndex];
+        setText(
+          objEl,
+          `SEC ${m.sectionIndex + 1}/${m.sections.length} · ${sec?.objectiveLabel ?? ''}`,
+        );
+        const dom = getDominatedUnit(m);
+        const domLabel = dom
+          ? ` · DOM: ${(dom.label ?? MISSION_UNIT_DEFS[dom.kind].name).toUpperCase()}`
+          : '';
+        setText(waveEl, `SPECTRES ${m.spectresKilled}/${m.spectresTotal}${domLabel}`);
+      } else {
+        const opsDone = m.outposts.filter((o) => o.captured).length;
+        const cellsDone = m.cells.filter((c) => c.freed).length;
+        setText(
+          objEl,
+          `BASES ${opsDone}/${m.outposts.length} · CELLS ${cellsDone}/${m.cells.length}`,
+        );
+        setText(waveEl, `RAYNOR ${Math.ceil(m.waveTimer)}s`);
+      }
     }
 
     setClass(missionsBtn, 'active', selectorOpen);
@@ -433,7 +470,15 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
         setClass(btn, 'siphon-ready', false);
         setSweep(sweepEl, 0);
         setText(nmEl, spec.shortName);
-        setText(cdEl, 'LOCK');
+        const lockLabel =
+          spec.id === 'spawn_zerglings'
+            ? '100 BIO'
+            : spec.id === 'spawn_roaches'
+              ? '220 BIO'
+              : spec.id === 'spawn_hydralisks'
+                ? '340 BIO'
+                : 'LOCK';
+        setText(cdEl, lockLabel);
         continue;
       }
 

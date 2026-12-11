@@ -35,6 +35,7 @@ buildStamp.textContent = `microrts · ${buildInfo.commit}${buildInfo.dirty ? '+'
 function parseInitialMissionId(): MissionId {
   const param = new URLSearchParams(window.location.search).get('mission');
   if (param === 'ghost_of_a_chance') return 'ghost_of_a_chance';
+  if (param === 'enemy_within') return 'enemy_within';
   return 'breakout';
 }
 

@@ -12,18 +12,28 @@ export type Side = 'player' | 'enemy';
 
 export type Difficulty = 'standard' | 'hard' | 'brutal';
 
-export type MissionId = 'breakout' | 'ghost_of_a_chance';
+export type MissionId = 'breakout' | 'ghost_of_a_chance' | 'enemy_within';
 
-export type MissionTheme = 'volcanic' | 'orbital';
+export type MissionTheme = 'volcanic' | 'orbital' | 'protoss_ship';
 
-export type HeroKitId = 'tosh' | 'nova';
+export type HeroKitId = 'tosh' | 'nova' | 'niadra';
 
 export type ArmorClass = 'light' | 'armored' | 'none';
 
 export type SpellSlot = 0 | 1 | 2 | 3;
 
 export type SpellId =
-  'mind_blast' | 'psi_shield' | 'consumption' | 'nuke' | 'snipe' | 'domination' | 'squad_order';
+  | 'mind_blast'
+  | 'psi_shield'
+  | 'consumption'
+  | 'nuke'
+  | 'snipe'
+  | 'domination'
+  | 'squad_order'
+  | 'parasitic_consume'
+  | 'spawn_zerglings'
+  | 'spawn_roaches'
+  | 'spawn_hydralisks';
 
 export interface SpellSpec {
   readonly slot: SpellSlot;
@@ -68,7 +78,17 @@ export type MissionUnitKind =
   | 'ally_hq'
   | 'gate_control'
   | 'objective_reactor'
-  | 'debris';
+  | 'debris'
+  | 'zergling'
+  | 'roach'
+  | 'hydralisk'
+  | 'critter'
+  | 'ursadon'
+  | 'zealot'
+  | 'stalker'
+  | 'photon_cannon'
+  | 'warp_drive'
+  | 'escape_pod';
 
 export type UnitAnimState = 'idle' | 'walk' | 'attack';
 
@@ -138,6 +158,16 @@ export interface MissionUnit {
   specialCd: number;
   /** True while caged behind destructible debris (awakens hostile to everyone when freed!). */
   caged: boolean;
+  /** True for Niadra's mobile Zerg micro-swarm units (auto-escort & swarm Niadra's targets!). */
+  isSwarm?: boolean;
+  /** True for passive stasis critters & uninfested Ursadons (prey for Biomass / Infestation!). */
+  passivePrey?: boolean;
+  /** Biomass awarded to Niadra when consumed or killed. */
+  biomassValue?: number;
+  /** Supply cost for mobile-hive swarm cap. */
+  supplyCost?: number;
+  /** Seconds since last hit before Protoss plasma shields begin regenerating. */
+  shieldRegenDelay?: number;
 }
 
 export interface OutpostState {
@@ -238,7 +268,10 @@ export interface MissionEffect {
     | 'tank_shell'
     | 'snipe_hit'
     | 'domination_cast'
-    | 'yamato_hit';
+    | 'yamato_hit'
+    | 'bio_consume'
+    | 'swarm_spawn'
+    | 'warp_overload';
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -317,6 +350,29 @@ export interface MissionSnapshot {
   readonly json: string;
 }
 
+export interface EnemyWithinState {
+  /** 0 = Larval Parasite, 1 = Broodmother (Zerglings), 2 = Mature (Roaches), 3 = Apex (Hydralisks). */
+  evolutionTier: 0 | 1 | 2 | 3;
+  biomass: number;
+  supplyUsed: number;
+  maxSupply: number;
+  stage: 'hunt_biomass' | 'destroy_warp' | 'escape_meltdown' | 'destroy_pods';
+  readonly stasisSafeZone: { readonly x: number; readonly y: number; readonly radius: number };
+  readonly warpBlastRect: {
+    readonly x0: number;
+    readonly y0: number;
+    readonly x1: number;
+    readonly y1: number;
+  };
+  meltdownTimer: number | null;
+  podLaunchTimer: number | null;
+  minPodTimerAtClear: number;
+  bonusUrsadonInfested: boolean;
+  ursadonKills: number;
+  protossKilled: number;
+  readonly protossTotal: number;
+}
+
 export interface MissionState {
   readonly id: MissionId;
   readonly title: string;
@@ -344,6 +400,7 @@ export interface MissionState {
   squadOrder: SquadOrderState | null;
   spectresKilled: number;
   readonly spectresTotal: number;
+  enemyWithin: EnemyWithinState | null;
   hero: HeroRuntimeState;
   units: MissionUnit[];
   outposts: OutpostState[];

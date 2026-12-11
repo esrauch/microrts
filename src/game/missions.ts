@@ -54,6 +54,24 @@ export const MISSION_CATALOG: readonly MissionCatalogEntry[] = [
       '3-Section Progression',
     ],
   },
+  {
+    id: 'enemy_within',
+    code: 'M3',
+    name: 'Enemy Within',
+    location: 'Protoss Ark Ship',
+    heroName: 'Niadra (Broodmother)',
+    heroKit: 'niadra',
+    theme: 'protoss_ship',
+    summary:
+      'Start as a tiny parasite aboard a Protoss ship. Infest Giant Ursadons, harvest Biomass to evolve into a mobile Hive, spawn Zerglings/Roaches/Hydralisks, blow the Warp Drive & crush the Escape Pods!',
+    mechanics: [
+      'Parasite / Infest (Q)',
+      'Zerglings / Roaches / Hydras (W/E/R)',
+      'Biomass Evolution',
+      'Warp Meltdown Sprint',
+      'Timed Escape Pods',
+    ],
+  },
 ];
 
 export function getMissionMeta(id: MissionId): MissionCatalogEntry {

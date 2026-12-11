@@ -758,6 +758,66 @@ export class VfxEngine {
           age: 0,
           life: 1.1,
         });
+      } else if (ef.kind === 'bio_consume') {
+        this.pushFlipbook({
+          kind: 'psionic_burst',
+          x: ef.x,
+          y: ef.y,
+          size: 2.2,
+          angle: Math.random() * Math.PI * 2,
+          spin: 1.6,
+          age: 0,
+          life: 0.42,
+        });
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 2.6,
+          color: '120, 255, 110',
+          peakAlpha: 0.55,
+          age: 0,
+          life: 0.38,
+        });
+        this.pushText({
+          x: ef.x,
+          y: ef.y - 0.9,
+          vy: -1.3,
+          text: '+BIOMASS!',
+          color: '#88ff66',
+          age: 0,
+          life: 1.0,
+        });
+      } else if (ef.kind === 'swarm_spawn') {
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: 3.0,
+          color: '130, 255, 120',
+          peakAlpha: 0.52,
+          age: 0,
+          life: 0.45,
+        });
+        this.pushFlipbook({
+          kind: 'psionic_burst',
+          x: ef.x,
+          y: ef.y,
+          size: 2.6,
+          angle: Math.random() * Math.PI * 2,
+          spin: -1.4,
+          age: 0,
+          life: 0.48,
+        });
+      } else if (ef.kind === 'warp_overload') {
+        this.spawnNukeSpectacle(ef.x, ef.y, ef.radius);
+        this.pushLight({
+          x: ef.x,
+          y: ef.y,
+          radius: ef.radius * 1.5,
+          color: '90, 235, 255',
+          peakAlpha: 0.85,
+          age: 0,
+          life: 1.1,
+        });
       }
     }
 

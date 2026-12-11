@@ -67,7 +67,11 @@ function ensureMinimapTerrain(mission: MissionState): HTMLCanvasElement {
         const t = tiles[y * width + x];
         const o = (y * width + x) * 4;
         if (t === 'water') {
-          if (mission.theme === 'orbital') {
+          if (mission.theme === 'protoss_ship') {
+            img.data[o] = 32;
+            img.data[o + 1] = 20;
+            img.data[o + 2] = 14;
+          } else if (mission.theme === 'orbital') {
             img.data[o] = 10;
             img.data[o + 1] = 16;
             img.data[o + 2] = 28;
@@ -209,6 +213,39 @@ function drawGroundOverlays(
     ctx.restore();
   }
 
+  // 1e. Enemy Within: Warp Drive Blast Zone & Stasis Safe Zone during Meltdown!
+  if (mission.enemyWithin) {
+    const ew = mission.enemyWithin;
+    const sz = ew.stasisSafeZone;
+    const sp = vp.worldToScreen(sz.x, sz.y);
+    const sr = sz.radius * vp.tileSize;
+    if (ew.stage === 'escape_meltdown') {
+      // Flashing red blast zone over Engine Core
+      const tl = vp.worldToScreen(ew.warpBlastRect.x0, ew.warpBlastRect.y0);
+      const br = vp.worldToScreen(ew.warpBlastRect.x1, ew.warpBlastRect.y1);
+      const pulse = 0.14 + 0.1 * Math.sin(t * 10);
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 62, 42, ${pulse})`;
+      ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+      ctx.strokeStyle = 'rgba(255, 95, 70, 0.8)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([10, 6]);
+      ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.strokeStyle =
+      ew.stage === 'escape_meltdown'
+        ? `rgba(92, 248, 255, ${0.7 + 0.3 * Math.sin(t * 10)})`
+        : 'rgba(86, 224, 255, 0.38)';
+    ctx.lineWidth = ew.stage === 'escape_meltdown' ? 3 : 1.8;
+    ctx.setLineDash([8, 5]);
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, sr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // 2. Outpost Capture Zones (Dominion Base 1 & 2)
   for (const op of mission.outposts) {
     const p = vp.worldToScreen(op.x, op.y);
@@ -263,31 +300,33 @@ function drawGroundOverlays(
     }
   }
 
-  // 5. Non-stacking Detector Union Mask (single faint red wash + crisp dashed perimeters + radar sweep!)
+  // 5. Non-stacking Detector Union Mask (skip on Niadra Zerg mission since Niadra isn't cloaked!)
   const activeDetectors: { x: number; y: number; r: number; phase: number }[] = [];
-  for (const u of mission.units) {
-    if (
-      u.side !== 'enemy' ||
-      u.hp <= 0 ||
-      u.detectRadius <= 0 ||
-      u.sectionIndex !== mission.sectionIndex
-    ) {
-      continue;
-    }
-    const p = vp.worldToScreen(u.x, u.y);
-    const r = u.detectRadius * vp.tileSize;
-    if (p.x < -r || p.x > vp.screenWidth + r || p.y < -r || p.y > vp.screenHeight + r) continue;
-    if (u.stunTimer > 0) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(130, 235, 255, 0.6)';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 7]);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    } else {
-      activeDetectors.push({ x: p.x, y: p.y, r, phase: t * 1.4 + u.id * 1.1 });
+  if (mission.heroKit !== 'niadra') {
+    for (const u of mission.units) {
+      if (
+        u.side !== 'enemy' ||
+        u.hp <= 0 ||
+        u.detectRadius <= 0 ||
+        u.sectionIndex !== mission.sectionIndex
+      ) {
+        continue;
+      }
+      const p = vp.worldToScreen(u.x, u.y);
+      const r = u.detectRadius * vp.tileSize;
+      if (p.x < -r || p.x > vp.screenWidth + r || p.y < -r || p.y > vp.screenHeight + r) continue;
+      if (u.stunTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(130, 235, 255, 0.6)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 7]);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        activeDetectors.push({ x: p.x, y: p.y, r, phase: t * 1.4 + u.id * 1.1 });
+      }
     }
   }
 
@@ -530,12 +569,24 @@ export function renderMissionFrame(
       label(u.x, u.y - 2.2, u.caged ? 'CAGED THOR' : u.label, u.dominated ? '#e599ff' : '#ffd24d');
     } else if (u.kind === 'spectre') {
       label(u.x, u.y - 1.5, 'SPECTRE', '#e599ff');
+    } else if (u.kind === 'warp_drive') {
+      label(u.x, u.y - 2.8, 'PROTOSS WARP DRIVE', '#66f0ff');
+    } else if (u.kind === 'escape_pod') {
+      label(u.x, u.y - 2.1, (u.label ?? 'ESCAPE POD').toUpperCase(), '#ffd24d');
+    } else if (u.kind === 'ursadon' && u.passivePrey) {
+      label(u.x, u.y - 2.2, `INFEST (Q) · ${u.label ?? 'GIANT URSADON'}`, '#88ff66');
     }
+  }
+
+  if (mission.enemyWithin && mission.enemyWithin.stage === 'escape_meltdown') {
+    const sz = mission.enemyWithin.stasisSafeZone;
+    const left = Math.ceil(mission.enemyWithin.meltdownTimer ?? 0);
+    label(sz.x, sz.y - 3.6, `STASIS SAFE ZONE (${left}s)`, '#66f8ff');
   }
 
   const hero = getHero(mission);
   if (hero) {
-    if (mission.hero.detected) {
+    if (mission.heroKit !== 'niadra' && mission.hero.detected) {
       label(hero.x, hero.y - 2.1, '! DETECTED !', '#ff4d4d');
     } else {
       const hp = vp.worldToScreen(hero.x, hero.y - 1.75);
@@ -602,17 +653,33 @@ export function renderMissionFrame(
   for (const u of mission.units) {
     if (u.hp <= 0 || u.sectionIndex !== mission.sectionIndex) continue;
     ctx.fillStyle = u.isHero
-      ? '#66ffff'
+      ? mission.heroKit === 'niadra'
+        ? '#78ff6e'
+        : '#66ffff'
       : u.dominated
         ? '#e08aff'
         : u.side === 'player'
-          ? '#4da3ff'
-          : u.kind === 'prison_hq' || u.kind === 'objective_reactor'
-            ? '#ff3333'
-            : u.kind === 'spectre'
-              ? '#ff75e0'
-              : '#e04f42';
-    const sz = u.isHero || u.kind === 'prison_hq' || u.kind === 'objective_reactor' ? 4 : 2;
+          ? u.isSwarm
+            ? '#64e678'
+            : '#4da3ff'
+          : u.passivePrey
+            ? '#b8ff75'
+            : u.kind === 'prison_hq' ||
+                u.kind === 'objective_reactor' ||
+                u.kind === 'warp_drive' ||
+                u.kind === 'escape_pod'
+              ? '#ff3333'
+              : u.kind === 'spectre'
+                ? '#ff75e0'
+                : '#e04f42';
+    const sz =
+      u.isHero ||
+      u.kind === 'prison_hq' ||
+      u.kind === 'objective_reactor' ||
+      u.kind === 'warp_drive' ||
+      u.kind === 'escape_pod'
+        ? 4
+        : 2;
     ctx.fillRect(
       Math.round(mm.x + u.x * sx - sz / 2),
       Math.round(mm.y + u.y * sy - sz / 2),

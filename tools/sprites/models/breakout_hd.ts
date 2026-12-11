@@ -21,6 +21,13 @@ const AMBER = mat(0xffa638, { emissive: 0.85 });
 const FLASH = mat(0xffe680, { emissive: 1.0, castShadow: false });
 const ION = mat(0x64dcff, { emissive: 0.96, castShadow: false });
 const RED_GLOW = mat(0xff4238, { emissive: 0.95 });
+const ZERG_CHITIN = mat(0x523456, { shininess: 46, specular: 0.62 });
+const ZERG_FLESH = mat(0x7c4666, { shininess: 28, specular: 0.38 });
+const ZERG_BONE = mat(0xcab68c, { shininess: 32, specular: 0.42 });
+const ACID_GLOW = mat(0x88ff44, { emissive: 0.92, castShadow: false });
+const PROTOSS_GOLD = mat(0xdcb454, { shininess: 62, specular: 0.8 });
+const PROTOSS_BRONZE = mat(0x785d32, { shininess: 48, specular: 0.6 });
+const ICE_FUR = mat(0xd5e4ef, { shininess: 18, specular: 0.22 });
 const TEAM = teamMat({ shininess: 38, specular: 0.5 });
 
 function buildTosh(anim: string, frame: number, total: number): SceneNode {
@@ -570,6 +577,220 @@ function buildDebris(_anim: string, _frame: number, _total: number): SceneNode {
   ]);
 }
 
+function buildNiadraLarva(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const wriggle = anim === 'walk' ? Math.sin(phase) * 0.12 : Math.sin(phase) * 0.04;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(wriggle, 0.24, -0.24)), sphere(0.24, ZERG_CHITIN, 8, 10)),
+    node(matTRS(v3(-wriggle * 0.7, 0.22, 0.08)), sphere(0.26, ZERG_FLESH, 8, 10)),
+    node(matTRS(v3(wriggle * 0.6, 0.18, 0.38)), sphere(0.2, ZERG_CHITIN, 8, 10)),
+    node(matTRS(v3(0, 0.34, -0.05)), sphere(0.14, ACID_GLOW, 6, 8)),
+    node(matTRS(v3(-0.14, 0.2, -0.46), v3(0, 0.3, 0)), box(0.07, 0.08, 0.24, ZERG_BONE)),
+    node(matTRS(v3(0.14, 0.2, -0.46), v3(0, -0.3, 0)), box(0.07, 0.08, 0.24, ZERG_BONE)),
+  ]);
+}
+
+function buildNiadraQueen(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.22 : 0;
+  const slash = anim === 'attack' && frame === 1 ? -0.45 : 0;
+  return node(matIdentity(), undefined, [
+    // 4 chitinous Broodmother walker legs
+    node(matTRS(v3(-0.42, 0.28, -0.25 + stride)), box(0.16, 0.56, 0.18, ZERG_CHITIN)),
+    node(matTRS(v3(0.42, 0.28, -0.25 - stride)), box(0.16, 0.56, 0.18, ZERG_CHITIN)),
+    node(matTRS(v3(-0.46, 0.26, 0.32 - stride)), box(0.16, 0.52, 0.18, ZERG_CHITIN)),
+    node(matTRS(v3(0.46, 0.26, 0.32 + stride)), box(0.16, 0.52, 0.18, ZERG_CHITIN)),
+    // Bulbous purple-green Broodmother abdomen + glowing acid brood-sacs
+    node(matTRS(v3(0, 0.68, 0.28)), sphere(0.46, ZERG_CHITIN, 10, 12)),
+    node(matTRS(v3(-0.26, 0.82, 0.28)), sphere(0.18, ACID_GLOW, 8, 8)),
+    node(matTRS(v3(0.26, 0.82, 0.28)), sphere(0.18, ACID_GLOW, 8, 8)),
+    // Armored upper torso + horned Queen crest
+    node(matTRS(v3(0, 1.02, -0.18)), box(0.56, 0.54, 0.42, ZERG_FLESH)),
+    node(matTRS(v3(0, 1.44, -0.24)), sphere(0.24, ZERG_CHITIN, 8, 10)),
+    node(matTRS(v3(-0.24, 1.62, -0.12), v3(0.25, 0, -0.45)), box(0.12, 0.44, 0.14, ZERG_BONE)),
+    node(matTRS(v3(0.24, 1.62, -0.12), v3(0.25, 0, 0.45)), box(0.12, 0.44, 0.14, ZERG_BONE)),
+    node(matTRS(v3(0, 1.44, -0.44)), box(0.22, 0.08, 0.08, ACID_GLOW)),
+    // Twin bone scythe talons
+    node(matTRS(v3(-0.46, 0.96, -0.48), v3(slash, 0.2, 0)), box(0.12, 0.14, 0.72, ZERG_BONE)),
+    node(matTRS(v3(0.46, 0.96, -0.48), v3(slash, -0.2, 0)), box(0.12, 0.14, 0.72, ZERG_BONE)),
+  ]);
+}
+
+function buildZergling(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const bound = anim === 'walk' ? Math.sin(phase) * 0.2 : 0;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.34 + Math.abs(bound) * 0.25, 0)), box(0.42, 0.28, 0.68, ZERG_CHITIN)),
+    node(matTRS(v3(0, 0.44, -0.34)), sphere(0.2, ZERG_FLESH, 8, 8)),
+    node(matTRS(v3(0, 0.46, -0.5)), box(0.16, 0.06, 0.06, AMBER)),
+    // Raptor scythe wings
+    node(matTRS(v3(-0.34, 0.56, 0.08), v3(-0.3, 0.3, -0.5)), box(0.1, 0.42, 0.16, ZERG_BONE)),
+    node(matTRS(v3(0.34, 0.56, 0.08), v3(-0.3, -0.3, 0.5)), box(0.1, 0.42, 0.16, ZERG_BONE)),
+    // Swift claws
+    node(matTRS(v3(-0.22, 0.18, -0.24 + bound)), box(0.12, 0.32, 0.14, ZERG_FLESH)),
+    node(matTRS(v3(0.22, 0.18, -0.24 - bound)), box(0.12, 0.32, 0.14, ZERG_FLESH)),
+    node(matTRS(v3(-0.22, 0.18, 0.26 - bound)), box(0.12, 0.32, 0.14, ZERG_FLESH)),
+    node(matTRS(v3(0.22, 0.18, 0.26 + bound)), box(0.12, 0.32, 0.14, ZERG_FLESH)),
+  ]);
+}
+
+function buildRoach(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.14 : 0;
+  return node(matIdentity(), undefined, [
+    // Heavy low-slung armored carapace shell
+    node(matTRS(v3(0, 0.46, 0.05)), box(0.84, 0.42, 1.02, ZERG_CHITIN)),
+    node(matTRS(v3(0, 0.7, 0.08)), box(0.68, 0.2, 0.78, ZERG_BONE)),
+    // Glowing green acid glands
+    node(matTRS(v3(-0.34, 0.62, -0.1)), sphere(0.16, ACID_GLOW, 6, 8)),
+    node(matTRS(v3(0.34, 0.62, -0.1)), sphere(0.16, ACID_GLOW, 6, 8)),
+    // Mandibles & armored snout
+    node(matTRS(v3(0, 0.42, -0.58)), sphere(0.22, ZERG_FLESH, 8, 8)),
+    node(matTRS(v3(0, 0.42, -0.76)), sphere(0.1, ACID_GLOW, 6, 6)),
+    // Thick armored legs
+    node(matTRS(v3(-0.46, 0.22, -0.26 + stride)), box(0.18, 0.4, 0.22, ZERG_FLESH)),
+    node(matTRS(v3(0.46, 0.22, -0.26 - stride)), box(0.18, 0.4, 0.22, ZERG_FLESH)),
+    node(matTRS(v3(-0.46, 0.22, 0.32 - stride)), box(0.18, 0.4, 0.22, ZERG_FLESH)),
+    node(matTRS(v3(0.46, 0.22, 0.32 + stride)), box(0.18, 0.4, 0.22, ZERG_FLESH)),
+  ]);
+}
+
+function buildHydralisk(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const slither = anim === 'walk' ? Math.sin(phase) * 0.14 : 0;
+  return node(matIdentity(), undefined, [
+    // Serpentine coiled tail base
+    node(matTRS(v3(slither, 0.22, 0.28)), sphere(0.36, ZERG_CHITIN, 8, 10)),
+    node(matTRS(v3(-slither * 0.5, 0.46, 0.04)), cylinder(0.24, 0.3, 0.52, ZERG_FLESH, 8)),
+    // Flared cobra hood & bone spikes
+    node(matTRS(v3(0, 0.94, -0.1)), box(0.76, 0.54, 0.24, ZERG_CHITIN)),
+    node(matTRS(v3(-0.38, 1.0, -0.14)), box(0.16, 0.44, 0.16, ZERG_BONE)),
+    node(matTRS(v3(0.38, 1.0, -0.14)), box(0.16, 0.44, 0.16, ZERG_BONE)),
+    node(matTRS(v3(0, 1.08, -0.28)), sphere(0.22, ZERG_FLESH, 8, 10)),
+    node(matTRS(v3(0, 1.1, -0.46)), box(0.2, 0.08, 0.06, ACID_GLOW)),
+    // Scythe forelimbs
+    node(matTRS(v3(-0.34, 0.68, -0.38)), box(0.12, 0.14, 0.54, ZERG_BONE)),
+    node(matTRS(v3(0.34, 0.68, -0.38)), box(0.12, 0.14, 0.54, ZERG_BONE)),
+  ]);
+}
+
+function buildCritter(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const waddle = anim === 'walk' ? Math.sin(phase) * 0.12 : 0;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.34, 0)), sphere(0.36, ICE_FUR, 8, 10)),
+    node(matTRS(v3(0, 0.42, -0.32)), sphere(0.22, ICE_FUR, 8, 8)),
+    node(matTRS(v3(-0.2, 0.16, -0.18 + waddle)), box(0.14, 0.3, 0.14, STEEL)),
+    node(matTRS(v3(0.2, 0.16, -0.18 - waddle)), box(0.14, 0.3, 0.14, STEEL)),
+    node(matTRS(v3(-0.2, 0.16, 0.2 - waddle)), box(0.14, 0.3, 0.14, STEEL)),
+    node(matTRS(v3(0.2, 0.16, 0.2 + waddle)), box(0.14, 0.3, 0.14, STEEL)),
+  ]);
+}
+
+function buildUrsadon(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.24 : 0;
+  const swipe = anim === 'attack' && frame === 1 ? -0.35 : 0;
+  return node(matIdentity(), undefined, [
+    // Massive muscular yeti-bear torso
+    node(matTRS(v3(0, 0.88, 0.12)), sphere(0.68, ICE_FUR, 10, 12)),
+    node(matTRS(v3(0, 1.18, -0.26)), box(1.1, 0.72, 0.72, ICE_FUR)),
+    // Team-tinted infestation spines (glows Zerg violet-green once infested!)
+    node(matTRS(v3(0, 1.56, -0.05)), box(0.56, 0.28, 0.62, TEAM)),
+    // Horned head
+    node(matTRS(v3(0, 1.38, -0.68)), sphere(0.34, ICE_FUR, 8, 10)),
+    node(matTRS(v3(-0.28, 1.62, -0.62), v3(0, 0, -0.45)), box(0.14, 0.42, 0.14, ZERG_BONE)),
+    node(matTRS(v3(0.28, 1.62, -0.62), v3(0, 0, 0.45)), box(0.14, 0.42, 0.14, ZERG_BONE)),
+    node(matTRS(v3(0, 1.4, -0.96)), box(0.24, 0.09, 0.08, AMBER)),
+    // Hulking forearms & legs
+    node(matTRS(v3(-0.68, 0.78, -0.38 + swipe)), box(0.32, 0.86, 0.34, ICE_FUR)),
+    node(matTRS(v3(0.68, 0.78, -0.38 + swipe)), box(0.32, 0.86, 0.34, ICE_FUR)),
+    node(matTRS(v3(-0.42, 0.34, 0.36 + stride)), box(0.32, 0.68, 0.34, STEEL)),
+    node(matTRS(v3(0.42, 0.34, 0.36 - stride)), box(0.32, 0.68, 0.34, STEEL)),
+  ]);
+}
+
+function buildZealot(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.22 : 0;
+  const slash = anim === 'attack' && frame === 1 ? -0.32 : 0;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(-0.16, 0.3, stride)), box(0.18, 0.56, 0.2, PROTOSS_BRONZE)),
+    node(matTRS(v3(0.16, 0.3, -stride)), box(0.18, 0.56, 0.2, PROTOSS_BRONZE)),
+    // Broad golden Khalai chest & shoulder crest
+    node(matTRS(v3(0, 0.82, 0)), box(0.56, 0.54, 0.34, PROTOSS_GOLD)),
+    node(matTRS(v3(-0.34, 0.96, 0)), sphere(0.18, PROTOSS_GOLD, 6, 8)),
+    node(matTRS(v3(0.34, 0.96, 0)), sphere(0.18, PROTOSS_GOLD, 6, 8)),
+    node(matTRS(v3(0, 1.22, -0.02)), sphere(0.2, PROTOSS_GOLD, 8, 10)),
+    node(matTRS(v3(0, 1.24, -0.18)), box(0.22, 0.08, 0.08, VISOR_CYAN)),
+    // Twin blazing cyan Psi-Blades!
+    node(matTRS(v3(-0.38, 0.72, -0.44 + slash)), box(0.08, 0.1, 0.68, VISOR_CYAN)),
+    node(matTRS(v3(0.38, 0.72, -0.44 + slash)), box(0.08, 0.1, 0.68, VISOR_CYAN)),
+  ]);
+}
+
+function buildStalker(anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const stride = anim === 'walk' ? Math.sin(phase) * 0.2 : 0;
+  return node(matIdentity(), undefined, [
+    // 4 sleek dark-bronze Protoss spider legs
+    node(matTRS(v3(-0.48, 0.34, -0.32 + stride)), box(0.14, 0.68, 0.16, PROTOSS_BRONZE)),
+    node(matTRS(v3(0.48, 0.34, -0.32 - stride)), box(0.14, 0.68, 0.16, PROTOSS_BRONZE)),
+    node(matTRS(v3(-0.48, 0.34, 0.36 - stride)), box(0.14, 0.68, 0.16, PROTOSS_BRONZE)),
+    node(matTRS(v3(0.48, 0.34, 0.36 + stride)), box(0.14, 0.68, 0.16, PROTOSS_BRONZE)),
+    // Sleek dark-gold carapace + central glowing cyan Void core
+    node(matTRS(v3(0, 0.76, 0.06)), box(0.68, 0.34, 0.88, CHARCOAL)),
+    node(matTRS(v3(0, 0.88, -0.1)), box(0.54, 0.24, 0.62, PROTOSS_GOLD)),
+    node(matTRS(v3(0, 0.94, -0.44)), sphere(0.18, VISOR_CYAN, 8, 8)),
+    ...(anim === 'attack' && frame === 1
+      ? [node(matTRS(v3(0, 0.94, -0.72)), sphere(0.16, ION, 6, 8))]
+      : []),
+  ]);
+}
+
+function buildPhotonCannon(_anim: string, frame: number, total: number): SceneNode {
+  const phase = (frame / Math.max(1, total)) * Math.PI * 2;
+  const hover = 0.98 + Math.sin(phase) * 0.08;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.2, 0)), cylinder(0.76, 0.88, 0.4, PROTOSS_BRONZE, 8)),
+    node(matTRS(v3(-0.46, 0.56, 0)), box(0.24, 0.68, 0.28, PROTOSS_GOLD)),
+    node(matTRS(v3(0.46, 0.56, 0)), box(0.24, 0.68, 0.28, PROTOSS_GOLD)),
+    node(matTRS(v3(0, 0.56, -0.46)), box(0.28, 0.68, 0.24, PROTOSS_GOLD)),
+    node(matTRS(v3(0, 0.56, 0.46)), box(0.28, 0.68, 0.24, PROTOSS_GOLD)),
+    node(matTRS(v3(0, hover, 0)), sphere(0.36, VISOR_CYAN, 10, 12)),
+  ]);
+}
+
+function buildWarpDrive(_anim: string, frame: number, total: number): SceneNode {
+  const spin = (frame / Math.max(1, total)) * Math.PI * 2;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.24, 0)), cylinder(1.62, 1.78, 0.48, PROTOSS_BRONZE, 8)),
+    node(matTRS(v3(-1.15, 0.96, -1.0)), box(0.44, 1.4, 0.44, PROTOSS_GOLD)),
+    node(matTRS(v3(1.15, 0.96, -1.0)), box(0.44, 1.4, 0.44, PROTOSS_GOLD)),
+    node(matTRS(v3(-1.15, 0.96, 1.0)), box(0.44, 1.4, 0.44, PROTOSS_GOLD)),
+    node(matTRS(v3(1.15, 0.96, 1.0)), box(0.44, 1.4, 0.44, PROTOSS_GOLD)),
+    node(matTRS(v3(0, 1.15, 0)), cylinder(0.68, 0.68, 1.35, ION, 12)),
+    node(matTRS(v3(0, 1.2, 0), v3(0, spin, 0)), undefined, [
+      node(matTRS(v3(0, 0, 0)), cylinder(1.12, 1.12, 0.2, PROTOSS_GOLD, 8)),
+      node(matTRS(v3(-1.12, 0, 0)), sphere(0.22, VISOR_CYAN, 6, 8)),
+      node(matTRS(v3(1.12, 0, 0)), sphere(0.22, VISOR_CYAN, 6, 8)),
+    ]),
+    node(matTRS(v3(0, 1.9, 0)), sphere(0.42, VISOR_CYAN, 10, 12)),
+  ]);
+}
+
+function buildEscapePod(_anim: string, frame: number, total: number): SceneNode {
+  const pulse = (frame / Math.max(1, total)) * Math.PI * 2;
+  const glow = 0.22 + Math.sin(pulse) * 0.04;
+  return node(matIdentity(), undefined, [
+    node(matTRS(v3(0, 0.2, 0)), cylinder(1.05, 1.18, 0.36, PROTOSS_BRONZE, 8)),
+    node(matTRS(v3(0, 0.66, 0)), box(1.15, 0.64, 1.55, PROTOSS_GOLD)),
+    node(matTRS(v3(0, 0.96, -0.35)), box(0.68, 0.24, 0.56, VISOR_CYAN)),
+    node(matTRS(v3(-0.42, 0.58, 0.85)), sphere(glow, ION, 6, 8)),
+    node(matTRS(v3(0.42, 0.58, 0.85)), sphere(glow, ION, 6, 8)),
+  ]);
+}
+
 const INF_ANIMS = [
   { name: 'idle', frames: 1, fps: 1, loop: true },
   { name: 'walk', frames: 4, fps: 8, loop: true },
@@ -837,5 +1058,140 @@ export const BREAKOUT_HD_MODELS: readonly SpriteModelSpec[] = [
     hasTeamColor: false,
     animations: [{ name: 'idle', frames: 1, fps: 1, loop: true }],
     build: buildDebris,
+  },
+  {
+    id: 'niadra_larva',
+    size: 56,
+    tiles: 1.05,
+    pixelsPerUnit: 36,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildNiadraLarva,
+  },
+  {
+    id: 'niadra_queen',
+    size: 108,
+    tiles: 2.3,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildNiadraQueen,
+  },
+  {
+    id: 'zergling',
+    size: 56,
+    tiles: 1.05,
+    pixelsPerUnit: 34,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildZergling,
+  },
+  {
+    id: 'roach',
+    size: 76,
+    tiles: 1.55,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildRoach,
+  },
+  {
+    id: 'hydralisk',
+    size: 76,
+    tiles: 1.55,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildHydralisk,
+  },
+  {
+    id: 'critter',
+    size: 56,
+    tiles: 1.05,
+    pixelsPerUnit: 34,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: [
+      { name: 'idle', frames: 1, fps: 1, loop: true },
+      { name: 'walk', frames: 2, fps: 6, loop: true },
+    ],
+    build: buildCritter,
+  },
+  {
+    id: 'ursadon',
+    size: 112,
+    tiles: 2.55,
+    pixelsPerUnit: 30,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: true,
+    animations: INF_ANIMS,
+    build: buildUrsadon,
+  },
+  {
+    id: 'zealot',
+    size: 68,
+    tiles: 1.35,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.68,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildZealot,
+  },
+  {
+    id: 'stalker',
+    size: 84,
+    tiles: 1.75,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.66,
+    directions: 17,
+    hasTeamColor: false,
+    animations: INF_ANIMS,
+    build: buildStalker,
+  },
+  {
+    id: 'photon_cannon',
+    size: 84,
+    tiles: 1.8,
+    pixelsPerUnit: 32,
+    pivotYFrac: 0.64,
+    directions: 1,
+    hasTeamColor: false,
+    animations: [{ name: 'idle', frames: 4, fps: 5, loop: true }],
+    build: buildPhotonCannon,
+  },
+  {
+    id: 'warp_drive',
+    size: 136,
+    tiles: 3.4,
+    pixelsPerUnit: 30,
+    pivotYFrac: 0.64,
+    directions: 1,
+    hasTeamColor: false,
+    animations: [{ name: 'idle', frames: 6, fps: 5, loop: true }],
+    build: buildWarpDrive,
+  },
+  {
+    id: 'escape_pod',
+    size: 108,
+    tiles: 2.4,
+    pixelsPerUnit: 30,
+    pivotYFrac: 0.64,
+    directions: 1,
+    hasTeamColor: false,
+    animations: [{ name: 'idle', frames: 4, fps: 4, loop: true }],
+    build: buildEscapePod,
   },
 ];

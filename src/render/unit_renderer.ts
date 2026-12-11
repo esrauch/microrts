@@ -123,10 +123,18 @@ export function drawHdUnit(
       ctx.restore();
     }
 
-    const ringR = Math.max(14, ts * 0.72);
-    const ringCol = mission.hero.detected ? '#ff4444' : '#52ffff';
+    const isNiadra = mission.heroKit === 'niadra';
+    const ringR = Math.max(
+      14,
+      ts * (isNiadra && (mission.enemyWithin?.evolutionTier ?? 0) >= 1 ? 0.96 : 0.72),
+    );
+    const ringCol = isNiadra ? '#78ff6e' : mission.hero.detected ? '#ff4444' : '#52ffff';
     ctx.save();
-    ctx.fillStyle = mission.hero.detected ? 'rgba(255, 68, 68, 0.22)' : 'rgba(82, 255, 255, 0.13)';
+    ctx.fillStyle = isNiadra
+      ? 'rgba(110, 255, 100, 0.16)'
+      : mission.hero.detected
+        ? 'rgba(255, 68, 68, 0.22)'
+        : 'rgba(82, 255, 255, 0.13)';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + ts * 0.08, ringR, ringR * 0.78, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -171,11 +179,33 @@ export function drawHdUnit(
     ctx.restore();
   }
 
+  // --- 1c. Passive Biomass Prey / Infestable Giant Ursadon Green Halo (Enemy Within) ---
+  if (u.passivePrey) {
+    const preyR = Math.max(12, def.radius * ts * 1.25);
+    ctx.save();
+    ctx.strokeStyle = u.kind === 'ursadon' ? '#88ff55' : 'rgba(136, 255, 102, 0.65)';
+    ctx.lineWidth = u.kind === 'ursadon' ? 2.2 : 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = -time * 14;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + ts * 0.08, preyR, preyR * 0.76, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // --- 2. Painted 2.5D Static Structures (`prison_hq`, `ally_hq`, `bunker`, `factory`, `starport`) ---
   const structKey = getPaintedStructureKey(u);
   const structImg = structKey ? art.structures[structKey] : undefined;
   const spriteDrawTiles = structKey ? (PAINTED_STRUCT_TILES[structKey] ?? 2.6) : 1.5;
-  const hdSpriteId = u.isHero && mission.heroKit === 'nova' ? 'nova' : u.kind;
+  const hdSpriteId = u.isHero
+    ? mission.heroKit === 'nova'
+      ? 'nova'
+      : mission.heroKit === 'niadra'
+        ? (mission.enemyWithin?.evolutionTier ?? 0) >= 1
+          ? 'niadra_queen'
+          : 'niadra_larva'
+        : 'hero'
+    : u.kind;
 
   if (structImg) {
     const drawSz = spriteDrawTiles * ts;
