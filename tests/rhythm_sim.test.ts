@@ -397,4 +397,74 @@ describe('Rhythm Commander — timing, boons and finale', () => {
       expect(q.telegraphBeat).toBeGreaterThanOrEqual(run.stageBeat);
     }
   });
+
+  it('trips stealth_silence when pressing GUARD and seamlessly engages early-held GUARD for hold_counter', () => {
+    const meta = createDefaultMeta();
+    const run = createRhythmRun(meta, 808);
+    selectCommander(run, meta, 0);
+
+    // 1. Pressing GUARD during a stealth_silence quiet window trips the searchlight
+    const stealthQte = {
+      id: 9901,
+      spec: {
+        telegraphOffset: 0,
+        beatOffset: 10,
+        durationBeats: 3,
+        kind: 'stealth_silence' as const,
+        label: 'HANDS OFF',
+        points: [{ x: 0.5, y: 0.3 }],
+      },
+      telegraphBeat: 4,
+      resolveBeat: 10,
+      chainHits: [],
+      chainJudges: [],
+      holding: false,
+      stealthIntact: true,
+      resolved: false,
+      result: null,
+    };
+    run.qtes = [stealthQte];
+    run.stageBeat = 8.0;
+    expect(setGuardButton(run, meta, true, 8.0)).toBe('miss');
+    expect(stealthQte.stealthIntact).toBe(false);
+    setGuardButton(run, meta, false, 8.1);
+
+    // 2. Holding GUARD ~0.8 beats early before a hold_counter window engages when the window opens
+    const holdQte = {
+      id: 9902,
+      spec: {
+        telegraphOffset: 14,
+        beatOffset: 20,
+        durationBeats: 2,
+        kind: 'hold_counter' as const,
+        label: 'COUNTER',
+        points: [{ x: 0.5, y: 0.3 }],
+        damage: 100,
+      },
+      telegraphBeat: 14,
+      resolveBeat: 20,
+      chainHits: [],
+      chainJudges: [],
+      holding: false,
+      stealthIntact: true,
+      resolved: false,
+      result: null,
+    };
+    run.qtes = [holdQte];
+    run.marchCursor = getCurrentStage(run).marchBeats.length;
+    run.stageBeat = 17.2; // 0.8 beats before holdStart (18), outside initial 0.6s press window
+    setGuardButton(run, meta, true, 17.2);
+    expect(run.guardHeld).toBe(true);
+    expect(holdQte.holding).toBe(false);
+
+    // Advance into hold window while still holding GUARD -> engages seamlessly
+    stepRhythmRun(run, meta, 0.05, 17.8);
+    expect(holdQte.holding).toBe(true);
+
+    // Release on beat 20 -> perfect counter!
+    run.stageBeat = 20.0;
+    expect(setGuardButton(run, meta, false, 20.0)).toBe('perfect');
+    expect(holdQte.resolved).toBe(true);
+    expect(holdQte.result).toBe('perfect');
+  });
 });

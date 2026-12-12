@@ -123,6 +123,7 @@ export class RhythmAudioEngine {
     bpm: number,
     initialStageBeat: number,
     provider: () => RhythmAudioSnapshot | null,
+    calibrationMs = 0,
   ): void {
     this.unlock();
     this.snapshotProvider = provider;
@@ -130,7 +131,9 @@ export class RhythmAudioEngine {
     this.bpm = Math.max(60, bpm);
     const secPerBeat = 60 / this.bpm;
     if (this.ctx && this.ctx.state === 'running') {
-      this.anchorCtxTime = this.ctx.currentTime - initialStageBeat * secPerBeat + 0.04;
+      const heardNow = this.rawAudibleCtxTimeAt(performance.now()) ?? this.ctx.currentTime;
+      const leadIn = initialStageBeat <= 0 ? 0.04 : 0;
+      this.anchorCtxTime = heardNow - initialStageBeat * secPerBeat - calibrationMs / 1000 + leadIn;
       this.nextStepIndex = Math.max(0, Math.floor(initialStageBeat * 4));
       this.pendingResync = false;
     } else {

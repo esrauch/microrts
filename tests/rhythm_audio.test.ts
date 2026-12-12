@@ -101,4 +101,20 @@ describe('Rhythm Commander — audio clock', () => {
     expect(audio.isClockStalled()).toBe(false);
     expect(audio.getCurrentBeat()).toBeNull();
   });
+
+  it('honours positive and negative calibrationMs when starting or resuming mid-stage', () => {
+    const { audio, ctx } = makeEngine();
+    ctx.setState('running');
+
+    // Resuming at beat 18 (e.g. closing Calibration during a Lull) with +120ms or -120ms offset
+    audio.startStageClock(100, 18, noMusic, 120);
+    expect(audio.getCurrentBeat(120)).toBeCloseTo(18, 1);
+
+    audio.startStageClock(100, 18, noMusic, -120);
+    expect(audio.getCurrentBeat(-120)).toBeCloseTo(18, 1);
+
+    // Fresh start with negative calibrationMs does not jump ahead of beat 0
+    audio.startStageClock(100, 0, noMusic, -150);
+    expect(audio.getCurrentBeat(-150)).toBeCloseTo(0, 1);
+  });
 });

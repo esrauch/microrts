@@ -70,9 +70,9 @@ export function mountRhythmCommander(
 
   const syncAudioClockToStage = (): void => {
     if (run.phase === 'playing' || run.phase === 'sudden_death') {
-      audio.startStageClock(run.bpm, run.stageBeat, getAudioSnapshot);
+      audio.startStageClock(run.bpm, run.stageBeat, getAudioSnapshot, meta.calibrationMs);
     } else if (run.phase === 'lull') {
-      audio.startStageClock(run.bpm, 0, getAudioSnapshot);
+      audio.startStageClock(run.bpm, run.lullLoopBeat, getAudioSnapshot, meta.calibrationMs);
     } else if (run.phase === 'calibrating') {
       audio.startCalibration(100);
     } else {
@@ -109,7 +109,15 @@ export function mountRhythmCommander(
     return !audio.isClockStalled();
   };
 
+  const clearStalledGuard = (): void => {
+    run.guardHeld = false;
+    for (const q of run.qtes) {
+      if (q.holding) q.holding = false;
+    }
+  };
+
   const handleCalibrationTap = (timeStamp: number): void => {
+    audio.unlock();
     const beat = audio.beatAtPerfTime(timeStamp, 0);
     if (beat === null) return;
     const nearest = Math.round(beat);
@@ -143,7 +151,7 @@ export function mountRhythmCommander(
     },
     onGuardChange: (held, t) => {
       if (!acceptGameplayInput()) {
-        run.guardHeld = false;
+        clearStalledGuard();
         return;
       }
       setGuardButton(run, meta, held, beatAt(t), simCallbacks);
@@ -170,7 +178,7 @@ export function mountRhythmCommander(
     },
     onGuardChange: (held, t) => {
       if (!acceptGameplayInput()) {
-        run.guardHeld = false;
+        clearStalledGuard();
         return;
       }
       setGuardButton(run, meta, held, beatAt(t), simCallbacks);
@@ -243,10 +251,12 @@ export function mountRhythmCommander(
     },
     onCalibrationTap: handleCalibrationTap,
     onAdjustCalibrationMs: (delta) => {
+      audio.unlock();
       meta.calibrationMs = Math.max(-250, Math.min(250, meta.calibrationMs + delta));
       saveMetaSave(meta);
     },
     onAdjustVisualOffsetMs: (delta) => {
+      audio.unlock();
       meta.visualOffsetMs = Math.max(-150, Math.min(150, meta.visualOffsetMs + delta));
       saveMetaSave(meta);
     },
@@ -288,7 +298,7 @@ export function mountRhythmCommander(
       }
       // While the audio clock is stalled (not started yet, interrupted, page hidden) the
       // run pauses; it resumes on the live beat once audio runs and is re-anchored.
-      const stalled = isLivePhase() && audio.isClockStalled();
+      const stalled = (isLivePhase() || run.phase === 'calibrating') && audio.isClockStalled();
       stalledSec = stalled ? stalledSec + dt : 0;
       // Audio normally starts within a few frames; only a real stall gets a banner.
       if (stalledSec > 0.4) {
@@ -300,7 +310,9 @@ export function mountRhythmCommander(
       stepRhythmRun(run, meta, stalled ? 0 : dt, audioBeat, simCallbacks);
 
       const calBeat =
-        run.phase === 'calibrating' ? audio.getCurrentBeat(meta.visualOffsetMs) : null;
+        run.phase === 'calibrating'
+          ? audio.getCurrentBeat(meta.calibrationMs + meta.visualOffsetMs)
+          : null;
       renderRhythmFrame(ctx, cssW, cssH, dpr, run, art, calBeat);
       hud.sync();
     },

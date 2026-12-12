@@ -718,7 +718,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           </div>
           ${rows}
           <div class="rh-actions">
-            <button class="rh-action-btn primary" id="rh-camp-back">BACK TO DRAFT</button>
+            <button class="rh-action-btn primary" id="rh-camp-back">BACK</button>
           </div>
         </div>
       `;
@@ -734,6 +734,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
 
     // Victory or Defeat Summary
     const won = run.phase === 'victory';
+    const cashedOutEarly = won && run.stageIndex < 2;
     const total = Math.max(1, run.perfects + run.goods + run.misses);
     const accPct = Math.round(((run.perfects + run.goods * 0.6) / total) * 100);
     const starsStr = '★'.repeat(run.starsEarned) + '☆'.repeat(3 - run.starsEarned);
@@ -763,7 +764,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         <div class="rh-panel-head">
           <div class="rh-portrait" style="background-image:url('${won ? './sprites/hd/orc_boss.png' : './sprites/hd/rival_boss.png'}')"></div>
           <div>
-            <h2>${won ? 'CAMPAIGN VICTORY!' : 'WARBAND ROUTED'} · ${starsStr}</h2>
+            <h2>${cashedOutEarly ? 'RAID CASHED OUT!' : won ? 'CAMPAIGN VICTORY!' : 'WARBAND ROUTED'} · ${starsStr}</h2>
             ${badges.length > 0 ? `<div class="rh-pill" style="margin-top:4px;display:inline-block">${badges.join(' · ')}</div>` : ''}
           </div>
         </div>
@@ -857,7 +858,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         setText(guardTitleEl, `PARRY${countIn}`);
         setText(guardSubEl, 'TAP GUARD ON BEAT [K]');
       } else if (guardCue === 'hold') {
-        setText(guardTitleEl, run.guardHeld ? `RELEASE${countIn}` : `HOLD${countIn}`);
+        setText(guardTitleEl, guardCall?.holding ? `RELEASE${countIn}` : `HOLD${countIn}`);
         setText(guardSubEl, 'ABSORB BARRAGE [K]');
       } else {
         setText(guardTitleEl, 'GUARD / HOLD');

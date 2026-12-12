@@ -835,6 +835,10 @@ export function setGuardButton(
   const at = atBeat ?? run.stageBeat;
 
   if (held) {
+    if (tripActiveStealthSilence(run, meta, at, cb)) {
+      cb?.onGuard?.('miss');
+      return 'miss';
+    }
     const parryQte = findResolvableQte(run, ['parry'], 0.45, at);
     if (parryQte) {
       const offMs = computeBeatOffsetMs(run, parryQte.resolveBeat, at);
@@ -1261,9 +1265,19 @@ export function stepRhythmRun(
     if (run.phase !== 'playing' && run.phase !== 'sudden_death') return;
   }
 
-  // Expire / resolve overdue QTEs
+  // Engage early-held GUARD seamlessly when a hold_counter window opens, and expire overdue QTEs
   for (const q of run.qtes) {
     if (q.resolved) continue;
+    if (
+      q.spec.kind === 'hold_counter' &&
+      !q.holding &&
+      run.guardHeld &&
+      run.stageBeat >= q.resolveBeat - q.spec.durationBeats - 0.6 &&
+      run.stageBeat <= q.resolveBeat - 0.3
+    ) {
+      q.holding = true;
+      addEffect(run, 'guard_clang', 0.5, 0.68, 0.35);
+    }
     if (run.stageBeat > q.resolveBeat + 0.38) {
       q.holding = false;
       resolveQteOutcome(run, meta, q, 'miss', cb);
