@@ -37,9 +37,9 @@ const CALL_NAMES: Readonly<Record<QteKind, string>> = {
 };
 
 function familyPortrait(family: BoonFamily): string {
-  if (family === 'brutality') return './sprites/hd/orc_drummer.png';
-  if (family === 'cunning') return './sprites/hd/orc_raider.png';
-  return './sprites/hd/orc_gunner.png';
+  if (family === 'brutality') return './art/rhythm/orc_drummer.png';
+  if (family === 'cunning') return './art/rhythm/orc_raider.png';
+  return './art/rhythm/orc_gunner.png';
 }
 
 /** Compact family row: pips for owned boons, lit when a set bonus is active. */
@@ -88,9 +88,9 @@ export interface RhythmHudController {
 const STYLE_ID = 'rhythm-hud-style';
 
 function portraitForArchetype(archetypeId: string): string {
-  if (archetypeId === 'sneak_boss') return './sprites/hd/orc_raider.png';
-  if (archetypeId === 'scrap_mek') return './sprites/hd/orc_gunner.png';
-  return './sprites/hd/orc_boss.png';
+  if (archetypeId === 'sneak_boss') return './art/rhythm/orc_raider.png';
+  if (archetypeId === 'scrap_mek') return './art/rhythm/orc_gunner.png';
+  return './art/rhythm/orc_boss.png';
 }
 
 function ensureRhythmStyles(): void {
@@ -553,7 +553,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       modalEl.innerHTML = `
         <div class="rh-panel">
           <div class="rh-panel-head">
-            <div class="rh-portrait" style="background-image:url('./sprites/hd/orc_drummer.png')"></div>
+            <div class="rh-portrait" style="background-image:url('./art/rhythm/orc_drummer.png')"></div>
             <div>
               <h2>SPACE ORC RHYTHM COMMANDER</h2>
               <div class="rh-sub">Draft 1 Commander for a 3-stage raid (100→124 BPM). March with <b>STRIKE</b> on beats 1 &amp; 3, <b>GUARD</b> cyan volleys, and when a call lights up, take your thumb to the field: tap, drag or swipe on its beat.</div>
@@ -712,7 +712,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       modalEl.innerHTML = `
         <div class="rh-panel">
           <div class="rh-panel-head">
-            <div class="rh-portrait" style="background-image:url('./sprites/hd/orc_boss.png')"></div>
+            <div class="rh-portrait" style="background-image:url('./art/rhythm/orc_boss.png')"></div>
             <div>
               <h2>WAR-CAMP · ⚙ ${meta.warScrap} SCRAP</h2>
               <div class="rh-sub">Unlock new Commanders, Boons, and modest War-Camp perks.</div>
@@ -764,7 +764,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
     modalEl.innerHTML = `
       <div class="rh-panel">
         <div class="rh-panel-head">
-          <div class="rh-portrait" style="background-image:url('${won ? './sprites/hd/orc_boss.png' : './sprites/hd/rival_boss.png'}')"></div>
+          <div class="rh-portrait" style="background-image:url('${won ? './art/rhythm/orc_boss.png' : './art/rhythm/rival_boss.png'}')"></div>
           <div>
             <h2>${cashedOutEarly ? 'RAID CASHED OUT!' : won ? 'CAMPAIGN VICTORY!' : 'WARBAND ROUTED'} · ${starsStr}</h2>
             ${badges.length > 0 ? `<div class="rh-pill" style="margin-top:4px;display:inline-block">${badges.join(' · ')}</div>` : ''}

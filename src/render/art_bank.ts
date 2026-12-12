@@ -22,6 +22,41 @@ export interface VfxArtSheets {
   readonly craters: HTMLImageElement | null;
 }
 
+export interface RhythmArtBank {
+  /** 4-frame 58x58 Warboss strip: [0]=march L, [1]=march R, [2]=blaster fire, [3]=overhead chant */
+  readonly orcBoss: HTMLImageElement | null;
+  /** 4-frame 54x54 War-Drummer strip: [0]=clubs up, [1]=left slam, [2]=right slam, [3]=double smash */
+  readonly orcDrummer: HTMLImageElement | null;
+  /** 3-frame 46x46 Orc Raider strip: [0]=march, [1]=pistol fire, [2]=overhead chant */
+  readonly orcRaider: HTMLImageElement | null;
+  /** 2-frame 52x52 Orc Gunner strip: [0]=braced march, [1]=rotary cannon roar */
+  readonly orcGunner: HTMLImageElement | null;
+  /** 3-frame 108x108 Plague Sovereign Boss strip: [0]=idle, [1]=plasma blast, [2]=staggered weakspot */
+  readonly rivalBoss: HTMLImageElement | null;
+  /** 2-frame 68x68 Rival Bunker strip: [0]=idle slit, [1]=twin cannon blast */
+  readonly rivalBunker: HTMLImageElement | null;
+  /** 2-frame 46x46 Rival Trooper strip: [0]=aiming, [1]=green plasma volley */
+  readonly rivalTrooper: HTMLImageElement | null;
+  /** 2-frame 62x62 Orc Prison Cell strip: [0]=locked cage, [1]=smashed open */
+  readonly orcCell: HTMLImageElement | null;
+  /** 2-frame 54x54 Rival Searchlight strip: [0]=sweep left, [1]=sweep right */
+  readonly rivalSearchlight: HTMLImageElement | null;
+  /** 4-frame 46x46 Battlefield Props strip: [0]=barricade, [1]=tank wreck, [2]=orc banner, [3]=crater */
+  readonly props: HTMLImageElement | null;
+  /** 3 seamless scrolling 224x224 vertical biome tracks (Stage 1 Trench, Stage 2 Foundry, Stage 3 Altar) */
+  readonly biomes: readonly [
+    HTMLImageElement | null,
+    HTMLImageElement | null,
+    HTMLImageElement | null,
+  ];
+  /** 3 fortified 224x56 top bastion horizon walls matching Stages 1-3 */
+  readonly horizons: readonly [
+    HTMLImageElement | null,
+    HTMLImageElement | null,
+    HTMLImageElement | null,
+  ];
+}
+
 export interface PaintedArtBank {
   readonly terrainSteel: HTMLImageElement | null;
   readonly terrainAsh: HTMLImageElement | null;
@@ -29,6 +64,7 @@ export interface PaintedArtBank {
   readonly structures: Readonly<Record<string, HTMLImageElement>>;
   readonly vfx: VfxArtSheets;
   readonly hdSprites: SpriteBank | null;
+  readonly rhythm: RhythmArtBank;
   readonly version: number;
 }
 
@@ -40,6 +76,21 @@ function tryLoadImage(url: string): Promise<HTMLImageElement | null> {
     img.src = url;
   });
 }
+
+export const EMPTY_RHYTHM_ART: RhythmArtBank = {
+  orcBoss: null,
+  orcDrummer: null,
+  orcRaider: null,
+  orcGunner: null,
+  rivalBoss: null,
+  rivalBunker: null,
+  rivalTrooper: null,
+  orcCell: null,
+  rivalSearchlight: null,
+  props: null,
+  biomes: [null, null, null],
+  horizons: [null, null, null],
+};
 
 export const EMPTY_ART_BANK: PaintedArtBank = {
   terrainSteel: null,
@@ -55,40 +106,80 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     craters: null,
   },
   hdSprites: null,
+  rhythm: EMPTY_RHYTHM_ART,
   version: 0,
 };
 
-const RHYTHM_SPRITE_IDS = [
-  'orc_boss',
-  'orc_drummer',
-  'orc_raider',
-  'orc_gunner',
-  'orc_cell',
-  'rival_trooper',
-  'rival_bunker',
-  'rival_searchlight',
-  'rival_boss',
-] as const;
+async function loadRhythmSheets(): Promise<RhythmArtBank> {
+  const [
+    orcBoss,
+    orcDrummer,
+    orcRaider,
+    orcGunner,
+    rivalBoss,
+    rivalBunker,
+    rivalTrooper,
+    orcCell,
+    rivalSearchlight,
+    props,
+    biomeS1,
+    biomeS2,
+    biomeS3,
+    horizonS1,
+    horizonS2,
+    horizonS3,
+  ] = await Promise.all([
+    tryLoadImage('./art/rhythm/orc_boss.png'),
+    tryLoadImage('./art/rhythm/orc_drummer.png'),
+    tryLoadImage('./art/rhythm/orc_raider.png'),
+    tryLoadImage('./art/rhythm/orc_gunner.png'),
+    tryLoadImage('./art/rhythm/rival_boss.png'),
+    tryLoadImage('./art/rhythm/rival_bunker.png'),
+    tryLoadImage('./art/rhythm/rival_trooper.png'),
+    tryLoadImage('./art/rhythm/orc_cell.png'),
+    tryLoadImage('./art/rhythm/rival_searchlight.png'),
+    tryLoadImage('./art/rhythm/props.png'),
+    tryLoadImage('./art/rhythm/biome_s1_trench.png'),
+    tryLoadImage('./art/rhythm/biome_s2_foundry.png'),
+    tryLoadImage('./art/rhythm/biome_s3_altar.png'),
+    tryLoadImage('./art/rhythm/horizon_s1.png'),
+    tryLoadImage('./art/rhythm/horizon_s2.png'),
+    tryLoadImage('./art/rhythm/horizon_s3.png'),
+  ]);
+
+  return {
+    orcBoss,
+    orcDrummer,
+    orcRaider,
+    orcGunner,
+    rivalBoss,
+    rivalBunker,
+    rivalTrooper,
+    orcCell,
+    rivalSearchlight,
+    props,
+    biomes: [biomeS1, biomeS2, biomeS3],
+    horizons: [horizonS1, horizonS2, horizonS3],
+  };
+}
 
 /**
- * Fast-path loader for Space Orc Rhythm Commander: downloads ONLY the 9 Rhythm sprites,
- * 2 terrain tiles, and 3 retro VFX flipbooks (~14 tiny PNGs instead of all 90+ RTS assets)
+ * Fast-path loader for Space Orc Rhythm Commander: downloads ONLY the 16 dedicated
+ * 3/4 Metal Slug pixel-art sheets + 4 retro VFX flipbooks (~20 tiny PNGs)
  * so the portrait battlefield paints almost instantly even on slow mobile networks.
  */
 export async function loadRhythmArtBank(): Promise<PaintedArtBank> {
-  const [terrainSteel, terrainAsh, vfxExplosion, vfxNuke, vfxMuzzleHit, hdSprites] =
-    await Promise.all([
-      tryLoadImage('./art/retro/terrain_steel_deck.png'),
-      tryLoadImage('./art/retro/terrain_volcanic_ash.png'),
-      tryLoadImage('./art/retro/vfx/vfx_explosion_fire.png'),
-      tryLoadImage('./art/retro/vfx/vfx_nuke_blast.png'),
-      tryLoadImage('./art/retro/vfx/vfx_muzzle_and_hit.png'),
-      loadSprites('./sprites/hd', RHYTHM_SPRITE_IDS).catch(() => null),
-    ]);
+  const [rhythm, vfxExplosion, vfxNuke, vfxMuzzleHit, vfxSmoke] = await Promise.all([
+    loadRhythmSheets(),
+    tryLoadImage('./art/retro/vfx/vfx_explosion_fire.png'),
+    tryLoadImage('./art/retro/vfx/vfx_nuke_blast.png'),
+    tryLoadImage('./art/retro/vfx/vfx_muzzle_and_hit.png'),
+    tryLoadImage('./art/retro/vfx/vfx_smoke_plume.png'),
+  ]);
 
   return {
-    terrainSteel,
-    terrainAsh,
+    terrainSteel: null,
+    terrainAsh: null,
     terrainLava: null,
     structures: {},
     vfx: {
@@ -96,10 +187,11 @@ export async function loadRhythmArtBank(): Promise<PaintedArtBank> {
       nuke: vfxNuke,
       flamethrower: null,
       muzzleHit: vfxMuzzleHit,
-      smoke: null,
+      smoke: vfxSmoke,
       craters: null,
     },
-    hdSprites,
+    hdSprites: null,
+    rhythm,
     version: 1,
   };
 }
@@ -123,6 +215,7 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     vfxSmoke,
     vfxCraters,
     hdSprites,
+    rhythm,
   ] = await Promise.all([
     tryLoadImage('./art/retro/terrain_steel_deck.png'),
     tryLoadImage('./art/retro/terrain_volcanic_ash.png'),
@@ -140,6 +233,7 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/retro/vfx/vfx_smoke_plume.png'),
     tryLoadImage('./art/retro/vfx/vfx_crater_decal.png'),
     loadSprites('./sprites/hd').catch(() => null),
+    loadRhythmSheets(),
   ]);
 
   const structures: Record<string, HTMLImageElement> = {};
@@ -164,6 +258,7 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       craters: vfxCraters,
     },
     hdSprites,
+    rhythm,
     version: 1,
   };
 }
