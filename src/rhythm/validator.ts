@@ -24,6 +24,10 @@ function callAnchor(call: QteCallSpec): { x: number; y: number } {
   return first ? { x: first.x, y: first.y } : { x: 0.5, y: 0.4 };
 }
 
+function isPlayfieldQte(call: QteCallSpec): boolean {
+  return call.kind !== 'parry' && call.kind !== 'hold_counter';
+}
+
 export function validateChartPhrase(phrase: ChartPhraseSpec, bpm: number): ChartValidationIssue[] {
   const issues: ChartValidationIssue[] = [];
   const totalBeats = phrase.bars * 4;
@@ -64,8 +68,8 @@ export function validateChartPhrase(phrase: ChartPhraseSpec, bpm: number): Chart
       });
     }
     const lead = c.beatOffset - c.telegraphOffset;
-    // Standard calls need >= 4 beats (1 full bar) lead; rapid finale beats allow >= 3 beats.
-    const minLead = c.kind === 'finale_step' ? 3 : 4;
+    // Standard playfield calls need >= 4 beats (1 bar); rapid finale >= 3; bottom-button parry >= 2.
+    const minLead = c.kind === 'parry' ? 2 : c.kind === 'finale_step' ? 3 : 4;
     if (lead < minLead) {
       issues.push({
         scope: phrase.id,
@@ -101,15 +105,17 @@ export function validateChartPhrase(phrase: ChartPhraseSpec, bpm: number): Chart
           message: `Overlapping calls "${prev.label}" (${prev.beatOffset}) and "${c.label}" (${c.beatOffset}).`,
         });
       }
-      const gapSec = (gapBeats * 60) / Math.max(60, bpm);
-      const a = callAnchor(prev);
-      const b = callAnchor(c);
-      const travel = Math.hypot(b.x - a.x, b.y - a.y);
-      if (travel / Math.max(0.05, gapSec) > MAX_THUMB_UNITS_PER_SEC) {
-        issues.push({
-          scope: phrase.id,
-          message: `Thumb travel ${travel.toFixed(2)} in ${gapSec.toFixed(2)}s between "${prev.label}" and "${c.label}" exceeds ergonomic limit at ${bpm} BPM.`,
-        });
+      if (isPlayfieldQte(prev) && isPlayfieldQte(c)) {
+        const gapSec = (gapBeats * 60) / Math.max(60, bpm);
+        const a = callAnchor(prev);
+        const b = callAnchor(c);
+        const travel = Math.hypot(b.x - a.x, b.y - a.y);
+        if (travel / Math.max(0.05, gapSec) > MAX_THUMB_UNITS_PER_SEC) {
+          issues.push({
+            scope: phrase.id,
+            message: `Thumb travel ${travel.toFixed(2)} in ${gapSec.toFixed(2)}s between "${prev.label}" and "${c.label}" exceeds ergonomic limit at ${bpm} BPM.`,
+          });
+        }
       }
     }
   }
@@ -134,15 +140,17 @@ export function validateStitchedStage(stage: StitchedStage): ChartValidationIssu
             message: `Cross-phrase overlap between "${prevCall.call.label}" (${prevCall.beat}) and "${c.label}" (${absBeat}).`,
           });
         }
-        const gapSec = (gapBeats * 60) / Math.max(60, stage.bpm);
-        const a = callAnchor(prevCall.call);
-        const b = callAnchor(c);
-        const travel = Math.hypot(b.x - a.x, b.y - a.y);
-        if (travel / Math.max(0.05, gapSec) > MAX_THUMB_UNITS_PER_SEC) {
-          issues.push({
-            scope: `${stage.title}/${sp.phrase.id}`,
-            message: `Cross-phrase thumb travel too fast between "${prevCall.call.label}" and "${c.label}".`,
-          });
+        if (isPlayfieldQte(prevCall.call) && isPlayfieldQte(c)) {
+          const gapSec = (gapBeats * 60) / Math.max(60, stage.bpm);
+          const a = callAnchor(prevCall.call);
+          const b = callAnchor(c);
+          const travel = Math.hypot(b.x - a.x, b.y - a.y);
+          if (travel / Math.max(0.05, gapSec) > MAX_THUMB_UNITS_PER_SEC) {
+            issues.push({
+              scope: `${stage.title}/${sp.phrase.id}`,
+              message: `Cross-phrase thumb travel too fast between "${prevCall.call.label}" and "${c.label}".`,
+            });
+          }
         }
       }
       prevCall = { beat: absBeat, call: c };

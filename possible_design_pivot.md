@@ -157,13 +157,10 @@ Splitting inputs into a fixed bottom beat pad and reactive playfield QTEs keeps
 thumb muscle memory clean and prevents gesture collisions:
 
 #### Layer 1: On-Screen Beat Buttons (bottom thumb bar — continuous flow)
-- **2 fixed ergonomic buttons** tapped on the beat (each with its own drum/chant
-  voice):
-  1. **`STRIKE`** — tapped on low beats to fire Commander attacks, sustain combo,
-     and drive the Orc mob upward; dropping it slows the mob and cools Heat.
-  2. **`GUARD / HOLD`** — tapped or held on the beat to brace your mob against
-     incoming enemy volleys, power up Hold-Release counters, or anchor your
-     rhythm during defensive bars.
+- **2 fixed ergonomic buttons** covering **3 distinct beat jobs** (each with its own drum/clang voice and visual cue on the beat grid):
+  1. **Attack — Tap `STRIKE` (normal gold/green beats):** Your default offensive beat. Drives Commander & warband DPS, fills Heat, and earns War-Scrap. Pressing `STRIKE` on an incoming enemy attack beat **trades hits** and costs Morale.
+  2. **Defend — Tap `GUARD` (telegraphed enemy attack beats, 2-beat cyan/red glint):** Parries and deflects a Rival Trooper shot, Bunker snap-fire, or Boss swipe right on the beat — restoring Morale, surging Heat, and reflecting counter damage (2× with *Spiked Bulwark*). Tapping `GUARD` on a normal non-attack beat braces for modest Morale (`0` DPS / `0` Scrap).
+  3. **Hold — Hold & Release `GUARD` (2-beat sustained barrage bar):** Absorbs a heavy multi-beat enemy volley or Boss nova while held and fires a heavy counter-blast when released on Beat 4. Holding `GUARD` outside an active barrage does **not** bypass normal beat misses (no hold-stalling).
 
 #### Layer 2: Playfield Rhythm QTEs (triggered by stage interactions)
 Whenever the warband hits a hard counter, boss attack, cage, or hazard, the

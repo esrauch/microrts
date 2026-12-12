@@ -7,6 +7,7 @@
  *   Calibration Tap Screen, Victory/Defeat Summary, and War-Camp Unlock Tree.
  */
 import { getCommanderArchetype, listWarCampUpgrades, type MetaUpgradeId } from './meta';
+import { getUpcomingGuardCue } from './sim';
 import type { MetaSaveState, RhythmRunState } from './types';
 
 export interface RhythmHudCallbacks {
@@ -152,9 +153,14 @@ function ensureRhythmStyles(): void {
       border-color: #f87171; color: #fef2f2;
     }
     .rh-beat-btn.strike.pulse { box-shadow: 0 0 16px rgba(250, 204, 21, 0.6); border-color: #facc15; }
+    .rh-beat-btn.strike.yield { opacity: 0.62; }
     .rh-beat-btn.guard {
       background: linear-gradient(180deg, #075985, #082f49);
       border-color: #38bdf8; color: #f0f9ff;
+    }
+    .rh-beat-btn.guard.cue {
+      background: linear-gradient(180deg, #0284c7, #075985);
+      border-color: #fef08a; box-shadow: 0 0 22px rgba(56, 189, 248, 0.92);
     }
     .rh-beat-btn.guard.pressed { background: linear-gradient(180deg, #0284c7, #0c4a6e); box-shadow: 0 0 18px rgba(56, 189, 248, 0.75); }
     .rh-beat-title { font-size: 16px; font-weight: 900; letter-spacing: 0.05em; }
@@ -276,8 +282,8 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
               <span class="rh-beat-sub">TAP ON BEAT [J]</span>
             </button>
             <button class="rh-beat-btn guard" id="rh-guard">
-              <span class="rh-beat-title">GUARD / HOLD</span>
-              <span class="rh-beat-sub">HOLD &amp; RELEASE [K]</span>
+              <span class="rh-beat-title" id="rh-guard-title">GUARD / HOLD</span>
+              <span class="rh-beat-sub" id="rh-guard-sub">PARRY OR HOLD [K]</span>
             </button>
           </div>
         </div>
@@ -308,6 +314,8 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   const overdriveBtn = req<HTMLButtonElement>(root, '#rh-overdrive');
   const strikeBtn = req<HTMLButtonElement>(root, '#rh-strike');
   const guardBtn = req<HTMLButtonElement>(root, '#rh-guard');
+  const guardTitleEl = req<HTMLSpanElement>(root, '#rh-guard-title');
+  const guardSubEl = req<HTMLSpanElement>(root, '#rh-guard-sub');
   const modalEl = req<HTMLDivElement>(root, '#rh-modal');
   const pips = Array.from(root.querySelectorAll<HTMLSpanElement>('.rh-pip'));
 
@@ -591,10 +599,24 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       const pipIdx = ((Math.floor(beat) % 4) + 4) % 4;
       pips.forEach((p, idx) => p.classList.toggle('active', idx === pipIdx));
 
-      // Strike pulse + Guard pressed visual
+      // Strike pulse + dynamic Guard Parry / Hold cue highlight
       const beatFrac = beat - Math.floor(beat);
-      strikeBtn.classList.toggle('pulse', beatFrac < 0.22);
+      const guardCue =
+        run.phase === 'playing' || run.phase === 'sudden_death' ? getUpcomingGuardCue(run) : null;
+      strikeBtn.classList.toggle('pulse', beatFrac < 0.22 && guardCue === null);
+      strikeBtn.classList.toggle('yield', guardCue === 'parry');
+      guardBtn.classList.toggle('cue', guardCue !== null);
       guardBtn.classList.toggle('pressed', run.guardHeld);
+      if (guardCue === 'parry') {
+        setText(guardTitleEl, 'PARRY NOW!');
+        setText(guardSubEl, 'TAP GUARD ON BEAT [K]');
+      } else if (guardCue === 'hold') {
+        setText(guardTitleEl, run.guardHeld ? 'RELEASE ON 4!' : 'HOLD GUARD!');
+        setText(guardSubEl, 'ABSORB BARRAGE [K]');
+      } else {
+        setText(guardTitleEl, 'GUARD / HOLD');
+        setText(guardSubEl, 'PARRY OR HOLD [K]');
+      }
 
       const ready = run.heat >= 100;
       overdriveBtn.classList.toggle('ready', ready);

@@ -420,6 +420,38 @@ export function isBeatInStealthSilence(run: RhythmRunState, beat: number): boole
   return false;
 }
 
+export function isBeatInHoldCounter(run: RhythmRunState, beat: number): boolean {
+  for (const q of run.qtes) {
+    if (q.resolved || q.spec.kind !== 'hold_counter' || !q.holding) continue;
+    const holdStart = q.resolveBeat - q.spec.durationBeats;
+    if (beat >= holdStart - 0.3 && beat <= q.resolveBeat + 0.3) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function getUpcomingGuardCue(run: RhythmRunState): 'parry' | 'hold' | null {
+  for (const q of run.qtes) {
+    if (q.resolved) continue;
+    if (
+      q.spec.kind === 'parry' &&
+      run.stageBeat >= q.telegraphBeat - 0.15 &&
+      run.stageBeat <= q.resolveBeat + 0.3
+    ) {
+      return 'parry';
+    }
+    if (
+      q.spec.kind === 'hold_counter' &&
+      run.stageBeat >= q.telegraphBeat - 0.15 &&
+      run.stageBeat <= q.resolveBeat + 0.3
+    ) {
+      return 'hold';
+    }
+  }
+  return null;
+}
+
 function tripActiveStealthSilence(
   run: RhythmRunState,
   meta: MetaSaveState,
@@ -478,7 +510,7 @@ function resolveQteOutcome(
       'miss',
       pt.x,
       pt.y,
-      `${q.spec.kind === 'lane_shuffle' ? 'HIT!' : 'MISS!'}`,
+      q.spec.kind === 'lane_shuffle' || q.spec.kind === 'parry' ? 'HIT!' : 'MISS!',
       cb,
     );
     if (q.spec.kind === 'lane_shuffle' && q.spec.safeLane) {
@@ -493,7 +525,18 @@ function resolveQteOutcome(
   let dmg = baseDmg * mul;
   let heatBonus = judge === 'perfect' ? 12 : 7;
 
-  if (q.spec.kind === 'snipe') {
+  if (q.spec.kind === 'parry') {
+    if (judge === 'perfect' && hasBoon(run, 'reflect_guard')) {
+      dmg *= 2.0;
+    }
+    run.morale = Math.min(run.maxMorale, run.morale + (judge === 'perfect' ? 6 : 3));
+    heatBonus = judge === 'perfect' ? 9 : 5;
+    addEffect(run, 'guard_clang', run.armyLane === 'left' ? 0.32 : 0.68, 0.62, 0.42);
+    addEffect(run, 'snipe_beam', run.armyLane === 'left' ? 0.32 : 0.68, 0.62, 0.35, {
+      x2: 0.5,
+      y2: 0.28,
+    });
+  } else if (q.spec.kind === 'snipe') {
     dmg *= run.commanderSpec.snipeDmgMul;
     if (judge === 'perfect' && hasBoon(run, 'piercing_snipe')) {
       dmg *= 1.45;
@@ -561,7 +604,13 @@ function resolveQteOutcome(
     judge,
     pt.x,
     pt.y,
-    judge === 'perfect' ? `${q.spec.kind === 'finale_step' ? 'CRUSH!!' : 'PERFECT!'}` : 'GOOD',
+    q.spec.kind === 'parry'
+      ? judge === 'perfect'
+        ? 'PARRY!'
+        : 'DEFLECT'
+      : judge === 'perfect'
+        ? `${q.spec.kind === 'finale_step' ? 'CRUSH!!' : 'PERFECT!'}`
+        : 'GOOD',
     cb,
   );
   cb?.onQteResult?.(q.spec.kind, judge);
@@ -577,6 +626,17 @@ export function hitStrikeButton(
   if (run.phase !== 'playing' && run.phase !== 'sudden_death') return 'miss';
 
   if (tripActiveStealthSilence(run, meta, cb)) {
+    cb?.onStrike?.('miss');
+    return 'miss';
+  }
+
+  // Pressing STRIKE into a telegraphed enemy attack ('parry') trades hits: minor chip + Morale loss!
+  const parryQte = findResolvableQte(run, ['parry'], 0.42);
+  if (parryQte) {
+    damageBoss(run, 10);
+    run.lastJudgedBeat = Math.max(run.lastJudgedBeat, parryQte.resolveBeat);
+    addJudgeText(run, 'TRADED! GUARD!', '#f87171', 0.5, 0.52);
+    resolveQteOutcome(run, meta, parryQte, 'miss', cb);
     cb?.onStrike?.('miss');
     return 'miss';
   }
@@ -636,8 +696,17 @@ export function setGuardButton(
   }
   run.guardHeld = held;
 
-  // Pressing GUARD starts any active hold_counter window, OR guards on beat.
+  // Pressing GUARD parries incoming enemy attack beats, starts hold_counter, OR braces defensively.
   if (held) {
+    const parryQte = findResolvableQte(run, ['parry'], 0.45);
+    if (parryQte) {
+      const offMs = explicitOffsetMs ?? computeBeatOffsetMs(run, parryQte.resolveBeat);
+      recordOffsetSample(run, offMs);
+      const judge = judgeOffsetMs(run, offMs, true);
+      resolveQteOutcome(run, meta, parryQte, judge, cb);
+      cb?.onGuard?.(judge);
+      return judge;
+    }
     for (const q of run.qtes) {
       if (q.resolved || q.spec.kind !== 'hold_counter') continue;
       if (
@@ -951,13 +1020,18 @@ export function stepRhythmRun(
     run.drumSwing = Math.max(run.drumSwing, 0.68);
     cb?.onBeat?.(b, b % 4 === 0);
 
-    // Check missed basic beat on `b - 1` (starts from beat 2 so player gets 2 count-in beats)
+    // Check missed basic beat on `b - 1` (starts from beat 2 so player gets 2 count-in beats).
+    // Holding GUARD only suppresses beat misses while actively soaking a `hold_counter` barrage!
     const prevBeat = b - 1;
+    const isOverdueParry = run.qtes.some(
+      (q) => !q.resolved && q.spec.kind === 'parry' && q.resolveBeat === prevBeat,
+    );
     if (
       prevBeat >= 2 &&
       run.lastJudgedBeat < prevBeat &&
       !isBeatInStealthSilence(run, prevBeat) &&
-      !run.guardHeld
+      !isBeatInHoldCounter(run, prevBeat) &&
+      !isOverdueParry
     ) {
       run.misses += 1;
       run.combo = 0;

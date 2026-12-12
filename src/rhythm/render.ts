@@ -407,8 +407,9 @@ export function renderRhythmFrame(
       run.stageBeat <= q.resolveBeat + 0.4,
   );
 
-  // Focus spotlight dim during high-attention playfield QTEs so targets pop unmistakably
-  if (visibleQtes.length > 0 && (run.phase === 'playing' || run.phase === 'sudden_death')) {
+  // Focus spotlight dim during high-attention playfield QTEs (not single-beat bottom-button parries)
+  const hasPlayfieldSpotlight = visibleQtes.some((q) => q.spec.kind !== 'parry');
+  if (hasPlayfieldSpotlight && (run.phase === 'playing' || run.phase === 'sudden_death')) {
     ctx.fillStyle = 'rgba(4, 8, 14, 0.26)';
     ctx.fillRect(pf.x, pf.y, pf.w, pf.h);
   }
@@ -508,7 +509,42 @@ function drawQteOverlay(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  if (q.spec.kind === 'snipe' || q.spec.kind === 'finale_step') {
+  if (q.spec.kind === 'parry') {
+    const laneX = pf.x + pf.w * (0.31 + run.armyLaneVisual * 0.38);
+    const targetY = pf.y + pf.h * 0.61;
+    const srcX = pf.x + pf.w * 0.5;
+    const srcY = pf.y + pf.h * 0.27;
+    const t = Math.max(0, Math.min(1, progress));
+    const boltX = srcX + (laneX - srcX) * t;
+    const boltY = srcY + (targetY - srcY) * t;
+
+    // Enemy muzzle glint + incoming crimson-cyan projectile streak
+    ctx.strokeStyle = urgent ? '#38bdf8' : '#f87171';
+    ctx.lineWidth = urgent ? 5 : 3;
+    ctx.beginPath();
+    ctx.moveTo(srcX, srcY);
+    ctx.lineTo(boltX, boltY);
+    ctx.stroke();
+
+    ctx.fillStyle = urgent ? '#e0f2fe' : '#fca5a5';
+    ctx.beginPath();
+    ctx.arc(boltX, boltY, urgent ? 9 : 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Contracting cyan parry shield ring centered on the Warboss!
+    const ringR = 24 + Math.max(0, 1 - t) * 44;
+    ctx.strokeStyle = urgent ? '#7dd3fc' : 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = urgent ? 4.5 : 3;
+    ctx.beginPath();
+    ctx.arc(laneX, targetY, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.font = '900 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#05080d';
+    ctx.fillText(urgent ? 'PARRY! [GUARD]' : q.spec.label, laneX + 1, targetY - 34);
+    ctx.fillStyle = urgent ? '#7dd3fc' : '#fecaca';
+    ctx.fillText(urgent ? 'PARRY! [GUARD]' : q.spec.label, laneX, targetY - 35);
+  } else if (q.spec.kind === 'snipe' || q.spec.kind === 'finale_step') {
     const pt = q.spec.points[0] ?? { x: 0.5, y: 0.28 };
     const cx = pf.x + pt.x * pf.w;
     const cy = pf.y + pt.y * pf.h;

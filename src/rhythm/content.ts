@@ -230,6 +230,16 @@ export const STAGE1_PHRASES: readonly ChartPhraseSpec[] = [
     encounterKind: 'bunker',
     calls: [
       {
+        telegraphOffset: 1,
+        beatOffset: 3,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY SHOT!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 45,
+        moralePenalty: 11,
+      },
+      {
         telegraphOffset: 3,
         beatOffset: 7,
         durationBeats: 1,
@@ -238,6 +248,16 @@ export const STAGE1_PHRASES: readonly ChartPhraseSpec[] = [
         points: [{ x: 0.66, y: 0.3, label: 'TANK' }],
         damage: 90,
         moralePenalty: 12,
+      },
+      {
+        telegraphOffset: 9,
+        beatOffset: 11,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY SALVO!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 45,
+        moralePenalty: 11,
       },
       {
         telegraphOffset: 11,
@@ -260,6 +280,16 @@ export const STAGE1_PHRASES: readonly ChartPhraseSpec[] = [
     musicId: 'bunker_drive',
     encounterKind: 'cell',
     calls: [
+      {
+        telegraphOffset: 1,
+        beatOffset: 3,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY SHOT!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 45,
+        moralePenalty: 11,
+      },
       {
         telegraphOffset: 3,
         beatOffset: 7,
@@ -296,6 +326,16 @@ export const STAGE1_PHRASES: readonly ChartPhraseSpec[] = [
     encounterKind: 'volley',
     calls: [
       {
+        telegraphOffset: 1,
+        beatOffset: 3,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY SHOT!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 45,
+        moralePenalty: 11,
+      },
+      {
         telegraphOffset: 3,
         beatOffset: 7,
         durationBeats: 1,
@@ -305,6 +345,16 @@ export const STAGE1_PHRASES: readonly ChartPhraseSpec[] = [
         points: [{ x: 0.72, y: 0.44 }],
         damage: 45,
         moralePenalty: 14,
+      },
+      {
+        telegraphOffset: 9,
+        beatOffset: 11,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY CANNON!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 50,
+        moralePenalty: 12,
       },
       {
         telegraphOffset: 11,
@@ -351,6 +401,16 @@ export const STAGE2_PHRASES: readonly ChartPhraseSpec[] = [
     encounterKind: 'volley',
     calls: [
       {
+        telegraphOffset: 1,
+        beatOffset: 3,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY SHOT!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 55,
+        moralePenalty: 13,
+      },
+      {
         telegraphOffset: 3,
         beatOffset: 7,
         durationBeats: 1,
@@ -360,6 +420,16 @@ export const STAGE2_PHRASES: readonly ChartPhraseSpec[] = [
         points: [{ x: 0.28, y: 0.44 }],
         damage: 55,
         moralePenalty: 16,
+      },
+      {
+        telegraphOffset: 9,
+        beatOffset: 11,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY CANNON!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 55,
+        moralePenalty: 13,
       },
       {
         telegraphOffset: 11,
@@ -382,6 +452,16 @@ export const STAGE2_PHRASES: readonly ChartPhraseSpec[] = [
     musicId: 'escalation_surge',
     encounterKind: 'bunker',
     calls: [
+      {
+        telegraphOffset: 1,
+        beatOffset: 3,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY BURST!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 55,
+        moralePenalty: 13,
+      },
       {
         telegraphOffset: 3,
         beatOffset: 7,
@@ -420,6 +500,16 @@ export const STAGE3_BOSS_PHRASES: readonly ChartPhraseSpec[] = [
     encounterKind: 'boss',
     calls: [
       {
+        telegraphOffset: 1,
+        beatOffset: 3,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY SWIPE!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 70,
+        moralePenalty: 15,
+      },
+      {
         telegraphOffset: 3,
         beatOffset: 7,
         durationBeats: 1,
@@ -429,6 +519,16 @@ export const STAGE3_BOSS_PHRASES: readonly ChartPhraseSpec[] = [
         points: [{ x: 0.28, y: 0.44 }],
         damage: 70,
         moralePenalty: 18,
+      },
+      {
+        telegraphOffset: 9,
+        beatOffset: 11,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY CLAW!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 70,
+        moralePenalty: 15,
       },
       {
         telegraphOffset: 11,
@@ -450,6 +550,16 @@ export const STAGE3_BOSS_PHRASES: readonly ChartPhraseSpec[] = [
     musicId: 'boss_plague_swing',
     encounterKind: 'boss',
     calls: [
+      {
+        telegraphOffset: 1,
+        beatOffset: 3,
+        durationBeats: 1,
+        kind: 'parry',
+        label: 'PARRY SPORE!',
+        points: [{ x: 0.5, y: 0.58 }],
+        damage: 70,
+        moralePenalty: 15,
+      },
       {
         telegraphOffset: 3,
         beatOffset: 7,

@@ -11,7 +11,7 @@ export type LaneSide = 'left' | 'right';
 export type BoonFamily = 'brutality' | 'cunning';
 
 export type QteKind =
-  'snipe' | 'chain' | 'hold_counter' | 'stealth_silence' | 'lane_shuffle' | 'finale_step';
+  'parry' | 'snipe' | 'chain' | 'hold_counter' | 'stealth_silence' | 'lane_shuffle' | 'finale_step';
 
 export type RhythmPhase =
   | 'commander_draft'

@@ -40,7 +40,12 @@ function playActiveStagePerfectly(run: RhythmRunState, meta: MetaSaveState): voi
     // Handle active QTEs cleanly on cue
     for (const q of run.qtes) {
       if (q.resolved) continue;
-      if (q.spec.kind === 'hold_counter') {
+      if (q.spec.kind === 'parry') {
+        if (Math.abs(run.stageBeat - q.resolveBeat) <= 0.15) {
+          setGuardButton(run, meta, true, 0);
+          setGuardButton(run, meta, false, 0);
+        }
+      } else if (q.spec.kind === 'hold_counter') {
         if (
           !q.holding &&
           run.stageBeat >= q.resolveBeat - q.spec.durationBeats &&
@@ -86,7 +91,11 @@ function playActiveStagePerfectly(run: RhythmRunState, meta: MetaSaveState): voi
           run.stageBeat >= q.resolveBeat - q.spec.durationBeats - 0.2 &&
           run.stageBeat <= q.resolveBeat - 0.35,
       );
-      if (!inStealthQuiet) {
+      const isParryBeat = run.qtes.some(
+        (q) =>
+          !q.resolved && q.spec.kind === 'parry' && Math.abs(q.resolveBeat - beatFloor) <= 0.25,
+      );
+      if (!inStealthQuiet && !isParryBeat) {
         hitStrikeButton(run, meta, 0);
       }
     }
@@ -205,5 +214,53 @@ describe('Space Orc Rhythm Commander — Core Loop Simulation', () => {
     expect(updated).toBe(45);
     expect(meta.calibrationMs).toBe(45);
     expect(run.suggestedOffsetDeltaMs).toBeNull();
+  });
+
+  it('rewards GUARD parry on incoming enemy shots, penalizes STRIKE trade-ins, and blocks GUARD hold-stalling', () => {
+    // 1. Tapping GUARD on a parry beat deflects cleanly
+    const meta1 = createDefaultMeta();
+    const run1 = createRhythmRun(meta1, 101);
+    selectCommander(run1, meta1, 0);
+    const firstParry1 = run1.qtes.find((q) => q.spec.kind === 'parry');
+    expect(firstParry1).toBeDefined();
+    if (!firstParry1) return;
+
+    run1.stageBeat = firstParry1.resolveBeat;
+    const bossBefore = run1.bossHp;
+    run1.morale = 80;
+    const parryJudge = setGuardButton(run1, meta1, true, 0);
+    setGuardButton(run1, meta1, false, 0);
+    expect(parryJudge).toBe('perfect');
+    expect(firstParry1.resolved).toBe(true);
+    expect(firstParry1.result).toBe('perfect');
+    expect(run1.bossHp).toBeLessThan(bossBefore);
+    expect(run1.morale).toBeGreaterThan(80);
+
+    // 2. Tapping STRIKE on a parry beat trades hits and costs Morale
+    const meta2 = createDefaultMeta();
+    const run2 = createRhythmRun(meta2, 101);
+    selectCommander(run2, meta2, 0);
+    const firstParry2 = run2.qtes.find((q) => q.spec.kind === 'parry');
+    expect(firstParry2).toBeDefined();
+    if (!firstParry2) return;
+
+    run2.stageBeat = firstParry2.resolveBeat;
+    const moraleBefore = run2.morale;
+    const strikeJudge = hitStrikeButton(run2, meta2, 0);
+    expect(strikeJudge).toBe('miss');
+    expect(firstParry2.resolved).toBe(true);
+    expect(firstParry2.result).toBe('miss');
+    expect(run2.morale).toBeLessThan(moraleBefore);
+
+    // 3. Holding GUARD indefinitely outside a hold_counter still drains Morale and wipes!
+    const meta3 = createDefaultMeta();
+    const run3 = createRhythmRun(meta3, 101);
+    selectCommander(run3, meta3, 0);
+    setGuardButton(run3, meta3, true, 0);
+    for (let i = 0; i < 1200 && run3.phase === 'playing'; i++) {
+      stepRhythmRun(run3, meta3, 0.05);
+    }
+    expect(run3.phase).toBe('defeat');
+    expect(run3.morale).toBe(0);
   });
 });
