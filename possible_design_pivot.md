@@ -132,11 +132,22 @@ later.
   attacks down the vertical lane. Each rival god changes the music's **feel**
   rather than its meter (a plague god's lurching half-time and swing, a void
   god's off-beat syncopation), always in 4/4.
-- **Visual identity: orc drummers.** *(Confirm: the message was cut off here.)*
-  Orc drummers march with the warband and visibly keep the beat: each Beat
-  Button hit lands as a drum strike on screen, Perfects get a bigger swing, and
-  the drummers' tempo and fervor show Heat at a glance, which also helps
-  sound-off play.
+- **Visual identity & Art Bible ([ART.md](ART.md)):** Classic heavy-metal sci-fi
+  fantasy oil painting (**Frank Frazetta, Julie Bell, Ken Kelly, Joe Jusko**)
+  steered directionally toward ***Teenage Mutant Ninja Turtles: The Cowabunga
+  Collection*** retro arcade pixel art across two tiers:
+  - **Larger overlays, portraits & full-screen key art:** rich painted
+    Frazetta / Bell / Kelly / Jusko compositions pushed toward bold, high-bit
+    comic-arcade pixel art (dramatic chiaroscuro, gleaming metallic rim light,
+    saturated arcade contrast, indexed palette & pixel dithering).
+  - **Gameplay sprites, biomes & props:** the same masters' heroic anatomy,
+    heavy-metal lighting, and monumental silhouettes down-ressed into chunky,
+    expressive, saturated 16-bit arcade pixel art (`224 px`-wide 3/4 view with
+    `1 px` dark outlines).
+  - **Orc drummers** march with the warband and visibly keep the beat: each Beat
+    Button hit lands as a drum strike on screen, Perfects get a bigger swing,
+    and the drummers' tempo and fervor show Heat at a glance, which also helps
+    sound-off play.
 
 ---
 
