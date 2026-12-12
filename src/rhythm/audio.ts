@@ -46,22 +46,56 @@ export class RhythmAudioEngine {
 
   private snapshotProvider: (() => RhythmAudioSnapshot | null) | null = null;
 
+  /** `createContext` lets tests inject a fake AudioContext. */
+  public constructor(private readonly createContext?: () => AudioContext | null) {}
+
+  private makeContext(): AudioContext | null {
+    if (this.createContext) return this.createContext();
+    if (typeof window === 'undefined') return null;
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    return AudioCtor ? new AudioCtor() : null;
+  }
+
   public unlock(): void {
-    if (typeof window === 'undefined') return;
     if (!this.ctx) {
-      const AudioCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtor) return;
-      this.ctx = new AudioCtor();
+      const ctx = this.makeContext();
+      if (!ctx) return;
+      this.ctx = ctx;
+      // Whenever audio stops (suspend, iOS interruption, device switch), the clock must be
+      // re-anchored to the live beat once it runs again; it would otherwise resume from
+      // where it paused, behind the chart.
+      ctx.addEventListener('statechange', () => {
+        if (ctx.state !== 'running' && this.running) this.pendingResync = true;
+      });
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : 0.72;
       this.masterGain.connect(this.ctx.destination);
       this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
       void this.ctx.resume();
     }
+  }
+
+  /** Pause audio output (e.g. while the page is hidden); `unlock()` resumes it. */
+  public suspend(): void {
+    if (this.ctx && this.ctx.state === 'running') {
+      this.pendingResync = this.running;
+      void this.ctx.suspend();
+    }
+  }
+
+  /**
+   * True while a clock should be running but the AudioContext can't drive it yet (not
+   * running, or waiting to be re-anchored). The game pauses instead of guessing the beat.
+   * False when there is no AudioContext at all (no audio support): then frame time rules.
+   */
+  public isClockStalled(): boolean {
+    return (
+      this.running && this.ctx !== null && (this.ctx.state !== 'running' || this.pendingResync)
+    );
   }
 
   private buildNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -126,12 +160,14 @@ export class RhythmAudioEngine {
    * Re-anchors the audio clock to `liveBeat` on the first frame after a suspended
    * `AudioContext` transitions to `'running'`.
    */
-  public ensureAnchored(liveBeat: number): void {
+  public ensureAnchored(liveBeat: number, calibrationMs = 0): void {
     if (!this.running || !this.pendingResync || !this.ctx || this.ctx.state !== 'running') {
       return;
     }
     const secPerBeat = 60 / this.bpm;
-    this.anchorCtxTime = this.ctx.currentTime - liveBeat * secPerBeat + 0.04;
+    // Anchor so that getCurrentBeat(calibrationMs) resumes exactly at `liveBeat`.
+    const heardNow = this.rawAudibleCtxTimeAt(performance.now()) ?? this.ctx.currentTime;
+    this.anchorCtxTime = heardNow - liveBeat * secPerBeat - calibrationMs / 1000;
     this.nextStepIndex = Math.max(0, Math.floor(liveBeat * 4));
     this.pendingResync = false;
   }
@@ -153,6 +189,11 @@ export class RhythmAudioEngine {
    */
   public audibleCtxTimeAt(perfMs: number): number | null {
     if (!this.ctx || this.ctx.state !== 'running' || this.pendingResync) return null;
+    return this.rawAudibleCtxTimeAt(perfMs);
+  }
+
+  private rawAudibleCtxTimeAt(perfMs: number): number | null {
+    if (!this.ctx) return null;
     const nowPerf = performance.now();
     const safePerf = Math.abs(perfMs - nowPerf) <= 2000 ? perfMs : nowPerf;
     const ts =
@@ -193,11 +234,8 @@ export class RhythmAudioEngine {
 
   private schedulerTick(): void {
     if (!this.running || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    if (this.pendingResync) {
-      this.anchorCtxTime = this.ctx.currentTime + (this.calibrationMode ? 0.08 : 0.04);
-      this.nextStepIndex = 0;
-      this.pendingResync = false;
-    }
+    // Only ensureAnchored() (which knows the live beat) may re-anchor a pending clock.
+    if (this.pendingResync) return;
     const lookaheadSec = 0.11;
     const now = this.ctx.currentTime;
     const secPerStep = 60 / this.bpm / 4; // 16th-note step

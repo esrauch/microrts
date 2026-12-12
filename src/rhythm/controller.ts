@@ -96,6 +96,19 @@ export function mountRhythmCommander(
       ? (audio.beatAtPerfTime(timeStamp, meta.calibrationMs) ?? undefined)
       : undefined;
 
+  const isLivePhase = (): boolean =>
+    run.phase === 'playing' || run.phase === 'sudden_death' || run.phase === 'lull';
+
+  /**
+   * Wake audio on any input, and report whether gameplay inputs may be judged. While the
+   * audio clock is stalled the run is paused, so inputs are dropped rather than judged
+   * against a frozen beat.
+   */
+  const acceptGameplayInput = (): boolean => {
+    audio.unlock();
+    return !audio.isClockStalled();
+  };
+
   const handleCalibrationTap = (timeStamp: number): void => {
     const beat = audio.beatAtPerfTime(timeStamp, 0);
     if (beat === null) return;
@@ -116,27 +129,31 @@ export function mountRhythmCommander(
 
   const detachInput = attachRhythmInput(canvas, {
     onPlayfieldTap: (nx, ny, t) => {
-      audio.unlock();
+      if (!acceptGameplayInput()) return false;
       const hitsBefore = run.qtes.reduce((sum, q) => sum + q.chainHits.length, 0);
       tapPlayfield(run, meta, nx, ny, beatAt(t), simCallbacks);
       const hitsAfter = run.qtes.reduce((sum, q) => sum + q.chainHits.length, 0);
       return hitsAfter > hitsBefore;
     },
-    onPlayfieldDrag: (nx, ny, t) => dragPlayfieldChain(run, meta, nx, ny, beatAt(t), simCallbacks),
+    onPlayfieldDrag: (nx, ny, t) =>
+      !audio.isClockStalled() && dragPlayfieldChain(run, meta, nx, ny, beatAt(t), simCallbacks),
     onStrike: (t) => {
-      audio.unlock();
+      if (!acceptGameplayInput()) return;
       hitStrikeButton(run, meta, beatAt(t), simCallbacks);
     },
     onGuardChange: (held, t) => {
-      audio.unlock();
+      if (!acceptGameplayInput()) {
+        run.guardHeld = false;
+        return;
+      }
       setGuardButton(run, meta, held, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
-      audio.unlock();
+      if (!acceptGameplayInput()) return;
       triggerOverdrive(run, simCallbacks);
     },
     onShiftLane: (lane, t) => {
-      audio.unlock();
+      if (!acceptGameplayInput()) return;
       shiftWarbandLane(run, meta, lane, beatAt(t), simCallbacks);
     },
     onCalibrationTap: handleCalibrationTap,
@@ -148,15 +165,18 @@ export function mountRhythmCommander(
     getMeta: () => meta,
     getCalibrationSamples: () => calibrationSamples,
     onStrike: (t) => {
-      audio.unlock();
+      if (!acceptGameplayInput()) return;
       hitStrikeButton(run, meta, beatAt(t), simCallbacks);
     },
     onGuardChange: (held, t) => {
-      audio.unlock();
+      if (!acceptGameplayInput()) {
+        run.guardHeld = false;
+        return;
+      }
       setGuardButton(run, meta, held, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
-      audio.unlock();
+      if (!acceptGameplayInput()) return;
       triggerOverdrive(run, simCallbacks);
     },
     onSelectCommander: (index) => {
@@ -247,18 +267,37 @@ export function mountRhythmCommander(
     };
   }
 
+  // A hidden page pauses the run: suspend audio (the clock stalls and re-anchors on
+  // return) instead of letting it play on while frames stop.
+  const onVisibility = (): void => {
+    if (document.hidden) audio.suspend();
+    else audio.unlock();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  let stalledSec = 0;
+
   return {
     updateAndRender(ctx, cssW, cssH, dpr, dt, art): void {
-      if (run.phase === 'playing' || run.phase === 'sudden_death' || run.phase === 'lull') {
-        audio.ensureAnchored(run.phase === 'lull' ? run.lullLoopBeat : run.stageBeat);
+      if (isLivePhase()) {
+        audio.ensureAnchored(
+          run.phase === 'lull' ? run.lullLoopBeat : run.stageBeat,
+          meta.calibrationMs,
+        );
       } else if (run.phase === 'calibrating') {
         audio.ensureAnchored(0);
       }
-      const audioBeat =
-        run.phase === 'playing' || run.phase === 'sudden_death' || run.phase === 'lull'
-          ? (audio.getCurrentBeat(meta.calibrationMs) ?? undefined)
-          : undefined;
-      stepRhythmRun(run, meta, dt, audioBeat, simCallbacks);
+      // While the audio clock is stalled (not started yet, interrupted, page hidden) the
+      // run pauses; it resumes on the live beat once audio runs and is re-anchored.
+      const stalled = isLivePhase() && audio.isClockStalled();
+      stalledSec = stalled ? stalledSec + dt : 0;
+      // Audio normally starts within a few frames; only a real stall gets a banner.
+      if (stalledSec > 0.4) {
+        run.banner = { text: 'PAUSED · TAP TO RESUME AUDIO', tone: 'warn', ttl: 0.2 };
+      }
+      const audioBeat = isLivePhase()
+        ? (audio.getCurrentBeat(meta.calibrationMs) ?? undefined)
+        : undefined;
+      stepRhythmRun(run, meta, stalled ? 0 : dt, audioBeat, simCallbacks);
 
       const calBeat =
         run.phase === 'calibrating' ? audio.getCurrentBeat(meta.visualOffsetMs) : null;
@@ -267,6 +306,7 @@ export function mountRhythmCommander(
     },
 
     destroy(): void {
+      document.removeEventListener('visibilitychange', onVisibility);
       audio.stop();
       detachInput();
       hud.destroy();
