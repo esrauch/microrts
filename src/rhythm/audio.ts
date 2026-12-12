@@ -132,7 +132,13 @@ export class RhythmAudioEngine {
     const secPerBeat = 60 / this.bpm;
     if (this.ctx && this.ctx.state === 'running') {
       const heardNow = this.rawAudibleCtxTimeAt(performance.now()) ?? this.ctx.currentTime;
-      const leadIn = initialStageBeat <= 0 ? 0.04 : 0;
+      // A fresh start waits until its first step can still be scheduled ahead of the
+      // device clock (high output latency or a positive calibration would otherwise put
+      // the count-in's first notes in the past). The chart holds at beat 0 meanwhile.
+      const leadIn =
+        initialStageBeat <= 0
+          ? Math.max(0.04, this.ctx.currentTime - heardNow + calibrationMs / 1000 + 0.02)
+          : 0;
       this.anchorCtxTime = heardNow - initialStageBeat * secPerBeat - calibrationMs / 1000 + leadIn;
       this.nextStepIndex = Math.max(0, Math.floor(initialStageBeat * 4));
       this.pendingResync = false;
@@ -173,6 +179,18 @@ export class RhythmAudioEngine {
     this.anchorCtxTime = heardNow - liveBeat * secPerBeat - calibrationMs / 1000;
     this.nextStepIndex = Math.max(0, Math.floor(liveBeat * 4));
     this.pendingResync = false;
+  }
+
+  /**
+   * Apply a new calibration mid-stage without moving the chart: re-anchor so that
+   * getCurrentBeat(calibrationMs) still reads `liveBeat`. Steps already queued keep
+   * playing and scheduling continues from the next step, so nothing is doubled.
+   */
+  public recalibrate(liveBeat: number, calibrationMs: number): void {
+    if (!this.running || this.pendingResync || this.calibrationMode || !this.ctx) return;
+    const heardNow = this.rawAudibleCtxTimeAt(performance.now());
+    if (heardNow === null) return;
+    this.anchorCtxTime = heardNow - (liveBeat * 60) / this.bpm - calibrationMs / 1000;
   }
 
   public stop(): void {

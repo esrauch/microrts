@@ -18,6 +18,7 @@ import {
   pickLullBoon,
   rerollCommanderDraft,
   selectCommander,
+  setAssistMode,
   setGuardButton,
   shiftWarbandLane,
   stepRhythmRun,
@@ -466,5 +467,18 @@ describe('Rhythm Commander — timing, boons and finale', () => {
     expect(setGuardButton(run, meta, false, 20.0)).toBe('perfect');
     expect(holdQte.resolved).toBe(true);
     expect(holdQte.result).toBe('perfect');
+  });
+
+  it('badges results once Assist was used mid-run, even if turned off again', () => {
+    const meta = createDefaultMeta();
+    const run = createRhythmRun(meta, 31);
+    setAssistMode(run, true); // toggling in the draft alone does not badge...
+    setAssistMode(run, false);
+    selectCommander(run, meta, 0);
+    expect(run.assistUsed).toBe(false);
+    setAssistMode(run, true); // ...but using it during play does, for good.
+    setAssistMode(run, false);
+    expect(run.assistMode).toBe(false);
+    expect(run.assistUsed).toBe(true);
   });
 });

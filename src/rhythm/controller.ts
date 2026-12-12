@@ -7,7 +7,13 @@ import type { PaintedArtBank } from '../render/art_bank';
 import { RhythmAudioEngine } from './audio';
 import { createRhythmHud, type RhythmHudController } from './hud';
 import { attachRhythmInput } from './input';
-import { buyWarCampUpgrade, loadMetaSave, saveMetaSave, type MetaUpgradeId } from './meta';
+import {
+  buyWarCampUpgrade,
+  getCommanderRerolls,
+  loadMetaSave,
+  saveMetaSave,
+  type MetaUpgradeId,
+} from './meta';
 import { renderRhythmFrame } from './render';
 import {
   applySuggestedCalibration,
@@ -19,6 +25,7 @@ import {
   hitStrikeButton,
   pickLullBoon,
   rerollCommanderDraft,
+  setAssistMode,
   selectCommander,
   setGuardButton,
   shiftWarbandLane,
@@ -54,6 +61,10 @@ export function mountRhythmCommander(
   audio.setMuted(meta.muted);
 
   let returnPhaseFromOverlay: RhythmPhase = 'commander_draft';
+  /** Reroll allowance when the War-Camp opened (buying rerolls there adds to this draft). */
+  let rerollsAtCampOpen = 0;
+  /** Seconds the run has been paused waiting for audio. */
+  let stalledSec = 0;
   let calibrationSamples: number[] = [];
 
   const getAudioSnapshot = () => ({
@@ -195,9 +206,16 @@ export function mountRhythmCommander(
       rerollCommanderDraft(run, meta);
     },
     onSelectDifficultyTier: (tier) => {
-      meta.selectedDifficultyTier = Math.max(0, Math.min(meta.highestDifficultyTier, tier));
+      const next = Math.max(0, Math.min(meta.highestDifficultyTier, tier));
+      if (next === meta.selectedDifficultyTier) return;
+      meta.selectedDifficultyTier = next;
       saveMetaSave(meta);
-      run = createRhythmRun(meta);
+      // The tier changes the stitched stages, but the draft (choices and rerolls left)
+      // carries over, so switching tiers is not a free reroll.
+      const draft = run;
+      run = createRhythmRun(meta, draft.seed);
+      run.commanderChoices = draft.commanderChoices;
+      run.rerollsLeft = draft.rerollsLeft;
     },
     onPickLullBoon: (index) => {
       audio.unlock();
@@ -215,22 +233,27 @@ export function mountRhythmCommander(
         run.phase === 'commander_draft' || run.phase === 'victory' || run.phase === 'defeat'
           ? run.phase
           : 'commander_draft';
+      rerollsAtCampOpen = getCommanderRerolls(meta);
       audio.stop();
+      if (returnPhaseFromOverlay === 'commander_draft' && run.phase !== 'commander_draft') {
+        // Opened from somewhere without a live draft: start the next run's draft now.
+        run = createRhythmRun(meta);
+      }
       run.phase = 'war_camp';
     },
     onCloseWarCamp: () => {
+      // Return to the same draft (no free reroll); rerolls bought just now apply to it.
       if (returnPhaseFromOverlay === 'commander_draft') {
-        run = createRhythmRun(meta);
-      } else {
-        run.phase = returnPhaseFromOverlay;
+        run.rerollsLeft += Math.max(0, getCommanderRerolls(meta) - rerollsAtCampOpen);
       }
+      run.phase = returnPhaseFromOverlay;
     },
     onBuyUpgrade: (id: MetaUpgradeId) => {
       buyWarCampUpgrade(meta, id);
     },
     onToggleAssist: () => {
       meta.assistMode = !meta.assistMode;
-      run.assistMode = meta.assistMode;
+      setAssistMode(run, meta.assistMode);
       saveMetaSave(meta);
     },
     onToggleMute: () => {
@@ -262,11 +285,18 @@ export function mountRhythmCommander(
     },
     onApplyAutoCalibration: () => {
       applySuggestedCalibration(run, meta);
+      // Keep the chart where it is: only the mapping from audio time to beats changes.
+      if (run.phase === 'playing' || run.phase === 'sudden_death') {
+        audio.recalibrate(run.stageBeat, meta.calibrationMs);
+      } else if (run.phase === 'lull') {
+        audio.recalibrate(run.lullLoopBeat, meta.calibrationMs);
+      }
     },
     onExitToMissions: () => {
       audio.stop();
       onExitToMissions();
     },
+    isPausedForAudio: () => stalledSec > 0.4,
   });
 
   if (import.meta.env.DEV) {
@@ -284,7 +314,6 @@ export function mountRhythmCommander(
     else audio.unlock();
   };
   document.addEventListener('visibilitychange', onVisibility);
-  let stalledSec = 0;
 
   return {
     updateAndRender(ctx, cssW, cssH, dpr, dt, art): void {
@@ -299,11 +328,9 @@ export function mountRhythmCommander(
       // While the audio clock is stalled (not started yet, interrupted, page hidden) the
       // run pauses; it resumes on the live beat once audio runs and is re-anchored.
       const stalled = (isLivePhase() || run.phase === 'calibrating') && audio.isClockStalled();
+      // Audio normally starts within a few frames; the HUD shows a pause notice only for
+      // a real stall (and leaves the run's own banner untouched).
       stalledSec = stalled ? stalledSec + dt : 0;
-      // Audio normally starts within a few frames; only a real stall gets a banner.
-      if (stalledSec > 0.4) {
-        run.banner = { text: 'PAUSED · TAP TO RESUME AUDIO', tone: 'warn', ttl: 0.2 };
-      }
       const audioBeat = isLivePhase()
         ? (audio.getCurrentBeat(meta.calibrationMs) ?? undefined)
         : undefined;

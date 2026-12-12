@@ -76,6 +76,8 @@ export interface RhythmHudCallbacks {
   onAdjustVisualOffsetMs(delta: number): void;
   onApplyAutoCalibration(): void;
   onExitToMissions(): void;
+  /** True while the run is paused waiting for audio (shown instead of the run's banner). */
+  isPausedForAudio(): boolean;
 }
 
 export interface RhythmHudController {
@@ -739,7 +741,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
     const accPct = Math.round(((run.perfects + run.goods * 0.6) / total) * 100);
     const starsStr = '★'.repeat(run.starsEarned) + '☆'.repeat(3 - run.starsEarned);
     const badges: string[] = [];
-    if (run.assistMode) badges.push('ASSIST MODE');
+    if (run.assistUsed) badges.push('ASSIST MODE');
     if (run.suddenDeath) badges.push('SUDDEN DEATH (1★ CAP)');
     const log = run.moraleLog;
     const losses = (Object.keys(log.callMoraleLost) as QteKind[])
@@ -880,7 +882,11 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           : `OVERDRIVE ROK-DROP · ${Math.floor(run.heat)}/${threshold} HEAT`,
       );
 
-      if (run.banner) {
+      if (cb.isPausedForAudio()) {
+        bannerEl.classList.remove('hidden', 'good');
+        bannerEl.classList.add('warn');
+        setText(bannerEl, 'PAUSED · TAP TO RESUME AUDIO');
+      } else if (run.banner) {
         bannerEl.classList.remove('hidden', 'warn', 'good');
         if (run.banner.tone === 'warn') bannerEl.classList.add('warn');
         if (run.banner.tone === 'good') bannerEl.classList.add('good');

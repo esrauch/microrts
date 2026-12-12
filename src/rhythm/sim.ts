@@ -328,6 +328,7 @@ export function createRhythmRun(
     phase: 'commander_draft',
     difficultyTier: meta.selectedDifficultyTier,
     assistMode: meta.assistMode,
+    assistUsed: false,
     commanderChoices: choices,
     rerollsLeft: getCommanderRerolls(meta),
     commander: null,
@@ -390,6 +391,15 @@ export function createRhythmRun(
   return run;
 }
 
+/**
+ * Toggle Assist Mode. Once a run has started, turning it on badges the results for the
+ * rest of the run, even if it is turned off again.
+ */
+export function setAssistMode(run: RhythmRunState, on: boolean): void {
+  run.assistMode = on;
+  if (on && run.phase !== 'commander_draft') run.assistUsed = true;
+}
+
 export function rerollCommanderDraft(run: RhythmRunState, meta: MetaSaveState): boolean {
   if (run.phase !== 'commander_draft' || run.rerollsLeft <= 0) return false;
   run.rerollsLeft -= 1;
@@ -413,6 +423,7 @@ export function selectCommander(
   run.maxMorale = 100 + (picked.trait.moraleMaxBonus ?? 0);
   run.morale = run.maxMorale;
   run.heat = getStartingHeat(meta);
+  run.assistUsed = run.assistMode;
   run.phase = 'playing';
   configureStage(run, 0);
   cb?.onPhaseChange?.('playing');

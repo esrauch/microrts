@@ -247,6 +247,8 @@ export interface RhythmRunState {
   phase: RhythmPhase;
   readonly difficultyTier: number;
   assistMode: boolean;
+  /** Sticky: Assist was on at some point during play, so results are badged. */
+  assistUsed: boolean;
 
   /** Pre-run weighted-RNG Commander Draft (`3` offered Commanders). */
   commanderChoices: RolledCommander[];

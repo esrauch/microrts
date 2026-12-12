@@ -7,7 +7,7 @@ class FakeAudioContext {
   currentTime = 10;
   readonly sampleRate = 8000;
   readonly destination = {};
-  readonly outputLatency = 0;
+  outputLatency = 0;
   readonly baseLatency = 0;
   private readonly listeners: (() => void)[] = [];
 
@@ -116,5 +116,28 @@ describe('Rhythm Commander — audio clock', () => {
     // Fresh start with negative calibrationMs does not jump ahead of beat 0
     audio.startStageClock(100, 0, noMusic, -150);
     expect(audio.getCurrentBeat(-150)).toBeCloseTo(0, 1);
+  });
+
+  it('recalibrate() changes the offset mid-stage without moving the chart', () => {
+    const { audio, ctx } = makeEngine();
+    ctx.setState('running');
+    audio.startStageClock(100, 40, noMusic, 0);
+    expect(audio.getCurrentBeat(0)).toBeCloseTo(40, 1);
+    // Auto-calibration says the player taps 80ms early.
+    audio.recalibrate(40, -80);
+    expect(audio.getCurrentBeat(-80)).toBeCloseTo(40, 1);
+    ctx.currentTime += 0.6;
+    expect(audio.getCurrentBeat(-80)).toBeCloseTo(41, 1);
+  });
+
+  it('a fresh start leaves room to schedule the first step despite output latency', () => {
+    const { audio, ctx } = makeEngine();
+    ctx.outputLatency = 0.2; // e.g. Bluetooth
+    ctx.setState('running');
+    audio.startStageClock(100, 0, noMusic, 100);
+    // Beat 0 lies ahead of the device clock, so the count-in's first notes are not skipped.
+    const anchor = (audio as unknown as { anchorCtxTime: number }).anchorCtxTime;
+    expect(anchor).toBeGreaterThan(ctx.currentTime);
+    expect(audio.getCurrentBeat(100) ?? 0).toBeLessThanOrEqual(0);
   });
 });
