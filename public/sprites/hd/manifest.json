@@ -1406,6 +1406,282 @@
           "directional": false
         }
       }
+    },
+    "orc_boss": {
+      "id": "orc_boss",
+      "sheet": "orc_boss.png",
+      "frameWidth": 51,
+      "frameHeight": 51,
+      "tiles": 2.3,
+      "pivotX": 26,
+      "pivotY": 40,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        },
+        "walk": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": false
+        },
+        "attack": {
+          "col": 6,
+          "rowOffset": 0,
+          "frames": 3,
+          "fps": 10,
+          "loop": false,
+          "directional": false
+        },
+        "chant": {
+          "col": 9,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "orc_drummer": {
+      "id": "orc_drummer",
+      "sheet": "orc_drummer.png",
+      "frameWidth": 46,
+      "frameHeight": 46,
+      "tiles": 2.1,
+      "pivotX": 23,
+      "pivotY": 35,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        },
+        "beat": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 12,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "orc_raider": {
+      "id": "orc_raider",
+      "sheet": "orc_raider.png",
+      "frameWidth": 33,
+      "frameHeight": 33,
+      "tiles": 1.5,
+      "pivotX": 17,
+      "pivotY": 26,
+      "directions": 1,
+      "animations": {
+        "walk": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": false
+        },
+        "attack": {
+          "col": 4,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 10,
+          "loop": false,
+          "directional": false
+        },
+        "chant": {
+          "col": 6,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "orc_gunner": {
+      "id": "orc_gunner",
+      "sheet": "orc_gunner.png",
+      "frameWidth": 40,
+      "frameHeight": 40,
+      "tiles": 1.8,
+      "pivotX": 20,
+      "pivotY": 31,
+      "directions": 1,
+      "animations": {
+        "walk": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": false
+        },
+        "attack": {
+          "col": 4,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 10,
+          "loop": false,
+          "directional": false
+        }
+      }
+    },
+    "orc_cell": {
+      "id": "orc_cell",
+      "sheet": "orc_cell.png",
+      "frameWidth": 48,
+      "frameHeight": 48,
+      "tiles": 2.2,
+      "pivotX": 24,
+      "pivotY": 36,
+      "directions": 1,
+      "animations": {
+        "locked": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        },
+        "open": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "rival_trooper": {
+      "id": "rival_trooper",
+      "sheet": "rival_trooper.png",
+      "frameWidth": 33,
+      "frameHeight": 33,
+      "tiles": 1.5,
+      "pivotX": 17,
+      "pivotY": 26,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        },
+        "attack": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": false,
+          "directional": false
+        }
+      }
+    },
+    "rival_bunker": {
+      "id": "rival_bunker",
+      "sheet": "rival_bunker.png",
+      "frameWidth": 55,
+      "frameHeight": 55,
+      "tiles": 2.5,
+      "pivotX": 28,
+      "pivotY": 41,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        },
+        "attack": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": false,
+          "directional": false
+        }
+      }
+    },
+    "rival_searchlight": {
+      "id": "rival_searchlight",
+      "sheet": "rival_searchlight.png",
+      "frameWidth": 42,
+      "frameHeight": 42,
+      "tiles": 1.9,
+      "pivotX": 21,
+      "pivotY": 33,
+      "directions": 1,
+      "animations": {
+        "sweep": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 6,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "rival_boss": {
+      "id": "rival_boss",
+      "sheet": "rival_boss.png",
+      "frameWidth": 88,
+      "frameHeight": 88,
+      "tiles": 4,
+      "pivotX": 44,
+      "pivotY": 67,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        },
+        "attack": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 3,
+          "fps": 9,
+          "loop": false,
+          "directional": false
+        },
+        "vulnerable": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": false
+        }
+      }
     }
   }
 }

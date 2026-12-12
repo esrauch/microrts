@@ -1,0 +1,433 @@
+/**
+ * Procedural phrase-locked Web Audio synth & high-precision beat clock for
+ * Space Orc Rhythm Commander.
+ *
+ * Uses `AudioContext.currentTime` with a 100ms lookahead scheduler (25ms tick)
+ * so every kick, war-drum, bass note, brass stem, and player SFX locks tightly
+ * to the 4/4 phrase chart even on mobile browsers.
+ */
+import { MUSIC_PHRASES } from './content';
+import type { BeatJudge, MusicPhraseSpec, StitchedStage } from './types';
+
+function midiToHz(midi: number): number {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+export interface RhythmAudioSnapshot {
+  readonly bpm: number;
+  readonly stage: StitchedStage | null;
+  readonly isLull: boolean;
+  readonly heat: number;
+  readonly rescuedCells: number;
+  readonly hasGunnerStem: boolean;
+  readonly softCue: boolean;
+}
+
+export class RhythmAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private timerId: number | null = null;
+
+  private muted = false;
+  private running = false;
+  private calibrationMode = false;
+
+  /** AudioContext timestamp corresponding to stageBeat = 0 (or calibration beat = 0). */
+  private anchorCtxTime = 0;
+  private bpm = 100;
+  private nextStepIndex = 0;
+
+  private snapshotProvider: (() => RhythmAudioSnapshot | null) | null = null;
+
+  public unlock(): void {
+    if (typeof window === 'undefined') return;
+    if (!this.ctx) {
+      const AudioCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtor) return;
+      this.ctx = new AudioCtor();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 0.72;
+      this.masterGain.connect(this.ctx.destination);
+      this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+  }
+
+  private buildNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const len = Math.floor(ctx.sampleRate * 0.4);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buf;
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public startStageClock(
+    bpm: number,
+    initialStageBeat: number,
+    provider: () => RhythmAudioSnapshot | null,
+  ): void {
+    this.unlock();
+    this.snapshotProvider = provider;
+    this.calibrationMode = false;
+    this.bpm = Math.max(60, bpm);
+    const now = this.ctx ? this.ctx.currentTime : performance.now() / 1000;
+    const secPerBeat = 60 / this.bpm;
+    this.anchorCtxTime = now - initialStageBeat * secPerBeat + 0.04;
+    this.nextStepIndex = Math.max(0, Math.floor(initialStageBeat * 4));
+    this.running = true;
+    this.ensureTimer();
+  }
+
+  public startCalibration(bpm = 100): void {
+    this.unlock();
+    this.calibrationMode = true;
+    this.snapshotProvider = null;
+    this.bpm = bpm;
+    const now = this.ctx ? this.ctx.currentTime : performance.now() / 1000;
+    this.anchorCtxTime = now + 0.08;
+    this.nextStepIndex = 0;
+    this.running = true;
+    this.ensureTimer();
+  }
+
+  public stop(): void {
+    this.running = false;
+    this.calibrationMode = false;
+    if (this.timerId !== null) {
+      window.clearInterval(this.timerId);
+      this.timerId = null;
+    }
+  }
+
+  /**
+   * Current continuous beat position derived directly from AudioContext.currentTime,
+   * compensated by user `calibrationMs`.
+   */
+  public getCurrentBeat(calibrationMs = 0): number | null {
+    if (!this.running) return null;
+    const now = this.ctx ? this.ctx.currentTime : performance.now() / 1000;
+    const elapsed = now - this.anchorCtxTime - calibrationMs / 1000;
+    return Math.max(0, elapsed * (this.bpm / 60));
+  }
+
+  private ensureTimer(): void {
+    if (this.timerId !== null || typeof window === 'undefined') return;
+    this.timerId = window.setInterval(() => this.schedulerTick(), 25);
+  }
+
+  private schedulerTick(): void {
+    if (!this.running || !this.ctx || !this.masterGain) return;
+    const lookaheadSec = 0.11;
+    const now = this.ctx.currentTime;
+    const secPerStep = 60 / this.bpm / 4; // 16th-note step
+
+    // Cap steps scheduled per tick to keep everything strictly bounded
+    let scheduled = 0;
+    while (scheduled < 16) {
+      const stepTime = this.anchorCtxTime + this.nextStepIndex * secPerStep;
+      if (stepTime > now + lookaheadSec) break;
+      if (stepTime >= now - 0.05) {
+        if (this.calibrationMode) {
+          if (this.nextStepIndex % 4 === 0) {
+            const beatNum = Math.floor(this.nextStepIndex / 4);
+            this.scheduleMetronomeClick(stepTime, beatNum % 4 === 0);
+          }
+        } else {
+          this.scheduleSongStep(this.nextStepIndex, stepTime, secPerStep);
+        }
+      }
+      this.nextStepIndex += 1;
+      scheduled += 1;
+    }
+  }
+
+  private resolvePhraseForBeat(stage: StitchedStage | null, beatIndex: number): MusicPhraseSpec {
+    if (stage) {
+      for (const sp of stage.phrases) {
+        if (beatIndex >= sp.startBeat && beatIndex < sp.endBeat) {
+          return sp.music;
+        }
+      }
+      const last = stage.phrases[stage.phrases.length - 1];
+      if (last) return last.music;
+    }
+    const fallback = MUSIC_PHRASES['march_straight'];
+    if (!fallback) {
+      throw new Error('Missing march_straight fallback music phrase');
+    }
+    return fallback;
+  }
+
+  private scheduleSongStep(absStep: number, baseTime: number, secPerStep: number): void {
+    const snap = this.snapshotProvider?.();
+    if (!snap) return;
+
+    const beatIndex = Math.floor(absStep / 4);
+    const stepInBar = ((absStep % 16) + 16) % 16;
+    const phrase = snap.isLull
+      ? (MUSIC_PHRASES['march_straight'] ?? this.resolvePhraseForBeat(null, 0))
+      : this.resolvePhraseForBeat(snap.stage, beatIndex);
+
+    // Apply subtle swing push on odd 16th/8th steps for Stage 3 Boss swing feel
+    let t = baseTime;
+    if (phrase.feel === 'swing' && stepInBar % 2 === 1) {
+      t += secPerStep * 0.24;
+    }
+
+    const cueVol = snap.softCue ? 0.45 : 1.0;
+
+    // 1. War-Drum Kick
+    if ((phrase.kickSteps[stepInBar] ?? 0) > 0) {
+      this.scheduleKick(t, (snap.isLull ? 0.55 : 0.9) * cueVol);
+    }
+
+    // 2. Metallic Snare / War-Tom
+    if ((phrase.snareSteps[stepInBar] ?? 0) > 0) {
+      this.scheduleSnare(t, (snap.isLull ? 0.35 : 0.65) * cueVol);
+    }
+
+    // 3. Subtle quarter-note rim click so beat grid is crystal-clear
+    if (stepInBar % 4 === 0) {
+      this.scheduleHiHat(t, (stepInBar === 0 ? 0.24 : 0.14) * cueVol);
+    }
+
+    // 4. Gritty Space Orc Bass
+    const bassMidi = phrase.bassNotes[stepInBar] ?? 0;
+    if (bassMidi > 0 && !snap.isLull) {
+      this.scheduleBass(t, bassMidi, secPerStep * 1.7, phrase.quiet ? 0.18 : 0.32);
+    }
+
+    // 5. Dynamic Lead / Brass Stem (scales up with Heat, rescued Orc cells, or Heavy Gunners boon!)
+    const leadMidi = phrase.leadNotes[stepInBar] ?? 0;
+    const stemPower =
+      (snap.heat >= 50 ? 0.16 : 0.08) + snap.rescuedCells * 0.07 + (snap.hasGunnerStem ? 0.12 : 0);
+    if (leadMidi > 0 && !snap.isLull && !phrase.quiet) {
+      this.scheduleBrass(t, leadMidi, secPerStep * 1.9, Math.min(0.38, stemPower));
+    }
+  }
+
+  private scheduleMetronomeClick(time: number, accent: boolean): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(accent ? 1040 : 720, time);
+    gain.gain.setValueAtTime(0.32, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.07);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.08);
+  }
+
+  private scheduleKick(time: number, vol: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145, time);
+    osc.frequency.exponentialRampToValueAtTime(42, time + 0.13);
+    gain.gain.setValueAtTime(vol, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.19);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.2);
+  }
+
+  private scheduleSnare(time: number, vol: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1400, time);
+    filter.Q.setValueAtTime(1.1, time);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol * 0.55, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.13);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(time);
+    src.stop(time + 0.14);
+
+    // Metallic tom body
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(215, time);
+    osc.frequency.exponentialRampToValueAtTime(110, time + 0.09);
+    og.gain.setValueAtTime(vol * 0.4, time);
+    og.gain.exponentialRampToValueAtTime(0.001, time + 0.1);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.11);
+  }
+
+  private scheduleHiHat(time: number, vol: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(6200, time);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.045);
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(time);
+    src.stop(time + 0.05);
+  }
+
+  private scheduleBass(time: number, midi: number, dur: number, vol: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(midiToHz(midi), time);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(520, time);
+    filter.frequency.exponentialRampToValueAtTime(200, time + dur);
+    gain.gain.setValueAtTime(vol, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private scheduleBrass(time: number, midi: number, dur: number, vol: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(midiToHz(midi), time);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1650, time);
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(vol, time + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  // ===========================================================================
+  // Interactive Player SFX One-Shots
+  // ===========================================================================
+
+  public playStrike(judge: BeatJudge): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (judge === 'miss') {
+      this.playMissThud();
+      return;
+    }
+    this.scheduleKick(t, judge === 'perfect' ? 0.65 : 0.42);
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(judge === 'perfect' ? 520 : 380, t);
+    osc.frequency.exponentialRampToValueAtTime(judge === 'perfect' ? 780 : 440, t + 0.08);
+    gain.gain.setValueAtTime(judge === 'perfect' ? 0.24 : 0.14, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.11);
+  }
+
+  public playGuard(judge: BeatJudge): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (judge === 'miss') {
+      this.playMissThud();
+      return;
+    }
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(judge === 'perfect' ? 660 : 490, t);
+    osc.frequency.exponentialRampToValueAtTime(320, t + 0.14);
+    gain.gain.setValueAtTime(0.22, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.16);
+  }
+
+  /** Audible Space Orc Warband Chant-Back on 4/4 Perfect bars! */
+  public playChantBack(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const notes = [45, 48, 52, 57];
+    notes.forEach((midi, idx) => {
+      this.scheduleBrass(t + idx * 0.045, midi, 0.22, 0.18);
+    });
+  }
+
+  public playOverdrive(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.scheduleKick(t, 1.0);
+    this.scheduleSnare(t + 0.04, 0.85);
+    this.scheduleBrass(t, 45, 0.4, 0.3);
+    this.scheduleBrass(t + 0.08, 52, 0.4, 0.3);
+  }
+
+  public playFinaleBoom(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.scheduleKick(t, 1.0);
+    this.scheduleKick(t + 0.1, 0.95);
+    this.scheduleSnare(t + 0.03, 0.95);
+    this.scheduleBrass(t, 45, 0.65, 0.35);
+    this.scheduleBrass(t + 0.06, 57, 0.65, 0.3);
+  }
+
+  private playMissThud(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(115, t);
+    osc.frequency.exponentialRampToValueAtTime(62, t + 0.14);
+    gain.gain.setValueAtTime(0.2, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.16);
+  }
+}

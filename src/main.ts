@@ -17,15 +17,17 @@ import { renderMissionFrame, type MissionUiState } from './render/mission_canvas
 import { attachMissionInput } from './render/mission_input';
 import { VfxEngine } from './render/vfx';
 import { viewportAt, type Viewport } from './render/viewport';
-import { createMissionHud } from './ui/mission_hud';
+import { mountRhythmCommander, type RhythmModeController } from './rhythm/controller';
+import { createMissionHud, type MissionHudController } from './ui/mission_hud';
 
 const rawCanvas = document.querySelector<HTMLCanvasElement>('#game');
-const hudRoot = document.querySelector<HTMLDivElement>('#hud-root');
+const rawHudRoot = document.querySelector<HTMLDivElement>('#hud-root');
 const buildStamp = document.querySelector<HTMLDivElement>('#build-stamp');
-if (!rawCanvas || !hudRoot || !buildStamp) {
+if (!rawCanvas || !rawHudRoot || !buildStamp) {
   throw new Error('index.html is missing #game, #hud-root, or #build-stamp');
 }
 const canvas: HTMLCanvasElement = rawCanvas;
+const hudRoot: HTMLDivElement = rawHudRoot;
 const rawCtx = canvas.getContext('2d');
 if (!rawCtx) throw new Error('2D canvas context unavailable');
 const ctx: CanvasRenderingContext2D = rawCtx;
@@ -156,26 +158,74 @@ const setCamera = (x: number, y: number): void => {
   };
 };
 
-const hud = createMissionHud(hudRoot, {
-  getMission: () => mission,
-  getUi: () => ui,
-  setUi,
-  dispatch,
-  selectMission,
-  snapCamera,
-});
+let hud: MissionHudController | null = null;
+let rhythmMode: RhythmModeController | null = null;
+
+function mountClassicHud(): void {
+  hud = createMissionHud(hudRoot, {
+    getMission: () => mission,
+    getUi: () => ui,
+    setUi,
+    dispatch,
+    selectMission,
+    snapCamera,
+    launchRhythmMode: () => enterRhythmMode(),
+  });
+}
+
+function enterRhythmMode(): void {
+  if (rhythmMode) return;
+  hud = null;
+  document.title = 'microrts · Space Orc Rhythm Commander';
+  const url = new URL(window.location.href);
+  url.searchParams.set('mode', 'rhythm');
+  window.history.replaceState(null, '', url.toString());
+  rhythmMode = mountRhythmCommander(canvas, hudRoot, () => exitRhythmMode());
+}
+
+function exitRhythmMode(): void {
+  if (!rhythmMode) return;
+  rhythmMode.destroy();
+  rhythmMode = null;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('mode');
+  window.history.replaceState(null, '', url.toString());
+  document.title = `microrts · ${mission.title}`;
+  mountClassicHud();
+  hud?.openMissionSelector();
+}
+
+const initialMode = new URLSearchParams(window.location.search).get('mode');
+if (initialMode === 'rhythm') {
+  enterRhythmMode();
+} else {
+  mountClassicHud();
+}
 
 attachMissionInput(canvas, {
   getViewport: () => viewport,
   getMission: () => mission,
   getUi: () => ui,
-  setUi,
-  dispatch,
-  panCamera,
-  setCamera,
+  setUi: (patch) => {
+    if (rhythmMode) return;
+    setUi(patch);
+  },
+  dispatch: (cmd) => {
+    if (rhythmMode) return;
+    dispatch(cmd);
+  },
+  panCamera: (dx, dy) => {
+    if (rhythmMode) return;
+    panCamera(dx, dy);
+  },
+  setCamera: (x, y) => {
+    if (rhythmMode) return;
+    setCamera(x, y);
+  },
 });
 
 const triggerHotkeySlot = (slot: SpellSlot): void => {
+  if (rhythmMode) return;
   if (!mission.hero.unlockedSlots[slot]) return;
   const spec = getActiveSpellSpec(mission, slot);
   if (spec.instant) {
@@ -188,6 +238,7 @@ const triggerHotkeySlot = (slot: SpellSlot): void => {
 
 // Generalized hotkeys: Q/W/E/R for active hero's 4 spells, Space snap, P pause, M Mission Selector
 window.addEventListener('keydown', (e) => {
+  if (rhythmMode) return;
   if (e.code === 'Escape') {
     setUi({ armed: null });
   } else if (e.code === 'Space') {
@@ -196,7 +247,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyP') {
     dispatch({ type: 'togglePause' });
   } else if (e.code === 'KeyM') {
-    hud.openMissionSelector();
+    hud?.openMissionSelector();
   } else if (e.code === 'KeyQ') {
     triggerHotkeySlot(0);
   } else if (e.code === 'KeyW') {
@@ -215,6 +266,13 @@ let lastMs = performance.now();
 function frame(nowMs: number): void {
   const dt = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000));
   lastMs = nowMs;
+
+  if (rhythmMode) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    rhythmMode.updateAndRender(ctx, cssW, cssH, dpr, dt, art);
+    requestAnimationFrame(frame);
+    return;
+  }
 
   if (mission.outcome === 'playing' && !mission.paused) {
     acc += dt;
@@ -245,7 +303,7 @@ function frame(nowMs: number): void {
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   renderMissionFrame(ctx, viewport, mission, ui, vfx, art, dpr);
-  hud.sync();
+  hud?.sync();
 
   requestAnimationFrame(frame);
 }

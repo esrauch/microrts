@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { ManifestAnim, ManifestSprite, SpriteManifest } from './bake';
 import { renderHdFrame } from './hd_rasterizer';
 import { BREAKOUT_HD_MODELS } from './models/breakout_hd';
+import { ORC_RHYTHM_HD_MODELS } from './models/orc_rhythm_hd';
 import type { SpriteModelSpec } from './models/types';
 import { blitFrame, encodePng } from './png';
 
@@ -93,7 +94,8 @@ function main(): void {
   const t0 = performance.now();
   const sprites: Record<string, ManifestSprite> = {};
 
-  for (const model of BREAKOUT_HD_MODELS) {
+  const allModels = [...BREAKOUT_HD_MODELS, ...ORC_RHYTHM_HD_MODELS];
+  for (const model of allModels) {
     const s0 = performance.now();
     sprites[model.id] = bakeHdModel(model, outDir);
     const ms = Math.round(performance.now() - s0);
@@ -114,7 +116,7 @@ function main(): void {
   };
   writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(
-    `Baked ${BREAKOUT_HD_MODELS.length} HD Breakout spritesheets in ${((performance.now() - t0) / 1000).toFixed(2)}s`,
+    `Baked ${allModels.length} HD spritesheets in ${((performance.now() - t0) / 1000).toFixed(2)}s`,
   );
 }
 
