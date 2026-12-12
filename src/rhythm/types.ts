@@ -8,7 +8,7 @@ export type BeatJudge = 'perfect' | 'good' | 'miss';
 
 export type LaneSide = 'left' | 'right';
 
-export type BoonFamily = 'brutality' | 'cunning';
+export type BoonFamily = 'brutality' | 'cunning' | 'rhythm';
 
 export type QteKind =
   'parry' | 'snipe' | 'chain' | 'hold_counter' | 'stealth_silence' | 'lane_shuffle' | 'finale_step';
@@ -25,18 +25,24 @@ export type RhythmPhase =
 
 export type MusicFeel = 'straight' | 'swing' | 'halftime';
 
+/**
+ * A phrase-length piece of music (usually 4 bars). Every stem holds 16 sixteenth-steps
+ * per bar for the whole phrase, so the music changes only on phrase boundaries.
+ */
 export interface MusicPhraseSpec {
   readonly id: string;
   readonly bars: number;
   readonly feel: MusicFeel;
-  /** 16-step per bar kick pattern (length = 16). */
-  readonly kickSteps: readonly number[];
-  /** 16-step per bar snare/tom pattern. */
-  readonly snareSteps: readonly number[];
-  /** 16-step bass MIDI notes (0 = rest). */
-  readonly bassNotes: readonly number[];
-  /** 16-step lead/chant accent notes (0 = rest). */
-  readonly leadNotes: readonly number[];
+  /** Drum stem: kick, snare/war-tom and hi-hat hits (velocity 0..1, 0 = rest). */
+  readonly kick: readonly number[];
+  readonly snare: readonly number[];
+  readonly hat: readonly number[];
+  /** Bass stem MIDI notes (0 = rest). */
+  readonly bass: readonly number[];
+  /** Lead/brass stem MIDI notes (0 = rest); fades in with Heat, cells and Heavy Gunners. */
+  readonly lead: readonly number[];
+  /** Warband chant stem MIDI notes (0 = rest); joins at high Heat and on Chant-Back. */
+  readonly chant: readonly number[];
   /** True during quiet searchlight stealth bridges (drops heavy kick/lead). */
   readonly quiet?: boolean;
 }
@@ -70,10 +76,15 @@ export interface QteCallSpec {
   readonly moralePenalty?: number;
 }
 
+export type PhraseRole = 'intro' | 'build' | 'peak' | 'breather' | 'finale';
+
 export interface ChartPhraseSpec {
   readonly id: string;
   readonly stage: 1 | 2 | 3;
   readonly name: string;
+  /** Where the stitcher may place this phrase within a stage. */
+  readonly role: PhraseRole;
+  readonly difficulty: 1 | 2 | 3;
   readonly bars: number;
   readonly musicId: string;
   /** Enemy prop archetype shown at the top of the lane during this phrase. */
@@ -88,6 +99,8 @@ export interface ActiveQteState {
   readonly resolveBeat: number;
   /** Live finger-linked node indices for `chain` swipe. */
   chainHits: number[];
+  /** Per-node timing judgements for `chain` (the chain's grade is the worst node). */
+  chainJudges: BeatJudge[];
   /** True while holding GUARD for `hold_counter`. */
   holding: boolean;
   /** True if player stayed silent during `stealth_silence` sweep beats. */
@@ -140,6 +153,9 @@ export interface BoonSpec {
   readonly family: BoonFamily;
   readonly desc: string;
   readonly kind: 'army_stem' | 'beat_kit' | 'heat_finale';
+  /** Effect text per level (index 0 = level 1). */
+  readonly levels: readonly string[];
+  readonly maxLevel: number;
   /** Meta unlock cost in War-Scrap (`0` = in starting pool). */
   readonly unlockCost: number;
 }
@@ -158,6 +174,19 @@ export interface StitchedStage {
   readonly startBeat: number;
   readonly totalBeats: number;
   readonly phrases: readonly StitchedPhrase[];
+  /**
+   * Sorted beats where STRIKE is required (the march: beats 1 & 3 of each bar),
+   * minus the rests carved out around every telegraphed call.
+   */
+  readonly marchBeats: readonly number[];
+}
+
+/** Why Warband Morale was lost this run (shown on the defeat screen). */
+export interface MoraleLossLog {
+  marchMisses: number;
+  marchMoraleLost: number;
+  callMoraleLost: Partial<Record<QteKind, number>>;
+  callFails: Partial<Record<QteKind, number>>;
 }
 
 export interface FloatingJudge {
@@ -205,6 +234,8 @@ export interface MetaSaveState {
   selectedDifficultyTier: number;
   /** Audio/touch calibration offset in milliseconds. */
   calibrationMs: number;
+  /** Extra delay applied to beat-synced visuals only (display lag), in milliseconds. */
+  visualOffsetMs: number;
   assistMode: boolean;
   muted: boolean;
   bestStars: number;
@@ -228,6 +259,8 @@ export interface RhythmRunState {
   stageIndex: 0 | 1 | 2;
   /** Continuous beat position within the current stage (`0 .. stage.totalBeats`). */
   stageBeat: number;
+  /** Beat used for drawing (stage or lull beat, shifted by the visual offset). */
+  visualBeat: number;
   /** Total elapsed seconds inside the active stage/lull. */
   stageTime: number;
   /** Current BPM (scales cleanly with stage & difficulty tier). */
@@ -242,10 +275,15 @@ export interface RhythmRunState {
   perfects: number;
   goods: number;
   misses: number;
-  /** Number of consecutive Perfect hits inside the current 4-beat bar (4 -> Chant-Back!). */
+  /** Consecutive Perfect hits (4 -> Warband Chant-Back). */
   barPerfects: number;
   lastJudgedBeat: number;
   lastBeatTicked: number;
+  /** Index into the current stage's `marchBeats` of the first unresolved march beat. */
+  marchCursor: number;
+  /** Morale lost since the last bar line (clean bars regenerate Morale). */
+  moraleLostThisBar: number;
+  moraleLog: MoraleLossLog;
   /** Current safe track occupied by the Space Orc warband. */
   armyLane: LaneSide;
   /** Visual interpolation X (`0` = left, `1` = right) for smooth lane shuffling. */
@@ -267,7 +305,16 @@ export interface RhythmRunState {
   rescuedCells: number;
   /** Active run-only War God boons + current lull offer. */
   boons: BoonSpec[];
+  /** Level (1..maxLevel) of every owned boon, by id. */
+  boonLevels: Record<string, number>;
   lullOffer: BoonSpec[];
+  /** Free micro-boons granted by stage grades, newest last (display names). */
+  microBoons: string[];
+  /** Judgement counts at the start of the current stage (for the stage grade). */
+  stageStartJudged: { perfects: number; goods: number; misses: number };
+  /** Per-stage boon charges. */
+  secondWindUsed: boolean;
+  tempoLockLeft: number;
   lullLoopBeat: number;
 
   /** Active & upcoming QTEs for the current stage. */
@@ -275,6 +322,10 @@ export interface RhythmRunState {
   /** True during the Stage 3 Multi-Beat Big Finale sequence. */
   finaleActive: boolean;
   finaleGradeHits: number;
+  /** Finale tier 1..3 locked in from Heat when the finale begins (0 = not started). */
+  finaleTier: number;
+  /** Stage 1/2 outpost destroyed this stage (bounty paid once). */
+  outpostRazed: boolean;
   /** Sudden-death outro active (soft-fail on Stage 3 timeout -> caps stars at 1). */
   suddenDeath: boolean;
   /** Accumulated War-Scrap pot (scales steeply Stage 1 -> Stage 2 -> Stage 3 Victory). */

@@ -32,6 +32,7 @@ export function createDefaultMeta(): MetaSaveState {
     highestDifficultyTier: 0,
     selectedDifficultyTier: 0,
     calibrationMs: 0,
+    visualOffsetMs: 0,
     assistMode: false,
     muted: false,
     bestStars: 0,
@@ -70,6 +71,7 @@ export function loadMetaSave(): MetaSaveState {
       highestDifficultyTier,
       selectedDifficultyTier,
       calibrationMs: Math.max(-250, Math.min(250, Math.round(parsed.calibrationMs ?? 0))),
+      visualOffsetMs: Math.max(-150, Math.min(150, Math.round(parsed.visualOffsetMs ?? 0))),
       assistMode: Boolean(parsed.assistMode),
       muted: Boolean(parsed.muted),
       bestStars: Math.max(0, Math.min(3, Math.floor(parsed.bestStars ?? 0))),
@@ -194,12 +196,13 @@ export function rollCommanderChoices(meta: MetaSaveState, seed: number): RolledC
   return choices;
 }
 
+/** War-Camp purchases; `unlock_<boonId>` adds a locked boon to the lull pool. */
 export type MetaUpgradeId =
   | 'unlock_scrap_mek'
-  | 'unlock_shuffle_blitz'
   | 'upgrade_rerolls'
   | 'upgrade_starting_heat'
-  | 'upgrade_salvage';
+  | 'upgrade_salvage'
+  | `unlock_${string}`;
 
 export interface MetaUpgradeInfo {
   readonly id: MetaUpgradeId;
@@ -212,9 +215,18 @@ export interface MetaUpgradeInfo {
 
 export function listWarCampUpgrades(meta: MetaSaveState): MetaUpgradeInfo[] {
   const mekArch = getCommanderArchetype('scrap_mek');
-  const blitzBoon = WAR_GOD_BOONS.find((b) => b.id === 'shuffle_blitz');
   const mekUnlocked = meta.unlockedCommanders.includes('scrap_mek');
-  const blitzUnlocked = meta.unlockedBoons.includes('shuffle_blitz');
+  const boonUnlocks: MetaUpgradeInfo[] = WAR_GOD_BOONS.filter((b) => b.unlockCost > 0).map((b) => {
+    const unlocked = meta.unlockedBoons.includes(b.id);
+    return {
+      id: `unlock_${b.id}`,
+      name: `Boon: ${b.name} (${b.family})`,
+      desc: `${b.desc} ${b.levels.join(' / ')}`,
+      cost: b.unlockCost,
+      purchased: unlocked,
+      levelText: unlocked ? 'UNLOCKED' : `${b.unlockCost} SCRAP`,
+    };
+  });
 
   return [
     {
@@ -225,14 +237,7 @@ export function listWarCampUpgrades(meta: MetaSaveState): MetaUpgradeInfo[] {
       purchased: mekUnlocked,
       levelText: mekUnlocked ? 'UNLOCKED' : `${mekArch.unlockCost} SCRAP`,
     },
-    {
-      id: 'unlock_shuffle_blitz',
-      name: `Boon: ${blitzBoon?.name ?? 'Ambush Footwork'}`,
-      desc: blitzBoon?.desc ?? 'Adds Ambush Footwork to War God Boon pool.',
-      cost: blitzBoon?.unlockCost ?? 90,
-      purchased: blitzUnlocked,
-      levelText: blitzUnlocked ? 'UNLOCKED' : `${blitzBoon?.unlockCost ?? 90} SCRAP`,
-    },
+    ...boonUnlocks,
     {
       id: 'upgrade_rerolls',
       name: 'Draft Rerolls',
@@ -270,26 +275,17 @@ export function buyWarCampUpgrade(meta: MetaSaveState, id: MetaUpgradeId): boole
     return false;
   }
   meta.warScrap -= item.cost;
-  switch (id) {
-    case 'unlock_scrap_mek':
-      if (!meta.unlockedCommanders.includes('scrap_mek')) {
-        meta.unlockedCommanders.push('scrap_mek');
-      }
-      break;
-    case 'unlock_shuffle_blitz':
-      if (!meta.unlockedBoons.includes('shuffle_blitz')) {
-        meta.unlockedBoons.push('shuffle_blitz');
-      }
-      break;
-    case 'upgrade_rerolls':
-      meta.commanderRerollsLevel = Math.min(2, meta.commanderRerollsLevel + 1);
-      break;
-    case 'upgrade_starting_heat':
-      meta.startingHeatLevel = Math.min(2, meta.startingHeatLevel + 1);
-      break;
-    case 'upgrade_salvage':
-      meta.salvageLevel = Math.min(3, meta.salvageLevel + 1);
-      break;
+  if (id === 'unlock_scrap_mek') {
+    if (!meta.unlockedCommanders.includes('scrap_mek')) meta.unlockedCommanders.push('scrap_mek');
+  } else if (id === 'upgrade_rerolls') {
+    meta.commanderRerollsLevel = Math.min(2, meta.commanderRerollsLevel + 1);
+  } else if (id === 'upgrade_starting_heat') {
+    meta.startingHeatLevel = Math.min(2, meta.startingHeatLevel + 1);
+  } else if (id === 'upgrade_salvage') {
+    meta.salvageLevel = Math.min(3, meta.salvageLevel + 1);
+  } else {
+    const boonId = id.slice('unlock_'.length);
+    if (!meta.unlockedBoons.includes(boonId)) meta.unlockedBoons.push(boonId);
   }
   saveMetaSave(meta);
   return true;

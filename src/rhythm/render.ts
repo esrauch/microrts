@@ -262,7 +262,7 @@ export function renderRhythmFrame(
   const rh = Math.max(280, Math.ceil(pf.h / pixelScale));
   const rctx = ensureRetroBuffer(rw, rh);
 
-  const beat = run.phase === 'lull' ? run.lullLoopBeat : run.stageBeat;
+  const beat = run.visualBeat;
   const beatFrac = beat - Math.floor(beat);
   const beatPulse = Math.pow(Math.max(0, 1 - beatFrac * 2.6), 2);
   const phrase = getActiveStitchedPhrase(run);
@@ -271,8 +271,8 @@ export function renderRhythmFrame(
   const visibleQtes = run.qtes.filter(
     (q) =>
       !q.resolved &&
-      run.stageBeat >= q.telegraphBeat - 0.25 &&
-      run.stageBeat <= q.resolveBeat + 0.4,
+      run.visualBeat >= q.telegraphBeat - 0.25 &&
+      run.visualBeat <= q.resolveBeat + 0.4,
   );
 
   // ===========================================================================
@@ -725,8 +725,8 @@ function drawPixelQte(
   labels: PixelCalloutLabel[],
 ): void {
   const leadBeats = Math.max(1, q.resolveBeat - q.telegraphBeat);
-  const progress = Math.max(0, Math.min(1.15, (run.stageBeat - q.telegraphBeat) / leadBeats));
-  const beatsLeft = q.resolveBeat - run.stageBeat;
+  const progress = Math.max(0, Math.min(1.15, (run.visualBeat - q.telegraphBeat) / leadBeats));
+  const beatsLeft = q.resolveBeat - run.visualBeat;
   const urgent = beatsLeft <= 1.05;
 
   if (q.spec.kind === 'parry') {
@@ -845,7 +845,7 @@ function drawPixelQte(
     });
   } else if (q.spec.kind === 'stealth_silence') {
     const quietStart = q.resolveBeat - q.spec.durationBeats;
-    const inQuiet = run.stageBeat >= quietStart - 0.15 && run.stageBeat < q.resolveBeat - 0.35;
+    const inQuiet = run.visualBeat >= quietStart - 0.15 && run.visualBeat < q.resolveBeat - 0.35;
     const pt = q.spec.points[0] ?? { x: 0.5, y: 0.34 };
     const cx = Math.round(pt.x * rw);
     const cy = Math.round(pt.y * rh);
@@ -949,7 +949,7 @@ export function renderPixelBeatHighway(canvas: HTMLCanvasElement, run: RhythmRun
 
   const cx = Math.floor(w / 2);
   const cy = Math.floor(h / 2);
-  const beat = run.phase === 'lull' ? run.lullLoopBeat : run.stageBeat;
+  const beat = run.visualBeat;
   const beatFrac = beat - Math.floor(beat);
   const pulse = beatFrac < 0.22;
 

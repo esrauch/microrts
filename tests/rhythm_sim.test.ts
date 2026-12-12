@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { runBot } from '../src/rhythm/bots';
+import { WAR_GOD_BOONS } from '../src/rhythm/content';
 import { buyWarCampUpgrade, createDefaultMeta, getSalvageRatio } from '../src/rhythm/meta';
 import {
   applySuggestedCalibration,
+  boonLevel,
   cashOutAtLull,
   createRhythmRun,
   dragPlayfieldChain,
+  getChainNodeBeat,
   getCurrentStage,
+  getOverdriveThreshold,
+  grantBoon,
   hitStrikeButton,
+  isMarchResting,
   judgeOffsetMs,
   pickLullBoon,
   rerollCommanderDraft,
@@ -15,96 +22,43 @@ import {
   shiftWarbandLane,
   stepRhythmRun,
   tapPlayfield,
-  triggerOverdrive,
 } from '../src/rhythm/sim';
-import type { MetaSaveState, RhythmRunState } from '../src/rhythm/types';
+import type { ActiveQteState, MetaSaveState, QteKind, RhythmRunState } from '../src/rhythm/types';
 
-function playActiveStagePerfectly(run: RhythmRunState, meta: MetaSaveState): void {
-  const stage = getCurrentStage(run);
-  const startStageIndex = run.stageIndex;
-  const maxSteps = 5000;
-  for (let i = 0; i < maxSteps; i++) {
-    if (run.phase !== 'playing' && run.phase !== 'sudden_death') {
-      break;
-    }
-    if (run.stageIndex !== startStageIndex) break;
-
-    stepRhythmRun(run, meta, 0.05);
-    if (run.phase !== 'playing' && run.phase !== 'sudden_death') break;
-
-    // Trigger Overdrive whenever Heat hits 100%
-    if (run.heat >= 100) {
-      triggerOverdrive(run);
-    }
-
-    // Handle active QTEs cleanly on cue
-    for (const q of run.qtes) {
-      if (q.resolved) continue;
-      if (q.spec.kind === 'parry') {
-        if (Math.abs(run.stageBeat - q.resolveBeat) <= 0.15) {
-          setGuardButton(run, meta, true, 0);
-          setGuardButton(run, meta, false, 0);
-        }
-      } else if (q.spec.kind === 'hold_counter') {
-        if (
-          !q.holding &&
-          run.stageBeat >= q.resolveBeat - q.spec.durationBeats &&
-          run.stageBeat < q.resolveBeat - 0.1
-        ) {
-          setGuardButton(run, meta, true, 0);
-        } else if (q.holding && Math.abs(run.stageBeat - q.resolveBeat) <= 0.15) {
-          setGuardButton(run, meta, false, 0);
-        }
-      } else if (q.spec.kind === 'chain') {
-        if (run.stageBeat >= q.resolveBeat - 0.8 && run.stageBeat <= q.resolveBeat + 0.1) {
-          for (const pt of q.spec.points) {
-            dragPlayfieldChain(run, meta, pt.x, pt.y, 0);
-          }
-        }
-      } else if (q.spec.kind === 'lane_shuffle') {
-        if (Math.abs(run.stageBeat - q.resolveBeat) <= 0.15 && q.spec.safeLane) {
-          shiftWarbandLane(run, meta, q.spec.safeLane, 0);
-        }
-      } else if (
-        q.spec.kind === 'snipe' ||
-        q.spec.kind === 'stealth_silence' ||
-        q.spec.kind === 'finale_step'
-      ) {
-        if (Math.abs(run.stageBeat - q.resolveBeat) <= 0.15) {
-          const pt = q.spec.points[0] ?? { x: 0.5, y: 0.3 };
-          tapPlayfield(run, meta, pt.x, pt.y, 0);
-        }
-      }
-    }
-
-    // Hit basic STRIKE on every integer beat outside stealth silence
-    const beatFloor = Math.floor(run.stageBeat);
-    if (
-      beatFloor > run.lastJudgedBeat &&
-      Math.abs(run.stageBeat - beatFloor) <= 0.12 &&
-      !run.guardHeld
-    ) {
-      const inStealthQuiet = run.qtes.some(
-        (q) =>
-          !q.resolved &&
-          q.spec.kind === 'stealth_silence' &&
-          run.stageBeat >= q.resolveBeat - q.spec.durationBeats - 0.2 &&
-          run.stageBeat <= q.resolveBeat - 0.35,
-      );
-      const isParryBeat = run.qtes.some(
-        (q) =>
-          !q.resolved && q.spec.kind === 'parry' && Math.abs(q.resolveBeat - beatFloor) <= 0.25,
-      );
-      if (!inStealthQuiet && !isParryBeat) {
-        hitStrikeButton(run, meta, 0);
-      }
-    }
-
-    if (run.stageBeat > stage.totalBeats + 20) break;
-  }
+function startRun(seed: number): { meta: MetaSaveState; run: RhythmRunState } {
+  const meta = createDefaultMeta();
+  const run = createRhythmRun(meta, seed);
+  selectCommander(run, meta, 0);
+  return { meta, run };
 }
 
-describe('Space Orc Rhythm Commander — Core Loop Simulation', () => {
+function firstQte(run: RhythmRunState, kind: QteKind): ActiveQteState {
+  const q = run.qtes.find((x) => x.spec.kind === kind);
+  if (!q) throw new Error(`No ${kind} call in stage`);
+  return q;
+}
+
+/** Stage beat that is `ms` milliseconds after `beat` at the run's BPM. */
+function beatPlusMs(run: RhythmRunState, beat: number, ms: number): number {
+  return beat + (ms / 1000) * (run.bpm / 60);
+}
+
+function boon(id: string) {
+  const b = WAR_GOD_BOONS.find((x) => x.id === id);
+  if (!b) throw new Error(`No boon ${id}`);
+  return b;
+}
+
+/** Find a seed whose stage 1 contains a call of `kind`. */
+function startRunWith(kind: QteKind): { meta: MetaSaveState; run: RhythmRunState } {
+  for (let seed = 1; seed < 200; seed++) {
+    const r = startRun(seed);
+    if (r.run.qtes.some((q) => q.spec.kind === kind)) return r;
+  }
+  throw new Error(`No seed with a stage-1 ${kind}`);
+}
+
+describe('Rhythm Commander — core loop', () => {
   it('rolls 3 Commanders, supports rerolling, and applies Trait stats on draft pick', () => {
     const meta = createDefaultMeta();
     const run = createRhythmRun(meta, 42);
@@ -119,148 +73,278 @@ describe('Space Orc Rhythm Commander — Core Loop Simulation', () => {
 
     expect(selectCommander(run, meta, 0)).toBe(true);
     expect(run.phase).toBe('playing');
-    expect(run.commander).not.toBeNull();
     expect(run.maxMorale).toBe(100 + (run.commander?.trait.moraleMaxBonus ?? 0));
   });
 
-  it('wipes idle player via Warband Morale drain and banks salvage War-Scrap (proves no passive clear!)', () => {
-    const meta = createDefaultMeta();
-    const run = createRhythmRun(meta, 77);
-    selectCommander(run, meta, 0);
-
-    // Step forward with zero player input until Stage 1 wipes the idle warband
+  it('wipes an idle player via Warband Morale and banks salvage War-Scrap', () => {
+    const { meta, run } = startRun(77);
     for (let i = 0; i < 1200 && run.phase === 'playing'; i++) {
       stepRhythmRun(run, meta, 0.05);
     }
-
     expect(run.phase).toBe('defeat');
     expect(run.morale).toBe(0);
-    expect(run.misses).toBeGreaterThan(8);
+    expect(run.moraleLog.marchMisses).toBeGreaterThan(3);
+    expect(Object.keys(run.moraleLog.callFails).length).toBeGreaterThan(0);
     expect(run.bankedPayout).toBeGreaterThan(0);
     expect(meta.warScrap).toBe(run.bankedPayout);
     expect(getSalvageRatio(meta)).toBeCloseTo(0.25, 2);
   });
 
-  it('clears full 3-stage campaign (Stage 1 -> Lull #1 -> Stage 2 -> Lull #2 -> Stage 3 Boss + Finale -> Victory & Meta Unlocks)', () => {
+  it('clears the full campaign with lull boons and stage micro-boons, and unlocks the next tier', () => {
     const meta = createDefaultMeta();
-    const run = createRhythmRun(meta, 12345);
-    selectCommander(run, meta, 0);
-
-    // Stage 1 -> Lull #1
-    playActiveStagePerfectly(run, meta);
-    expect(run.phase).toBe('lull');
-    expect(run.lullOffer.length).toBeGreaterThanOrEqual(2);
-    expect(pickLullBoon(run, 0)).toBe(true);
-    expect(run.stageIndex).toBe(1);
-    expect(run.boons).toHaveLength(1);
-
-    // Stage 2 (includes Stealth Silence Orc Cell rescue!) -> Lull #2
-    playActiveStagePerfectly(run, meta);
-    expect(run.phase).toBe('lull');
-    expect(run.rescuedCells).toBeGreaterThanOrEqual(1);
-    expect(pickLullBoon(run, 0)).toBe(true);
-    expect(run.stageIndex).toBe(2);
-    expect(run.boons).toHaveLength(2);
-
-    // Stage 3 Rival God Boss + Big Finale -> Campaign Victory!
-    playActiveStagePerfectly(run, meta);
-    expect(run.phase).toBe('victory');
-    expect(run.starsEarned).toBeGreaterThanOrEqual(2);
-    expect(run.bankedPayout).toBeGreaterThan(200);
-    expect(meta.warScrap).toBe(run.bankedPayout);
+    const lulls: { offer: number; micro: number }[] = [];
+    const report = runBot('ideal', 12345, {
+      meta,
+      onLull: (run) => lulls.push({ offer: run.lullOffer.length, micro: run.microBoons.length }),
+    });
+    expect(report.outcome).toBe('victory');
+    expect(report.stars).toBe(3);
+    expect(lulls).toEqual([
+      { offer: 3, micro: 1 },
+      { offer: 3, micro: 2 },
+    ]);
+    expect(report.boons.length).toBeGreaterThanOrEqual(1);
     expect(meta.highestDifficultyTier).toBe(1);
+    expect(meta.warScrap).toBeGreaterThan(200);
 
-    // Spend banked War-Scrap in War-Camp to unlock Voltgrip Commander & Ambush Footwork Boon
-    expect(buyWarCampUpgrade(meta, 'unlock_scrap_mek')).toBe(true);
-    expect(meta.unlockedCommanders).toContain('scrap_mek');
     expect(buyWarCampUpgrade(meta, 'unlock_shuffle_blitz')).toBe(true);
     expect(meta.unlockedBoons).toContain('shuffle_blitz');
   });
 
-  it('supports Early Cash-Out at Lull #1 banking 100% of current pot safely', () => {
+  it('supports Early Cash-Out at Lull #1 banking the whole pot', () => {
     const meta = createDefaultMeta();
-    const run = createRhythmRun(meta, 555);
-    selectCommander(run, meta, 0);
-    playActiveStagePerfectly(run, meta);
-
-    expect(run.phase).toBe('lull');
-    const potBefore = run.scrapPot;
-    expect(potBefore).toBeGreaterThan(50);
-    expect(cashOutAtLull(run, meta)).toBe(true);
-    expect(run.phase).toBe('victory');
-    expect(run.starsEarned).toBe(1);
-    expect(meta.warScrap).toBe(run.bankedPayout);
-    // Early cash-out does NOT unlock next Difficulty Tier (requires Stage 3 Boss win)
+    let pot = 0;
+    let banked = 0;
+    let scrapMul = 1;
+    const report = runBot('ideal', 555, {
+      meta,
+      onLull: (run, m) => {
+        pot = run.scrapPot;
+        scrapMul = run.commander?.trait.scrapMul ?? 1;
+        expect(cashOutAtLull(run, m)).toBe(true);
+        banked = run.bankedPayout;
+      },
+    });
+    expect(report.outcome).toBe('victory');
+    expect(report.stars).toBe(1);
+    expect(pot).toBeGreaterThan(50);
+    expect(banked).toBe(Math.round(pot * scrapMul));
+    expect(meta.warScrap).toBe(banked);
     expect(meta.highestDifficultyTier).toBe(0);
   });
+});
 
-  it('supports Assist Mode wider Perfect window & Auto-Recalibration offset detection', () => {
-    const meta = createDefaultMeta();
-    const run = createRhythmRun(meta, 909);
-    selectCommander(run, meta, 0);
-
-    // 95ms error is GOOD in standard mode, PERFECT in Assist mode
-    expect(judgeOffsetMs(run, 95, false)).toBe('good');
-    run.assistMode = true;
-    expect(judgeOffsetMs(run, 95, false)).toBe('perfect');
-
-    // Feed 14 consistently late (+45ms) strike samples -> triggers auto-recalibration suggestion
-    for (let b = 0; b < 14; b++) {
-      run.stageBeat = b + 0.05;
-      hitStrikeButton(run, meta, 45);
+describe('Rhythm Commander — input contract', () => {
+  it('requires STRIKE only on march beats 1 & 3, with rests around every call', () => {
+    const { run } = startRun(9);
+    const stage = getCurrentStage(run);
+    expect(stage.marchBeats.length).toBeGreaterThan(10);
+    for (const b of stage.marchBeats) expect(b % 2).toBe(0);
+    // No march beat sits on a parry beat or inside any other call's active window.
+    for (const q of run.qtes) {
+      const start = q.spec.kind === 'parry' ? q.resolveBeat : q.resolveBeat - q.spec.durationBeats;
+      for (const b of stage.marchBeats) {
+        expect(b >= start && b <= q.resolveBeat).toBe(false);
+      }
     }
+  });
+
+  it('judges inputs at their own timestamp, not the (stale) frame beat', () => {
+    const { meta, run } = startRun(9);
+    const target = getCurrentStage(run).marchBeats[0] ?? 4;
+    run.stageBeat = target + 0.3; // the frame is ~180ms late...
+    const judge = hitStrikeButton(run, meta, beatPlusMs(run, target, 20)); // ...the tap was 20ms late
+    expect(judge).toBe('perfect');
+  });
+
+  it('charges a march miss when the window passes, and STRIKE off the march costs combo, not Morale', () => {
+    const { meta, run } = startRun(9);
+    const marchBeats = getCurrentStage(run).marchBeats;
+    const first = marchBeats[0] ?? 4;
+    run.stageBeat = first - 0.1;
+    hitStrikeButton(run, meta, first);
+    expect(run.combo).toBe(1);
+
+    // A stray STRIKE far from any march beat.
+    const moraleBefore = run.morale;
+    hitStrikeButton(run, meta, first + 1);
+    expect(run.combo).toBe(0);
+    expect(run.morale).toBe(moraleBefore);
+
+    // Let the next march beat pass untouched.
+    const second = marchBeats[1] ?? 6;
+    for (let i = 0; i < 200 && run.stageBeat < second + 0.6; i++) stepRhythmRun(run, meta, 0.02);
+    expect(run.moraleLog.marchMisses).toBeGreaterThanOrEqual(1);
+    expect(run.morale).toBeLessThan(moraleBefore);
+  });
+
+  it('dims STRIKE (march rest) while a playfield call owns the thumb', () => {
+    const { run } = startRunWith('snipe');
+    const snipe = firstQte(run, 'snipe');
+    run.stageBeat = snipe.resolveBeat - 0.5;
+    expect(isMarchResting(run)).toBe(true);
+  });
+
+  it('a stray playfield tap does nothing (no lane shift)', () => {
+    const { meta, run } = startRun(9);
+    run.stageBeat = 4.5;
+    expect(run.armyLane).toBe('left');
+    expect(tapPlayfield(run, meta, 0.9, 0.5, 4.5)).toBeNull();
+    expect(run.armyLane).toBe('left');
+  });
+
+  it('Lane Shuffle needs a timed swipe: standing in the safe lane earns nothing', () => {
+    const { meta, run } = startRunWith('lane_shuffle');
+    const q = firstQte(run, 'lane_shuffle');
+    run.armyLane = q.spec.safeLane ?? 'left';
+    for (let i = 0; i < 4000 && !q.resolved && run.phase === 'playing'; i++) {
+      stepRhythmRun(run, meta, 0.02);
+    }
+    expect(q.result).toBe('miss');
+
+    const fresh = startRunWith('lane_shuffle');
+    const q2 = firstQte(fresh.run, 'lane_shuffle');
+    fresh.run.stageBeat = q2.resolveBeat;
+    expect(
+      shiftWarbandLane(fresh.run, fresh.meta, q2.spec.safeLane ?? 'left', q2.resolveBeat),
+    ).toBe('perfect');
+    const q3 = fresh.run.qtes.find((q) => q.spec.kind === 'lane_shuffle' && !q.resolved);
+    if (q3) {
+      fresh.run.stageBeat = q3.resolveBeat;
+      const wrong = q3.spec.safeLane === 'left' ? 'right' : 'left';
+      expect(shiftWarbandLane(fresh.run, fresh.meta, wrong, q3.resolveBeat)).toBe('miss');
+    }
+  });
+
+  it('grades a Zigzag Chain on its worst node', () => {
+    const { meta, run } = startRunWith('chain');
+    const q = firstQte(run, 'chain');
+    const pts = q.spec.points;
+    run.stageBeat = getChainNodeBeat(q, 0);
+    tapPlayfield(run, meta, pts[0]?.x ?? 0, pts[0]?.y ?? 0, getChainNodeBeat(q, 0));
+    dragPlayfieldChain(run, meta, pts[1]?.x ?? 0, pts[1]?.y ?? 0, getChainNodeBeat(q, 1));
+    expect(q.resolved).toBe(false);
+    const lateBeat = beatPlusMs(run, getChainNodeBeat(q, 2), 150);
+    run.stageBeat = lateBeat;
+    dragPlayfieldChain(run, meta, pts[2]?.x ?? 0, pts[2]?.y ?? 0, lateBeat);
+    expect(q.chainJudges).toEqual(['perfect', 'perfect', 'good']);
+    expect(q.result).toBe('good');
+  });
+
+  it('rewards GUARD parries, punishes STRIKE trade-ins, and holding GUARD forever still wipes', () => {
+    const a = startRunWith('parry');
+    const parry = firstQte(a.run, 'parry');
+    a.run.stageBeat = parry.resolveBeat;
+    const bossBefore = a.run.bossHp;
+    expect(setGuardButton(a.run, a.meta, true, parry.resolveBeat)).toBe('perfect');
+    setGuardButton(a.run, a.meta, false, parry.resolveBeat + 0.2);
+    expect(parry.result).toBe('perfect');
+    expect(a.run.bossHp).toBeLessThan(bossBefore);
+
+    const b = startRunWith('parry');
+    const parry2 = firstQte(b.run, 'parry');
+    b.run.stageBeat = parry2.resolveBeat;
+    const moraleBefore = b.run.morale;
+    expect(hitStrikeButton(b.run, b.meta, parry2.resolveBeat)).toBe('miss');
+    expect(parry2.result).toBe('miss');
+    expect(b.run.morale).toBeLessThan(moraleBefore);
+
+    const c = startRun(101);
+    setGuardButton(c.run, c.meta, true, 0);
+    for (let i = 0; i < 1200 && c.run.phase === 'playing'; i++) stepRhythmRun(c.run, c.meta, 0.05);
+    expect(c.run.phase).toBe('defeat');
+  });
+});
+
+describe('Rhythm Commander — timing, boons and finale', () => {
+  it('widens windows in Assist Mode and suggests recalibration after 16 consistent samples', () => {
+    const { meta, run } = startRun(909);
+    expect(judgeOffsetMs(run, 95)).toBe('good');
+    run.assistMode = true;
+    expect(judgeOffsetMs(run, 95)).toBe('perfect');
+
+    const marchBeats = getCurrentStage(run).marchBeats;
+    for (let i = 0; i < 15; i++) {
+      const b = marchBeats[i] ?? 0;
+      run.stageBeat = b;
+      hitStrikeButton(run, meta, beatPlusMs(run, b, 45));
+    }
+    expect(run.suggestedOffsetDeltaMs).toBeNull();
+    const b16 = marchBeats[15] ?? 0;
+    run.stageBeat = b16;
+    hitStrikeButton(run, meta, beatPlusMs(run, b16, 45));
     expect(run.suggestedOffsetDeltaMs).toBe(45);
-    const updated = applySuggestedCalibration(run, meta);
-    expect(updated).toBe(45);
-    expect(meta.calibrationMs).toBe(45);
+    expect(applySuggestedCalibration(run, meta)).toBe(45);
     expect(run.suggestedOffsetDeltaMs).toBeNull();
   });
 
-  it('rewards GUARD parry on incoming enemy shots, penalizes STRIKE trade-ins, and blocks GUARD hold-stalling', () => {
-    // 1. Tapping GUARD on a parry beat deflects cleanly
-    const meta1 = createDefaultMeta();
-    const run1 = createRhythmRun(meta1, 101);
-    selectCommander(run1, meta1, 0);
-    const firstParry1 = run1.qtes.find((q) => q.spec.kind === 'parry');
-    expect(firstParry1).toBeDefined();
-    if (!firstParry1) return;
+  it('levels boons on repeat picks and unlocks family set bonuses', () => {
+    const { run } = startRun(3);
+    grantBoon(run, boon('war_chant'));
+    grantBoon(run, boon('war_chant'));
+    expect(boonLevel(run, 'war_chant')).toBe(2);
+    expect(run.boons).toHaveLength(1);
+    grantBoon(run, boon('war_chant'));
+    grantBoon(run, boon('war_chant'));
+    expect(boonLevel(run, 'war_chant')).toBe(3);
 
-    run1.stageBeat = firstParry1.resolveBeat;
-    const bossBefore = run1.bossHp;
-    run1.morale = 80;
-    const parryJudge = setGuardButton(run1, meta1, true, 0);
-    setGuardButton(run1, meta1, false, 0);
-    expect(parryJudge).toBe('perfect');
-    expect(firstParry1.resolved).toBe(true);
-    expect(firstParry1.result).toBe('perfect');
-    expect(run1.bossHp).toBeLessThan(bossBefore);
-    expect(run1.morale).toBeGreaterThan(80);
+    expect(getOverdriveThreshold(run)).toBe(100);
+    grantBoon(run, boon('overcharge'));
+    grantBoon(run, boon('rally'));
+    expect(getOverdriveThreshold(run)).toBe(80);
+  });
 
-    // 2. Tapping STRIKE on a parry beat trades hits and costs Morale
-    const meta2 = createDefaultMeta();
-    const run2 = createRhythmRun(meta2, 101);
-    selectCommander(run2, meta2, 0);
-    const firstParry2 = run2.qtes.find((q) => q.spec.kind === 'parry');
-    expect(firstParry2).toBeDefined();
-    if (!firstParry2) return;
+  it('applies boon damage: Heavy Gunners scale STRIKE damage per level', () => {
+    const hitOnce = (levels: number): number => {
+      const { meta, run } = startRun(5);
+      for (let i = 0; i < levels; i++) grantBoon(run, boon('gunner_stem'));
+      run.heat = 0;
+      const b = getCurrentStage(run).marchBeats[0] ?? 4;
+      run.stageBeat = b;
+      const before = run.bossHp;
+      hitStrikeButton(run, meta, b);
+      return before - run.bossHp;
+    };
+    expect(hitOnce(1)).toBeGreaterThan(hitOnce(0));
+    expect(hitOnce(3)).toBeGreaterThan(hitOnce(1));
+  });
 
-    run2.stageBeat = firstParry2.resolveBeat;
-    const moraleBefore = run2.morale;
-    const strikeJudge = hitStrikeButton(run2, meta2, 0);
-    expect(strikeJudge).toBe('miss');
-    expect(firstParry2.resolved).toBe(true);
-    expect(firstParry2.result).toBe('miss');
-    expect(run2.morale).toBeLessThan(moraleBefore);
+  it('requires the boss dead for victory: finale hits alone fall into sudden death', () => {
+    const { meta, run } = startRun(21);
+    run.phase = 'lull';
+    run.stageIndex = 1;
+    expect(pickLullBoon(run, 0)).toBe(true);
+    expect(run.stageIndex).toBe(2);
 
-    // 3. Holding GUARD indefinitely outside a hold_counter still drains Morale and wipes!
-    const meta3 = createDefaultMeta();
-    const run3 = createRhythmRun(meta3, 101);
-    selectCommander(run3, meta3, 0);
-    setGuardButton(run3, meta3, true, 0);
-    for (let i = 0; i < 1200 && run3.phase === 'playing'; i++) {
-      stepRhythmRun(run3, meta3, 0.05);
-    }
-    expect(run3.phase).toBe('defeat');
-    expect(run3.morale).toBe(0);
+    const stage = getCurrentStage(run);
+    run.qtes = [];
+    run.marchCursor = stage.marchBeats.length;
+    run.finaleGradeHits = 4;
+    run.bossHp = run.bossMaxHp;
+    run.stageBeat = stage.totalBeats - 0.01;
+    run.lastBeatTicked = Math.floor(run.stageBeat);
+    stepRhythmRun(run, meta, 0.05);
+    expect(run.phase).toBe('sudden_death');
+
+    run.bossHp = 0;
+    stepRhythmRun(run, meta, 0.01);
+    expect(run.phase).toBe('victory');
+    expect(run.starsEarned).toBe(1);
+  });
+
+  it('locks the Finale tier from Heat when the finale begins', () => {
+    const { meta, run } = startRun(22);
+    run.phase = 'lull';
+    run.stageIndex = 1;
+    pickLullBoon(run, 0);
+    const stage = getCurrentStage(run);
+    run.qtes = [];
+    run.marchCursor = stage.marchBeats.length;
+    run.heat = 90;
+    run.stageBeat = stage.totalBeats - 16.02;
+    run.lastBeatTicked = Math.floor(run.stageBeat);
+    stepRhythmRun(run, meta, 0.05);
+    expect(run.finaleActive).toBe(true);
+    expect(run.finaleTier).toBe(3);
   });
 });

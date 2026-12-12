@@ -6,7 +6,7 @@
  * so every kick, war-drum, bass note, brass stem, and player SFX locks tightly
  * to the 4/4 phrase chart even on mobile browsers.
  */
-import { MUSIC_PHRASES } from './content';
+import { LULL_MUSIC_IDS, MUSIC_PHRASES } from './content';
 import type { BeatJudge, MusicPhraseSpec, StitchedStage } from './types';
 
 function midiToHz(midi: number): number {
@@ -21,6 +21,10 @@ export interface RhythmAudioSnapshot {
   readonly rescuedCells: number;
   readonly hasGunnerStem: boolean;
   readonly softCue: boolean;
+  /** Warband chant stem joins (high Heat or a Chant-Back just landed). */
+  readonly chantActive: boolean;
+  /** Which lull is playing (0 after stage 1, 1 after stage 2). */
+  readonly lullIndex: number;
 }
 
 export class RhythmAudioEngine {
@@ -118,14 +122,40 @@ export class RhythmAudioEngine {
   }
 
   /**
-   * Current continuous beat position derived directly from AudioContext.currentTime,
-   * compensated by user `calibrationMs`.
+   * AudioContext time that was *audible* at `perfMs` (a `performance.now()`-domain
+   * timestamp, e.g. an input event's `timeStamp`). Uses `getOutputTimestamp()` where the
+   * browser provides it, otherwise `currentTime` minus the reported output latency.
    */
-  public getCurrentBeat(calibrationMs = 0): number | null {
+  public audibleCtxTimeAt(perfMs: number): number | null {
+    if (!this.ctx) return null;
+    const ts =
+      typeof this.ctx.getOutputTimestamp === 'function' ? this.ctx.getOutputTimestamp() : null;
+    if (
+      ts &&
+      ts.contextTime !== undefined &&
+      ts.performanceTime !== undefined &&
+      ts.performanceTime > 0
+    ) {
+      return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+    }
+    const latency = this.ctx.outputLatency || this.ctx.baseLatency || 0;
+    return this.ctx.currentTime + (perfMs - performance.now()) / 1000 - latency;
+  }
+
+  /**
+   * Beat position the player was hearing at `perfMs`, compensated by `calibrationMs`.
+   * Inputs pass their event timestamp so judging never depends on frame timing.
+   */
+  public beatAtPerfTime(perfMs: number, calibrationMs = 0): number | null {
     if (!this.running) return null;
-    const now = this.ctx ? this.ctx.currentTime : performance.now() / 1000;
-    const elapsed = now - this.anchorCtxTime - calibrationMs / 1000;
+    const heard = this.audibleCtxTimeAt(perfMs) ?? perfMs / 1000;
+    const elapsed = heard - this.anchorCtxTime - calibrationMs / 1000;
     return Math.max(0, elapsed * (this.bpm / 60));
+  }
+
+  /** Current audible beat position, compensated by user `calibrationMs`. */
+  public getCurrentBeat(calibrationMs = 0): number | null {
+    return this.beatAtPerfTime(performance.now(), calibrationMs);
   }
 
   private ensureTimer(): void {
@@ -159,21 +189,29 @@ export class RhythmAudioEngine {
     }
   }
 
-  private resolvePhraseForBeat(stage: StitchedStage | null, beatIndex: number): MusicPhraseSpec {
+  /** Music phrase playing at `beatIndex` and the beat it started on (phrase-locked). */
+  private resolvePhraseForBeat(
+    snap: RhythmAudioSnapshot,
+    beatIndex: number,
+  ): { music: MusicPhraseSpec; startBeat: number } {
+    if (snap.isLull) {
+      const id = LULL_MUSIC_IDS[snap.lullIndex % LULL_MUSIC_IDS.length] ?? 'lull_camp_a';
+      const music = MUSIC_PHRASES[id];
+      if (music) return { music, startBeat: 0 };
+    }
+    const stage = snap.stage;
     if (stage) {
       for (const sp of stage.phrases) {
         if (beatIndex >= sp.startBeat && beatIndex < sp.endBeat) {
-          return sp.music;
+          return { music: sp.music, startBeat: sp.startBeat };
         }
       }
       const last = stage.phrases[stage.phrases.length - 1];
-      if (last) return last.music;
+      if (last) return { music: last.music, startBeat: last.startBeat };
     }
-    const fallback = MUSIC_PHRASES['march_straight'];
-    if (!fallback) {
-      throw new Error('Missing march_straight fallback music phrase');
-    }
-    return fallback;
+    const fallback = MUSIC_PHRASES['march_a'];
+    if (!fallback) throw new Error('Missing march_a fallback music phrase');
+    return { music: fallback, startBeat: 0 };
   }
 
   private scheduleSongStep(absStep: number, baseTime: number, secPerStep: number): void {
@@ -181,46 +219,80 @@ export class RhythmAudioEngine {
     if (!snap) return;
 
     const beatIndex = Math.floor(absStep / 4);
-    const stepInBar = ((absStep % 16) + 16) % 16;
-    const phrase = snap.isLull
-      ? (MUSIC_PHRASES['march_straight'] ?? this.resolvePhraseForBeat(null, 0))
-      : this.resolvePhraseForBeat(snap.stage, beatIndex);
+    const { music, startBeat } = this.resolvePhraseForBeat(snap, beatIndex);
+    const phraseSteps = music.bars * 16;
+    const step = (((absStep - startBeat * 4) % phraseSteps) + phraseSteps) % phraseSteps;
+    const stepInBar = step % 16;
 
-    // Apply subtle swing push on odd 16th/8th steps for Stage 3 Boss swing feel
     let t = baseTime;
-    if (phrase.feel === 'swing' && stepInBar % 2 === 1) {
+    if (music.feel === 'swing' && stepInBar % 2 === 1) {
       t += secPerStep * 0.24;
     }
 
     const cueVol = snap.softCue ? 0.45 : 1.0;
+    const lullVol = snap.isLull ? 0.6 : 1.0;
+    const quietVol = music.quiet ? 0.55 : 1.0;
 
-    // 1. War-Drum Kick
-    if ((phrase.kickSteps[stepInBar] ?? 0) > 0) {
-      this.scheduleKick(t, (snap.isLull ? 0.55 : 0.9) * cueVol);
+    // Drum stem (always on): kick, war-tom snare, and a quarter-note hat that keeps the grid audible.
+    const kick = music.kick[step] ?? 0;
+    if (kick > 0) this.scheduleKick(t, 0.9 * kick * cueVol * lullVol * quietVol);
+    const snare = music.snare[step] ?? 0;
+    if (snare > 0) this.scheduleSnare(t, 0.65 * snare * cueVol * lullVol);
+    const hat = music.hat[step] ?? 0;
+    const gridHat = stepInBar % 4 === 0 ? (stepInBar === 0 ? 0.24 : 0.14) : 0;
+    if (hat > 0 || gridHat > 0)
+      this.scheduleHiHat(t, Math.max(gridHat, hat * 0.12) * cueVol * lullVol);
+
+    // Bass stem (always on).
+    const bassMidi = music.bass[step] ?? 0;
+    if (bassMidi > 0) {
+      this.scheduleBass(t, bassMidi, secPerStep * 1.7, (music.quiet ? 0.18 : 0.3) * lullVol);
     }
 
-    // 2. Metallic Snare / War-Tom
-    if ((phrase.snareSteps[stepInBar] ?? 0) > 0) {
-      this.scheduleSnare(t, (snap.isLull ? 0.35 : 0.65) * cueVol);
+    // Lead/brass stem fades in with Heat, rescued cells, and Heavy Gunners.
+    const leadMidi = music.lead[step] ?? 0;
+    const leadVol = snap.isLull
+      ? 0.12
+      : Math.min(
+          0.36,
+          (snap.heat >= 25 ? 0.1 : 0) +
+            (snap.heat >= 60 ? 0.08 : 0) +
+            snap.rescuedCells * 0.07 +
+            (snap.hasGunnerStem ? 0.12 : 0),
+        );
+    if (leadMidi > 0 && leadVol > 0 && !music.quiet) {
+      this.scheduleBrass(t, leadMidi, secPerStep * 1.9, leadVol);
     }
 
-    // 3. Subtle quarter-note rim click so beat grid is crystal-clear
-    if (stepInBar % 4 === 0) {
-      this.scheduleHiHat(t, (stepInBar === 0 ? 0.24 : 0.14) * cueVol);
+    // Warband chant stem.
+    const chantMidi = music.chant[step] ?? 0;
+    if (chantMidi > 0 && snap.chantActive && !snap.isLull) {
+      this.scheduleChant(t, chantMidi, secPerStep * 3);
     }
+  }
 
-    // 4. Gritty Space Orc Bass
-    const bassMidi = phrase.bassNotes[stepInBar] ?? 0;
-    if (bassMidi > 0 && !snap.isLull) {
-      this.scheduleBass(t, bassMidi, secPerStep * 1.7, phrase.quiet ? 0.18 : 0.32);
-    }
-
-    // 5. Dynamic Lead / Brass Stem (scales up with Heat, rescued Orc cells, or Heavy Gunners boon!)
-    const leadMidi = phrase.leadNotes[stepInBar] ?? 0;
-    const stemPower =
-      (snap.heat >= 50 ? 0.16 : 0.08) + snap.rescuedCells * 0.07 + (snap.hasGunnerStem ? 0.12 : 0);
-    if (leadMidi > 0 && !snap.isLull && !phrase.quiet) {
-      this.scheduleBrass(t, leadMidi, secPerStep * 1.9, Math.min(0.38, stemPower));
+  /** Low throaty "WAAAGH" voice: two detuned saws through a vowel-ish bandpass. */
+  private scheduleChant(time: number, midi: number, dur: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(650, time);
+    filter.frequency.linearRampToValueAtTime(900, time + dur);
+    filter.Q.setValueAtTime(2.2, time);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(0.2, time + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    for (const detune of [-9, 9]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(midiToHz(midi), time);
+      osc.detune.setValueAtTime(detune, time);
+      osc.connect(filter);
+      osc.start(time);
+      osc.stop(time + dur + 0.02);
     }
   }
 

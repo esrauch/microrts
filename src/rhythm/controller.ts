@@ -29,6 +29,8 @@ import {
 } from './sim';
 import type { MetaSaveState, RhythmPhase, RhythmRunState } from './types';
 
+export const CALIBRATION_TAPS = 8;
+
 export interface RhythmModeController {
   updateAndRender(
     ctx: CanvasRenderingContext2D,
@@ -62,6 +64,8 @@ export function mountRhythmCommander(
     rescuedCells: run.rescuedCells,
     hasGunnerStem: hasBoon(run, 'gunner_stem'),
     softCue: Boolean(run.commander?.trait.softAudioCue),
+    chantActive: run.heat >= 60 || run.chantBackTimer > 0,
+    lullIndex: run.stageIndex,
   });
 
   const syncAudioClockToStage = (): void => {
@@ -84,14 +88,20 @@ export function mountRhythmCommander(
     onPhaseChange: () => syncAudioClockToStage(),
   };
 
-  const handleCalibrationTap = (): void => {
-    const beat = audio.getCurrentBeat(0);
+  /** Stage beat the player was hearing when the input event fired. */
+  const beatAt = (timeStamp: number): number | undefined =>
+    run.phase === 'playing' || run.phase === 'sudden_death'
+      ? (audio.beatAtPerfTime(timeStamp, meta.calibrationMs) ?? undefined)
+      : undefined;
+
+  const handleCalibrationTap = (timeStamp: number): void => {
+    const beat = audio.beatAtPerfTime(timeStamp, 0);
     if (beat === null) return;
     const nearest = Math.round(beat);
     const errMs = Math.round((beat - nearest) * (60 / 100) * 1000);
     if (Math.abs(errMs) > 260) return;
     calibrationSamples.push(errMs);
-    if (calibrationSamples.length >= 6) {
+    if (calibrationSamples.length >= CALIBRATION_TAPS) {
       const sorted = [...calibrationSamples].sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
       meta.calibrationMs = Math.max(-250, Math.min(250, Math.round(median / 5) * 5));
@@ -103,28 +113,26 @@ export function mountRhythmCommander(
   };
 
   const detachInput = attachRhythmInput(canvas, {
-    onPlayfieldTap: (nx, ny) => {
+    onPlayfieldTap: (nx, ny, t) => {
       audio.unlock();
-      tapPlayfield(run, meta, nx, ny, undefined, simCallbacks);
+      tapPlayfield(run, meta, nx, ny, beatAt(t), simCallbacks);
     },
-    onPlayfieldDrag: (nx, ny) => {
-      dragPlayfieldChain(run, meta, nx, ny, undefined, simCallbacks);
-    },
-    onStrike: () => {
+    onPlayfieldDrag: (nx, ny, t) => dragPlayfieldChain(run, meta, nx, ny, beatAt(t), simCallbacks),
+    onStrike: (t) => {
       audio.unlock();
-      hitStrikeButton(run, meta, undefined, simCallbacks);
+      hitStrikeButton(run, meta, beatAt(t), simCallbacks);
     },
-    onGuardChange: (held) => {
+    onGuardChange: (held, t) => {
       audio.unlock();
-      setGuardButton(run, meta, held, undefined, simCallbacks);
+      setGuardButton(run, meta, held, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
       audio.unlock();
       triggerOverdrive(run, simCallbacks);
     },
-    onShiftLane: (lane) => {
+    onShiftLane: (lane, t) => {
       audio.unlock();
-      shiftWarbandLane(run, meta, lane, undefined, simCallbacks);
+      shiftWarbandLane(run, meta, lane, beatAt(t), simCallbacks);
     },
     onCalibrationTap: handleCalibrationTap,
     isCalibrating: () => run.phase === 'calibrating',
@@ -134,13 +142,13 @@ export function mountRhythmCommander(
     getRun: () => run,
     getMeta: () => meta,
     getCalibrationSamples: () => calibrationSamples,
-    onStrike: () => {
+    onStrike: (t) => {
       audio.unlock();
-      hitStrikeButton(run, meta, undefined, simCallbacks);
+      hitStrikeButton(run, meta, beatAt(t), simCallbacks);
     },
-    onGuardChange: (held) => {
+    onGuardChange: (held, t) => {
       audio.unlock();
-      setGuardButton(run, meta, held, undefined, simCallbacks);
+      setGuardButton(run, meta, held, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
       audio.unlock();
@@ -217,6 +225,10 @@ export function mountRhythmCommander(
       meta.calibrationMs = Math.max(-250, Math.min(250, meta.calibrationMs + delta));
       saveMetaSave(meta);
     },
+    onAdjustVisualOffsetMs: (delta) => {
+      meta.visualOffsetMs = Math.max(-150, Math.min(150, meta.visualOffsetMs + delta));
+      saveMetaSave(meta);
+    },
     onApplyAutoCalibration: () => {
       applySuggestedCalibration(run, meta);
     },
@@ -234,7 +246,8 @@ export function mountRhythmCommander(
           : undefined;
       stepRhythmRun(run, meta, dt, audioBeat, simCallbacks);
 
-      const calBeat = run.phase === 'calibrating' ? audio.getCurrentBeat(0) : null;
+      const calBeat =
+        run.phase === 'calibrating' ? audio.getCurrentBeat(meta.visualOffsetMs) : null;
       renderRhythmFrame(ctx, cssW, cssH, dpr, run, art, calBeat);
       hud.sync();
     },

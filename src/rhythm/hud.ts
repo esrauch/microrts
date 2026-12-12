@@ -15,8 +15,8 @@ export interface RhythmHudCallbacks {
   getRun(): RhythmRunState;
   getMeta(): MetaSaveState;
   getCalibrationSamples(): readonly number[];
-  onStrike(): void;
-  onGuardChange(held: boolean): void;
+  onStrike(timeStamp: number): void;
+  onGuardChange(held: boolean, timeStamp: number): void;
   onOverdrive(): void;
   onSelectCommander(index: number): void;
   onRerollCommanders(): void;
@@ -31,8 +31,9 @@ export interface RhythmHudCallbacks {
   onToggleMute(): void;
   onOpenCalibration(): void;
   onCloseCalibration(): void;
-  onCalibrationTap(): void;
+  onCalibrationTap(timeStamp: number): void;
   onAdjustCalibrationMs(delta: number): void;
+  onAdjustVisualOffsetMs(delta: number): void;
   onApplyAutoCalibration(): void;
   onExitToMissions(): void;
 }
@@ -425,15 +426,15 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
 
   strikeBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    cb.onStrike();
+    cb.onStrike(e.timeStamp);
   });
 
   guardBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     guardBtn.setPointerCapture?.(e.pointerId);
-    cb.onGuardChange(true);
+    cb.onGuardChange(true, e.timeStamp);
   });
-  const releaseGuard = (): void => cb.onGuardChange(false);
+  const releaseGuard = (e: PointerEvent): void => cb.onGuardChange(false, e.timeStamp);
   guardBtn.addEventListener('pointerup', releaseGuard);
   guardBtn.addEventListener('pointercancel', releaseGuard);
 
@@ -458,7 +459,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
     }
 
     const calCount = cb.getCalibrationSamples().length;
-    const sig = `${run.phase}:${run.rerollsLeft}:${run.stageIndex}:${meta.warScrap}:${meta.selectedDifficultyTier}:${meta.highestDifficultyTier}:${meta.calibrationMs}:${calCount}:${run.lullOffer.map((b) => b.id).join(',')}:${run.commanderChoices.map((c) => c.seed).join(',')}`;
+    const sig = `${run.phase}:${run.rerollsLeft}:${run.stageIndex}:${meta.warScrap}:${meta.selectedDifficultyTier}:${meta.highestDifficultyTier}:${meta.calibrationMs}:${meta.visualOffsetMs}:${calCount}:${run.lullOffer.map((b) => b.id).join(',')}:${run.commanderChoices.map((c) => c.seed).join(',')}`;
     if (sig === lastModalSignature) return;
     lastModalSignature = sig;
 
@@ -576,23 +577,31 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         <div class="rh-panel">
           <h2>AUDIO / TOUCH CALIBRATION</h2>
           <div class="rh-sub">
-            Listen to the 100 BPM click (and watch the pixel ring) and tap 6 times on the beat. Saved automatically.
+            Listen to the 100 BPM click (and watch the pixel ring) and tap 8 times on the beat. Saved automatically.
           </div>
           <div class="rh-row">
-            <span class="rh-pill">OFFSET: ${meta.calibrationMs >= 0 ? '+' : ''}${meta.calibrationMs}ms</span>
-            <span class="rh-pill">TAPS: ${samples.length} / 6</span>
+            <span class="rh-pill">AUDIO: ${meta.calibrationMs >= 0 ? '+' : ''}${meta.calibrationMs}ms</span>
+            <span class="rh-pill">TAPS: ${samples.length} / 8</span>
           </div>
           <button class="rh-cal-pad" id="rh-cal-tap">TAP ON BEAT!</button>
           <div class="rh-actions">
-            <button class="rh-action-btn" id="rh-cal-m10">−10 ms</button>
-            <button class="rh-action-btn" id="rh-cal-p10">+10 ms</button>
+            <button class="rh-action-btn" id="rh-cal-m10">AUDIO −10</button>
+            <button class="rh-action-btn" id="rh-cal-p10">AUDIO +10</button>
+          </div>
+          <div class="rh-sub">Picture lag: nudge until the ring flashes exactly with the click.</div>
+          <div class="rh-actions">
+            <button class="rh-action-btn" id="rh-vis-m10">PICTURE −10</button>
+            <span class="rh-pill">${meta.visualOffsetMs >= 0 ? '+' : ''}${meta.visualOffsetMs}ms</span>
+            <button class="rh-action-btn" id="rh-vis-p10">PICTURE +10</button>
+          </div>
+          <div class="rh-actions">
             <button class="rh-action-btn primary" id="rh-cal-done">DONE</button>
           </div>
         </div>
       `;
-      modalEl.querySelector('#rh-cal-tap')?.addEventListener('pointerdown', (e) => {
+      modalEl.querySelector<HTMLElement>('#rh-cal-tap')?.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        cb.onCalibrationTap();
+        cb.onCalibrationTap(e.timeStamp);
       });
       modalEl
         .querySelector('#rh-cal-m10')
@@ -600,6 +609,12 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       modalEl
         .querySelector('#rh-cal-p10')
         ?.addEventListener('click', () => cb.onAdjustCalibrationMs(10));
+      modalEl
+        .querySelector('#rh-vis-m10')
+        ?.addEventListener('click', () => cb.onAdjustVisualOffsetMs(-10));
+      modalEl
+        .querySelector('#rh-vis-p10')
+        ?.addEventListener('click', () => cb.onAdjustVisualOffsetMs(10));
       modalEl
         .querySelector('#rh-cal-done')
         ?.addEventListener('click', () => cb.onCloseCalibration());
@@ -712,7 +727,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       setText(muteBtn, meta.muted ? 'MUTE' : 'SFX');
 
       // 4 square pixel beat pips
-      const beat = run.phase === 'lull' ? run.lullLoopBeat : run.stageBeat;
+      const beat = run.visualBeat;
       const pipIdx = ((Math.floor(beat) % 4) + 4) % 4;
       pips.forEach((p, idx) => p.classList.toggle('active', idx === pipIdx));
 
