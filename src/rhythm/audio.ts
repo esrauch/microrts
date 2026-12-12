@@ -36,6 +36,8 @@ export class RhythmAudioEngine {
   private muted = false;
   private running = false;
   private calibrationMode = false;
+  /** True when startStageClock/startCalibration ran before AudioContext was running. */
+  private pendingResync = false;
 
   /** AudioContext timestamp corresponding to stageBeat = 0 (or calibration beat = 0). */
   private anchorCtxTime = 0;
@@ -92,10 +94,14 @@ export class RhythmAudioEngine {
     this.snapshotProvider = provider;
     this.calibrationMode = false;
     this.bpm = Math.max(60, bpm);
-    const now = this.ctx ? this.ctx.currentTime : performance.now() / 1000;
     const secPerBeat = 60 / this.bpm;
-    this.anchorCtxTime = now - initialStageBeat * secPerBeat + 0.04;
-    this.nextStepIndex = Math.max(0, Math.floor(initialStageBeat * 4));
+    if (this.ctx && this.ctx.state === 'running') {
+      this.anchorCtxTime = this.ctx.currentTime - initialStageBeat * secPerBeat + 0.04;
+      this.nextStepIndex = Math.max(0, Math.floor(initialStageBeat * 4));
+      this.pendingResync = false;
+    } else {
+      this.pendingResync = true;
+    }
     this.running = true;
     this.ensureTimer();
   }
@@ -105,16 +111,35 @@ export class RhythmAudioEngine {
     this.calibrationMode = true;
     this.snapshotProvider = null;
     this.bpm = bpm;
-    const now = this.ctx ? this.ctx.currentTime : performance.now() / 1000;
-    this.anchorCtxTime = now + 0.08;
-    this.nextStepIndex = 0;
+    if (this.ctx && this.ctx.state === 'running') {
+      this.anchorCtxTime = this.ctx.currentTime + 0.08;
+      this.nextStepIndex = 0;
+      this.pendingResync = false;
+    } else {
+      this.pendingResync = true;
+    }
     this.running = true;
     this.ensureTimer();
+  }
+
+  /**
+   * Re-anchors the audio clock to `liveBeat` on the first frame after a suspended
+   * `AudioContext` transitions to `'running'`.
+   */
+  public ensureAnchored(liveBeat: number): void {
+    if (!this.running || !this.pendingResync || !this.ctx || this.ctx.state !== 'running') {
+      return;
+    }
+    const secPerBeat = 60 / this.bpm;
+    this.anchorCtxTime = this.ctx.currentTime - liveBeat * secPerBeat + 0.04;
+    this.nextStepIndex = Math.max(0, Math.floor(liveBeat * 4));
+    this.pendingResync = false;
   }
 
   public stop(): void {
     this.running = false;
     this.calibrationMode = false;
+    this.pendingResync = false;
     if (this.timerId !== null) {
       window.clearInterval(this.timerId);
       this.timerId = null;
@@ -123,11 +148,13 @@ export class RhythmAudioEngine {
 
   /**
    * AudioContext time that was *audible* at `perfMs` (a `performance.now()`-domain
-   * timestamp, e.g. an input event's `timeStamp`). Uses `getOutputTimestamp()` where the
-   * browser provides it, otherwise `currentTime` minus the reported output latency.
+   * timestamp, e.g. an input event's `timeStamp`). Returns `null` when the AudioContext
+   * is not yet running so callers fall back cleanly instead of judging at beat 0.
    */
   public audibleCtxTimeAt(perfMs: number): number | null {
-    if (!this.ctx) return null;
+    if (!this.ctx || this.ctx.state !== 'running' || this.pendingResync) return null;
+    const nowPerf = performance.now();
+    const safePerf = Math.abs(perfMs - nowPerf) <= 2000 ? perfMs : nowPerf;
     const ts =
       typeof this.ctx.getOutputTimestamp === 'function' ? this.ctx.getOutputTimestamp() : null;
     if (
@@ -136,19 +163,20 @@ export class RhythmAudioEngine {
       ts.performanceTime !== undefined &&
       ts.performanceTime > 0
     ) {
-      return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+      return ts.contextTime + (safePerf - ts.performanceTime) / 1000;
     }
     const latency = this.ctx.outputLatency || this.ctx.baseLatency || 0;
-    return this.ctx.currentTime + (perfMs - performance.now()) / 1000 - latency;
+    return this.ctx.currentTime + (safePerf - nowPerf) / 1000 - latency;
   }
 
   /**
    * Beat position the player was hearing at `perfMs`, compensated by `calibrationMs`.
-   * Inputs pass their event timestamp so judging never depends on frame timing.
+   * Returns `null` while audio is not running so inputs fall back to `run.stageBeat`.
    */
   public beatAtPerfTime(perfMs: number, calibrationMs = 0): number | null {
     if (!this.running) return null;
-    const heard = this.audibleCtxTimeAt(perfMs) ?? perfMs / 1000;
+    const heard = this.audibleCtxTimeAt(perfMs);
+    if (heard === null) return null;
     const elapsed = heard - this.anchorCtxTime - calibrationMs / 1000;
     return Math.max(0, elapsed * (this.bpm / 60));
   }
@@ -164,7 +192,12 @@ export class RhythmAudioEngine {
   }
 
   private schedulerTick(): void {
-    if (!this.running || !this.ctx || !this.masterGain) return;
+    if (!this.running || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    if (this.pendingResync) {
+      this.anchorCtxTime = this.ctx.currentTime + (this.calibrationMode ? 0.08 : 0.04);
+      this.nextStepIndex = 0;
+      this.pendingResync = false;
+    }
     const lookaheadSec = 0.11;
     const now = this.ctx.currentTime;
     const secPerStep = 60 / this.bpm / 4; // 16th-note step

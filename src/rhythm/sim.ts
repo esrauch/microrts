@@ -1208,8 +1208,12 @@ export function stepRhythmRun(
   run.armyLaneVisual += (targetLaneX - run.armyLaneVisual) * Math.min(1, dt * shiftSpeed);
 
   if (run.phase === 'lull') {
-    run.lullLoopBeat += dt * (run.bpm / 60);
-    run.visualBeat = run.lullLoopBeat;
+    if (audioStageBeat !== undefined) {
+      run.lullLoopBeat = Math.max(run.lullLoopBeat, audioStageBeat);
+    } else {
+      run.lullLoopBeat += dt * (run.bpm / 60);
+    }
+    run.visualBeat = run.lullLoopBeat - msToBeats(run, meta.visualOffsetMs);
     run.scrollDist += dt * 0.45;
     return;
   }
@@ -1219,8 +1223,10 @@ export function stepRhythmRun(
 
   run.stageTime += dt;
   const beatsPerSec = run.bpm / 60;
-  if (audioStageBeat !== undefined && audioStageBeat > run.stageBeat) {
-    run.stageBeat = audioStageBeat;
+  if (audioStageBeat !== undefined) {
+    // Stay locked to the audio clock (monotonic against tiny jitter/recalibration dips);
+    // never fall back to `+= dt` while the audio clock is active or stageBeat runs away.
+    run.stageBeat = Math.max(run.stageBeat, audioStageBeat);
   } else {
     run.stageBeat += dt * beatsPerSec;
   }
@@ -1311,7 +1317,7 @@ export function stepRhythmRun(
       if (run.bossHp <= 0) {
         finishCampaignVictory(run, meta, cb);
       } else {
-        // Soft-fail Sudden-Death Outro (loops last 16 beats of boss combat, stars capped at 1★!)
+        // Soft-fail Sudden-Death Outro (loops last 32 beats of boss combat, stars capped at 1★!)
         run.phase = 'sudden_death';
         run.suddenDeath = true;
         run.stageBeat = Math.max(0, stage.totalBeats - 32);
@@ -1319,7 +1325,7 @@ export function stepRhythmRun(
         run.lastJudgedBeat = run.lastBeatTicked;
         run.marchCursor = stage.marchBeats.findIndex((b) => b >= run.stageBeat + 1);
         if (run.marchCursor < 0) run.marchCursor = stage.marchBeats.length;
-        run.qtes = spawnStageQtes(run, stage).filter((q) => q.resolveBeat >= run.stageBeat);
+        run.qtes = spawnStageQtes(run, stage).filter((q) => q.telegraphBeat >= run.stageBeat);
         setBanner(run, 'SUDDEN DEATH OUTRO — FINISH THE SOVEREIGN (1★ CAP)!', 'warn', 3.2);
         cb?.onPhaseChange?.('sudden_death');
       }

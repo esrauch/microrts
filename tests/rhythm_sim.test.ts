@@ -347,4 +347,54 @@ describe('Rhythm Commander — timing, boons and finale', () => {
     expect(run.finaleActive).toBe(true);
     expect(run.finaleTier).toBe(3);
   });
+
+  it('stays locked to the audio clock during latency lead-in and in lulls (never detaches via dt)', () => {
+    const meta = createDefaultMeta();
+    meta.calibrationMs = 60;
+    meta.visualOffsetMs = 30;
+    const run = createRhythmRun(meta, 505);
+    selectCommander(run, meta, 0);
+
+    // During initial 100ms audio latency/calibration lead-in, audioStageBeat stays 0:
+    // stageBeat must stay pinned at 0 instead of racing ahead via dt.
+    for (let i = 0; i < 6; i++) {
+      stepRhythmRun(run, meta, 0.016, 0);
+    }
+    expect(run.stageBeat).toBe(0);
+
+    // Once audio advances, stageBeat tracks audioStageBeat 1:1.
+    stepRhythmRun(run, meta, 0.016, 1.25);
+    expect(run.stageBeat).toBeCloseTo(1.25, 5);
+    expect(run.visualBeat).toBeLessThan(run.stageBeat);
+
+    // Lull also tracks audioStageBeat and applies visualOffsetMs.
+    run.phase = 'lull';
+    run.lullLoopBeat = 0;
+    stepRhythmRun(run, meta, 0.016, 2.5);
+    expect(run.lullLoopBeat).toBeCloseTo(2.5, 5);
+    expect(run.visualBeat).toBeLessThan(2.5);
+  });
+
+  it('keeps only properly telegraphed QTEs when rewinding into Sudden-Death Outro', () => {
+    const meta = createDefaultMeta();
+    const run = createRhythmRun(meta, 707);
+    selectCommander(run, meta, 0);
+    // Jump into Stage 3 near end with Boss still alive
+    run.phase = 'lull';
+    run.stageIndex = 1;
+    pickLullBoon(run, 0);
+    expect(run.stageIndex).toBe(2);
+
+    const stage = getCurrentStage(run);
+    run.qtes = [];
+    run.marchCursor = stage.marchBeats.length;
+    run.stageBeat = stage.totalBeats + 0.05;
+    stepRhythmRun(run, meta, 0.05);
+
+    expect(run.phase).toBe('sudden_death');
+    expect(run.qtes.length).toBeGreaterThan(0);
+    for (const q of run.qtes) {
+      expect(q.telegraphBeat).toBeGreaterThanOrEqual(run.stageBeat);
+    }
+  });
 });

@@ -69,8 +69,10 @@ export function mountRhythmCommander(
   });
 
   const syncAudioClockToStage = (): void => {
-    if (run.phase === 'playing' || run.phase === 'sudden_death' || run.phase === 'lull') {
+    if (run.phase === 'playing' || run.phase === 'sudden_death') {
       audio.startStageClock(run.bpm, run.stageBeat, getAudioSnapshot);
+    } else if (run.phase === 'lull') {
+      audio.startStageClock(run.bpm, 0, getAudioSnapshot);
     } else if (run.phase === 'calibrating') {
       audio.startCalibration(100);
     } else {
@@ -115,7 +117,10 @@ export function mountRhythmCommander(
   const detachInput = attachRhythmInput(canvas, {
     onPlayfieldTap: (nx, ny, t) => {
       audio.unlock();
+      const hitsBefore = run.qtes.reduce((sum, q) => sum + q.chainHits.length, 0);
       tapPlayfield(run, meta, nx, ny, beatAt(t), simCallbacks);
+      const hitsAfter = run.qtes.reduce((sum, q) => sum + q.chainHits.length, 0);
+      return hitsAfter > hitsBefore;
     },
     onPlayfieldDrag: (nx, ny, t) => dragPlayfieldChain(run, meta, nx, ny, beatAt(t), simCallbacks),
     onStrike: (t) => {
@@ -156,9 +161,7 @@ export function mountRhythmCommander(
     },
     onSelectCommander: (index) => {
       audio.unlock();
-      if (selectCommander(run, meta, index, simCallbacks)) {
-        syncAudioClockToStage();
-      }
+      selectCommander(run, meta, index, simCallbacks);
     },
     onRerollCommanders: () => {
       rerollCommanderDraft(run, meta);
@@ -170,9 +173,7 @@ export function mountRhythmCommander(
     },
     onPickLullBoon: (index) => {
       audio.unlock();
-      if (pickLullBoon(run, index, simCallbacks)) {
-        syncAudioClockToStage();
-      }
+      pickLullBoon(run, index, simCallbacks);
     },
     onCashOut: () => {
       cashOutAtLull(run, meta, simCallbacks);
@@ -248,8 +249,13 @@ export function mountRhythmCommander(
 
   return {
     updateAndRender(ctx, cssW, cssH, dpr, dt, art): void {
+      if (run.phase === 'playing' || run.phase === 'sudden_death' || run.phase === 'lull') {
+        audio.ensureAnchored(run.phase === 'lull' ? run.lullLoopBeat : run.stageBeat);
+      } else if (run.phase === 'calibrating') {
+        audio.ensureAnchored(0);
+      }
       const audioBeat =
-        run.phase === 'playing' || run.phase === 'sudden_death'
+        run.phase === 'playing' || run.phase === 'sudden_death' || run.phase === 'lull'
           ? (audio.getCurrentBeat(meta.calibrationMs) ?? undefined)
           : undefined;
       stepRhythmRun(run, meta, dt, audioBeat, simCallbacks);

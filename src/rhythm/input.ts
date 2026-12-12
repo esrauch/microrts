@@ -10,7 +10,8 @@ import { computePlayfieldRect } from './render';
 import type { LaneSide } from './types';
 
 export interface RhythmInputCallbacks {
-  onPlayfieldTap(nx: number, ny: number, timeStamp: number): void;
+  /** Returns true when the touch-down consumed a Chain's first node (suppresses swipe). */
+  onPlayfieldTap(nx: number, ny: number, timeStamp: number): boolean;
   /** Returns true when the drag point was consumed by a Chain node. */
   onPlayfieldDrag(nx: number, ny: number, timeStamp: number): boolean;
   onStrike(timeStamp: number): void;
@@ -54,8 +55,14 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
     if (!norm) return;
     activePointerId = e.pointerId;
     canvas.setPointerCapture?.(e.pointerId);
-    gesture = { nx: norm.nx, ny: norm.ny, t: e.timeStamp, chain: false, swiped: false };
-    cb.onPlayfieldTap(norm.nx, norm.ny, e.timeStamp);
+    const startedChain = cb.onPlayfieldTap(norm.nx, norm.ny, e.timeStamp);
+    gesture = {
+      nx: norm.nx,
+      ny: norm.ny,
+      t: e.timeStamp,
+      chain: startedChain,
+      swiped: false,
+    };
   };
 
   const onPointerMove = (e: PointerEvent): void => {

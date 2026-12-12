@@ -799,9 +799,10 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       moraleFill.classList.toggle('low', moralePct < 35);
       setText(moraleLbl, `MORALE ${Math.ceil(run.morale)}/${run.maxMorale}`);
 
+      const threshold = getOverdriveThreshold(run);
       const heatPct = Math.max(0, Math.min(100, run.heat));
       heatFill.style.width = `${heatPct.toFixed(1)}%`;
-      heatFill.classList.toggle('full', heatPct >= 100);
+      heatFill.classList.toggle('full', run.heat >= threshold);
       setText(heatLbl, `HEAT ${Math.floor(heatPct)}%`);
 
       const bossPct = Math.max(0, Math.min(100, (run.bossHp / Math.max(1, run.bossMaxHp)) * 100));
@@ -869,7 +870,6 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         famsEl.innerHTML = familyRowHtml(run);
       }
 
-      const threshold = getOverdriveThreshold(run);
       const ready = run.heat >= threshold;
       overdriveBtn.classList.toggle('ready', ready);
       setText(
