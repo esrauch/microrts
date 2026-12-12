@@ -1,7 +1,7 @@
 /**
  * Top-level runtime controller for Space Orc Rhythm Commander mode.
- * Mounts onto the existing `#game` canvas and `#hud-root` container cleanly,
- * so `src/main.ts` can toggle seamlessly between Classic Missions 1–4 and Rhythm Commander.
+ * Mounts cleanly onto `#game` canvas and `#hud-root` so `src/main.ts` can toggle
+ * between Classic RTS Missions and Rhythm Commander with zero leakage.
  */
 import type { PaintedArtBank } from '../render/art_bank';
 import { RhythmAudioEngine } from './audio';
@@ -19,18 +19,16 @@ import {
   applySuggestedCalibration,
   cashOutAtLull,
   createRhythmRun,
-  dragPlayfieldChain,
   getCurrentStage,
   hasBoon,
+  hitGuardButton,
   hitStrikeButton,
+  hitSwapButton,
   pickLullBoon,
   rerollCommanderDraft,
-  setAssistMode,
   selectCommander,
-  setGuardButton,
-  shiftWarbandLane,
+  setAssistMode,
   stepRhythmRun,
-  tapPlayfield,
   triggerOverdrive,
   type SimEventCallbacks,
 } from './sim';
@@ -61,26 +59,23 @@ export function mountRhythmCommander(
   audio.setMuted(meta.muted);
 
   let returnPhaseFromOverlay: RhythmPhase = 'commander_draft';
-  /** Reroll allowance when the War-Camp opened (buying rerolls there adds to this draft). */
   let rerollsAtCampOpen = 0;
-  /** Seconds the run has been paused waiting for audio. */
   let stalledSec = 0;
   let calibrationSamples: number[] = [];
 
   const getAudioSnapshot = () => ({
     bpm: run.bpm,
-    stage: getCurrentStage(run),
+    grooveId: getCurrentStage(run).grooveId,
     isLull: run.phase === 'lull',
     heat: run.heat,
     rescuedCells: run.rescuedCells,
     hasGunnerStem: hasBoon(run, 'gunner_stem'),
     softCue: Boolean(run.commander?.trait.softAudioCue),
     chantActive: run.heat >= 60 || run.chantBackTimer > 0,
-    lullIndex: run.stageIndex,
   });
 
   const syncAudioClockToStage = (): void => {
-    if (run.phase === 'playing' || run.phase === 'sudden_death') {
+    if (run.phase === 'playing') {
       audio.startStageClock(run.bpm, run.stageBeat, getAudioSnapshot, meta.calibrationMs);
     } else if (run.phase === 'lull') {
       audio.startStageClock(run.bpm, run.lullLoopBeat, getAudioSnapshot, meta.calibrationMs);
@@ -92,39 +87,29 @@ export function mountRhythmCommander(
   };
 
   const simCallbacks: SimEventCallbacks = {
-    onStrike: (judge) => audio.playStrike(judge),
-    onGuard: (judge) => audio.playGuard(judge),
+    onStrike: (judge, beatIdx, combo, charged, doubleTime) =>
+      audio.playStrike(judge, beatIdx, combo, charged, doubleTime),
+    onGuard: (judge, parried) => audio.playGuard(judge, parried),
+    onSwap: (lane, judge, ramHit) => audio.playSwap(lane, judge, ramHit),
+    onEnemyTelegraph: (kind) => audio.playEnemyTelegraph(kind),
+    onEnemyKill: (kind) => audio.playEnemyKill(kind),
+    onPlayerHit: () => audio.playPlayerHit(),
     onChantBack: () => audio.playChantBack(),
-    onQteResult: (_kind, judge) => audio.playStrike(judge),
     onOverdrive: () => audio.playOverdrive(),
     onFinaleBoom: () => audio.playFinaleBoom(),
     onPhaseChange: () => syncAudioClockToStage(),
   };
 
-  /** Stage beat the player was hearing when the input event fired. */
   const beatAt = (timeStamp: number): number | undefined =>
-    run.phase === 'playing' || run.phase === 'sudden_death'
+    run.phase === 'playing'
       ? (audio.beatAtPerfTime(timeStamp, meta.calibrationMs) ?? undefined)
       : undefined;
 
-  const isLivePhase = (): boolean =>
-    run.phase === 'playing' || run.phase === 'sudden_death' || run.phase === 'lull';
+  const isLivePhase = (): boolean => run.phase === 'playing' || run.phase === 'lull';
 
-  /**
-   * Wake audio on any input, and report whether gameplay inputs may be judged. While the
-   * audio clock is stalled the run is paused, so inputs are dropped rather than judged
-   * against a frozen beat.
-   */
   const acceptGameplayInput = (): boolean => {
     audio.unlock();
     return !audio.isClockStalled();
-  };
-
-  const clearStalledGuard = (): void => {
-    run.guardHeld = false;
-    for (const q of run.qtes) {
-      if (q.holding) q.holding = false;
-    }
   };
 
   const handleCalibrationTap = (timeStamp: number): void => {
@@ -147,33 +132,21 @@ export function mountRhythmCommander(
   };
 
   const detachInput = attachRhythmInput(canvas, {
-    onPlayfieldTap: (nx, ny, t) => {
-      if (!acceptGameplayInput()) return false;
-      const hitsBefore = run.qtes.reduce((sum, q) => sum + q.chainHits.length, 0);
-      tapPlayfield(run, meta, nx, ny, beatAt(t), simCallbacks);
-      const hitsAfter = run.qtes.reduce((sum, q) => sum + q.chainHits.length, 0);
-      return hitsAfter > hitsBefore;
-    },
-    onPlayfieldDrag: (nx, ny, t) =>
-      !audio.isClockStalled() && dragPlayfieldChain(run, meta, nx, ny, beatAt(t), simCallbacks),
     onStrike: (t) => {
       if (!acceptGameplayInput()) return;
       hitStrikeButton(run, meta, beatAt(t), simCallbacks);
     },
-    onGuardChange: (held, t) => {
-      if (!acceptGameplayInput()) {
-        clearStalledGuard();
-        return;
-      }
-      setGuardButton(run, meta, held, beatAt(t), simCallbacks);
+    onGuard: (t) => {
+      if (!acceptGameplayInput()) return;
+      hitGuardButton(run, meta, beatAt(t), simCallbacks);
+    },
+    onSwap: (lane, t) => {
+      if (!acceptGameplayInput()) return;
+      hitSwapButton(run, meta, lane, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
       if (!acceptGameplayInput()) return;
-      triggerOverdrive(run, simCallbacks);
-    },
-    onShiftLane: (lane, t) => {
-      if (!acceptGameplayInput()) return;
-      shiftWarbandLane(run, meta, lane, beatAt(t), simCallbacks);
+      triggerOverdrive(run, meta, simCallbacks);
     },
     onCalibrationTap: handleCalibrationTap,
     isCalibrating: () => run.phase === 'calibrating',
@@ -187,16 +160,17 @@ export function mountRhythmCommander(
       if (!acceptGameplayInput()) return;
       hitStrikeButton(run, meta, beatAt(t), simCallbacks);
     },
-    onGuardChange: (held, t) => {
-      if (!acceptGameplayInput()) {
-        clearStalledGuard();
-        return;
-      }
-      setGuardButton(run, meta, held, beatAt(t), simCallbacks);
+    onGuard: (t) => {
+      if (!acceptGameplayInput()) return;
+      hitGuardButton(run, meta, beatAt(t), simCallbacks);
+    },
+    onSwap: (t) => {
+      if (!acceptGameplayInput()) return;
+      hitSwapButton(run, meta, undefined, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
       if (!acceptGameplayInput()) return;
-      triggerOverdrive(run, simCallbacks);
+      triggerOverdrive(run, meta, simCallbacks);
     },
     onSelectCommander: (index) => {
       audio.unlock();
@@ -210,8 +184,6 @@ export function mountRhythmCommander(
       if (next === meta.selectedDifficultyTier) return;
       meta.selectedDifficultyTier = next;
       saveMetaSave(meta);
-      // The tier changes the stitched stages, but the draft (choices and rerolls left)
-      // carries over, so switching tiers is not a free reroll.
       const draft = run;
       run = createRhythmRun(meta, draft.seed);
       run.commanderChoices = draft.commanderChoices;
@@ -236,13 +208,11 @@ export function mountRhythmCommander(
       rerollsAtCampOpen = getCommanderRerolls(meta);
       audio.stop();
       if (returnPhaseFromOverlay === 'commander_draft' && run.phase !== 'commander_draft') {
-        // Opened from somewhere without a live draft: start the next run's draft now.
         run = createRhythmRun(meta);
       }
       run.phase = 'war_camp';
     },
     onCloseWarCamp: () => {
-      // Return to the same draft (no free reroll); rerolls bought just now apply to it.
       if (returnPhaseFromOverlay === 'commander_draft') {
         run.rerollsLeft += Math.max(0, getCommanderRerolls(meta) - rerollsAtCampOpen);
       }
@@ -285,8 +255,7 @@ export function mountRhythmCommander(
     },
     onApplyAutoCalibration: () => {
       applySuggestedCalibration(run, meta);
-      // Keep the chart where it is: only the mapping from audio time to beats changes.
-      if (run.phase === 'playing' || run.phase === 'sudden_death') {
+      if (run.phase === 'playing') {
         audio.recalibrate(run.stageBeat, meta.calibrationMs);
       } else if (run.phase === 'lull') {
         audio.recalibrate(run.lullLoopBeat, meta.calibrationMs);
@@ -300,15 +269,12 @@ export function mountRhythmCommander(
   });
 
   if (import.meta.env.DEV) {
-    // Dev-only handle so playtests can inspect or drive the live run (e.g. with a bot).
     (window as unknown as { __rhythm?: unknown }).__rhythm = {
       getRun: () => run,
       meta,
     };
   }
 
-  // A hidden page pauses the run: suspend audio (the clock stalls and re-anchors on
-  // return) instead of letting it play on while frames stop.
   const onVisibility = (): void => {
     if (document.hidden) audio.suspend();
     else audio.unlock();
@@ -325,11 +291,7 @@ export function mountRhythmCommander(
       } else if (run.phase === 'calibrating') {
         audio.ensureAnchored(0);
       }
-      // While the audio clock is stalled (not started yet, interrupted, page hidden) the
-      // run pauses; it resumes on the live beat once audio runs and is re-anchored.
       const stalled = (isLivePhase() || run.phase === 'calibrating') && audio.isClockStalled();
-      // Audio normally starts within a few frames; the HUD shows a pause notice only for
-      // a real stall (and leaves the run's own banner untouched).
       stalledSec = stalled ? stalledSec + dt : 0;
       const audioBeat = isLivePhase()
         ? (audio.getCurrentBeat(meta.calibrationMs) ?? undefined)

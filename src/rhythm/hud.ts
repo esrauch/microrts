@@ -1,10 +1,10 @@
 /**
- * 100% Retro Pixel Arcade Console HUD & Modals for Space Orc Rhythm Commander:
- * - Hard-edged 16/32-bit pixel bevel chrome (zero rounded web pills, zero soft blur glows!)
- * - Compact 3-row 375px-safe top console with segmented pixel block meters & square beat pips
- * - Converging pixel Beat Highway canvas right above the Overdrive / STRIKE / GUARD pads
- * - Pixelated Space Orc sprite portraits in Commander Draft, Lull, War-Camp & Summary modals
- * - Zero-thrash in-place live DOM updates
+ * Sleek Retro Arcade Console HUD & 3-Button Live Beat Deck for Space Orc Rhythm Commander:
+ * - Slim 2-row top console (Stage/Wave, discrete Warband Hearts ♥, Scrap, Combo, Heat bar)
+ *   leaving maximum vertical height open for the 2-lane tactical battlefield!
+ * - Unified bottom thumb deck: steady pixel Beat Bar + Overdrive bar + 3 free-choice pads
+ *   (`◀ SWAP ▶` | `STRIKE` | `GUARD`) — zero Simon-Says clutter!
+ * - Zero-thrash in-place live DOM updates.
  */
 import { FAMILY_SYNERGIES } from './content';
 import { getCommanderArchetype, listWarCampUpgrades, type MetaUpgradeId } from './meta';
@@ -14,26 +14,17 @@ import {
   familyCount,
   getOverdriveThreshold,
   getStageAccuracy,
-  getUpcomingGuardCall,
-  getUpcomingGuardCue,
-  isMarchResting,
+  hasBoon,
+  isIncomingLaneHazard,
+  isIncomingParryThreat,
 } from './sim';
-import type { BoonFamily, MetaSaveState, QteKind, RhythmRunState } from './types';
+import type { BoonFamily, MetaSaveState, RhythmRunState } from './types';
 
 const FAMILIES: readonly BoonFamily[] = ['brutality', 'cunning', 'rhythm'];
 const FAMILY_SHORT: Readonly<Record<BoonFamily, string>> = {
   brutality: 'BRU',
   cunning: 'CUN',
   rhythm: 'RHY',
-};
-const CALL_NAMES: Readonly<Record<QteKind, string>> = {
-  parry: 'Parries',
-  snipe: 'Snipes',
-  chain: 'Chains',
-  hold_counter: 'Hold-counters',
-  stealth_silence: 'Stealth',
-  lane_shuffle: 'Lane swipes',
-  finale_step: 'Finale steps',
 };
 
 function familyPortrait(family: BoonFamily): string {
@@ -42,7 +33,12 @@ function familyPortrait(family: BoonFamily): string {
   return './art/rhythm/orc_gunner.png';
 }
 
-/** Compact family row: pips for owned boons, lit when a set bonus is active. */
+function portraitForArchetype(archetypeId: string): string {
+  if (archetypeId === 'sneak_boss') return './art/rhythm/orc_raider.png';
+  if (archetypeId === 'scrap_mek') return './art/rhythm/orc_gunner.png';
+  return './art/rhythm/orc_boss.png';
+}
+
 function familyRowHtml(run: RhythmRunState): string {
   return FAMILIES.map((fam) => {
     const n = familyCount(run, fam);
@@ -56,7 +52,8 @@ export interface RhythmHudCallbacks {
   getMeta(): MetaSaveState;
   getCalibrationSamples(): readonly number[];
   onStrike(timeStamp: number): void;
-  onGuardChange(held: boolean, timeStamp: number): void;
+  onGuard(timeStamp: number): void;
+  onSwap(timeStamp: number): void;
   onOverdrive(): void;
   onSelectCommander(index: number): void;
   onRerollCommanders(): void;
@@ -76,7 +73,6 @@ export interface RhythmHudCallbacks {
   onAdjustVisualOffsetMs(delta: number): void;
   onApplyAutoCalibration(): void;
   onExitToMissions(): void;
-  /** True while the run is paused waiting for audio (shown instead of the run's banner). */
   isPausedForAudio(): boolean;
 }
 
@@ -86,12 +82,6 @@ export interface RhythmHudController {
 }
 
 const STYLE_ID = 'rhythm-hud-style';
-
-function portraitForArchetype(archetypeId: string): string {
-  if (archetypeId === 'sneak_boss') return './art/rhythm/orc_raider.png';
-  if (archetypeId === 'scrap_mek') return './art/rhythm/orc_gunner.png';
-  return './art/rhythm/orc_boss.png';
-}
 
 function ensureRhythmStyles(): void {
   if (typeof document === 'undefined') return;
@@ -113,16 +103,13 @@ function ensureRhythmStyles(): void {
       padding: 4px 6px calc(6px + env(safe-area-inset-bottom, 0px));
       box-sizing: border-box;
     }
-    /* Hard-edged 16-bit iron console top bar (~78px tall, 375px phone safe) */
+    /* Slim 2-row 16-bit iron console top bar (~54px tall!) */
     .rh-top {
       pointer-events: auto;
       background: #141920;
       border: 2px solid #05070a;
-      box-shadow:
-        inset 2px 2px 0 #3f4b59,
-        inset -2px -2px 0 #090c10,
-        0 3px 0 #05070a;
-      padding: 5px 6px;
+      box-shadow: inset 2px 2px 0 #3f4b59, inset -2px -2px 0 #090c10, 0 3px 0 #05070a;
+      padding: 4px 6px;
       display: flex; flex-direction: column; gap: 4px;
     }
     .rh-row {
@@ -137,6 +124,12 @@ function ensureRhythmStyles(): void {
       box-shadow: inset 1px 1px 0 #475569, inset -1px -1px 0 #0b0f14;
       white-space: nowrap;
     }
+    .rh-hearts {
+      font-size: 13px; font-weight: 900; letter-spacing: 1px;
+      color: #ef4444; text-shadow: 1px 1px 0 #05070a;
+      white-space: nowrap;
+    }
+    .rh-hearts .lost { color: #334155; }
     .rh-btn-sm {
       pointer-events: auto; cursor: pointer;
       font: 900 10px/1 ui-monospace, monospace;
@@ -150,29 +143,19 @@ function ensureRhythmStyles(): void {
     .rh-btn-sm.on { background: #14532d; color: #bbf7d0; box-shadow: inset 1px 1px 0 #4ade80, inset -1px -1px 0 #052e16; }
     .rh-btn-sm.warn { background: #7c2d12; color: #fed7aa; box-shadow: inset 1px 1px 0 #fb923c, inset -1px -1px 0 #431407; }
 
-    /* Segmented retro pixel block meters */
-    .rh-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .rh-heat-row { display: flex; align-items: center; gap: 6px; }
     .rh-meter {
-      background: #0a0d12;
+      flex: 1; background: #0a0d12;
       border: 2px solid #05070a;
       box-shadow: inset 1px 1px 0 #26303d;
       height: 14px; position: relative; overflow: hidden;
     }
-    .rh-meter-fill { height: 100%; width: 50%; }
-    .rh-meter-fill.morale {
-      background: repeating-linear-gradient(90deg, #22c55e 0 6px, #0a0d12 6px 8px);
-    }
-    .rh-meter-fill.morale.low {
-      background: repeating-linear-gradient(90deg, #ef4444 0 6px, #0a0d12 6px 8px);
-    }
+    .rh-meter-fill { height: 100%; width: 0%; }
     .rh-meter-fill.heat {
       background: repeating-linear-gradient(90deg, #facc15 0 6px, #0a0d12 6px 8px);
     }
     .rh-meter-fill.heat.full {
       background: repeating-linear-gradient(90deg, #f97316 0 6px, #fde047 6px 8px);
-    }
-    .rh-meter-fill.boss {
-      background: repeating-linear-gradient(90deg, #dc2626 0 8px, #0a0d12 8px 10px);
     }
     .rh-meter-lbl {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -180,16 +163,6 @@ function ensureRhythmStyles(): void {
       text-shadow: 1px 1px 0 #05070a, -1px 0 0 #05070a, 0 -1px 0 #05070a;
     }
 
-    /* Square pixel beat pips */
-    .rh-pips { display: flex; gap: 3px; align-items: center; }
-    .rh-pip {
-      width: 8px; height: 8px;
-      background: #232c38; border: 2px solid #05070a;
-    }
-    .rh-pip.active { background: #facc15; box-shadow: inset 1px 1px 0 #fef9c3; }
-    .rh-pip.downbeat.active { background: #f97316; box-shadow: inset 1px 1px 0 #ffedd5; }
-
-    /* Slim arcade ticker toast docked cleanly below top console */
     .rh-banner {
       margin-top: 4px; padding: 4px 8px;
       text-align: center; font-size: 10px; font-weight: 900; letter-spacing: 0.04em;
@@ -211,7 +184,7 @@ function ensureRhythmStyles(): void {
       font-size: 10px; font-weight: 900;
     }
 
-    /* Bottom Arcade Control Deck + Pixel Beat Highway */
+    /* Bottom Arcade Control Deck (3-Button Live Beat Bar!) */
     .rh-deck {
       pointer-events: auto;
       display: flex; flex-direction: column; gap: 5px;
@@ -222,18 +195,13 @@ function ensureRhythmStyles(): void {
       border: 2px solid #05070a;
       box-shadow: inset 1px 1px 0 #3f4b59, 0 2px 0 #05070a;
       padding: 2px;
-      display: flex; flex-direction: column; gap: 2px;
     }
     .rh-highway-canvas {
-      display: block; width: 100%; height: 22px;
+      display: block; width: 100%; height: 20px;
       image-rendering: pixelated; image-rendering: crisp-edges;
     }
-    .rh-highway-legend {
-      display: flex; justify-content: space-between; font-size: 8px; font-weight: 900;
-      padding: 0 3px; color: #94a3b8; letter-spacing: 0.04em;
-    }
     .rh-overdrive {
-      width: 100%; padding: 7px 8px; cursor: pointer;
+      width: 100%; padding: 6px 8px; cursor: pointer;
       font: 900 11px/1 ui-monospace, monospace; letter-spacing: 0.05em;
       background: #1e2631; color: #94a3b8;
       border: 2px solid #05070a;
@@ -244,9 +212,9 @@ function ensureRhythmStyles(): void {
       box-shadow: inset 2px 2px 0 #fde047, inset -2px -2px 0 #7c2d12, 0 3px 0 #05070a;
       text-shadow: 1px 1px 0 #431407;
     }
-    .rh-overdrive.ready:active { transform: translateY(2px); box-shadow: inset 2px 2px 0 #fde047, 0 1px 0 #05070a; }
+    .rh-overdrive.ready:active { transform: translateY(2px); }
 
-    .rh-beat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .rh-beat-row { display: grid; grid-template-columns: 1fr 1.35fr 1fr; gap: 5px; }
     .rh-beat-btn {
       height: 68px; cursor: pointer; touch-action: manipulation;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
@@ -254,29 +222,37 @@ function ensureRhythmStyles(): void {
       border: 2px solid #05070a;
       box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.24), inset -2px -2px 0 rgba(0, 0, 0, 0.65), 0 4px 0 #05070a;
     }
-    .rh-beat-btn:active, .rh-beat-btn.pressed {
+    .rh-beat-btn:active {
       transform: translateY(3px);
       box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.55), 0 1px 0 #05070a;
     }
-    .rh-beat-btn.strike { background: #881c1c; color: #fef2f2; }
+    .rh-beat-btn.swap { background: #334155; color: #f8fafc; }
+    .rh-beat-btn.swap.urgent {
+      background: #15803d; color: #fef08a;
+      box-shadow: inset 2px 2px 0 #86efac, inset -2px -2px 0 #052e16, 0 4px 0 #05070a;
+    }
+    .rh-beat-btn.strike { background: #991b1b; color: #fef2f2; }
     .rh-beat-btn.strike.pulse {
       background: #b91c1c;
       box-shadow: inset 2px 2px 0 #fde047, inset -2px -2px 0 #450a0a, 0 4px 0 #05070a;
     }
-    .rh-beat-btn.strike.yield { background: #471616; color: #cbd5e1; }
+    .rh-beat-btn.strike.charged {
+      background: #ca8a04; color: #05070a;
+      box-shadow: inset 2px 2px 0 #fef9c3, inset -2px -2px 0 #713f12, 0 4px 0 #05070a;
+    }
     .rh-beat-btn.guard { background: #0c4a6e; color: #f0f9ff; }
     .rh-beat-btn.guard.cue {
       background: #0284c7; color: #ffffff;
       box-shadow: inset 2px 2px 0 #fef08a, inset -2px -2px 0 #082f49, 0 4px 0 #05070a;
     }
-    .rh-beat-btn.guard.pressed { background: #0369a1; }
     .rh-beat-title {
-      font-size: 15px; font-weight: 900; letter-spacing: 0.05em;
+      font-size: 13px; font-weight: 900; letter-spacing: 0.04em;
       text-shadow: 2px 2px 0 #05070a;
     }
-    .rh-beat-sub { font-size: 9px; font-weight: 900; letter-spacing: 0.03em; opacity: 0.92; }
+    .rh-beat-btn.strike.charged .rh-beat-title { text-shadow: none; }
+    .rh-beat-sub { font-size: 8px; font-weight: 900; letter-spacing: 0.03em; opacity: 0.9; }
 
-    /* Retro Pixel Modals (Draft, Lull, Calibration, War-Camp, Summary) */
+    /* Retro Pixel Modals */
     .rh-modal {
       position: fixed; inset: 0; pointer-events: auto; z-index: 40;
       background: rgba(5, 7, 10, 0.84);
@@ -296,14 +272,10 @@ function ensureRhythmStyles(): void {
       color: #facc15; text-shadow: 2px 2px 0 #05070a;
     }
     .rh-sub { font-size: 11px; color: #cbd5e1; line-height: 1.38; }
-
-    /* Pixelated Sprite Portrait Frame (crops Frame 0 cleanly at 100% pixel sharpness!) */
     .rh-portrait {
       width: 48px; height: 48px; flex-shrink: 0;
-      background-color: #0b0f14;
-      background-repeat: no-repeat;
-      background-position: 0 0;
-      background-size: auto 100%;
+      background-color: #0b0f14; background-repeat: no-repeat;
+      background-position: 0 0; background-size: auto 100%;
       image-rendering: pixelated; image-rendering: crisp-edges;
       border: 2px solid #05070a;
       box-shadow: inset 1px 1px 0 #475569, inset -1px -1px 0 #07090c;
@@ -316,17 +288,16 @@ function ensureRhythmStyles(): void {
       display: flex; align-items: center; gap: 9px;
     }
     .rh-card:hover { background: #263242; box-shadow: inset 2px 2px 0 #facc15, inset -2px -2px 0 #0c1016, 0 3px 0 #05070a; }
-    .rh-card:active { transform: translateY(2px); box-shadow: inset 2px 2px 0 #facc15, 0 1px 0 #05070a; }
+    .rh-card:active { transform: translateY(2px); }
     .rh-card.brutality { border-left: 5px solid #dc2626; }
     .rh-card.cunning { border-left: 5px solid #0284c7; }
     .rh-card.rhythm { border-left: 5px solid #a855f7; }
-    .rh-fams { display: flex; gap: 4px; justify-content: center; }
-    .rh-fam { font: 900 9px/1 ui-monospace, monospace; padding: 2px 4px; background: #0a0e14; color: #64748b; border: 1px solid #1d2530; }
+    .rh-fams { display: flex; gap: 3px; }
+    .rh-fam { font: 900 8px/1 ui-monospace, monospace; padding: 2px 3px; background: #0a0e14; color: #64748b; border: 1px solid #1d2530; }
     .rh-fam.set.brutality { color: #fca5a5; border-color: #dc2626; }
     .rh-fam.set.cunning { color: #7dd3fc; border-color: #0284c7; }
     .rh-fam.set.rhythm { color: #d8b4fe; border-color: #a855f7; }
     .rh-lvl { color: #facc15; font-size: 10px; font-weight: 900; }
-    .rh-beat-btn.rest { opacity: 0.38; filter: grayscale(0.7); }
     .rh-loss { font-size: 11px; color: #fca5a5; }
     .rh-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
     .rh-card-head { display: flex; justify-content: space-between; font-weight: 900; font-size: 12px; }
@@ -341,7 +312,7 @@ function ensureRhythmStyles(): void {
       border: 2px solid #05070a;
       box-shadow: inset 2px 2px 0 #5b6a7d, inset -2px -2px 0 #0c1016, 0 3px 0 #05070a;
     }
-    .rh-action-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #05070a; }
+    .rh-action-btn:active { transform: translateY(2px); }
     .rh-action-btn.primary { background: #ca8a04; color: #07090c; box-shadow: inset 2px 2px 0 #fef08a, inset -2px -2px 0 #713f12, 0 3px 0 #05070a; }
     .rh-action-btn.cashout { background: #15803d; color: #f0fdf4; box-shadow: inset 2px 2px 0 #86efac, inset -2px -2px 0 #052e16, 0 3px 0 #05070a; }
     .rh-action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -353,7 +324,6 @@ function ensureRhythmStyles(): void {
       font: 900 18px/1.2 ui-monospace, monospace;
       text-shadow: 2px 2px 0 #05070a;
     }
-    .rh-cal-pad:active { transform: translateY(3px); box-shadow: 0 1px 0 #05070a; }
   `;
   document.head.appendChild(style);
 }
@@ -377,13 +347,8 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         <div>
           <div class="rh-top">
             <div class="rh-row">
-              <span class="rh-pill" id="rh-stage">S1·100</span>
-              <div class="rh-pips">
-                <span class="rh-pip downbeat" data-pip="0"></span>
-                <span class="rh-pip" data-pip="1"></span>
-                <span class="rh-pip" data-pip="2"></span>
-                <span class="rh-pip" data-pip="3"></span>
-              </div>
+              <span class="rh-pill" id="rh-stage">S1·W1</span>
+              <span class="rh-hearts" id="rh-hearts">♥♥♥♥♥</span>
               <span class="rh-pill" id="rh-scrap">⚙0</span>
               <span class="rh-pill" id="rh-combo">0×</span>
               <div class="rh-row" style="gap:3px">
@@ -393,20 +358,12 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
                 <button class="rh-btn-sm" id="rh-ops" title="Back to Missions">OPS</button>
               </div>
             </div>
-            <div class="rh-bars">
-              <div class="rh-meter">
-                <div class="rh-meter-fill morale" id="rh-morale-fill"></div>
-                <div class="rh-meter-lbl" id="rh-morale-lbl">MORALE 100</div>
-              </div>
+            <div class="rh-heat-row">
               <div class="rh-meter">
                 <div class="rh-meter-fill heat" id="rh-heat-fill"></div>
                 <div class="rh-meter-lbl" id="rh-heat-lbl">HEAT 0%</div>
               </div>
-            </div>
-            <div class="rh-fams" id="rh-fams"></div>
-            <div class="rh-meter" id="rh-boss-meter">
-              <div class="rh-meter-fill boss" id="rh-boss-fill"></div>
-              <div class="rh-meter-lbl" id="rh-boss-lbl">OUTPOST GARRISON</div>
+              <div class="rh-fams" id="rh-fams"></div>
             </div>
           </div>
           <div class="rh-banner hidden" id="rh-banner"></div>
@@ -418,22 +375,21 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
 
         <div class="rh-deck" id="rh-deck">
           <div class="rh-highway-frame">
-            <canvas class="rh-highway-canvas" id="rh-highway" width="160" height="22"></canvas>
-            <div class="rh-highway-legend">
-              <span style="color:#facc15">■ GOLD:STRIKE 1&amp;3</span>
-              <span style="color:#38bdf8">■ CYAN:PARRY</span>
-              <span style="color:#fb923c">■ ORG:FIELD QTE</span>
-            </div>
+            <canvas class="rh-highway-canvas" id="rh-highway" width="160" height="20"></canvas>
           </div>
           <button class="rh-overdrive" id="rh-overdrive">OVERDRIVE ROK-DROP · 0% HEAT</button>
           <div class="rh-beat-row">
+            <button class="rh-beat-btn swap" id="rh-swap">
+              <span class="rh-beat-title" id="rh-swap-title">◀ SWAP ▶</span>
+              <span class="rh-beat-sub">DODGE / FLANK [A/D]</span>
+            </button>
             <button class="rh-beat-btn strike" id="rh-strike">
-              <span class="rh-beat-title">STRIKE</span>
-              <span class="rh-beat-sub">MARCH ON 1 &amp; 3 [J]</span>
+              <span class="rh-beat-title" id="rh-strike-title">STRIKE</span>
+              <span class="rh-beat-sub" id="rh-strike-sub">FIRE LANE [J]</span>
             </button>
             <button class="rh-beat-btn guard" id="rh-guard">
-              <span class="rh-beat-title" id="rh-guard-title">GUARD / HOLD</span>
-              <span class="rh-beat-sub" id="rh-guard-sub">PARRY OR HOLD [K]</span>
+              <span class="rh-beat-title" id="rh-guard-title">GUARD</span>
+              <span class="rh-beat-sub" id="rh-guard-sub">PARRY SHOT [K]</span>
             </button>
           </div>
         </div>
@@ -443,14 +399,12 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   `;
 
   const stageEl = req<HTMLSpanElement>(root, '#rh-stage');
+  const heartsEl = req<HTMLSpanElement>(root, '#rh-hearts');
   const scrapEl = req<HTMLSpanElement>(root, '#rh-scrap');
   const comboEl = req<HTMLSpanElement>(root, '#rh-combo');
-  const moraleFill = req<HTMLDivElement>(root, '#rh-morale-fill');
-  const moraleLbl = req<HTMLDivElement>(root, '#rh-morale-lbl');
   const heatFill = req<HTMLDivElement>(root, '#rh-heat-fill');
   const heatLbl = req<HTMLDivElement>(root, '#rh-heat-lbl');
-  const bossFill = req<HTMLDivElement>(root, '#rh-boss-fill');
-  const bossLbl = req<HTMLDivElement>(root, '#rh-boss-lbl');
+  const famsEl = req<HTMLDivElement>(root, '#rh-fams');
   const assistBtn = req<HTMLButtonElement>(root, '#rh-assist');
   const calBtn = req<HTMLButtonElement>(root, '#rh-cal');
   const muteBtn = req<HTMLButtonElement>(root, '#rh-mute');
@@ -462,14 +416,18 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   const deckEl = req<HTMLDivElement>(root, '#rh-deck');
   const highwayCanvas = req<HTMLCanvasElement>(root, '#rh-highway');
   const overdriveBtn = req<HTMLButtonElement>(root, '#rh-overdrive');
+  const swapBtn = req<HTMLButtonElement>(root, '#rh-swap');
+  const swapTitleEl = req<HTMLSpanElement>(root, '#rh-swap-title');
   const strikeBtn = req<HTMLButtonElement>(root, '#rh-strike');
+  const strikeTitleEl = req<HTMLSpanElement>(root, '#rh-strike-title');
+  const strikeSubEl = req<HTMLSpanElement>(root, '#rh-strike-sub');
   const guardBtn = req<HTMLButtonElement>(root, '#rh-guard');
   const guardTitleEl = req<HTMLSpanElement>(root, '#rh-guard-title');
-  const guardSubEl = req<HTMLSpanElement>(root, '#rh-guard-sub');
   const modalEl = req<HTMLDivElement>(root, '#rh-modal');
-  const famsEl = req<HTMLDivElement>(root, '#rh-fams');
-  let lastFamSig: string | null = null;
-  const pips = Array.from(root.querySelectorAll<HTMLSpanElement>('.rh-pip'));
+
+  let lastHeartsSig = '';
+  let lastFamSig = '';
+  let lastModalSignature = '';
 
   assistBtn.addEventListener('click', () => cb.onToggleAssist());
   calBtn.addEventListener('click', () => cb.onOpenCalibration());
@@ -478,21 +436,18 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   nudgeFix.addEventListener('click', () => cb.onApplyAutoCalibration());
   overdriveBtn.addEventListener('click', () => cb.onOverdrive());
 
+  swapBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    cb.onSwap(e.timeStamp);
+  });
   strikeBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     cb.onStrike(e.timeStamp);
   });
-
   guardBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    guardBtn.setPointerCapture?.(e.pointerId);
-    cb.onGuardChange(true, e.timeStamp);
+    cb.onGuard(e.timeStamp);
   });
-  const releaseGuard = (e: PointerEvent): void => cb.onGuardChange(false, e.timeStamp);
-  guardBtn.addEventListener('pointerup', releaseGuard);
-  guardBtn.addEventListener('pointercancel', releaseGuard);
-
-  let lastModalSignature = '';
 
   const renderModal = (run: RhythmRunState, meta: MetaSaveState): void => {
     const showModal =
@@ -504,8 +459,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       run.phase === 'war_camp';
 
     modalEl.classList.toggle('hidden', !showModal);
-    deckEl.style.visibility =
-      run.phase === 'playing' || run.phase === 'sudden_death' ? 'visible' : 'hidden';
+    deckEl.style.visibility = run.phase === 'playing' ? 'visible' : 'hidden';
 
     if (!showModal) {
       lastModalSignature = '';
@@ -532,14 +486,13 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       const cards = run.commanderChoices
         .map((c, idx) => {
           const arch = getCommanderArchetype(c.archetypeId);
-          const spriteUrl = portraitForArchetype(c.archetypeId);
           return `
             <button class="rh-card ${arch.startingFamily}" data-pick-cmdr="${idx}">
-              <div class="rh-portrait" style="background-image:url('${spriteUrl}')"></div>
+              <div class="rh-portrait" style="background-image:url('${portraitForArchetype(c.archetypeId)}')"></div>
               <div class="rh-card-body">
                 <div class="rh-card-head">
                   <span>${c.name}</span>
-                  <span>${arch.rarity.toUpperCase()}</span>
+                  <span>${arch.rarity.toUpperCase()} · ${arch.startingHearts}♥</span>
                 </div>
                 <div class="rh-sub">${c.title} · ${arch.specialty}</div>
                 <div class="rh-up">+ ${c.trait.name}: ${c.trait.upside}</div>
@@ -556,7 +509,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
             <div class="rh-portrait" style="background-image:url('./art/rhythm/orc_drummer.png')"></div>
             <div>
               <h2>SPACE ORC RHYTHM COMMANDER</h2>
-              <div class="rh-sub">Draft 1 Commander for a 3-stage raid (100→124 BPM). March with <b>STRIKE</b> on beats 1 &amp; 3, <b>GUARD</b> cyan volleys, and when a call lights up, take your thumb to the field: tap, drag or swipe on its beat.</div>
+              <div class="rh-sub">Your taps drive the battle AND play the lead riff! On every beat pick freely: <b>STRIKE</b> your lane, <b>SWAP</b> to dodge red mortars or flank, or <b>GUARD</b> to parry incoming blasts back into enemies!</div>
             </div>
           </div>
           <div class="rh-row">
@@ -596,39 +549,38 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           const famAfter = familyCount(run, b.family) + (lvl === 0 ? 1 : 0);
           const setNote =
             lvl === 0 && famAfter >= 2 && famAfter <= 3
-              ? `<div class="rh-up">SET BONUS ${FAMILY_SYNERGIES[b.family][famAfter - 2] ?? ''}</div>`
+              ? `<div class="rh-up">SET BONUS · ${FAMILY_SYNERGIES[b.family][famAfter - 2] ?? ''}</div>`
               : '';
           return `
-          <button class="rh-card ${b.family}" data-pick-boon="${idx}">
-            <div class="rh-portrait" style="background-image:url('${familyPortrait(b.family)}')"></div>
-            <div class="rh-card-body">
-              <div class="rh-card-head">
-                <span>${b.name}</span>
-                <span class="rh-lvl">${lvl === 0 ? 'NEW' : `LV${lvl}→${next}`} · ${b.family.toUpperCase()}</span>
+            <button class="rh-card ${b.family}" data-pick-boon="${idx}">
+              <div class="rh-portrait" style="background-image:url('${familyPortrait(b.family)}')"></div>
+              <div class="rh-card-body">
+                <div class="rh-card-head">
+                  <span>${b.name}</span>
+                  <span class="rh-lvl">${lvl === 0 ? 'NEW' : `LV${lvl}→${next}`} · ${b.family.toUpperCase()}</span>
+                </div>
+                <div class="rh-sub">${b.desc}</div>
+                <div class="rh-up">LV${next}: ${b.levels[next - 1] ?? ''}</div>
+                ${setNote}
               </div>
-              <div class="rh-sub">${b.desc}</div>
-              <div class="rh-up">LV${next}: ${b.levels[next - 1] ?? ''}</div>
-              ${setNote}
-            </div>
-          </button>
-        `;
+            </button>
+          `;
         })
         .join('');
-      const micro = run.microBoons[run.microBoons.length - 1];
       const accPct = Math.round(getStageAccuracy(run) * 100);
+      const micro = run.microBoons[run.microBoons.length - 1];
 
       modalEl.innerHTML = `
         <div class="rh-panel">
           <h2>STAGE ${run.stageIndex + 1} CLEARED · WAR GOD BOON</h2>
           <div class="rh-row">
+            <span class="rh-pill">HEARTS ${run.hearts}/${run.maxHearts}♥</span>
             <span class="rh-pill">ACCURACY ${accPct}%</span>
-            ${micro ? `<span class="rh-pill" style="color:#4ade80">FREE: ${micro}</span>` : ''}
+            ${micro ? `<span class="rh-pill" style="color:#4ade80">${micro}</span>` : ''}
           </div>
           <div class="rh-fams">${familyRowHtml(run)}</div>
-          <div class="rh-sub">
-            Pick 1 run-only Boon for Stage ${nextStageNum} (repeat picks level up) — or <b>Cash Out</b> now to bank 100% of your ⚙ ${run.scrapPot} pot safely.
-          </div>
-          ${cards || '<button class="rh-action-btn primary" data-pick-boon="0">CONTINUE TO NEXT STAGE</button>'}
+          <div class="rh-sub">Pick 1 rule-changing Boon for Stage ${nextStageNum} — or Cash Out 100% of your ⚙ ${run.scrapPot} pot safely.</div>
+          ${cards}
           <div class="rh-actions">
             <button class="rh-action-btn cashout" id="rh-cashout">CASH OUT NOW (+⚙ ${run.scrapPot})</button>
           </div>
@@ -646,9 +598,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       modalEl.innerHTML = `
         <div class="rh-panel">
           <h2>AUDIO / TOUCH CALIBRATION</h2>
-          <div class="rh-sub">
-            Listen to the 100 BPM click (and watch the pixel ring) and tap 8 times on the beat. Saved automatically.
-          </div>
+          <div class="rh-sub">Listen to the 100 BPM click and tap 8 times on the beat. Saved automatically.</div>
           <div class="rh-row">
             <span class="rh-pill">AUDIO: ${meta.calibrationMs >= 0 ? '+' : ''}${meta.calibrationMs}ms</span>
             <span class="rh-pill">TAPS: ${samples.length} / 8</span>
@@ -715,7 +665,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
             <div class="rh-portrait" style="background-image:url('./art/rhythm/orc_boss.png')"></div>
             <div>
               <h2>WAR-CAMP · ⚙ ${meta.warScrap} SCRAP</h2>
-              <div class="rh-sub">Unlock new Commanders, Boons, and modest War-Camp perks.</div>
+              <div class="rh-sub">Unlock new Commanders, rule-breaking Boons, and War-Camp QoL perks.</div>
             </div>
           </div>
           ${rows}
@@ -738,26 +688,16 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
     const won = run.phase === 'victory';
     const cashedOutEarly = won && run.stageIndex < 2;
     const total = Math.max(1, run.perfects + run.goods + run.misses);
-    const accPct = Math.round(((run.perfects + run.goods * 0.6) / total) * 100);
+    const accPct = Math.round(((run.perfects + run.goods * 0.65) / total) * 100);
     const starsStr = '★'.repeat(run.starsEarned) + '☆'.repeat(3 - run.starsEarned);
-    const badges: string[] = [];
-    if (run.assistUsed) badges.push('ASSIST MODE');
-    if (run.suddenDeath) badges.push('SUDDEN DEATH (1★ CAP)');
-    const log = run.moraleLog;
-    const losses = (Object.keys(log.callMoraleLost) as QteKind[])
-      .map((k) => ({ k, lost: log.callMoraleLost[k] ?? 0, fails: log.callFails[k] ?? 0 }))
-      .sort((a, b) => b.lost - a.lost)
-      .slice(0, 3)
-      .map(
-        (l) =>
-          `${CALL_NAMES[l.k]}: ${l.fails > 0 ? `${l.fails} failed, ` : ''}−${Math.round(l.lost)}`,
-      );
-    if (log.marchMisses > 0) {
-      losses.push(`March: ${log.marchMisses} missed beats, −${Math.round(log.marchMoraleLost)}`);
-    }
+    const dmgParts: string[] = [];
+    if (run.damageLog.trooperHits > 0) dmgParts.push(`Troopers: ${run.damageLog.trooperHits} hits`);
+    if (run.damageLog.bunkerHits > 0) dmgParts.push(`Bunkers: ${run.damageLog.bunkerHits} hits`);
+    if (run.damageLog.mortarHits > 0) dmgParts.push(`Mortars: ${run.damageLog.mortarHits} hits`);
+    if (run.damageLog.bossHits > 0) dmgParts.push(`Boss: ${run.damageLog.bossHits} hits`);
     const lossHtml =
-      !won && losses.length > 0
-        ? `<div class="rh-loss"><b>WHAT ROUTED YOU</b><br/>${losses.join('<br/>')}</div>`
+      !won && dmgParts.length > 0
+        ? `<div class="rh-loss"><b>WHAT HIT YOU:</b> ${dmgParts.join(' · ')}</div>`
         : '';
     const boonList = run.boons.map((b) => `${b.name} LV${boonLevel(run, b.id)}`).join(', ');
 
@@ -767,13 +707,13 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           <div class="rh-portrait" style="background-image:url('${won ? './art/rhythm/orc_boss.png' : './art/rhythm/rival_boss.png'}')"></div>
           <div>
             <h2>${cashedOutEarly ? 'RAID CASHED OUT!' : won ? 'CAMPAIGN VICTORY!' : 'WARBAND ROUTED'} · ${starsStr}</h2>
-            ${badges.length > 0 ? `<div class="rh-pill" style="margin-top:4px;display:inline-block">${badges.join(' · ')}</div>` : ''}
+            ${run.assistUsed ? `<div class="rh-pill" style="margin-top:4px;display:inline-block">ASSIST MODE</div>` : ''}
           </div>
         </div>
         <div class="rh-sub">
           Commander: <b>${run.commander?.name ?? 'Warboss'}</b> (${run.commander?.trait.name ?? ''})<br/>
-          Accuracy: <b>${accPct}%</b> (${run.perfects}P / ${run.goods}G / ${run.misses}M)<br/>
-          Max Combo: <b>${run.maxCombo}×</b> · Rescued Cells: <b>${run.rescuedCells}</b>${run.finaleTier > 0 ? ` · Finale Tier <b>${run.finaleTier}</b>` : ''}<br/>
+          Kills: <b>${run.kills}</b> · Parries: <b>${run.parries}</b> · Cells Freed: <b>${run.rescuedCells}</b><br/>
+          Accuracy: <b>${accPct}%</b> (${run.perfects}P / ${run.goods}G / ${run.misses}M) · Max Combo: <b>${run.maxCombo}×</b><br/>
           ${boonList ? `Boons: <b>${boonList}</b><br/>` : ''}
           War-Scrap Banked: <b style="color:#facc15">+⚙ ${run.bankedPayout}</b> (Total: ⚙ ${meta.warScrap})
         </div>
@@ -793,87 +733,65 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       const run = cb.getRun();
       const meta = cb.getMeta();
 
-      setText(stageEl, `S${run.stageIndex + 1}·${run.bpm}`);
+      setText(stageEl, `S${run.stageIndex + 1}·W${run.waveIndex + 1}`);
       setText(scrapEl, `⚙${run.scrapPot}`);
       setText(comboEl, `${run.combo}×`);
 
-      const moralePct = Math.max(0, Math.min(100, (run.morale / Math.max(1, run.maxMorale)) * 100));
-      moraleFill.style.width = `${moralePct.toFixed(1)}%`;
-      moraleFill.classList.toggle('low', moralePct < 35);
-      setText(moraleLbl, `MORALE ${Math.ceil(run.morale)}/${run.maxMorale}`);
+      const heartsSig = `${run.hearts}/${run.maxHearts}`;
+      if (heartsSig !== lastHeartsSig) {
+        lastHeartsSig = heartsSig;
+        const filled = '♥'.repeat(Math.max(0, run.hearts));
+        const empty = '♥'.repeat(Math.max(0, run.maxHearts - run.hearts));
+        heartsEl.innerHTML = `${filled}<span class="lost">${empty}</span>`;
+      }
 
       const threshold = getOverdriveThreshold(run);
-      const heatPct = Math.max(0, Math.min(100, run.heat));
+      const heatPct = Math.max(0, Math.min(100, (run.heat / Math.max(1, threshold)) * 100));
       heatFill.style.width = `${heatPct.toFixed(1)}%`;
-      heatFill.classList.toggle('full', run.heat >= threshold);
-      setText(heatLbl, `HEAT ${Math.floor(heatPct)}%`);
-
-      const bossPct = Math.max(0, Math.min(100, (run.bossHp / Math.max(1, run.bossMaxHp)) * 100));
-      bossFill.style.width = `${bossPct.toFixed(1)}%`;
-      setText(bossLbl, `${run.bossLabel} · ${run.bossHp}/${run.bossMaxHp}`);
+      const ready = run.heat >= threshold;
+      heatFill.classList.toggle('full', ready);
+      setText(heatLbl, ready ? 'OVERDRIVE READY!' : `HEAT ${Math.floor(run.heat)}/${threshold}`);
 
       assistBtn.classList.toggle('on', meta.assistMode);
       setText(assistBtn, meta.assistMode ? 'AST+' : 'AST');
       muteBtn.classList.toggle('warn', meta.muted);
       setText(muteBtn, meta.muted ? 'MUTE' : 'SFX');
 
-      // 4 square pixel beat pips
-      const beat = run.visualBeat;
-      const pipIdx = ((Math.floor(beat) % 4) + 4) % 4;
-      pips.forEach((p, idx) => p.classList.toggle('active', idx === pipIdx));
-
-      // Live pixel Beat Highway directly above thumbs
-      if (run.phase === 'playing' || run.phase === 'sudden_death' || run.phase === 'lull') {
-        renderPixelBeatHighway(highwayCanvas, run);
-      }
-
-      // Strike pulse + dynamic Guard Parry / Hold cue highlight
-      const beatFrac = beat - Math.floor(beat);
-      const guardCue =
-        run.phase === 'playing' || run.phase === 'sudden_death' ? getUpcomingGuardCue(run) : null;
-      const resting =
-        (run.phase === 'playing' || run.phase === 'sudden_death') && isMarchResting(run);
-      strikeBtn.classList.toggle('rest', resting);
-      strikeBtn.classList.toggle(
-        'pulse',
-        !resting && beatFrac < 0.22 && guardCue === null && Math.floor(beat) % 2 === 0,
-      );
-      strikeBtn.classList.toggle('yield', guardCue === 'parry');
-      guardBtn.classList.toggle('cue', guardCue !== null);
-      guardBtn.classList.toggle(
-        'rest',
-        (run.phase === 'playing' || run.phase === 'sudden_death') &&
-          guardCue === null &&
-          !run.guardHeld,
-      );
-      guardBtn.classList.toggle('pressed', run.guardHeld);
-      // Count the player in: the cue lights a bar early, "NOW" only on the last beat.
-      const guardCall = guardCue ? getUpcomingGuardCall(run) : null;
-      const actionBeat = guardCall
-        ? guardCall.spec.kind === 'hold_counter' && !guardCall.holding
-          ? guardCall.resolveBeat - guardCall.spec.durationBeats
-          : guardCall.resolveBeat
-        : 0;
-      const beatsLeft = Math.ceil(actionBeat - run.visualBeat - 0.05);
-      const countIn = beatsLeft >= 1 ? ` IN ${beatsLeft}` : ' NOW!';
-      if (guardCue === 'parry') {
-        setText(guardTitleEl, `PARRY${countIn}`);
-        setText(guardSubEl, 'TAP GUARD ON BEAT [K]');
-      } else if (guardCue === 'hold') {
-        setText(guardTitleEl, guardCall?.holding ? `RELEASE${countIn}` : `HOLD${countIn}`);
-        setText(guardSubEl, 'ABSORB BARRAGE [K]');
-      } else {
-        setText(guardTitleEl, 'GUARD / HOLD');
-        setText(guardSubEl, 'PARRY OR HOLD [K]');
-      }
-
-      const famSig = run.boons.map((b) => b.id).join(',');
+      const famSig = run.boons.map((b) => `${b.id}:${boonLevel(run, b.id)}`).join(',');
       if (famSig !== lastFamSig) {
         lastFamSig = famSig;
         famsEl.innerHTML = familyRowHtml(run);
       }
 
-      const ready = run.heat >= threshold;
+      if (run.phase === 'playing' || run.phase === 'lull') {
+        renderPixelBeatHighway(highwayCanvas, run);
+      }
+
+      const beatFrac = run.visualBeat - Math.floor(run.visualBeat);
+      const parryThreat = run.phase === 'playing' && isIncomingParryThreat(run);
+      const laneHazard = run.phase === 'playing' && isIncomingLaneHazard(run);
+
+      swapBtn.classList.toggle('urgent', laneHazard);
+      setText(
+        swapTitleEl,
+        laneHazard ? 'SWAP NOW!' : run.armyLane === 'left' ? 'SWAP ▶' : '◀ SWAP',
+      );
+
+      const charged =
+        run.chargeReady ||
+        (run.flankReady &&
+          (run.commanderSpec.starterPerk === 'flank_crit' || hasBoon(run, 'ambush_flank')));
+      strikeBtn.classList.toggle('pulse', beatFrac < 0.22 && !charged);
+      strikeBtn.classList.toggle('charged', charged);
+      setText(
+        strikeTitleEl,
+        run.chargeReady ? 'RAIL SHOT!' : run.flankReady && charged ? 'FLANK CRIT!' : 'STRIKE',
+      );
+      setText(strikeSubEl, hasBoon(run, 'double_time') ? '1-&-2-& RAPID [J]' : 'FIRE LANE [J]');
+
+      guardBtn.classList.toggle('cue', parryThreat);
+      setText(guardTitleEl, parryThreat ? 'PARRY!!' : 'GUARD');
+
       overdriveBtn.classList.toggle('ready', ready);
       setText(
         overdriveBtn,

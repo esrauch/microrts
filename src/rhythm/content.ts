@@ -1,30 +1,24 @@
 /**
- * Lean core-loop content for Space Orc Rhythm Commander:
- * - Clean IP-agnostic Space Orc vocabulary (no trademarked 40k terms in runtime UI)
- * - 3 Commander archetypes + 4 mechanical upside/downside Traits
- * - 3 Boon Families (Brutality, Cunning, Rhythm) × 6 levelling run-only War God Boons
- * - Handcrafted 4-bar Chart Phrases + matching phrase-locked 4-bar Music Phrases (stems)
- * - Seeded constraint-based 3-stage campaign stitcher (100 -> 112 -> 124 BPM, ~60/75/75s)
+ * Tactical content for Space Orc Rhythm Commander:
+ * - 3 distinct Commander archetypes (with real gameplay starter perks, not just % tweaks)
+ * - 4 mechanical upside/downside Traits
+ * - 12 Balatro-style rule-breaking War God Boons across 3 families (Brutality / Cunning / Rhythm)
+ * - 4 driving War-Metal grooves (stripped back so player taps ARE the lead guitar/snare/toms!)
+ * - Authored 2-lane tactical wave pools per stage, assembled deterministically by seed
  */
 import { createRng, type Rng } from '../game/rng';
 import type {
   BoonFamily,
   BoonSpec,
-  ChartPhraseSpec,
   CommanderArchetypeSpec,
   CommanderTraitSpec,
-  MusicFeel,
-  MusicPhraseSpec,
-  PhraseRole,
-  QteCallSpec,
-  QteKind,
-  QteTargetPoint,
-  StitchedPhrase,
-  StitchedStage,
+  MusicGrooveSpec,
+  StageConfig,
+  WaveTemplateSpec,
 } from './types';
 
 // =============================================================================
-// 1. Commanders & Traits (Rogue Legacy-style 1-run weighted draft)
+// 1. Commanders & Traits (1-run weighted draft)
 // =============================================================================
 
 export const COMMANDER_ARCHETYPES: readonly CommanderArchetypeSpec[] = [
@@ -32,12 +26,11 @@ export const COMMANDER_ARCHETYPES: readonly CommanderArchetypeSpec[] = [
     id: 'ironjaw',
     name: 'Ironjaw',
     title: 'Breach Warboss',
-    specialty: '+20% Strike & Siege impact',
+    specialty: 'Perfect Strikes pierce Bunker armor (+1 Heart)',
     rarity: 'common',
     startingFamily: 'brutality',
-    strikeDmgMul: 1.2,
-    snipeDmgMul: 1.0,
-    chainDmgMul: 1.0,
+    starterPerk: 'pierce_perfect',
+    startingHearts: 6,
     heatGainMul: 1.0,
     unlockCost: 0,
   },
@@ -45,27 +38,25 @@ export const COMMANDER_ARCHETYPES: readonly CommanderArchetypeSpec[] = [
     id: 'sneak_boss',
     name: 'Grim-Stalker',
     title: 'Shadow Raider',
-    specialty: '+30% Snipe & Stealth Silence crits',
+    specialty: 'Striking right after SWAP deals +1 piercing Flank Crit',
     rarity: 'rare',
     startingFamily: 'cunning',
-    strikeDmgMul: 1.0,
-    snipeDmgMul: 1.3,
-    chainDmgMul: 1.1,
-    heatGainMul: 1.05,
+    starterPerk: 'flank_crit',
+    startingHearts: 5,
+    heatGainMul: 1.1,
     unlockCost: 0,
   },
   {
     id: 'scrap_mek',
     name: 'Voltgrip',
     title: 'Scrap-Tinker',
-    specialty: '+35% Zigzag Chain & faster Heat',
+    specialty: 'Parries shock BOTH lanes + +20% Heat gain',
     rarity: 'epic',
-    startingFamily: 'cunning',
-    strikeDmgMul: 0.95,
-    snipeDmgMul: 1.05,
-    chainDmgMul: 1.35,
+    startingFamily: 'rhythm',
+    starterPerk: 'parry_spark',
+    startingHearts: 5,
     heatGainMul: 1.2,
-    unlockCost: 140,
+    unlockCost: 120,
   },
 ];
 
@@ -73,39 +64,39 @@ export const COMMANDER_TRAITS: readonly CommanderTraitSpec[] = [
   {
     id: 'blood_drunk',
     name: 'Blood-Drunk',
-    upside: '+35% Heat gain on Strike',
-    downside: '-18% Guard timing window',
+    upside: '+35% Heat gain on every hit',
+    downside: '-15% Guard timing window',
     heatGainMul: 1.35,
-    guardWindowMul: 0.82,
+    guardWindowMul: 0.85,
   },
   {
     id: 'heavy_footed',
     name: 'Iron-Shod',
-    upside: '+25 Max Warband Morale',
-    downside: '+15% slower lane shift visual',
-    moraleMaxBonus: 25,
-    shuffleDelayBeats: 0.25,
+    upside: '+1 Max Warband Heart',
+    downside: '+6 BPM faster enemy tempo',
+    bonusHearts: 1,
+    bonusBpm: 6,
   },
   {
     id: 'tone_deaf',
     name: 'Tin-Eared',
     upside: '+25% War-Scrap payout',
-    downside: 'Quieter click cue (read the drummers!)',
+    downside: 'Quieter pulse hats (read the war-drummers!)',
     scrapMul: 1.25,
     softAudioCue: true,
   },
   {
-    id: 'loose_bolt',
-    name: 'Overclocked',
-    upside: '+35% Zigzag Chain burst',
-    downside: 'Misses deal +3 extra Morale chip',
-    chainBonusDmg: 1.35,
-    missMoraleChip: 3,
+    id: 'red_painted',
+    name: 'Red-Painted',
+    upside: 'SWAPping lanes stokes +8 bonus Heat',
+    downside: '+8 BPM faster track speed',
+    swapBonusHeat: 8,
+    bonusBpm: 8,
   },
 ];
 
 // =============================================================================
-// 2. Run-Only War God Boons (3 families × 6, each levels 1–3)
+// 2. 12 Rule-Breaking War God Boons (3 families × 4, each levels 1–3)
 // =============================================================================
 
 function boon(
@@ -121,919 +112,437 @@ function boon(
 }
 
 export const WAR_GOD_BOONS: readonly BoonSpec[] = [
-  // Brutality: STRIKE and Heat
+  // BRUTALITY — Aggressive offense, lane slams, and brutal counters
+  boon(
+    'blood_frenzy',
+    'Blood-Drum Frenzy',
+    'brutality',
+    'beat_kit',
+    '4 pure STRIKEs in a row ignite a flame sweep across BOTH lanes.',
+    ['2 dmg flame sweep', '3 dmg + pierces armor', '4 dmg + +12 Heat'],
+  ),
+  boon(
+    'battering_ram',
+    'Battering Ram',
+    'brutality',
+    'beat_kit',
+    'SWAPping lanes on beat slams the front enemy in the destination lane.',
+    ['1 dmg slam', '2 dmg + cracks armor', '3 dmg + stuns 1 beat'],
+  ),
+  boon(
+    'ricochet_bulwark',
+    'Ricochet Bulwark',
+    'brutality',
+    'beat_kit',
+    'Parrying with GUARD blasts a piercing bolt down BOTH lanes.',
+    ['2 dmg both lanes', '3 dmg both lanes', '4 dmg + +15 Heat'],
+  ),
   boon(
     'gunner_stem',
     'Heavy Gunners',
     'brutality',
     'army_stem',
-    'Heavy Gunner Orcs join the march (and a brass stem). Strikes hit harder.',
-    ['+20% Strike dmg', '+40% Strike dmg', '+60% Strike dmg'],
+    'Rotary Gunner joins your line (+ brass stem); Perfect STRIKEs splash the other lane.',
+    ['1 splash dmg', '1 piercing splash', '2 piercing splash'],
   ),
+
+  // CUNNING — Timing tricks, flanking weaves, and backline piercing
   boon(
-    'heavy_drummers',
-    'Thunder Drums',
-    'brutality',
-    'heat_finale',
-    'Every Warband Chant-Back fires a drum shockwave and stokes Heat.',
-    ['40 dmg, +6 Heat', '70 dmg, +9 Heat', '100 dmg, +12 Heat'],
-  ),
-  boon(
-    'reflect_guard',
-    'Spiked Bulwark',
-    'brutality',
-    'beat_kit',
-    'Perfect parries and hold-counters blast damage back and steady the line.',
-    ['×1.5 dmg, +2 Morale', '×2 dmg, +3 Morale', '×2.5 dmg, +4 Morale'],
-  ),
-  boon('war_horn', 'War Horn', 'brutality', 'heat_finale', 'Strikes stoke much more Heat.', [
-    '+25% Strike Heat',
-    '+50% Strike Heat',
-    '+75% Strike Heat',
-  ]),
-  boon('iron_hide', 'Iron Hide', 'brutality', 'beat_kit', 'Missed march beats cost less Morale.', [
-    '−50% march Morale loss',
-    '−75% march Morale loss',
-    'No march Morale loss',
-  ]),
-  boon(
-    'red_haze',
-    'Red Haze',
-    'brutality',
-    'beat_kit',
-    'Strikes gain +1% damage per combo.',
-    ['cap +15%', 'cap +25%', 'cap +35%'],
-    100,
-  ),
-  // Cunning: playfield calls and Stealth
-  boon(
-    'piercing_snipe',
-    'Piercing Sight',
+    'rail_charge',
+    'Rail-Slug Charge',
     'cunning',
     'beat_kit',
-    'Perfect Snipes pierce for bonus damage and Heat.',
-    ['+30% dmg, +8 Heat', '+50% dmg, +12 Heat', '+70% dmg, +16 Heat'],
+    'Skipping 1 beat (or Guarding) charges your next STRIKE to pierce the WHOLE lane.',
+    ['+2 lane-pierce dmg', '+3 lane-pierce dmg', '+4 lane-pierce + stun'],
   ),
   boon(
-    'arc_chain',
-    'Scrap-Arc Overload',
+    'double_time',
+    'Double-Time Dakka',
     'cunning',
     'beat_kit',
-    'Zigzag Chains arc harder and award double Heat.',
-    ['+25% dmg', '+40% dmg', '+60% dmg'],
+    'Unlocks off-beat (&) double-taps on STRIKE for rapid burst volleys!',
+    ['1 dmg off-beat shot', '1 dmg + +5 Heat', '2 dmg off-beat shot'],
   ),
   boon(
-    'sharp_eyes',
-    'Sharp Eyes',
+    'ambush_flank',
+    'Ambush Flank',
     'cunning',
     'beat_kit',
-    'Wider Perfect window on every playfield call.',
-    ['+15ms Perfect', '+25ms Perfect', '+35ms Perfect'],
+    'Your first STRIKE after a SWAP deals a guaranteed armor-piercing Flank Crit.',
+    ['+2 Flank dmg', '+3 Flank dmg', '+4 Flank + +10 Heat'],
   ),
   boon(
-    'shadow_step',
-    'Shadow Step',
-    'cunning',
-    'beat_kit',
-    'Stealth breaches strike from the dark and rally the cell.',
-    ['+50% dmg, +5 Morale', '+100% dmg, +8 Morale', '+150% dmg, +12 Morale'],
-  ),
-  boon(
-    'shuffle_blitz',
-    'Ambush Footwork',
-    'cunning',
-    'heat_finale',
-    'Perfect Lane Shuffles fire an instant salvo and heal.',
-    ['40 dmg, +4 Morale', '70 dmg, +6 Morale', '100 dmg, +8 Morale'],
-    90,
-  ),
-  boon(
-    'scavengers',
-    'Scavengers',
+    'scrap_magnet',
+    'Plunder Crew',
     'cunning',
     'army_stem',
-    'Every cleared call loots extra War-Scrap.',
-    ['+1 Scrap/call', '+2 Scrap/call', '+3 Scrap/call'],
-    70,
-  ),
-  // Rhythm: combo, Chant-Back, Overdrive
-  boon(
-    'war_chant',
-    'War Chant',
-    'rhythm',
-    'army_stem',
-    'Warband Chant-Backs restore extra Morale.',
-    ['+3 Morale', '+5 Morale', '+7 Morale'],
-  ),
-  boon('overcharge', 'Overcharge', 'rhythm', 'heat_finale', 'Overdrive Rok-Drops hit harder.', [
-    '+25% Overdrive dmg',
-    '+50% Overdrive dmg',
-    '+75% Overdrive dmg',
-  ]),
-  boon(
-    'tempo_lock',
-    'Tempo Lock',
-    'rhythm',
-    'beat_kit',
-    'Your first misses each stage do not break combo.',
-    ['1 miss/stage', '2 misses/stage', '3 misses/stage'],
-  ),
-  boon('rally', 'Rally Banner', 'rhythm', 'army_stem', 'Clean bars restore more Morale.', [
-    '×2 clean-bar regen',
-    '×3 clean-bar regen',
-    '×4 clean-bar regen',
-  ]),
-  boon(
-    'heat_sink',
-    'Heat Sink',
-    'rhythm',
-    'heat_finale',
-    'Overdrive keeps some Heat in the drums.',
-    ['keep 20% Heat', 'keep 35% Heat', 'keep 50% Heat'],
+    'Kills drop extra War-Scrap; smashing a Prison Cell fires a free shockwave.',
+    ['+4 Scrap/kill, 2 dmg cell', '+7 Scrap/kill, 3 dmg cell', '+10 Scrap/kill, 4 dmg cell'],
     80,
   ),
+
+  // RHYTHM — Groove mastery, Overdrive engines, and perfection streaks
   boon(
-    'second_wind',
-    'Second Wind',
+    'thunder_chant',
+    'Thunder Chant',
+    'rhythm',
+    'heat_finale',
+    'Every 4-Perfect Warband Chant-Back slams BOTH lanes with a drum shockwave.',
+    ['2 dmg both lanes', '3 dmg + cracks armor', '4 dmg + +15 Heat'],
+  ),
+  boon(
+    'overclock_heat',
+    'Overdrive Furnace',
+    'rhythm',
+    'heat_finale',
+    'Overdrive Rok-Drop arms sooner and hits even harder.',
+    ['Arms at 75 Heat (5 dmg)', 'Arms at 65 Heat (6 dmg)', 'Arms at 55 Heat (7 dmg)'],
+  ),
+  boon(
+    'tempo_shield',
+    'Iron Groove',
     'rhythm',
     'beat_kit',
-    'Once per stage, a routing blow leaves the warband standing.',
-    ['survive at 15', 'survive at 25', 'survive at 35'],
-    120,
+    'First off-beat misses each stage auto-save as Good and keep your combo alive.',
+    ['2 saves/stage', '4 saves/stage', '6 saves/stage'],
+  ),
+  boon(
+    'war_rally',
+    'Blood Rally',
+    'rhythm',
+    'army_stem',
+    'Clearing a Wave without taking damage restores +1 Heart and stokes Heat.',
+    ['+1 Heart, +15 Heat', '+1 Heart, +25 Heat', '+1 Heart, +35 Heat'],
+    90,
   ),
 ];
 
-/** Family set bonuses unlocked by owning 2 and 3 distinct boons of one family. */
 export const FAMILY_SYNERGIES: Readonly<Record<BoonFamily, readonly [string, string]>> = {
-  brutality: ['2: +10% Strike dmg', '3: downbeat Strikes hit ×2'],
-  cunning: ['2: +10% call dmg', '3: failed calls cost −30% Morale'],
-  rhythm: ['2: Chant-Back after 3 Perfects', '3: Overdrive ready at 80 Heat'],
-};
-
-/** Small free rewards granted by a stage's grade (shown on the lull screen). */
-export interface MicroBoonSpec {
-  readonly id: 'level_up' | 'iron_ration' | 'war_paint' | 'drum_skins';
-  readonly name: string;
-  readonly desc: string;
-}
-
-export const MICRO_BOONS: Readonly<Record<MicroBoonSpec['id'], MicroBoonSpec>> = {
-  level_up: { id: 'level_up', name: 'Blessed Steel', desc: 'An owned boon gains a level.' },
-  iron_ration: { id: 'iron_ration', name: 'Iron Rations', desc: '+10 max Morale and heal 10.' },
-  war_paint: { id: 'war_paint', name: 'War Paint', desc: '+6 max Morale and heal 6.' },
-  drum_skins: { id: 'drum_skins', name: 'Fresh Drum Skins', desc: '+15 Heat.' },
+  brutality: ['2pc: +1 dmg on every 4th STRIKE', '3pc: All STRIKEs pierce armor!'],
+  cunning: ['2pc: SWAP + STRIKE gains +6 Heat', '3pc: All kills splash 1 dmg across!'],
+  rhythm: ['2pc: Overdrive costs -15 Heat', '3pc: Chant-Backs heal +1 Heart!'],
 };
 
 // =============================================================================
-// 3. Phrase-Locked Music (4-bar phrases, 16 steps per bar, stems)
+// 3. Player-as-Lead-Instrument Backing Grooves (Bass + Pulse; Player Plays Lead!)
 // =============================================================================
 
-/**
- * Drum hits from a step string: `x` = accent, `o` = ghost, `.` = rest. Bars are
- * separated by `|`; the pattern repeats to fill `bars`.
- */
-function hits(pattern: string, bars: number): number[] {
-  const barStrs = pattern.split('|').map((b) => b.trim());
+function repeatSteps(pattern: readonly number[], bars: number): number[] {
   const out: number[] = [];
-  for (let bar = 0; bar < bars; bar++) {
-    const str = barStrs[bar % barStrs.length] ?? '';
-    if (str.length !== 16) throw new Error(`Drum bar "${str}" must have 16 steps`);
-    for (const ch of str) out.push(ch === 'x' ? 1 : ch === 'o' ? 0.6 : 0);
-  }
+  for (let b = 0; b < bars; b++) out.push(...pattern);
   return out;
 }
 
-const NOTE_BASE: Readonly<Record<string, number>> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+export const MUSIC_GROOVES: Readonly<Record<string, MusicGrooveSpec>> = {
+  // Stage 1: Heavy 4/4 War-March in D minor (driving bass + sub-kick; player STRIKE plays D-Phrygian power riff!)
+  stage1_breach: {
+    id: 'stage1_breach',
+    bars: 4,
+    feel: 'straight',
+    kick: repeatSteps([1, 0, 0, 0, 0.7, 0, 0, 0, 0.95, 0, 0, 0, 0.75, 0, 0.4, 0], 4),
+    backbeat: repeatSteps([0, 0, 0, 0, 0.25, 0, 0, 0, 0, 0, 0, 0, 0.3, 0, 0, 0], 4),
+    hat: repeatSteps([0.5, 0, 0.25, 0, 0.4, 0, 0.25, 0, 0.5, 0, 0.25, 0, 0.4, 0, 0.3, 0], 4),
+    bass: [
+      // Bar 1: D2
+      38, 0, 38, 0, 38, 0, 0, 0, 41, 0, 38, 0, 40, 0, 0, 0,
+      // Bar 2: D2 -> C2
+      38, 0, 38, 0, 38, 0, 0, 0, 36, 0, 36, 0, 41, 0, 40, 0,
+      // Bar 3: Bb1 -> C2
+      34, 0, 34, 0, 34, 0, 0, 0, 36, 0, 36, 0, 38, 0, 0, 0,
+      // Bar 4: A1 -> turnaround
+      33, 0, 33, 0, 36, 0, 38, 0, 40, 0, 38, 0, 36, 0, 33, 0,
+    ],
+    // 16 beats (4 bars × 4 beats) — played live by the player's STRIKEs!
+    leadRiff: [50, 50, 53, 52, 50, 50, 48, 53, 46, 46, 48, 50, 45, 48, 50, 52],
+    brassStem: [
+      62, 0, 0, 0, 0, 0, 0, 0, 65, 0, 0, 0, 64, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0, 65,
+      0, 0, 0, 58, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0, 62, 0, 0, 0, 57, 0, 0, 0, 60, 0, 0, 0, 62, 0,
+      0, 0, 64, 0, 0, 0,
+    ],
+  },
 
-function noteToMidi(tok: string): number {
-  if (tok === '.') return 0;
-  const letter = NOTE_BASE[tok[0] ?? ''];
-  if (letter === undefined) throw new Error(`Bad note "${tok}"`);
-  let i = 1;
-  let acc = 0;
-  if (tok[i] === '#') {
-    acc = 1;
-    i++;
-  } else if (tok[i] === 'b' && tok.length > 2) {
-    acc = -1;
-    i++;
-  }
-  const octave = Number(tok.slice(i));
-  if (!Number.isInteger(octave)) throw new Error(`Bad note octave "${tok}"`);
-  return 12 * (octave + 1) + letter + acc;
-}
+  // Stage 2: Industrial Iron Foundry in E minor (syncopated chugging bass)
+  stage2_foundry: {
+    id: 'stage2_foundry',
+    bars: 4,
+    feel: 'straight',
+    kick: repeatSteps([1, 0, 0.35, 0, 0.75, 0, 0, 0, 1, 0, 0.4, 0, 0.8, 0, 0.45, 0], 4),
+    backbeat: repeatSteps([0, 0, 0, 0, 0.28, 0, 0, 0, 0, 0, 0, 0, 0.32, 0, 0, 0], 4),
+    hat: repeatSteps(
+      [0.55, 0, 0.3, 0.15, 0.45, 0, 0.3, 0, 0.55, 0, 0.3, 0.15, 0.45, 0, 0.35, 0],
+      4,
+    ),
+    bass: [
+      40, 0, 40, 0, 40, 0, 43, 0, 40, 0, 40, 0, 45, 0, 43, 0, 40, 0, 40, 0, 40, 0, 43, 0, 38, 0, 38,
+      0, 43, 0, 40, 0, 36, 0, 36, 0, 36, 0, 40, 0, 38, 0, 38, 0, 43, 0, 40, 0, 35, 0, 35, 0, 38, 0,
+      40, 0, 43, 0, 42, 0, 40, 0, 38, 0,
+    ],
+    leadRiff: [52, 52, 55, 57, 52, 55, 50, 52, 48, 52, 50, 55, 47, 50, 55, 54],
+    brassStem: [
+      64, 0, 0, 0, 0, 0, 0, 0, 67, 0, 0, 0, 69, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 62, 0, 0, 0, 64,
+      0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0, 62, 0, 0, 0, 67, 0, 0, 0, 59, 0, 0, 0, 62, 0, 0, 0, 67, 0,
+      0, 0, 66, 0, 0, 0,
+    ],
+  },
 
-/**
- * MIDI notes from space-separated tokens (`d2`, `f#3`, `bb1`, `.` = rest), 16 per bar,
- * bars separated by `|`. The pattern repeats to fill `bars`.
- */
-function notes(pattern: string, bars: number): number[] {
-  const barStrs = pattern.split('|').map((b) => b.trim().split(/\s+/));
-  const out: number[] = [];
-  for (let bar = 0; bar < bars; bar++) {
-    const toks = barStrs[bar % barStrs.length] ?? [];
-    if (toks.length !== 16) throw new Error(`Note bar "${toks.join(' ')}" must have 16 steps`);
-    for (const t of toks) out.push(noteToMidi(t));
-  }
-  return out;
-}
+  // Stage 3: Plague Sovereign Altar in C# Phrygian (lurching heavy-metal boss groove)
+  stage3_sovereign: {
+    id: 'stage3_sovereign',
+    bars: 4,
+    feel: 'swing',
+    kick: repeatSteps([1, 0, 0, 0.4, 0.8, 0, 0, 0, 1, 0, 0.45, 0, 0.85, 0, 0.4, 0], 4),
+    backbeat: repeatSteps([0, 0, 0, 0, 0.3, 0, 0, 0, 0, 0, 0, 0, 0.35, 0, 0, 0], 4),
+    hat: repeatSteps([0.6, 0, 0.3, 0, 0.45, 0, 0.3, 0.2, 0.6, 0, 0.3, 0, 0.45, 0, 0.4, 0.2], 4),
+    bass: [
+      37, 0, 37, 0, 38, 0, 37, 0, 40, 0, 37, 0, 42, 0, 40, 0, 37, 0, 37, 0, 38, 0, 37, 0, 35, 0, 35,
+      0, 40, 0, 38, 0, 33, 0, 33, 0, 37, 0, 38, 0, 35, 0, 35, 0, 40, 0, 42, 0, 37, 0, 38, 0, 40, 0,
+      44, 0, 42, 0, 40, 0, 38, 0, 37, 0,
+    ],
+    leadRiff: [49, 50, 52, 54, 49, 50, 47, 52, 45, 49, 47, 54, 49, 52, 56, 54],
+    brassStem: [
+      61, 0, 0, 0, 62, 0, 0, 0, 64, 0, 0, 0, 66, 0, 0, 0, 61, 0, 0, 0, 0, 0, 0, 0, 59, 0, 0, 0, 64,
+      0, 0, 0, 57, 0, 0, 0, 61, 0, 0, 0, 59, 0, 0, 0, 66, 0, 0, 0, 61, 0, 0, 0, 64, 0, 0, 0, 68, 0,
+      0, 0, 66, 0, 0, 0,
+    ],
+  },
 
-const REST_BAR = '. . . . . . . . . . . . . . . .';
+  // Lull: Warm war-camp drum vamp while choosing your Boon
+  lull_camp: {
+    id: 'lull_camp',
+    bars: 2,
+    feel: 'straight',
+    kick: repeatSteps([0.7, 0, 0, 0, 0, 0, 0, 0, 0.55, 0, 0, 0, 0, 0, 0, 0], 2),
+    backbeat: repeatSteps([0, 0, 0, 0, 0.25, 0, 0, 0, 0, 0, 0, 0, 0.25, 0, 0, 0], 2),
+    hat: repeatSteps([0.25, 0, 0.12, 0, 0.2, 0, 0.12, 0, 0.25, 0, 0.12, 0, 0.2, 0, 0.12, 0], 2),
+    bass: repeatSteps([38, 0, 0, 0, 0, 0, 41, 0, 38, 0, 0, 0, 36, 0, 0, 0], 2),
+    leadRiff: [50, 53, 50, 48, 50, 53, 55, 53],
+    brassStem: repeatSteps([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 2),
+  },
+};
 
-interface MusicStems {
-  readonly kick: string;
-  readonly snare: string;
-  readonly hat: string;
-  readonly bass: string;
-  readonly lead: string;
-  readonly chant?: string;
-}
+// =============================================================================
+// 4. Authored 2-Lane Tactical Wave Templates (Zero Impossible Overlaps!)
+// =============================================================================
 
-function music(id: string, feel: MusicFeel, stems: MusicStems, quiet = false): MusicPhraseSpec {
-  const bars = 4;
-  return {
-    id,
-    bars,
-    feel,
-    kick: hits(stems.kick, bars),
-    snare: hits(stems.snare, bars),
-    hat: hits(stems.hat, bars),
-    bass: notes(stems.bass, bars),
-    lead: notes(stems.lead, bars),
-    chant: notes(stems.chant ?? REST_BAR, bars),
-    ...(quiet ? { quiet: true } : {}),
-  };
-}
-
-const MUSIC_LIST: readonly MusicPhraseSpec[] = [
-  music('march_a', 'straight', {
-    kick: 'x...x...x...x...|x...x...x...x.x.',
-    snare: '....x.......x...',
-    hat: 'x.o.x.o.x.o.x.o.',
-    bass: `d2 . d2 . f2 . . . d2 . g2 . a2 . f2 . | d2 . d2 . f2 . . . c3 . a2 . g2 . f2 .
-      | bb1 . bb1 . d2 . . . bb1 . c2 . d2 . f2 . | a1 . a1 . c#2 . . . e2 . a1 . c#2 . e2 .`,
-    lead: `. . . . d4 . . . . . f4 . g4 . . . | . . . . d4 . . . . . f4 . a4 . g4 .
-      | . . . . bb3 . . . . . d4 . f4 . . . | . . . . a3 . . . c#4 . e4 . a4 . . .`,
-    chant: `d3 . . . . . . . d3 . . . . . . . | d3 . . . . . . . f3 . . . . . . .
-      | bb2 . . . . . . . d3 . . . . . . . | a2 . . . . . . . a2 . . . a2 . a2 .`,
-  }),
-  music('march_b', 'straight', {
-    kick: 'x.x.x...x.x.x...|x.x.x...x.x.x.xx',
-    snare: '....x..o....x...',
-    hat: 'x.x.x.x.x.x.x.x.',
-    bass: `d2 d2 . d2 f2 . d2 . g2 . f2 . d2 . c2 . | d2 d2 . d2 f2 . d2 . a2 . g2 . f2 . d2 .
-      | f2 f2 . f2 a2 . f2 . c3 . a2 . g2 . f2 . | g2 g2 . g2 bb2 . g2 . a2 . a2 . c#3 . e3 .`,
-    lead: `d4 . . f4 . . g4 . . . . . . . . . | d4 . . f4 . . a4 . . . g4 . f4 . . .
-      | f4 . . a4 . . c5 . . . . . . . . . | g4 . . bb4 . . a4 . . . e4 . c#4 . . .`,
-    chant: `d3 . . . . . . . . . . . d3 . . . | d3 . . . . . . . . . . . f3 . . .
-      | f3 . . . . . . . . . . . a3 . . . | g3 . . . . . . . a3 . . . a3 . . .`,
-  }),
-  music('bunker_drive', 'straight', {
-    kick: 'x.x.x...x.x.x..x',
-    snare: '....x..x....x.x.',
-    hat: 'xoxoxoxoxoxoxoxo',
-    bass: `d2 . d2 f2 g2 . d2 . a2 . g2 . f2 . d2 . | d2 . d2 f2 g2 . d2 . c3 . a2 . g2 . f2 .
-      | e2 . e2 g2 a2 . e2 . bb2 . a2 . g2 . e2 . | a1 . a1 c#2 e2 . a1 . g2 . f2 . e2 . c#2 .`,
-    lead: `d4 . . f4 g4 . . . a4 . g4 . f4 . d4 . | d4 . . f4 g4 . . . c5 . a4 . g4 . f4 .
-      | e4 . . g4 a4 . . . bb4 . a4 . g4 . e4 . | a4 . . . e4 . . . c#4 . e4 . a4 . . .`,
-    chant: `d3 . . . . . . . d3 . . . . . . . | d3 . . . . . . . f3 . . . . . . .
-      | e3 . . . . . . . e3 . . . . . . . | a2 . . . a2 . . . a2 . . . a2 . . .`,
-  }),
-  music(
-    'stealth_bridge',
-    'straight',
+const STAGE1_WAVES: readonly (readonly WaveTemplateSpec[])[] = [
+  // Wave 1 (Intro: learn STRIKE, SWAP & PARRY against staggered Troopers!)
+  [
     {
-      kick: 'x.......x.......',
-      snare: '......x.......x.',
-      hat: '..o...o...o...o.',
-      bass: `d2 . . . . . c2 . d2 . . . f2 . . . | d2 . . . . . c2 . d2 . . . a1 . . .
-        | bb1 . . . . . a1 . bb1 . . . d2 . . . | a1 . . . . . . . a1 . . . c#2 . e2 .`,
-      lead: `. . . . . . . . . . . . . . a4 . | . . . . . . . . . . . . . . f4 .
-        | . . . . . . . . . . . . . . d4 . | . . . . . . . . . . . . a4 . . .`,
+      id: 's1_w1_picket',
+      stage: 1,
+      waveIndex: 0,
+      name: 'OUTER TRENCH PICKET',
+      spawns: [
+        { kind: 'trooper', lane: 'left', row: 2, hp: 2, initialCooldown: 2 },
+        { kind: 'trooper', lane: 'right', row: 1, hp: 2, initialCooldown: 4 },
+        { kind: 'trooper', lane: 'left', row: 0, hp: 2, initialCooldown: 6 },
+      ],
     },
-    true,
-  ),
-  music('surge_a', 'straight', {
-    kick: 'x..xx.x.x..xx.x.',
-    snare: '....x.......x.xx',
-    hat: 'xoxoxoxoxoxoxoxo',
-    bass: `e2 . e2 g2 a2 . e2 . b2 . a2 . g2 e2 g2 . | e2 . e2 g2 a2 . e2 . d3 . b2 . a2 g2 a2 .
-      | c2 . c2 e2 g2 . c2 . a2 . g2 . e2 c2 e2 . | d2 . d2 f#2 a2 . d2 . b2 . a2 . f#2 . a2 .`,
-    lead: `e4 . g4 . a4 . g4 . b4 . a4 . g4 . e4 . | e4 . g4 . a4 . g4 . d5 . b4 . a4 . g4 .
-      | c4 . e4 . g4 . e4 . a4 . g4 . e4 . c4 . | d4 . f#4 . a4 . f#4 . b4 . a4 . f#4 . d4 .`,
-    chant: `e3 . . . . . . . e3 . . . e3 . . . | e3 . . . . . . . g3 . . . g3 . . .
-      | c3 . . . . . . . c3 . . . e3 . . . | d3 . . . . . . . d3 . . . f#3 . . .`,
-  }),
-  music('surge_b', 'straight', {
-    kick: 'x.....x.x.......|x.....x.x.....x.',
-    snare: '....x.......x...',
-    hat: 'x.x.x.x.x.x.x.x.',
-    bass: `e2 . . . e2 . g2 . . . a2 . . . g2 . | e2 . . . e2 . g2 . . . b2 . . . a2 .
-      | c2 . . . c2 . e2 . . . g2 . . . e2 . | b1 . . . b1 . d#2 . . . f#2 . . . b2 .`,
-    lead: `. . . . b4 . . . a4 . . . g4 . . . | . . . . b4 . . . d5 . . . b4 . . .
-      | . . . . g4 . . . e4 . . . g4 . . . | . . . . f#4 . . . d#4 . . . b4 . . .`,
-    chant: `e3 . . . . . . . . . . . e3 . . . | e3 . . . . . . . . . . . g3 . . .
-      | c3 . . . . . . . . . . . e3 . . . | b2 . . . . . . . . . . . b2 . . .`,
-  }),
-  music('boss_swing_a', 'swing', {
-    kick: 'x..x..x.x...x.x.',
-    snare: '........x.....x.',
-    hat: 'x.ox.ox.x.ox.ox.',
-    bass: `c2 . c2 d#2 f2 . d#2 . c2 . g2 . f#2 . d#2 . | c2 . c2 d#2 f2 . d#2 . c2 . a#2 . g2 . f2 .
-      | g#1 . g#1 c2 d#2 . c2 . g#1 . d#2 . d2 . c2 . | g1 . g1 b1 d2 . b1 . g1 . d2 . f2 . g2 .`,
-    lead: `c4 . d#4 . f#4 . . . g4 . f#4 . d#4 . c4 . | c4 . d#4 . f#4 . . . a#4 . g4 . f4 . d#4 .
-      | g#3 . c4 . d#4 . . . g4 . d#4 . d4 . c4 . | g3 . b3 . d4 . . . f4 . d4 . b3 . g3 .`,
-    chant: `c3 . . . . . . . c3 . . . . . . . | c3 . . . . . . . d#3 . . . . . . .
-      | g#2 . . . . . . . g#2 . . . . . . . | g2 . . . g2 . . . g2 . . . b2 . . .`,
-  }),
-  music('boss_swing_b', 'swing', {
-    kick: 'x.xx..x.x.xx..x.',
-    snare: '....x.......x..x',
-    hat: 'xoxoxoxoxoxoxoxo',
-    bass: `c2 c2 . c2 d#2 . f2 . f#2 . f2 . d#2 . c2 . | c2 c2 . c2 d#2 . f2 . g2 . f#2 . f2 . d#2 .
-      | a#1 a#1 . a#1 d2 . d#2 . f2 . d#2 . d2 . a#1 . | g1 g1 . g1 b1 . d2 . f2 . d2 . b1 . g1 .`,
-    lead: `c5 . . c5 a#4 . g4 . f#4 . g4 . . . . . | c5 . . c5 a#4 . g4 . a#4 . c5 . . . . .
-      | a#4 . . a#4 g#4 . f4 . d#4 . f4 . . . . . | g4 . . g4 f4 . d4 . b3 . d4 . g4 . . .`,
-    chant: `c3 . . . . . . . . . . . c3 . c3 . | c3 . . . . . . . . . . . d#3 . d#3 .
-      | a#2 . . . . . . . . . . . a#2 . a#2 . | g2 . . . g2 . . . g2 . . . g2 . g2 .`,
-  }),
-  music('boss_drive', 'straight', {
-    kick: 'x.x.x.x.x.x.x.x.',
-    snare: '....x.......x...|....x.......x.xx',
-    hat: 'xoxoxoxoxoxoxoxo',
-    bass: `c2 c2 c3 c2 c2 c2 a#2 c2 c2 c2 g2 c2 f#2 c2 d#2 c2 | c2 c2 c3 c2 c2 c2 a#2 c2 c2 c2 g2 c2 f2 c2 d#2 c2
-      | g#1 g#1 g#2 g#1 g#1 g#1 f#2 g#1 g#1 g#1 d#2 g#1 d2 g#1 c2 g#1 | g1 g1 g2 g1 g1 g1 f2 g1 g1 g1 d2 g1 b1 g1 d2 g1`,
-    lead: `c5 . . . g4 . . . c5 . . . d#5 . . . | c5 . . . g4 . . . f5 . . . d#5 . . .
-      | g#4 . . . d#4 . . . g#4 . . . c5 . . . | g4 . . . d4 . . . g4 . . . b4 . d5 .`,
-    chant: `c3 . . . c3 . . . c3 . . . c3 . . . | c3 . . . c3 . . . d#3 . . . d#3 . . .
-      | g#2 . . . g#2 . . . g#2 . . . c3 . . . | g2 . . . g2 . . . b2 . . . d3 . . .`,
-  }),
-  music('finale_climax', 'halftime', {
-    kick: 'x.x.x.x.x.x.x.x.|x.x.x.x.x.x.xxxx',
-    snare: '....x.......x...|....x...x...x.xx|....x.......x...|x.x.x.x.xxxxxxxx',
-    hat: 'xoxoxoxoxoxoxoxo',
-    bass: `d2 d2 f2 f2 g2 g2 a2 a2 c3 c3 a2 a2 d3 d3 d3 d3 | d2 d2 f2 f2 g2 g2 a2 a2 d3 d3 c3 c3 a2 a2 g2 g2
-      | bb1 bb1 d2 d2 f2 f2 bb2 bb2 a2 a2 f2 f2 d2 d2 f2 f2 | a1 a1 c#2 c#2 e2 e2 a2 a2 c#3 c#3 e3 e3 a3 a3 a3 a3`,
-    lead: `d4 . f4 . g4 . a4 . c5 . a4 . d5 d5 d5 d5 | d4 . f4 . g4 . a4 . d5 . c5 . a4 . g4 .
-      | bb3 . d4 . f4 . bb4 . a4 . f4 . d4 . f4 . | a3 . c#4 . e4 . a4 . c#5 . e5 . a5 a5 a5 a5`,
-    chant: `d3 . . . d3 . . . d3 . . . d3 d3 d3 d3 | d3 . . . d3 . . . f3 . . . f3 . . .
-      | bb2 . . . bb2 . . . d3 . . . d3 . . . | a2 . . . a2 . . . c#3 . . . e3 e3 e3 e3`,
-  }),
-  music('lull_camp_a', 'swing', {
-    kick: 'x.......x.......',
-    snare: '........o.......',
-    hat: '..o...o...o...o.',
-    bass: `d2 . . . a1 . . . d2 . . . f2 . e2 . | d2 . . . a1 . . . d2 . . . a1 . c2 .
-      | bb1 . . . f1 . . . bb1 . . . d2 . c2 . | a1 . . . e1 . . . a1 . . . c#2 . e2 .`,
-    lead: `f4 . . . e4 . d4 . . . . . a3 . . . | f4 . . . g4 . a4 . . . . . . . . .
-      | f4 . . . e4 . d4 . . . . . bb3 . . . | c#4 . . . e4 . a4 . . . . . . . . .`,
-  }),
-  music('lull_camp_b', 'swing', {
-    kick: 'x.......x.......',
-    snare: '........o.......',
-    hat: '..o...o...o...o.',
-    bass: `c2 . . . g1 . . . c2 . . . d#2 . d2 . | c2 . . . g1 . . . c2 . . . g1 . a#1 .
-      | g#1 . . . d#1 . . . g#1 . . . c2 . a#1 . | g1 . . . d1 . . . g1 . . . b1 . d2 .`,
-    lead: `d#4 . . . d4 . c4 . . . . . g3 . . . | d#4 . . . f4 . g4 . . . . . . . . .
-      | d#4 . . . d4 . c4 . . . . . g#3 . . . | b3 . . . d4 . g4 . . . . . . . . .`,
-  }),
+    {
+      id: 's1_w1_ambush',
+      stage: 1,
+      waveIndex: 0,
+      name: 'TRENCH CROSSFIRE',
+      spawns: [
+        { kind: 'trooper', lane: 'right', row: 2, hp: 2, initialCooldown: 2 },
+        { kind: 'trooper', lane: 'left', row: 1, hp: 2, initialCooldown: 4 },
+        { kind: 'trooper', lane: 'right', row: 0, hp: 2, initialCooldown: 6 },
+      ],
+    },
+  ],
+  // Wave 2 (Prison Cell Pull + Mortar Threat!)
+  [
+    {
+      id: 's1_w2_cell_raid',
+      stage: 1,
+      waveIndex: 1,
+      name: 'CELL BLOCK BREACH',
+      spawns: [
+        { kind: 'cell', lane: 'right', row: 1, hp: 3, initialCooldown: 99 },
+        { kind: 'trooper', lane: 'left', row: 2, hp: 2, initialCooldown: 2 },
+        { kind: 'mortar', lane: 'left', row: 0, hp: 3, initialCooldown: 4 },
+      ],
+    },
+    {
+      id: 's1_w2_cell_left',
+      stage: 1,
+      waveIndex: 1,
+      name: 'CAPTIVE WARBAND CAGE',
+      spawns: [
+        { kind: 'cell', lane: 'left', row: 1, hp: 3, initialCooldown: 99 },
+        { kind: 'trooper', lane: 'right', row: 2, hp: 2, initialCooldown: 2 },
+        { kind: 'mortar', lane: 'right', row: 0, hp: 3, initialCooldown: 4 },
+      ],
+    },
+  ],
+  // Wave 3 (Armored Twin-Cannon Bunkers — Parry to crack armor or flank!)
+  [
+    {
+      id: 's1_w3_bunkers',
+      stage: 1,
+      waveIndex: 2,
+      name: 'TRENCH GATE BUNKERS',
+      spawns: [
+        { kind: 'bunker', lane: 'left', row: 1, hp: 7, armored: true, initialCooldown: 1 },
+        { kind: 'trooper', lane: 'right', row: 2, hp: 3, initialCooldown: 1 },
+        { kind: 'bunker', lane: 'right', row: 1, hp: 7, armored: true, initialCooldown: 2 },
+      ],
+    },
+  ],
 ];
 
-export const MUSIC_PHRASES: Readonly<Record<string, MusicPhraseSpec>> = Object.fromEntries(
-  MUSIC_LIST.map((m) => [m.id, m]),
-);
-
-/** Lull music, one per lull (after stage 1, after stage 2). */
-export const LULL_MUSIC_IDS: readonly string[] = ['lull_camp_a', 'lull_camp_b'];
-
-// =============================================================================
-// 4. Handcrafted 4-Bar Chart Phrases (every call telegraphed a full bar ahead)
-// =============================================================================
-
-interface StageTuning {
-  readonly parryDmg: number;
-  readonly fieldDmg: number;
-  readonly parryPen: number;
-  readonly fieldPen: number;
-}
-
-const STAGE_TUNING: Readonly<Record<1 | 2 | 3, StageTuning>> = {
-  1: { parryDmg: 45, fieldDmg: 95, parryPen: 12, fieldPen: 15 },
-  2: { parryDmg: 55, fieldDmg: 115, parryPen: 16, fieldPen: 20 },
-  3: { parryDmg: 70, fieldDmg: 135, parryPen: 20, fieldPen: 25 },
-};
-
-/** Beats of warning between a call's telegraph and its first required action. */
-export const TELEGRAPH_LEAD_BEATS = 4;
-
-/** Beat (phrase-relative) of the first thing the player must do for a call. */
-export function getCallFirstActionBeat(call: QteCallSpec): number {
-  if (call.kind === 'chain' || call.kind === 'hold_counter' || call.kind === 'stealth_silence') {
-    return call.beatOffset - call.durationBeats;
-  }
-  return call.beatOffset;
-}
-
-interface CallOpts {
-  readonly label?: string;
-  readonly dmg?: number;
-  readonly pen?: number;
-  readonly dur?: number;
-  readonly rescue?: boolean;
-  readonly lane?: 'left' | 'right';
-}
-
-const DEFAULT_DURATION: Readonly<Record<QteKind, number>> = {
-  parry: 1,
-  snipe: 1,
-  chain: 2,
-  hold_counter: 2,
-  stealth_silence: 3,
-  lane_shuffle: 1,
-  finale_step: 1,
-};
-
-const BUTTON_POINT: QteTargetPoint = { x: 0.5, y: 0.58 };
-
-function makeCall(
-  stage: 1 | 2 | 3,
-  kind: QteKind,
-  beat: number,
-  label: string,
-  points: readonly QteTargetPoint[],
-  opts: CallOpts = {},
-): QteCallSpec {
-  const tune = STAGE_TUNING[stage];
-  const isButton = kind === 'parry' || kind === 'hold_counter';
-  const durationBeats = opts.dur ?? DEFAULT_DURATION[kind];
-  const draft: QteCallSpec = {
-    beatOffset: beat,
-    telegraphOffset: 0,
-    durationBeats,
-    kind,
-    label: opts.label ?? label,
-    points,
-    damage: opts.dmg ?? (kind === 'parry' ? tune.parryDmg : tune.fieldDmg),
-    moralePenalty:
-      opts.pen ?? (kind === 'parry' ? tune.parryPen : tune.fieldPen + (isButton ? 2 : 0)),
-    ...(opts.rescue ? { rescuesCell: true } : {}),
-    ...(opts.lane ? { safeLane: opts.lane } : {}),
-  };
-  return { ...draft, telegraphOffset: getCallFirstActionBeat(draft) - TELEGRAPH_LEAD_BEATS };
-}
-
-/** Terse per-stage call constructors so phrases read like a chart. */
-function calls(stage: 1 | 2 | 3) {
-  return {
-    parry: (beat: number, label = 'PARRY!', o: CallOpts = {}) =>
-      makeCall(stage, 'parry', beat, label, [BUTTON_POINT], o),
-    hold: (beat: number, label = 'HOLD GUARD!', o: CallOpts = {}) =>
-      makeCall(stage, 'hold_counter', beat, label, [{ x: 0.5, y: 0.3 }], o),
-    snipe: (beat: number, x: number, y: number, label = 'SNIPE!', o: CallOpts = {}) =>
-      makeCall(
-        stage,
-        'snipe',
-        beat,
-        label,
-        [{ x, y, label: label.replace(/^SNIPE /, '').replace('!', '') }],
-        o,
-      ),
-    chain: (
-      beat: number,
-      pts: readonly [number, number][],
-      label = 'ZIGZAG CHAIN!',
-      o: CallOpts = {},
-    ) =>
-      makeCall(
-        stage,
-        'chain',
-        beat,
-        label,
-        pts.map(([x, y], i) => ({ x, y, label: String(i + 1) })),
-        o,
-      ),
-    stealth: (beat: number, label = 'HANDS OFF → BREACH!', o: CallOpts = {}) =>
-      makeCall(stage, 'stealth_silence', beat, label, [{ x: 0.5, y: 0.3, label: 'LOCK' }], o),
-    shuffle: (beat: number, lane: 'left' | 'right', label?: string, o: CallOpts = {}) =>
-      makeCall(
-        stage,
-        'lane_shuffle',
-        beat,
-        label ?? `SWIPE ${lane.toUpperCase()}!`,
-        [{ x: lane === 'left' ? 0.28 : 0.72, y: 0.44 }],
-        { ...o, lane },
-      ),
-    finale: (beat: number, x: number, y: number, label: string, dmg: number) =>
-      makeCall(
-        stage,
-        'finale_step',
-        beat,
-        label,
-        [{ x, y, label: label.split('·').pop()?.replace(/!/g, '').trim() ?? '' }],
-        { dmg, pen: 10 },
-      ),
-  };
-}
-
-function phrase(
-  stage: 1 | 2 | 3,
-  id: string,
-  name: string,
-  role: PhraseRole,
-  difficulty: 1 | 2 | 3,
-  musicId: string,
-  encounterKind: ChartPhraseSpec['encounterKind'],
-  phraseCalls: readonly QteCallSpec[],
-): ChartPhraseSpec {
-  return { id, stage, name, role, difficulty, bars: 4, musicId, encounterKind, calls: phraseCalls };
-}
-
-const c1 = calls(1);
-const c2 = calls(2);
-const c3 = calls(3);
-
-export const STAGE1_PHRASES: readonly ChartPhraseSpec[] = [
-  phrase(1, 's1_drum_call', 'Drum Call', 'intro', 1, 'march_a', 'march', [
-    c1.parry(7, 'PARRY SHOT!'),
-    c1.snipe(13, 0.62, 0.32, 'SNIPE GUNNER!'),
-  ]),
-  phrase(1, 's1_outer_barricade', 'Outer Barricade', 'intro', 1, 'march_b', 'bunker', [
-    c1.parry(6, 'PARRY SHOT!'),
-    c1.shuffle(11, 'right', 'SWIPE RIGHT!'),
-  ]),
-  phrase(1, 's1_march_snipe', 'Barricade Snipers', 'build', 1, 'march_b', 'bunker', [
-    c1.parry(3, 'PARRY SHOT!'),
-    c1.snipe(7, 0.66, 0.3, 'SNIPE TANK!'),
-    c1.parry(11, 'PARRY SALVO!'),
-    c1.shuffle(15, 'left'),
-  ]),
-  phrase(1, 's1_chain_cell', 'Scrap Cage Sweep', 'build', 2, 'bunker_drive', 'cell', [
-    c1.parry(2, 'PARRY SHOT!'),
-    c1.chain(
-      7,
-      [
-        [0.28, 0.34],
-        [0.68, 0.38],
-        [0.34, 0.25],
+const STAGE2_WAVES: readonly (readonly WaveTemplateSpec[])[] = [
+  // Wave 1 (Foundry Mortar + Troopers)
+  [
+    {
+      id: 's2_w1_foundry',
+      stage: 2,
+      waveIndex: 0,
+      name: 'FOUNDRY KILL-ZONE',
+      spawns: [
+        { kind: 'trooper', lane: 'left', row: 2, hp: 3, initialCooldown: 2 },
+        { kind: 'trooper', lane: 'right', row: 2, hp: 3, initialCooldown: 4 },
+        { kind: 'mortar', lane: 'left', row: 0, hp: 3, initialCooldown: 3 },
       ],
-      'ZIGZAG CHAIN!',
-      { rescue: true, dmg: 110 },
-    ),
-    c1.hold(15, 'HOLD GUARD!'),
-  ]),
-  phrase(1, 's1_shuffle_snipe', 'Mortar Crossing', 'build', 2, 'march_b', 'volley', [
-    c1.parry(3, 'PARRY SHOT!'),
-    c1.shuffle(7, 'right'),
-    c1.parry(11, 'PARRY CANNON!'),
-    c1.snipe(15, 0.34, 0.28, 'SNIPE BUNKER!'),
-  ]),
-  phrase(1, 's1_war_chant', 'War Chant', 'breather', 1, 'march_a', 'march', [
-    c1.parry(11, 'PARRY SHOT!'),
-  ]),
-  phrase(1, 's1_twin_towers', 'Twin Towers', 'peak', 2, 'bunker_drive', 'bunker', [
-    c1.snipe(5, 0.3, 0.3, 'SNIPE TOWER!'),
-    c1.snipe(9, 0.7, 0.3, 'SNIPE TOWER!'),
-    c1.parry(13, 'PARRY SALVO!'),
-  ]),
-  phrase(1, 's1_counter_line', 'Counter Line', 'peak', 3, 'bunker_drive', 'volley', [
-    c1.parry(2, 'PARRY SHOT!'),
-    c1.hold(7, 'HOLD GUARD!'),
-    c1.chain(
-      13,
-      [
-        [0.7, 0.36],
-        [0.3, 0.34],
-        [0.6, 0.24],
+    },
+    {
+      id: 's2_w1_anvil',
+      stage: 2,
+      waveIndex: 0,
+      name: 'SLAG BATTERY',
+      spawns: [
+        { kind: 'bunker', lane: 'left', row: 1, hp: 5, armored: true, initialCooldown: 3 },
+        { kind: 'trooper', lane: 'right', row: 2, hp: 3, initialCooldown: 2 },
+        { kind: 'mortar', lane: 'right', row: 0, hp: 3, initialCooldown: 5 },
       ],
-      'ZIGZAG CHAIN!',
-    ),
-  ]),
+    },
+  ],
+  // Wave 2 (Fortified Cell Rescue under Bunker fire)
+  [
+    {
+      id: 's2_w2_cell_fort',
+      stage: 2,
+      waveIndex: 1,
+      name: 'IRON CAGE EXTRACTION',
+      spawns: [
+        { kind: 'cell', lane: 'right', row: 1, hp: 3, initialCooldown: 99 },
+        { kind: 'bunker', lane: 'left', row: 1, hp: 5, armored: true, initialCooldown: 2 },
+        { kind: 'mortar', lane: 'right', row: 0, hp: 3, initialCooldown: 4 },
+        { kind: 'trooper', lane: 'left', row: 2, hp: 2, initialCooldown: 5 },
+      ],
+    },
+  ],
+  // Wave 3 (Dual Bunker + Mortar Siege)
+  [
+    {
+      id: 's2_w3_citadel',
+      stage: 2,
+      waveIndex: 2,
+      name: 'CITADEL ARTILLERY LINE',
+      spawns: [
+        { kind: 'bunker', lane: 'left', row: 1, hp: 8, armored: true, initialCooldown: 1 },
+        { kind: 'bunker', lane: 'right', row: 1, hp: 8, armored: true, initialCooldown: 2 },
+        { kind: 'mortar', lane: 'left', row: 0, hp: 4, initialCooldown: 2 },
+      ],
+    },
+  ],
 ];
 
-export const STAGE2_PHRASES: readonly ChartPhraseSpec[] = [
-  phrase(2, 's2_siege_drums', 'Siege Drums', 'intro', 1, 'surge_a', 'march', [
-    c2.parry(7, 'PARRY BURST!'),
-    c2.shuffle(12, 'left'),
-  ]),
-  phrase(2, 's2_searchlight_alley', 'Searchlight Alley', 'build', 2, 'stealth_bridge', 'cell', [
-    c2.stealth(11, 'HANDS OFF → BREACH!', { rescue: true }),
-  ]),
-  phrase(2, 's2_siege_crossfire', 'Siege Crossfire', 'peak', 3, 'surge_a', 'volley', [
-    c2.parry(3, 'PARRY SHOT!'),
-    c2.shuffle(7, 'left'),
-    c2.parry(11, 'PARRY CANNON!'),
-    c2.shuffle(15, 'right'),
-  ]),
-  phrase(2, 's2_citadel_approach', 'Citadel Approach', 'build', 2, 'surge_b', 'bunker', [
-    c2.parry(3, 'PARRY BURST!'),
-    c2.chain(
-      7,
-      [
-        [0.7, 0.34],
-        [0.3, 0.36],
-        [0.62, 0.24],
+const STAGE3_WAVES: readonly (readonly WaveTemplateSpec[])[] = [
+  // Wave 1 (Sovereign Vanguard)
+  [
+    {
+      id: 's3_w1_vanguard',
+      stage: 3,
+      waveIndex: 0,
+      name: 'PLAGUE VANGUARD',
+      spawns: [
+        { kind: 'trooper', lane: 'left', row: 2, hp: 3, initialCooldown: 2 },
+        { kind: 'trooper', lane: 'right', row: 2, hp: 3, initialCooldown: 4 },
+        { kind: 'bunker', lane: 'left', row: 1, hp: 6, armored: true, initialCooldown: 5 },
+        { kind: 'mortar', lane: 'right', row: 0, hp: 4, initialCooldown: 3 },
       ],
-      'ZIGZAG CHAIN!',
-      { dmg: 120 },
-    ),
-    c2.hold(15, 'COUNTER VOLLEY!'),
-  ]),
-  phrase(2, 's2_drum_line', 'Drum Line', 'breather', 1, 'surge_b', 'march', [
-    c2.snipe(10, 0.5, 0.28, 'SNIPE BANNER!'),
-  ]),
-  phrase(2, 's2_sniper_nest', 'Sniper Nest', 'build', 2, 'bunker_drive', 'bunker', [
-    c2.snipe(4, 0.3, 0.28, 'SNIPE NEST!'),
-    c2.parry(9, 'PARRY SHOT!'),
-    c2.snipe(14, 0.7, 0.3, 'SNIPE NEST!'),
-  ]),
-  phrase(2, 's2_cell_block', 'Cell Block', 'peak', 3, 'stealth_bridge', 'cell', [
-    c2.stealth(7, 'HANDS OFF → BREACH!', { rescue: true }),
-    c2.chain(
-      14,
-      [
-        [0.26, 0.36],
-        [0.52, 0.28],
-        [0.76, 0.36],
+    },
+  ],
+  // Wave 2 (Altar Guard + Final Cell)
+  [
+    {
+      id: 's3_w2_altar_cell',
+      stage: 3,
+      waveIndex: 1,
+      name: 'ALTAR PRISON BREAK',
+      spawns: [
+        { kind: 'cell', lane: 'left', row: 1, hp: 3, initialCooldown: 99 },
+        { kind: 'bunker', lane: 'right', row: 1, hp: 6, armored: true, initialCooldown: 2 },
+        { kind: 'mortar', lane: 'left', row: 0, hp: 4, initialCooldown: 4 },
       ],
-      'SWEEP GUARDS!',
-    ),
-  ]),
-  phrase(2, 's2_gauntlet', 'Gauntlet', 'peak', 3, 'surge_a', 'volley', [
-    c2.shuffle(3, 'right'),
-    c2.snipe(7, 0.36, 0.3, 'SNIPE GUNNER!'),
-    c2.shuffle(11, 'left'),
-    c2.parry(15, 'PARRY CANNON!'),
-  ]),
-  phrase(2, 's2_hold_the_line', 'Hold the Line', 'build', 2, 'surge_b', 'volley', [
-    c2.hold(6, 'HOLD GUARD!'),
-    c2.parry(10, 'PARRY SHOT!'),
-    c2.hold(15, 'COUNTER VOLLEY!'),
-  ]),
-  phrase(2, 's2_recon', 'Recon', 'breather', 1, 'stealth_bridge', 'cell', [
-    c2.stealth(12, 'HANDS OFF → BREACH!'),
-  ]),
+    },
+  ],
+  // Wave 3 (PLAGUE SOVEREIGN BOSS!)
+  [
+    {
+      id: 's3_w3_boss',
+      stage: 3,
+      waveIndex: 2,
+      name: 'PLAGUE SOVEREIGN',
+      isBossWave: true,
+      spawns: [
+        { kind: 'boss', lane: 'left', row: 1, hp: 28, armored: false, initialCooldown: 1 },
+        { kind: 'trooper', lane: 'right', row: 2, hp: 3, initialCooldown: 1 },
+      ],
+    },
+  ],
 ];
 
-export const STAGE3_BOSS_PHRASES: readonly ChartPhraseSpec[] = [
-  phrase(3, 's3_sovereign_rises', 'Sovereign Rises', 'intro', 1, 'boss_swing_a', 'boss', [
-    c3.parry(7, 'PARRY SWIPE!'),
-    c3.snipe(13, 0.5, 0.24, 'SNIPE CORE!'),
-  ]),
-  phrase(3, 's3_sovereign_beam', 'Sovereign Beam', 'build', 2, 'boss_swing_a', 'boss', [
-    c3.parry(3, 'PARRY SWIPE!'),
-    c3.shuffle(7, 'left', 'DODGE BEAM → LEFT!'),
-    c3.parry(11, 'PARRY CLAW!'),
-    c3.snipe(15, 0.5, 0.24, 'SNIPE CORE!'),
-  ]),
-  phrase(3, 's3_blight_swarm', 'Blight Swarm', 'build', 2, 'boss_swing_b', 'boss', [
-    c3.parry(3, 'PARRY SPORE!'),
-    c3.chain(
-      7,
-      [
-        [0.26, 0.35],
-        [0.52, 0.39],
-        [0.74, 0.32],
-      ],
-      'SWEEP ADDS!',
-    ),
-    c3.hold(15, 'BLOCK NOVA!'),
-  ]),
-  phrase(3, 's3_spore_rain', 'Spore Rain', 'peak', 3, 'boss_drive', 'boss', [
-    c3.shuffle(3, 'right', 'DODGE SPORES → RIGHT!'),
-    c3.shuffle(7, 'left', 'DODGE SPORES → LEFT!'),
-    c3.parry(11, 'PARRY CLAW!'),
-    c3.chain(
-      15,
-      [
-        [0.7, 0.34],
-        [0.5, 0.26],
-        [0.3, 0.34],
-      ],
-      'SWEEP ADDS!',
-    ),
-  ]),
-  phrase(3, 's3_claw_flurry', 'Claw Flurry', 'peak', 3, 'boss_drive', 'boss', [
-    c3.parry(2, 'PARRY CLAW!'),
-    c3.parry(5, 'PARRY CLAW!'),
-    c3.parry(8, 'PARRY CLAW!'),
-    c3.hold(14, 'BLOCK NOVA!'),
-  ]),
-  phrase(3, 's3_taunt', 'Sovereign Taunt', 'breather', 1, 'boss_swing_a', 'boss', [
-    c3.snipe(10, 0.5, 0.24, 'SNIPE CORE!'),
-  ]),
-  phrase(3, 's3_eyes_of_rot', 'Eyes of Rot', 'build', 2, 'boss_swing_b', 'boss', [
-    c3.snipe(4, 0.3, 0.26, 'SNIPE EYE!'),
-    c3.snipe(9, 0.7, 0.26, 'SNIPE EYE!'),
-    c3.parry(14, 'PARRY SPORE!'),
-  ]),
-  phrase(3, 's3_nova_cycle', 'Nova Cycle', 'peak', 3, 'boss_drive', 'boss', [
-    c3.hold(6, 'BLOCK NOVA!'),
-    c3.chain(
-      12,
-      [
-        [0.3, 0.36],
-        [0.7, 0.36],
-        [0.5, 0.24],
-      ],
-      'SWEEP ADDS!',
-    ),
-  ]),
-  phrase(3, 's3_flank_cells', 'Flank Cells', 'build', 2, 'stealth_bridge', 'cell', [
-    c3.stealth(9, 'HANDS OFF → BREACH!', { rescue: true }),
-    c3.parry(14, 'PARRY SPORE!'),
-  ]),
-  phrase(3, 's3_last_stand', 'Last Stand', 'peak', 3, 'boss_swing_b', 'boss', [
-    c3.shuffle(3, 'left', 'DODGE BEAM → LEFT!'),
-    c3.snipe(7, 0.66, 0.28, 'SNIPE CORE!'),
-    c3.shuffle(11, 'right', 'DODGE BEAM → RIGHT!'),
-    c3.parry(15, 'PARRY CLAW!'),
-  ]),
-];
-
-/** Stage 3 always ends on one of these Multi-Beat Big Finale phrases. */
-export const STAGE3_FINALE_PHRASES: readonly ChartPhraseSpec[] = [
-  phrase(3, 's3_big_finale', 'BIG FINALE', 'finale', 3, 'finale_climax', 'boss', [
-    c3.finale(7, 0.34, 0.3, '1 · LOCK!', 440),
-    c3.finale(10, 0.66, 0.3, '2 · ARM!', 440),
-    c3.finale(13, 0.5, 0.24, '3 · PAINT!', 560),
-    c3.finale(15, 0.5, 0.24, '4 · DETONATE!!', 1040),
-  ]),
-  phrase(3, 's3_big_finale_rush', 'BIG FINALE', 'finale', 3, 'finale_climax', 'boss', [
-    c3.finale(6, 0.66, 0.32, '1 · LOCK!', 440),
-    c3.finale(9, 0.34, 0.32, '2 · ARM!', 440),
-    c3.finale(12, 0.5, 0.26, '3 · PAINT!', 560),
-    c3.finale(15, 0.5, 0.26, '4 · DETONATE!!', 1040),
-  ]),
-];
-
-export const ALL_CHART_PHRASES: readonly ChartPhraseSpec[] = [
-  ...STAGE1_PHRASES,
-  ...STAGE2_PHRASES,
-  ...STAGE3_BOSS_PHRASES,
-  ...STAGE3_FINALE_PHRASES,
-];
-
-// =============================================================================
-// 5. Stitching: chart phrases -> stages, and the required march beats
-// =============================================================================
-
-/** The first bar of every stage is a count-in: no march beats are required. */
-export const COUNT_IN_BEATS = 4;
-
-/**
- * Beats (phrase-relative, inclusive) where the thumb is busy with a call, so no
- * march STRIKE is required. Playfield calls get one beat of thumb travel on each side.
- */
-export function getCallRestWindow(call: QteCallSpec): { start: number; end: number } {
-  if (call.kind === 'parry') {
-    return { start: call.beatOffset, end: call.beatOffset };
-  }
-  if (call.kind === 'hold_counter') {
-    return { start: call.beatOffset - call.durationBeats, end: call.beatOffset };
-  }
-  return { start: call.beatOffset - call.durationBeats - 1, end: call.beatOffset + 1 };
+function pickOne<T>(rng: Rng, list: readonly T[]): T {
+  const item = list[rng.int(list.length)] ?? list[0];
+  if (!item) throw new Error('Wave pool cannot be empty');
+  return item;
 }
 
-/** Required march beats (beats 1 & 3 of each bar) minus every call's rest window. */
-export function computeMarchBeats(
-  phrases: readonly StitchedPhrase[],
-  totalBeats: number,
-): number[] {
-  const rests: { start: number; end: number }[] = [];
-  for (const sp of phrases) {
-    for (const call of sp.phrase.calls) {
-      const w = getCallRestWindow(call);
-      rests.push({ start: sp.startBeat + w.start, end: sp.startBeat + w.end });
-    }
-  }
-  const beats: number[] = [];
-  for (let b = COUNT_IN_BEATS; b < totalBeats; b += 2) {
-    if (!rests.some((r) => b >= r.start && b <= r.end)) {
-      beats.push(b);
-    }
-  }
-  return beats;
-}
-
-function buildStitchedStage(
-  stage: 1 | 2 | 3,
-  title: string,
-  bpm: number,
-  chosen: readonly ChartPhraseSpec[],
-): StitchedStage {
-  const phrases: StitchedPhrase[] = [];
-  let cursor = 0;
-  for (const p of chosen) {
-    const m = MUSIC_PHRASES[p.musicId];
-    if (!m) throw new Error(`Missing music phrase "${p.musicId}"`);
-    const beats = p.bars * 4;
-    phrases.push({ phrase: p, music: m, startBeat: cursor, endBeat: cursor + beats });
-    cursor += beats;
-  }
-  return {
-    stage,
-    title,
-    bpm,
-    startBeat: 0,
-    totalBeats: cursor,
-    phrases,
-    marchBeats: computeMarchBeats(phrases, cursor),
-  };
-}
-
-function shuffled<T>(items: readonly T[], rng: Rng): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = rng.int(i + 1);
-    const a = out[i];
-    const b = out[j];
-    if (a !== undefined && b !== undefined) {
-      out[i] = b;
-      out[j] = a;
-    }
-  }
-  return out;
-}
-
-/** Phrases per stage: ~60s at 100 BPM, ~77s at 112 BPM, ~77s at 124 BPM (incl. finale). */
-export const STAGE_PHRASE_COUNTS = [6, 9, 9] as const;
-
-/**
- * Constraint-based walk over a stage's pool: open on an intro, place a breather every
- * 3–4 phrases, never repeat a phrase, and order the rest by rising difficulty.
- */
-export function pickStagePhrases(
-  pool: readonly ChartPhraseSpec[],
-  count: number,
-  rng: Rng,
-): ChartPhraseSpec[] {
-  const intros = shuffled(
-    pool.filter((p) => p.role === 'intro'),
-    rng,
-  );
-  const breathers = shuffled(
-    pool.filter((p) => p.role === 'breather'),
-    rng,
-  );
-  const others = shuffled(
-    pool.filter((p) => p.role === 'build' || p.role === 'peak'),
-    rng,
-  );
-  const intro = intros[0];
-  if (!intro) throw new Error('Stage pool needs an intro phrase');
-
-  const breatherSlots = new Set<number>();
-  for (
-    let slot = 3 + rng.int(2);
-    slot < count - 1 && breatherSlots.size < breathers.length;
-    slot += 3 + rng.int(2)
-  ) {
-    breatherSlots.add(slot);
-  }
-  const fillerCount = count - 1 - breatherSlots.size;
-  const spares = [...intros.slice(1), ...breathers.slice(breatherSlots.size)];
-  const filler = [...others, ...spares].slice(0, fillerCount);
-  if (filler.length < fillerCount) throw new Error('Stage pool too small for phrase count');
-  // Rising difficulty, random among equals (the shuffle above breaks ties).
-  filler.sort((a, b) => a.difficulty - b.difficulty);
-
-  const out: ChartPhraseSpec[] = [intro];
-  let b = 0;
-  let f = 0;
-  for (let slot = 1; slot < count; slot++) {
-    const next = breatherSlots.has(slot) ? breathers[b++] : filler[f++];
-    if (!next) throw new Error('Stitcher ran out of phrases');
-    out.push(next);
-  }
-  return out;
-}
-
-/** Stitch a complete 3-stage campaign track deterministically from a seed & difficulty tier. */
-export function stitchCampaignStages(
+export function buildCampaignStages(
   seed: number,
-  difficultyTier = 0,
-): readonly [StitchedStage, StitchedStage, StitchedStage] {
+  difficultyTier: number,
+  bonusBpm = 0,
+): readonly [StageConfig, StageConfig, StageConfig] {
   const rng = createRng(seed);
-  const bpmBoost = Math.min(20, difficultyTier * 5);
-  const s1 = pickStagePhrases(STAGE1_PHRASES, STAGE_PHRASE_COUNTS[0], rng);
-  const s2 = pickStagePhrases(STAGE2_PHRASES, STAGE_PHRASE_COUNTS[1], rng);
-  const s3 = [
-    ...pickStagePhrases(STAGE3_BOSS_PHRASES, STAGE_PHRASE_COUNTS[2], rng),
-    rng.pick(STAGE3_FINALE_PHRASES),
-  ];
-  return [
-    buildStitchedStage(1, 'Stage 1 · Breach', 100 + bpmBoost, s1),
-    buildStitchedStage(2, 'Stage 2 · Escalation', 112 + bpmBoost, s2),
-    buildStitchedStage(3, 'Stage 3 · Rival God Boss', 124 + bpmBoost, s3),
-  ];
-}
+  const tierBpm = Math.min(20, Math.max(0, difficultyTier) * 5) + bonusBpm;
 
-export function getLeadingBoonFamily(boons: readonly BoonSpec[], fallback: BoonFamily): BoonFamily {
-  const counts: Record<BoonFamily, number> = { brutality: 0, cunning: 0, rhythm: 0 };
-  for (const b of boons) counts[b.family] += 1;
-  let best = fallback;
-  for (const fam of ['brutality', 'cunning', 'rhythm'] as const) {
-    if (counts[fam] > counts[best]) best = fam;
-  }
-  return best;
+  const s1: StageConfig = {
+    stage: 1,
+    title: 'STAGE 1 · SCORCHED TRENCH',
+    bpm: 104 + tierBpm,
+    grooveId: 'stage1_breach',
+    waves: [
+      pickOne(rng, STAGE1_WAVES[0] ?? []),
+      pickOne(rng, STAGE1_WAVES[1] ?? []),
+      pickOne(rng, STAGE1_WAVES[2] ?? []),
+    ],
+  };
+
+  const s2: StageConfig = {
+    stage: 2,
+    title: 'STAGE 2 · IRON FOUNDRY',
+    bpm: 114 + tierBpm,
+    grooveId: 'stage2_foundry',
+    waves: [
+      pickOne(rng, STAGE2_WAVES[0] ?? []),
+      pickOne(rng, STAGE2_WAVES[1] ?? []),
+      pickOne(rng, STAGE2_WAVES[2] ?? []),
+    ],
+  };
+
+  const s3: StageConfig = {
+    stage: 3,
+    title: 'STAGE 3 · SOVEREIGN ALTAR',
+    bpm: 124 + tierBpm,
+    grooveId: 'stage3_sovereign',
+    waves: [
+      pickOne(rng, STAGE3_WAVES[0] ?? []),
+      pickOne(rng, STAGE3_WAVES[1] ?? []),
+      pickOne(rng, STAGE3_WAVES[2] ?? []),
+    ],
+  };
+
+  return [s1, s2, s3];
 }

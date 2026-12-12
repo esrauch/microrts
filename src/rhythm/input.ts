@@ -1,44 +1,36 @@
 /**
- * Touch, pointer, and desktop keyboard input binding for Space Orc Rhythm Commander.
- * Handles playfield taps (Snipe / Stealth Cell / Finale / Chain start), drags for
- * Zigzag Chain QTEs, and horizontal swipes for Lane Shuffle.
+ * Clean 3-verb keyboard & swipe input binding for Space Orc Rhythm Commander:
+ * - [A / D / ← / → / H] or horizontal canvas swipe -> SWAP LANE
+ * - [J / Z] -> STRIKE
+ * - [K / X] -> GUARD / PARRY
+ * - [Space] -> OVERDRIVE ROK-DROP
  *
- * Every callback receives the event's `timeStamp` (performance.now() domain) so the
- * controller can judge inputs against the audio clock instead of the frame clock.
+ * Every callback passes `event.timeStamp` so inputs are judged against the Web Audio clock.
  */
 import { computePlayfieldRect } from './render';
 import type { LaneSide } from './types';
 
 export interface RhythmInputCallbacks {
-  /** Returns true when the touch-down consumed a Chain's first node (suppresses swipe). */
-  onPlayfieldTap(nx: number, ny: number, timeStamp: number): boolean;
-  /** Returns true when the drag point was consumed by a Chain node. */
-  onPlayfieldDrag(nx: number, ny: number, timeStamp: number): boolean;
   onStrike(timeStamp: number): void;
-  onGuardChange(held: boolean, timeStamp: number): void;
+  onGuard(timeStamp: number): void;
+  onSwap(explicitLane: LaneSide | undefined, timeStamp: number): void;
   onOverdrive(): void;
-  /** `timeStamp` is when the swipe began (its touch-down). */
-  onShiftLane(lane: LaneSide, timeStamp: number): void;
   onCalibrationTap(timeStamp: number): void;
   isCalibrating(): boolean;
 }
 
-/** Horizontal travel (fraction of playfield width) that turns a touch into a swipe. */
-const SWIPE_MIN_DX = 0.12;
+const SWIPE_MIN_DX = 0.1;
 
 export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCallbacks): () => void {
   let activePointerId: number | null = null;
-  let guardKeyDown = false;
-  let gesture: { nx: number; ny: number; t: number; chain: boolean; swiped: boolean } | null = null;
+  let gesture: { nx: number; ny: number; t: number; swiped: boolean } | null = null;
 
   const toNormalized = (clientX: number, clientY: number): { nx: number; ny: number } | null => {
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     const pf = computePlayfieldRect(rect.width, rect.height);
-    if (x < pf.x || x > pf.x + pf.w || y < pf.y || y > pf.y + pf.h) {
-      return null;
-    }
+    if (x < pf.x || x > pf.x + pf.w || y < pf.y || y > pf.y + pf.h) return null;
     return {
       nx: (x - pf.x) / Math.max(1, pf.w),
       ny: (y - pf.y) / Math.max(1, pf.h),
@@ -55,33 +47,18 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
     if (!norm) return;
     activePointerId = e.pointerId;
     canvas.setPointerCapture?.(e.pointerId);
-    const startedChain = cb.onPlayfieldTap(norm.nx, norm.ny, e.timeStamp);
-    gesture = {
-      nx: norm.nx,
-      ny: norm.ny,
-      t: e.timeStamp,
-      chain: startedChain,
-      swiped: false,
-    };
+    gesture = { nx: norm.nx, ny: norm.ny, t: e.timeStamp, swiped: false };
   };
 
   const onPointerMove = (e: PointerEvent): void => {
-    if (activePointerId !== e.pointerId || !gesture) return;
+    if (activePointerId !== e.pointerId || !gesture || gesture.swiped) return;
     const norm = toNormalized(e.clientX, e.clientY);
     if (!norm) return;
-    if (cb.onPlayfieldDrag(norm.nx, norm.ny, e.timeStamp)) {
-      gesture.chain = true;
-    }
     const dx = norm.nx - gesture.nx;
     const dy = norm.ny - gesture.ny;
-    if (
-      !gesture.chain &&
-      !gesture.swiped &&
-      Math.abs(dx) >= SWIPE_MIN_DX &&
-      Math.abs(dx) > Math.abs(dy) * 1.5
-    ) {
+    if (Math.abs(dx) >= SWIPE_MIN_DX && Math.abs(dx) > Math.abs(dy) * 1.3) {
       gesture.swiped = true;
-      cb.onShiftLane(dx < 0 ? 'left' : 'right', gesture.t);
+      cb.onSwap(dx < 0 ? 'left' : 'right', gesture.t);
     }
   };
 
@@ -106,24 +83,19 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
       cb.onStrike(e.timeStamp);
     } else if (e.code === 'KeyK' || e.code === 'KeyX') {
       e.preventDefault();
-      guardKeyDown = true;
-      cb.onGuardChange(true, e.timeStamp);
+      cb.onGuard(e.timeStamp);
+    } else if (e.code === 'KeyH' || e.code === 'ShiftLeft') {
+      e.preventDefault();
+      cb.onSwap(undefined, e.timeStamp);
+    } else if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+      e.preventDefault();
+      cb.onSwap('left', e.timeStamp);
+    } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+      e.preventDefault();
+      cb.onSwap('right', e.timeStamp);
     } else if (e.code === 'Space') {
       e.preventDefault();
       cb.onOverdrive();
-    } else if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
-      e.preventDefault();
-      cb.onShiftLane('left', e.timeStamp);
-    } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
-      e.preventDefault();
-      cb.onShiftLane('right', e.timeStamp);
-    }
-  };
-
-  const onKeyUp = (e: KeyboardEvent): void => {
-    if ((e.code === 'KeyK' || e.code === 'KeyX') && guardKeyDown) {
-      guardKeyDown = false;
-      cb.onGuardChange(false, e.timeStamp);
     }
   };
 
@@ -132,7 +104,6 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
 
   return () => {
     canvas.removeEventListener('pointerdown', onPointerDown);
@@ -140,6 +111,5 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
     window.removeEventListener('keydown', onKeyDown);
-    window.removeEventListener('keyup', onKeyUp);
   };
 }

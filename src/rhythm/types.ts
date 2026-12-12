@@ -1,7 +1,6 @@
 /**
- * Pure data types for Space Orc Rhythm Commander (zero DOM/Canvas imports).
- * Clean IP-agnostic schema so original Space Orc vocabulary can stay standalone
- * or reskin 1:1 to a licensed IP without touching gameplay code.
+ * Pure data types for Space Orc Rhythm Commander — 2-Lane Beat-Stepped Tactical Action.
+ * Zero DOM/Canvas imports so all simulation, wave generation, and bot tests run headlessly.
  */
 
 export type BeatJudge = 'perfect' | 'good' | 'miss';
@@ -10,104 +9,101 @@ export type LaneSide = 'left' | 'right';
 
 export type BoonFamily = 'brutality' | 'cunning' | 'rhythm';
 
-export type QteKind =
-  'parry' | 'snipe' | 'chain' | 'hold_counter' | 'stealth_silence' | 'lane_shuffle' | 'finale_step';
+export type PlayerActionKind = 'strike' | 'guard' | 'swap' | 'overdrive';
 
 export type RhythmPhase =
-  | 'commander_draft'
-  | 'calibrating'
-  | 'playing'
-  | 'lull'
-  | 'sudden_death'
-  | 'victory'
-  | 'defeat'
-  | 'war_camp';
+  'commander_draft' | 'calibrating' | 'playing' | 'lull' | 'victory' | 'defeat' | 'war_camp';
 
 export type MusicFeel = 'straight' | 'swing' | 'halftime';
 
 /**
- * A phrase-length piece of music (usually 4 bars). Every stem holds 16 sixteenth-steps
- * per bar for the whole phrase, so the music changes only on phrase boundaries.
+ * Backing groove for a stage/lull. Intentionally leaves the lead slot open so the
+ * player's STRIKE, GUARD, and SWAP taps play the actual melodic riffs, snares, and fills!
  */
-export interface MusicPhraseSpec {
+export interface MusicGrooveSpec {
   readonly id: string;
   readonly bars: number;
   readonly feel: MusicFeel;
-  /** Drum stem: kick, snare/war-tom and hi-hat hits (velocity 0..1, 0 = rest). */
+  /** Sub-kick & pulse drum hits per 16th-step (0..1). */
   readonly kick: readonly number[];
-  readonly snare: readonly number[];
+  /** Quiet backbeat ghost snare / rim hits (player STRIKE supplies the main punch). */
+  readonly backbeat: readonly number[];
+  /** Hi-hat pulse (0..1). */
   readonly hat: readonly number[];
-  /** Bass stem MIDI notes (0 = rest). */
+  /** Heavy bassline MIDI notes per 16th-step (0 = rest). */
   readonly bass: readonly number[];
-  /** Lead/brass stem MIDI notes (0 = rest); fades in with Heat, cells and Heavy Gunners. */
-  readonly lead: readonly number[];
-  /** Warband chant stem MIDI notes (0 = rest); joins at high Heat and on Chant-Back. */
-  readonly chant: readonly number[];
-  /** True during quiet searchlight stealth bridges (drops heavy kick/lead). */
-  readonly quiet?: boolean;
+  /** Melodic power-chord riff MIDI notes triggered by the player's STRIKEs (1 per beat). */
+  readonly leadRiff: readonly number[];
+  /** Brass/chant accent notes unlocked by rescued Orc cells & Heat. */
+  readonly brassStem: readonly number[];
 }
 
-export interface QteTargetPoint {
-  /** Normalized portrait playfield X (`0.15..0.85`). */
-  readonly x: number;
-  /** Normalized portrait playfield Y (`0.18..0.68`). */
-  readonly y: number;
-  readonly label?: string;
+// =============================================================================
+// Live Tactical Battlefield Entities (Left/Right Lanes × Rows 0..3)
+// =============================================================================
+
+export type EnemyKind = 'trooper' | 'bunker' | 'mortar' | 'cell' | 'boss';
+
+export type EnemyIntent =
+  | 'march' // Advancing down the lane
+  | 'aim_shot' // Parriable projectile down its own lane (`telegraphBeats` -> 0 fires!)
+  | 'bunker_blast' // Heavy parriable bunker cannon blast (`telegraphBeats` -> 0 fires!)
+  | 'mortar_lock' // UNBLOCKABLE red hazard painted on `targetLane` (`telegraphBeats` -> 0 hits!)
+  | 'boss_plasma' // Parriable Boss plasma volley on `targetLane` (parry STAGGERS Boss!)
+  | 'boss_sweep' // UNBLOCKABLE Boss lane beam on `targetLane` (must SWAP!)
+  | 'staggered' // Boss or Bunker stunned/cracked — takes 2× damage!
+  | 'captive'; // Prison cell waiting to be smashed open
+
+export interface EnemyUnit {
+  readonly id: number;
+  readonly kind: EnemyKind;
+  lane: LaneSide;
+  /** Depth row: 0 = horizon backline, 1 = mid-back, 2 = mid-front, 3 = clash line. */
+  row: number;
+  /** Smoothly interpolated visual row for juicy marching & knockback recoil. */
+  visualRow: number;
+  hp: number;
+  maxHp: number;
+  /** Armored enemies take reduced damage from plain strikes unless cracked/pierced/flanked. */
+  armored: boolean;
+  /** Current tactical action & countdown (in beats; fires when it ticks down to 0). */
+  intent: EnemyIntent;
+  telegraphBeats: number;
+  /** Target lane for attacks (usually `this.lane`, or chosen L/R for Boss & Mortar). */
+  targetLane: LaneSide;
+  /** Cooldown beats before starting the next windup. */
+  cooldownBeats: number;
+  /** Boss pattern index to cycle readable attacks cleanly. */
+  patternStep: number;
+  /** Visual hit-flash timer (seconds). */
+  hitFlash: number;
+  /** Visual attack-flare timer (seconds). */
+  attackFlash: number;
 }
 
-export interface QteCallSpec {
-  /** Beat index within the phrase where this QTE resolves (e.g. beat 7 = Bar 2 Beat 4). */
-  readonly beatOffset: number;
-  /** Beat index within the phrase where telegraph appears (must be <= beatOffset - 4!). */
-  readonly telegraphOffset: number;
-  /** Beat duration of the active gesture window (e.g. 2 beats for Stealth Silence or Hold). */
-  readonly durationBeats: number;
-  readonly kind: QteKind;
-  readonly label: string;
-  /** For `lane_shuffle`, which half of the vertical lane is SAFE. */
-  readonly safeLane?: LaneSide;
-  /** Target point(s) in normalized playfield space (`snipe` = 1 pt, `chain` = 3 pts). */
-  readonly points: readonly QteTargetPoint[];
-  /** If true, passing this QTE rescues a caged Orc cell (new unit + musical stem!). */
-  readonly rescuesCell?: boolean;
-  /** Optional damage dealt to enemy counter / Boss on Perfect/Good. */
-  readonly damage?: number;
-  /** Optional Morale penalty on Miss. */
-  readonly moralePenalty?: number;
+/** One authored spawn entry inside a tactical wave template. */
+export interface WaveSpawnSpec {
+  readonly kind: EnemyKind;
+  readonly lane: LaneSide;
+  readonly row: number;
+  readonly hp: number;
+  readonly armored?: boolean;
+  /** Initial beats before first attack windup so waves stagger cleanly. */
+  readonly initialCooldown: number;
 }
 
-export type PhraseRole = 'intro' | 'build' | 'peak' | 'breather' | 'finale';
-
-export interface ChartPhraseSpec {
+export interface WaveTemplateSpec {
   readonly id: string;
   readonly stage: 1 | 2 | 3;
+  readonly waveIndex: 0 | 1 | 2;
   readonly name: string;
-  /** Where the stitcher may place this phrase within a stage. */
-  readonly role: PhraseRole;
-  readonly difficulty: 1 | 2 | 3;
-  readonly bars: number;
-  readonly musicId: string;
-  /** Enemy prop archetype shown at the top of the lane during this phrase. */
-  readonly encounterKind: 'march' | 'bunker' | 'cell' | 'volley' | 'boss';
-  readonly calls: readonly QteCallSpec[];
+  readonly isBossWave?: boolean;
+  readonly spawns: readonly WaveSpawnSpec[];
 }
 
-export interface ActiveQteState {
-  readonly id: number;
-  readonly spec: QteCallSpec;
-  readonly telegraphBeat: number;
-  readonly resolveBeat: number;
-  /** Live finger-linked node indices for `chain` swipe. */
-  chainHits: number[];
-  /** Per-node timing judgements for `chain` (the chain's grade is the worst node). */
-  chainJudges: BeatJudge[];
-  /** True while holding GUARD for `hold_counter`. */
-  holding: boolean;
-  /** True if player stayed silent during `stealth_silence` sweep beats. */
-  stealthIntact: boolean;
-  resolved: boolean;
-  result: BeatJudge | null;
-}
+// =============================================================================
+// Commanders, Traits & Rule-Breaking War God Boons
+// =============================================================================
 
 export interface CommanderTraitSpec {
   readonly id: string;
@@ -116,12 +112,11 @@ export interface CommanderTraitSpec {
   readonly downside: string;
   readonly heatGainMul?: number;
   readonly guardWindowMul?: number;
-  readonly moraleMaxBonus?: number;
-  readonly shuffleDelayBeats?: number;
+  readonly bonusHearts?: number;
   readonly scrapMul?: number;
   readonly softAudioCue?: boolean;
-  readonly chainBonusDmg?: number;
-  readonly missMoraleChip?: number;
+  readonly bonusBpm?: number;
+  readonly swapBonusHeat?: number;
 }
 
 export interface CommanderArchetypeSpec {
@@ -131,11 +126,10 @@ export interface CommanderArchetypeSpec {
   readonly specialty: string;
   readonly rarity: 'common' | 'rare' | 'epic';
   readonly startingFamily: BoonFamily;
-  readonly strikeDmgMul: number;
-  readonly snipeDmgMul: number;
-  readonly chainDmgMul: number;
+  /** Signature starter perk applied from Beat 0! */
+  readonly starterPerk: 'pierce_perfect' | 'flank_crit' | 'parry_spark';
+  readonly startingHearts: number;
   readonly heatGainMul: number;
-  /** Meta unlock cost in War-Scrap (`0` = unlocked at start). */
   readonly unlockCost: number;
 }
 
@@ -153,40 +147,20 @@ export interface BoonSpec {
   readonly family: BoonFamily;
   readonly desc: string;
   readonly kind: 'army_stem' | 'beat_kit' | 'heat_finale';
-  /** Effect text per level (index 0 = level 1). */
   readonly levels: readonly string[];
   readonly maxLevel: number;
-  /** Meta unlock cost in War-Scrap (`0` = in starting pool). */
   readonly unlockCost: number;
 }
 
-export interface StitchedPhrase {
-  readonly phrase: ChartPhraseSpec;
-  readonly music: MusicPhraseSpec;
-  readonly startBeat: number;
-  readonly endBeat: number;
-}
+// =============================================================================
+// Visual Feedback, Meta Save & Run State
+// =============================================================================
 
-export interface StitchedStage {
-  readonly stage: 1 | 2 | 3;
-  readonly title: string;
-  readonly bpm: number;
-  readonly startBeat: number;
-  readonly totalBeats: number;
-  readonly phrases: readonly StitchedPhrase[];
-  /**
-   * Sorted beats where STRIKE is required (the march: beats 1 & 3 of each bar),
-   * minus the rests carved out around every telegraphed call.
-   */
-  readonly marchBeats: readonly number[];
-}
-
-/** Why Warband Morale was lost this run (shown on the defeat screen). */
-export interface MoraleLossLog {
-  marchMisses: number;
-  marchMoraleLost: number;
-  callMoraleLost: Partial<Record<QteKind, number>>;
-  callFails: Partial<Record<QteKind, number>>;
+export interface DamageLog {
+  trooperHits: number;
+  bunkerHits: number;
+  mortarHits: number;
+  bossHits: number;
 }
 
 export interface FloatingJudge {
@@ -202,21 +176,25 @@ export interface FloatingJudge {
 export interface RhythmEffect {
   readonly id: number;
   readonly kind:
-    | 'drum_boom'
-    | 'snipe_beam'
-    | 'chain_arc'
+    | 'strike_volley'
+    | 'rail_beam'
+    | 'flame_sweep'
+    | 'ram_slam'
+    | 'parry_reflect'
     | 'guard_clang'
-    | 'lane_blast'
+    | 'enemy_shot'
+    | 'mortar_blast'
+    | 'boss_beam'
+    | 'enemy_boom'
+    | 'cell_freed'
     | 'overdrive_drop'
     | 'finale_nuke'
-    | 'cell_freed'
     | 'chant_back';
   readonly x: number;
   readonly y: number;
   readonly x2?: number;
   readonly y2?: number;
-  readonly safeLane?: LaneSide;
-  readonly points?: readonly QteTargetPoint[];
+  readonly lane?: LaneSide;
   age: number;
   readonly duration: number;
 }
@@ -225,16 +203,12 @@ export interface MetaSaveState {
   warScrap: number;
   unlockedCommanders: string[];
   unlockedBoons: string[];
-  /** Modest capped War-Camp QoL upgrades (skill stays king!). */
   commanderRerollsLevel: number; // 0..2
-  startingHeatLevel: number; // 0..2 (+10% starting Heat per rank)
-  salvageLevel: number; // 0..3 (25% -> 40% wipe salvage)
-  /** Stacking difficulty tiers unlocked by Stage 3 wins (`0` = Base, `1+` = Iron Tier). */
+  startingHeatLevel: number; // 0..2
+  salvageLevel: number; // 0..3
   highestDifficultyTier: number;
   selectedDifficultyTier: number;
-  /** Audio/touch calibration offset in milliseconds. */
   calibrationMs: number;
-  /** Extra delay applied to beat-synced visuals only (display lag), in milliseconds. */
   visualOffsetMs: number;
   assistMode: boolean;
   muted: boolean;
@@ -242,105 +216,103 @@ export interface MetaSaveState {
   totalRuns: number;
 }
 
+export interface StageConfig {
+  readonly stage: 1 | 2 | 3;
+  readonly title: string;
+  readonly bpm: number;
+  readonly grooveId: string;
+  readonly waves: readonly [WaveTemplateSpec, WaveTemplateSpec, WaveTemplateSpec];
+}
+
 export interface RhythmRunState {
   readonly seed: number;
   phase: RhythmPhase;
   readonly difficultyTier: number;
   assistMode: boolean;
-  /** Sticky: Assist was on at some point during play, so results are badged. */
   assistUsed: boolean;
 
-  /** Pre-run weighted-RNG Commander Draft (`3` offered Commanders). */
+  /** Pre-run weighted-RNG Commander Draft. */
   commanderChoices: RolledCommander[];
   rerollsLeft: number;
   commander: RolledCommander | null;
   commanderSpec: CommanderArchetypeSpec;
 
-  /** Stitched 3-stage campaign track. */
-  readonly stages: readonly [StitchedStage, StitchedStage, StitchedStage];
+  /** 3-stage campaign layout (each stage = 3 discrete tactical waves). */
+  readonly stages: readonly [StageConfig, StageConfig, StageConfig];
   stageIndex: 0 | 1 | 2;
-  /** Continuous beat position within the current stage (`0 .. stage.totalBeats`). */
+  waveIndex: 0 | 1 | 2;
+  /** Beat counter inside the current stage (advances strictly with audio clock). */
   stageBeat: number;
-  /** Beat used for drawing (stage or lull beat, shifted by the visual offset). */
   visualBeat: number;
-  /** Total elapsed seconds inside the active stage/lull. */
   stageTime: number;
-  /** Current BPM (scales cleanly with stage & difficulty tier). */
   bpm: number;
 
-  /** Core combat / rhythm state. */
-  morale: number;
-  maxMorale: number;
+  /** Live 2-lane tactical board! */
+  enemies: EnemyUnit[];
+  /** Discrete Warband Hearts (every heart = visible Orc health; 0 = Routed!). */
+  hearts: number;
+  maxHearts: number;
+  /** Tracks whether player took a hit during the current wave (for Blood Rally boon). */
+  tookHitThisWave: boolean;
+  damageLog: DamageLog;
+
+  /** Player tactical position & beat-stepped combat state. */
+  armyLane: LaneSide;
+  armyLaneVisual: number; // 0 = left, 1 = right
+  scrollDist: number;
+  /** Beat index when player last executed an action (prevents double-judging same slot). */
+  lastActionBeat: number;
+  /** Fractional half-beat index used by Double-Time Dakka (`&` off-beats). */
+  lastHalfBeat: number;
+  /** Beat index currently protected by a live GUARD / PARRY. */
+  guardActiveBeat: number;
+  /** Consecutive pure STRIKEs without guarding/swapping (powers Blood-Drum Frenzy!). */
+  strikeStreak: number;
+  /** True right after a SWAP until next beat (powers Ambush Flank crit!). */
+  flankReady: boolean;
+  /** True when player intentionally rested/guarded with Rail-Slug Charge boon! */
+  chargeReady: boolean;
+  /** Last integer beat processed by the enemy AI / board stepper. */
+  lastTickedBeat: number;
+  /** Beats of quiet pause between waves while new enemies march in from the horizon. */
+  waveIntroBeats: number;
+
+  /** Rhythm flow & Heat. */
   heat: number; // 0..100
   combo: number;
   maxCombo: number;
   perfects: number;
   goods: number;
   misses: number;
-  /** Consecutive Perfect hits (4 -> Warband Chant-Back). */
+  kills: number;
+  parries: number;
+  /** Consecutive on-beat Perfects (every 4 -> Warband Chant-Back!). */
   barPerfects: number;
-  lastJudgedBeat: number;
-  lastBeatTicked: number;
-  /** Index into the current stage's `marchBeats` of the first unresolved march beat. */
-  marchCursor: number;
-  /** Morale lost since the last bar line (clean bars regenerate Morale). */
-  moraleLostThisBar: number;
-  moraleLog: MoraleLossLog;
-  /** Current safe track occupied by the Space Orc warband. */
-  armyLane: LaneSide;
-  /** Visual interpolation X (`0` = left, `1` = right) for smooth lane shuffling. */
-  armyLaneVisual: number;
-  /** Scroll distance upward along the vertical two-track battlefield. */
-  scrollDist: number;
-  /** Orc Drummer animation state (`0..1` punch decay on each beat hit). */
   drumSwing: number;
   drumPerfectFlash: number;
-  /** Warband chant-back weapon-raise timer (seconds, visible when muted!). */
   chantBackTimer: number;
-  /** Guard button currently held down. */
-  guardHeld: boolean;
-  /** Enemy / Stage 3 Boss health bar (Stage 1 & 2 = Outpost/Counter HP, Stage 3 = Rival God Boss HP). */
-  bossHp: number;
-  bossMaxHp: number;
-  bossLabel: string;
-  /** Number of rescued Orc cells (each adds unit visuals + musical stem layer!). */
+  /** Brief flash when player takes a hit (seconds). */
+  playerHitFlash: number;
+
+  /** Rescued Orc cells (each adds Raider/Gunner firepower + brass music stem!). */
   rescuedCells: number;
-  /** Active run-only War God boons + current lull offer. */
   boons: BoonSpec[];
-  /** Level (1..maxLevel) of every owned boon, by id. */
   boonLevels: Record<string, number>;
   lullOffer: BoonSpec[];
-  /** Free micro-boons granted by stage grades, newest last (display names). */
   microBoons: string[];
-  /** Judgement counts at the start of the current stage (for the stage grade). */
   stageStartJudged: { perfects: number; goods: number; misses: number };
-  /** Per-stage boon charges. */
-  secondWindUsed: boolean;
-  tempoLockLeft: number;
+  tempoShieldLeft: number;
   lullLoopBeat: number;
 
-  /** Active & upcoming QTEs for the current stage. */
-  qtes: ActiveQteState[];
-  /** True during the Stage 3 Multi-Beat Big Finale sequence. */
-  finaleActive: boolean;
-  finaleGradeHits: number;
-  /** Finale tier 1..3 locked in from Heat when the finale begins (0 = not started). */
-  finaleTier: number;
-  /** Stage 1/2 outpost destroyed this stage (bounty paid once). */
-  outpostRazed: boolean;
-  /** Sudden-death outro active (soft-fail on Stage 3 timeout -> caps stars at 1). */
-  suddenDeath: boolean;
-  /** Accumulated War-Scrap pot (scales steeply Stage 1 -> Stage 2 -> Stage 3 Victory). */
+  /** Stage payout & meta tracking. */
   scrapPot: number;
-  /** Final payout banked on Victory / Cash Out / Wipe. */
   bankedPayout: number;
   starsEarned: 0 | 1 | 2 | 3;
 
-  /** Auto-recalibration rolling signed error samples (ms: positive = late, negative = early). */
+  /** Auto-recalibration rolling error samples. */
   offsetSamplesMs: number[];
   suggestedOffsetDeltaMs: number | null;
 
-  /** Short-lived visual feedback & banners. */
   judges: FloatingJudge[];
   effects: RhythmEffect[];
   banner: { text: string; tone: 'info' | 'good' | 'warn'; ttl: number } | null;

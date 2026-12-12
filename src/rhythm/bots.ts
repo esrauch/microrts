@@ -1,334 +1,154 @@
 /**
- * Headless bot players for Rhythm Commander (zero DOM imports).
- *
- * Bots read the same chart the player sees (march beats + telegraphed calls) and send
- * inputs through the public sim API with the exact beat they "pressed" at, the same way
- * the controller forwards event timestamps. Tests use them as balance and ergonomics
- * acceptance checks.
+ * Headless tactical bots for Space Orc Rhythm Commander.
+ * Unlike the old QTE-following bots, these bots actually READ the 2-lane battlefield
+ * (incoming lane hazards, parriable enemy shots, empty lanes, prison cells, Overdrive Heat)
+ * and make real per-beat tactical choices (`SWAP` / `STRIKE` / `GUARD` / `OVERDRIVE`).
  */
-import { createRng, type Rng } from '../game/rng';
+import { createRng } from '../game/rng';
 import { createDefaultMeta } from './meta';
 import {
   createRhythmRun,
-  dragPlayfieldChain,
-  getChainNodeBeat,
-  getCurrentStage,
+  findFrontEnemyInLane,
   getOverdriveThreshold,
+  hasBoon,
+  hitGuardButton,
   hitStrikeButton,
+  hitSwapButton,
+  isIncomingLaneHazard,
+  isIncomingParryThreat,
   pickLullBoon,
   selectCommander,
-  setGuardButton,
-  shiftWarbandLane,
   stepRhythmRun,
-  tapPlayfield,
   triggerOverdrive,
 } from './sim';
-import type { MetaSaveState, RhythmPhase, RhythmRunState } from './types';
+import type { RhythmPhase, RhythmRunState } from './types';
 
-export type BotKind = 'idle' | 'marchOnly' | 'ideal' | 'human';
+export type BotProfileName = 'tactical' | 'sloppy' | 'spam_strike' | 'idle';
 
-export interface BotOptions {
-  readonly tier?: number;
-  readonly commanderIndex?: number;
-  readonly meta?: MetaSaveState;
-  /** Human bot: timing error standard deviation in ms. */
-  readonly timingSdMs?: number;
-  /** Human bot: chance of attempting each telegraphed call. */
-  readonly callAccuracy?: number;
-  /** Human bot: chance of forgetting a march beat. */
-  readonly marchLapse?: number;
-  /** Called at each lull; if the run is still in the lull afterwards, the bot picks card 0. */
-  readonly onLull?: (run: RhythmRunState, meta: MetaSaveState) => void;
-}
-
-export interface BotRunReport {
-  readonly kind: BotKind;
-  readonly seed: number;
-  readonly outcome: RhythmPhase;
-  /** 1-based stage the run ended in. */
+export interface BotRunSummary {
+  readonly phase: RhythmPhase;
   readonly stageReached: number;
-  /** Seconds of play (stages only; lulls and menus excluded). */
-  readonly runSeconds: number;
-  readonly inputs: number;
-  readonly inputsPerMin: number;
-  /** Most inputs the bot made inside any single 4-beat bar. */
-  readonly peakInputsPerBar: number;
-  /** Morale sampled once per second of play. */
-  readonly moraleCurve: readonly number[];
+  readonly hearts: number;
+  readonly kills: number;
+  readonly parries: number;
+  readonly rescuedCells: number;
   readonly stars: number;
-  readonly suddenDeath: boolean;
-  readonly perfects: number;
-  readonly goods: number;
-  readonly misses: number;
-  readonly boons: readonly string[];
-  /** Boss HP fraction left when the Big Finale began (null if it never began). */
-  readonly bossHpAtFinale: number | null;
+  readonly beatsElapsed: number;
 }
 
-type IntentAction =
-  | { readonly kind: 'strike' }
-  | { readonly kind: 'guard'; readonly held: boolean }
-  | { readonly kind: 'tap'; readonly x: number; readonly y: number }
-  | { readonly kind: 'drag'; readonly x: number; readonly y: number }
-  | { readonly kind: 'swipe'; readonly lane: 'left' | 'right' };
+export function simulateTacticalBotRun(
+  seed: number,
+  profile: BotProfileName,
+  difficultyTier = 0,
+): BotRunSummary {
+  const meta = createDefaultMeta();
+  meta.selectedDifficultyTier = difficultyTier;
+  meta.highestDifficultyTier = difficultyTier;
 
-interface Intent {
-  readonly key: string;
-  readonly beat: number;
-  readonly zone: 'buttons' | 'field';
-  readonly action: IntentAction;
-  /** Counts as a new gesture (a hold's release and a chain's later nodes don't). */
-  readonly gesture: boolean;
-  /** Key shared by all intents of one call, so a human bot skips the call as a whole. */
-  readonly group: string;
-}
+  const run: RhythmRunState = createRhythmRun(meta, seed);
+  selectCommander(run, meta, 0);
 
-const STEP_SEC = 1 / 240;
-const MAX_STEPS = 240 * 60 * 12;
-const THUMB_TRAVEL_MS = 120;
+  const rng = createRng(seed ^ 0x4b07);
+  let lastDecidedBeat = -1;
+  let lastHalfTried = -1;
+  let totalBeats = 0;
 
-function gaussian(rng: Rng): number {
-  const u = Math.max(1e-9, rng.next());
-  const v = rng.next();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-}
-
-/** Every input the chart asks for within the next `horizon` beats. */
-function collectIntents(run: RhythmRunState, kind: BotKind, horizon: number): Intent[] {
-  const out: Intent[] = [];
-  const now = run.stageBeat;
-  const stage = getCurrentStage(run);
-  for (let i = run.marchCursor; i < stage.marchBeats.length; i++) {
-    const b = stage.marchBeats[i] ?? 0;
-    if (b > now + horizon) break;
-    const key = `m${run.stageIndex}:${b}`;
-    out.push({
-      key,
-      beat: b,
-      zone: 'buttons',
-      action: { kind: 'strike' },
-      gesture: true,
-      group: key,
-    });
-  }
-  if (kind === 'marchOnly') return out;
-
-  for (const q of run.qtes) {
-    if (q.resolved || q.telegraphBeat > now || q.resolveBeat > now + horizon + 4) continue;
-    const g = `q${run.stageIndex}:${q.id}`;
-    const pt = q.spec.points[0] ?? { x: 0.5, y: 0.4 };
-    switch (q.spec.kind) {
-      case 'parry':
-        out.push({
-          key: `${g}:d`,
-          beat: q.resolveBeat,
-          zone: 'buttons',
-          action: { kind: 'guard', held: true },
-          gesture: true,
-          group: g,
-        });
-        out.push({
-          key: `${g}:u`,
-          beat: q.resolveBeat + 0.25,
-          zone: 'buttons',
-          action: { kind: 'guard', held: false },
-          gesture: false,
-          group: g,
-        });
-        break;
-      case 'hold_counter':
-        out.push({
-          key: `${g}:d`,
-          beat: q.resolveBeat - q.spec.durationBeats,
-          zone: 'buttons',
-          action: { kind: 'guard', held: true },
-          gesture: true,
-          group: g,
-        });
-        out.push({
-          key: `${g}:u`,
-          beat: q.resolveBeat,
-          zone: 'buttons',
-          action: { kind: 'guard', held: false },
-          gesture: false,
-          group: g,
-        });
-        break;
-      case 'snipe':
-      case 'finale_step':
-      case 'stealth_silence':
-        out.push({
-          key: g,
-          beat: q.resolveBeat,
-          zone: 'field',
-          action: { kind: 'tap', x: pt.x, y: pt.y },
-          gesture: true,
-          group: g,
-        });
-        break;
-      case 'chain':
-        q.spec.points.forEach((p, idx) => {
-          out.push({
-            key: `${g}:${idx}`,
-            beat: getChainNodeBeat(q, idx),
-            zone: 'field',
-            action: idx === 0 ? { kind: 'tap', x: p.x, y: p.y } : { kind: 'drag', x: p.x, y: p.y },
-            gesture: idx === 0,
-            group: g,
-          });
-        });
-        break;
-      case 'lane_shuffle':
-        out.push({
-          key: g,
-          beat: q.resolveBeat,
-          zone: 'field',
-          action: { kind: 'swipe', lane: q.spec.safeLane ?? 'left' },
-          gesture: true,
-          group: g,
-        });
-        break;
-    }
-  }
-  return out;
-}
-
-/** Play one full run with a bot policy and report how it went. */
-export function runBot(kind: BotKind, seed: number, opts: BotOptions = {}): BotRunReport {
-  const meta: MetaSaveState = opts.meta ?? createDefaultMeta();
-  meta.selectedDifficultyTier = opts.tier ?? 0;
-  meta.highestDifficultyTier = Math.max(meta.highestDifficultyTier, meta.selectedDifficultyTier);
-  const run = createRhythmRun(meta, seed);
-  selectCommander(run, meta, opts.commanderIndex ?? 0);
-  return driveRun(run, meta, kind, opts);
-}
-
-/**
- * Drive an already-started run with a bot policy until it ends, or until `stopWhen`
- * returns true (then the report describes the run so far).
- */
-export function driveRun(
-  run: RhythmRunState,
-  meta: MetaSaveState,
-  kind: BotKind,
-  opts: BotOptions = {},
-  stopWhen?: (run: RhythmRunState) => boolean,
-): BotRunReport {
-  const seed = run.seed;
-
-  const rng = createRng(seed * 7919 + 17);
-  const sdMs = kind === 'human' ? (opts.timingSdMs ?? 40) : 0;
-  const callAccuracy = kind === 'human' ? (opts.callAccuracy ?? 0.85) : 1;
-  const marchLapse = kind === 'human' ? (opts.marchLapse ?? 0.03) : 0;
-
-  /** Planned beat offset per intent (null = the bot fumbles it), rolled once. */
-  const plan = new Map<string, number | null>();
-  const groupAttempt = new Map<string, boolean>();
-  const done = new Set<string>();
-  let lastInputMs = -Infinity;
-  let lastZone: Intent['zone'] = 'buttons';
-
-  let inputs = 0;
-  let playSec = 0;
-  let nextSample = 0;
-  const moraleCurve: number[] = [];
-  const barCounts = new Map<string, number>();
-  let bossHpAtFinale: number | null = null;
-
-  const fire = (intent: Intent, atBeat: number): void => {
-    const a = intent.action;
-    if (a.kind === 'strike') hitStrikeButton(run, meta, atBeat);
-    else if (a.kind === 'guard') setGuardButton(run, meta, a.held, atBeat);
-    else if (a.kind === 'tap') tapPlayfield(run, meta, a.x, a.y, atBeat);
-    else if (a.kind === 'drag') dragPlayfieldChain(run, meta, a.x, a.y, atBeat);
-    else shiftWarbandLane(run, meta, a.lane, atBeat);
-    if (intent.gesture) {
-      inputs += 1;
-      const barKey = `${run.stageIndex}:${Math.floor(atBeat / 4)}`;
-      barCounts.set(barKey, (barCounts.get(barKey) ?? 0) + 1);
-    }
-  };
-
-  let stopped = false;
-  for (let step = 0; step < MAX_STEPS; step++) {
+  // Bounded simulation loop: at most 18000 steps (300s @ 60Hz)
+  const dt = 1 / 60;
+  for (let frame = 0; frame < 18000; frame++) {
     if (run.phase === 'victory' || run.phase === 'defeat') break;
-    if (stopWhen?.(run)) {
-      stopped = true;
-      break;
-    }
+
     if (run.phase === 'lull') {
-      opts.onLull?.(run, meta);
-      if (run.phase === 'lull') pickLullBoon(run, 0);
+      pickLullBoon(run, 0);
+      lastDecidedBeat = -1;
+      lastHalfTried = -1;
       continue;
     }
-    stepRhythmRun(run, meta, STEP_SEC);
-    if (run.phase !== 'playing' && run.phase !== 'sudden_death') continue;
-    playSec += STEP_SEC;
-    if (bossHpAtFinale === null && run.finaleActive) {
-      bossHpAtFinale = run.bossHp / Math.max(1, run.bossMaxHp);
-    }
-    if (playSec >= nextSample) {
-      moraleCurve.push(Math.round(run.morale));
-      nextSample += 1;
-    }
-    if (kind === 'idle') continue;
 
-    if ((kind === 'ideal' || kind === 'human') && run.heat >= getOverdriveThreshold(run)) {
-      triggerOverdrive(run);
-    }
+    stepRhythmRun(run, meta, dt);
+    if (run.phase !== 'playing') continue;
 
-    const msPerBeat = 60000 / Math.max(60, run.bpm);
-    const intents = collectIntents(run, kind, 1.5).sort((a, b) => a.beat - b.beat);
-    for (const intent of intents) {
-      if (done.has(intent.key)) continue;
-      if (!plan.has(intent.key)) {
-        let attempt = groupAttempt.get(intent.group);
-        if (attempt === undefined) {
-          attempt =
-            intent.action.kind === 'strike' ? rng.next() >= marchLapse : rng.next() < callAccuracy;
-          groupAttempt.set(intent.group, attempt);
-        }
-        plan.set(intent.key, attempt ? (gaussian(rng) * sdMs) / msPerBeat : null);
+    if (profile === 'idle') continue;
+
+    const nearestBeat = Math.round(run.stageBeat);
+    const beatErrSec = (run.stageBeat - nearestBeat) * (60 / run.bpm);
+
+    // Double-Time Dakka off-beat bonus taps for tactical bot
+    if (profile === 'tactical' && hasBoon(run, 'double_time')) {
+      const halfKey = Math.floor(run.stageBeat) * 2 + 1;
+      const halfDeltaMs =
+        Math.abs(run.stageBeat - (Math.floor(run.stageBeat) + 0.5)) * (60 / run.bpm) * 1000;
+      if (halfKey > lastHalfTried && halfDeltaMs < 25) {
+        lastHalfTried = halfKey;
+        hitStrikeButton(run, meta, run.stageBeat);
       }
-      const offsetBeats = plan.get(intent.key);
-      if (offsetBeats === null || offsetBeats === undefined) {
-        done.add(intent.key);
+    }
+
+    // Act once per integer beat near the beat line
+    if (nearestBeat > lastDecidedBeat && Math.abs(beatErrSec) < 0.025) {
+      lastDecidedBeat = nearestBeat;
+      totalBeats += 1;
+
+      const jitterBeats =
+        profile === 'sloppy' ? (rng.next() - 0.5) * 0.24 : (rng.next() - 0.5) * 0.04;
+      const inputBeat = nearestBeat + jitterBeats;
+
+      if (profile === 'spam_strike') {
+        hitStrikeButton(run, meta, inputBeat);
         continue;
       }
-      let atBeat = intent.beat + offsetBeats;
-      // One thumb: switching between the button zone and the playfield takes time.
-      const atMs = atBeat * msPerBeat;
-      if (intent.zone !== lastZone && atMs - lastInputMs < THUMB_TRAVEL_MS && kind === 'human') {
-        atBeat = (lastInputMs + THUMB_TRAVEL_MS) / msPerBeat;
+
+      // Overdrive whenever armed and at least 2 hostiles or Boss exist
+      if (
+        run.heat >= getOverdriveThreshold(run) &&
+        run.enemies.some((e) => e.hp > 0 && (e.kind === 'boss' || e.kind === 'bunker'))
+      ) {
+        triggerOverdrive(run, meta);
       }
-      if (run.stageBeat < atBeat) break;
-      done.add(intent.key);
-      lastInputMs = atBeat * msPerBeat;
-      lastZone = intent.zone;
-      fire(intent, atBeat);
-      if (run.phase !== 'playing' && run.phase !== 'sudden_death') break;
+
+      // 1. Urgent unblockable lane hazard on our lane -> SWAP out!
+      const urgentHazard =
+        isIncomingLaneHazard(run) &&
+        run.enemies.some(
+          (e) =>
+            e.hp > 0 &&
+            (e.intent === 'mortar_lock' || e.intent === 'boss_sweep') &&
+            e.targetLane === run.armyLane &&
+            e.telegraphBeats <= 1,
+        );
+      if (urgentHazard) {
+        hitSwapButton(run, meta, undefined, inputBeat);
+        continue;
+      }
+
+      // 2. Parriable shot landing on our lane -> GUARD to Parry & Reflect!
+      if (isIncomingParryThreat(run)) {
+        if (profile === 'tactical' || rng.next() > 0.35) {
+          hitGuardButton(run, meta, inputBeat);
+          continue;
+        }
+      }
+
+      // 3. If our lane has no target (and no Boss), SWAP to the lane with enemies!
+      const frontTarget = findFrontEnemyInLane(run, run.armyLane, true);
+      if (!frontTarget) {
+        hitSwapButton(run, meta, undefined, inputBeat);
+        continue;
+      }
+
+      // 4. Otherwise STRIKE!
+      hitStrikeButton(run, meta, inputBeat);
     }
-  }
-  if (!stopped && run.phase !== 'victory' && run.phase !== 'defeat') {
-    throw new Error(`Bot ${kind} seed ${seed} did not finish within ${MAX_STEPS} steps`);
   }
 
   return {
-    kind,
-    seed,
-    outcome: run.phase,
+    phase: run.phase,
     stageReached: run.stageIndex + 1,
-    runSeconds: playSec,
-    inputs,
-    inputsPerMin: playSec > 0 ? inputs / (playSec / 60) : 0,
-    peakInputsPerBar: Math.max(0, ...barCounts.values()),
-    moraleCurve,
+    hearts: run.hearts,
+    kills: run.kills,
+    parries: run.parries,
+    rescuedCells: run.rescuedCells,
     stars: run.starsEarned,
-    suddenDeath: run.suddenDeath,
-    perfects: run.perfects,
-    goods: run.goods,
-    misses: run.misses,
-    boons: run.boons.map((b) => b.id),
-    bossHpAtFinale,
+    beatsElapsed: totalBeats,
   };
 }
