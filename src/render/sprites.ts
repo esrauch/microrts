@@ -104,25 +104,44 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Load `manifest.json` and all spritesheets from `basePath` (default `'./sprites'`). */
-export async function loadSprites(basePath = './sprites'): Promise<SpriteBank> {
+/**
+ * Load `manifest.json` and spritesheets from `basePath` (default `'./sprites'`).
+ * Fault-tolerant per sprite so one failed image never blanks the entire bank.
+ * Pass `onlyIds` to fast-load a subset (e.g. the 9 Rhythm sprites in <150ms).
+ */
+export async function loadSprites(
+  basePath = './sprites',
+  onlyIds?: readonly string[],
+): Promise<SpriteBank> {
   const res = await fetch(`${basePath}/manifest.json`);
   if (!res.ok) throw new Error(`Failed to load sprite manifest (${res.status})`);
   const manifest = (await res.json()) as SpriteManifest;
 
-  const entries = await Promise.all(
-    Object.values(manifest.sprites).map(async (meta): Promise<readonly [string, LoadedSprite]> => {
-      const [base, mask] = await Promise.all([
-        loadImage(`${basePath}/${meta.sheet}`),
-        meta.mask ? loadImage(`${basePath}/${meta.mask}`) : Promise.resolve(null),
-      ]);
-      return [meta.id, { meta, base, mask, tinted: {} }] as const;
+  const filterSet = onlyIds ? new Set(onlyIds) : null;
+  const targets = Object.values(manifest.sprites).filter(
+    (meta) => !filterSet || filterSet.has(meta.id),
+  );
+
+  const settled = await Promise.all(
+    targets.map(async (meta): Promise<readonly [string, LoadedSprite] | null> => {
+      try {
+        const [base, mask] = await Promise.all([
+          loadImage(`${basePath}/${meta.sheet}`),
+          meta.mask
+            ? loadImage(`${basePath}/${meta.mask}`).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        return [meta.id, { meta, base, mask, tinted: {} }] as const;
+      } catch {
+        return null;
+      }
     }),
   );
 
+  const valid = settled.filter((entry): entry is readonly [string, LoadedSprite] => entry !== null);
   return {
     manifest,
-    sprites: Object.fromEntries(entries),
+    sprites: Object.fromEntries(valid),
   };
 }
 

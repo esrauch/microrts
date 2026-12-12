@@ -58,6 +58,52 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
   version: 0,
 };
 
+const RHYTHM_SPRITE_IDS = [
+  'orc_boss',
+  'orc_drummer',
+  'orc_raider',
+  'orc_gunner',
+  'orc_cell',
+  'rival_trooper',
+  'rival_bunker',
+  'rival_searchlight',
+  'rival_boss',
+] as const;
+
+/**
+ * Fast-path loader for Space Orc Rhythm Commander: downloads ONLY the 9 Rhythm sprites,
+ * 2 terrain tiles, and 3 retro VFX flipbooks (~14 tiny PNGs instead of all 90+ RTS assets)
+ * so the portrait battlefield paints almost instantly even on slow mobile networks.
+ */
+export async function loadRhythmArtBank(): Promise<PaintedArtBank> {
+  const [terrainSteel, terrainAsh, vfxExplosion, vfxNuke, vfxMuzzleHit, hdSprites] =
+    await Promise.all([
+      tryLoadImage('./art/retro/terrain_steel_deck.png'),
+      tryLoadImage('./art/retro/terrain_volcanic_ash.png'),
+      tryLoadImage('./art/retro/vfx/vfx_explosion_fire.png'),
+      tryLoadImage('./art/retro/vfx/vfx_nuke_blast.png'),
+      tryLoadImage('./art/retro/vfx/vfx_muzzle_and_hit.png'),
+      loadSprites('./sprites/hd', RHYTHM_SPRITE_IDS).catch(() => null),
+    ]);
+
+  return {
+    terrainSteel,
+    terrainAsh,
+    terrainLava: null,
+    structures: {},
+    vfx: {
+      explosion: vfxExplosion,
+      nuke: vfxNuke,
+      flamethrower: null,
+      muzzleHit: vfxMuzzleHit,
+      smoke: null,
+      craters: null,
+    },
+    hdSprites,
+    version: 1,
+  };
+}
+
 /** Load all painted textures, painted structures, VFX flipbooks, and HD 3D-baked unit spritesheets. */
 export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
   const [

@@ -366,10 +366,29 @@ export function renderRhythmFrame(
       rctx.fillRect(wallW + 2, y, rw - wallW * 2 - 4, 1);
     }
 
+    // 2b. Top Fortified Enemy Parapet & Bastion Horizon (keeps top band rich with retro pixel grit!)
+    const wallTop = Math.round(rh * 0.12);
+    const wallH = Math.max(22, Math.round(rh * 0.075));
+    rctx.fillStyle =
+      run.stageIndex === 2 ? '#231926' : run.stageIndex === 1 ? '#1a222d' : '#241b16';
+    rctx.fillRect(wallW, wallTop, rw - wallW * 2, wallH);
+    rctx.fillStyle = '#07090c';
+    rctx.fillRect(wallW, wallTop + wallH, rw - wallW * 2, 2);
+    rctx.fillStyle = '#475569';
+    rctx.fillRect(wallW, wallTop + wallH - 2, rw - wallW * 2, 2);
+    for (let cx = wallW + 6; cx < rw - wallW - 10; cx += 18) {
+      rctx.fillStyle = '#334155';
+      rctx.fillRect(cx, wallTop + 3, 12, wallH - 7);
+      rctx.fillStyle = '#07090c';
+      rctx.fillRect(cx + 2, wallTop + 6, 8, 4);
+      rctx.fillStyle = run.stageIndex === 2 ? '#88ff3c' : beatPulse > 0.5 ? '#facc15' : '#f97316';
+      rctx.fillRect(cx + 3, wallTop + 7, 6, 2);
+    }
+
     // 3. Top-of-lane Enemies / Boss (STRICT 1:1 `tileSize: 22` — zero mixels!)
     const bank = art.hdSprites;
     const encounterKind = phrase?.phrase.encounterKind ?? 'march';
-    const enemyY = Math.round(rh * 0.31);
+    const enemyY = Math.round(rh * 0.28);
 
     if (bank) {
       if (run.stageIndex === 2 || encounterKind === 'boss') {
@@ -559,6 +578,18 @@ export function renderRhythmFrame(
           tileSize: 22,
         });
       }
+    } else {
+      // Instant crisp retro pixel placeholders while the 14 Rhythm PNGs stream in (~150ms)
+      const laneCenterX = Math.round(rw * (0.31 + run.armyLaneVisual * 0.38));
+      const warbandY = Math.round(rh * 0.61);
+      rctx.fillStyle = '#525b49';
+      rctx.fillRect(Math.round(rw * 0.24), enemyY - 14, 24, 20);
+      rctx.fillRect(Math.round(rw * 0.62), enemyY - 14, 24, 20);
+      rctx.fillStyle = '#4c8a36';
+      rctx.fillRect(laneCenterX - 10, warbandY - 14, 20, 18);
+      rctx.fillStyle = '#b82e24';
+      rctx.fillRect(laneCenterX - 28, warbandY + 8, 14, 14);
+      rctx.fillRect(laneCenterX + 14, warbandY + 8, 14, 14);
     }
 
     // 5. Pixel Spotlight Dim + ALL QTE Telegraphs Inside Retro Buffer!

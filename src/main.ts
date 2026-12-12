@@ -12,7 +12,12 @@ import type {
   MissionState,
   SpellSlot,
 } from './game/mission_types';
-import { EMPTY_ART_BANK, loadPaintedArtBank, type PaintedArtBank } from './render/art_bank';
+import {
+  EMPTY_ART_BANK,
+  loadPaintedArtBank,
+  loadRhythmArtBank,
+  type PaintedArtBank,
+} from './render/art_bank';
 import { renderMissionFrame, type MissionUiState } from './render/mission_canvas';
 import { attachMissionInput } from './render/mission_input';
 import { VfxEngine } from './render/vfx';
@@ -53,8 +58,15 @@ let ui: MissionUiState = IDLE_UI;
 let art: PaintedArtBank = EMPTY_ART_BANK;
 const vfx = new VfxEngine();
 
+const initialModeParam = new URLSearchParams(window.location.search).get('mode');
+if (initialModeParam === 'rhythm') {
+  // Fast-load the 14 Rhythm PNGs first (~150ms), then hydrate full RTS bank in background
+  void loadRhythmArtBank().then((fast) => {
+    if (art.version < fast.version) art = fast;
+  });
+}
 void loadPaintedArtBank().then((loaded) => {
-  art = loaded;
+  art = { ...loaded, version: 2 };
 });
 
 let dpr = 1;
@@ -104,6 +116,7 @@ const resize = (): void => {
   syncLayout();
 };
 window.addEventListener('resize', resize);
+window.visualViewport?.addEventListener('resize', resize);
 resize();
 
 canvas.addEventListener(
@@ -266,6 +279,10 @@ let lastMs = performance.now();
 function frame(nowMs: number): void {
   const dt = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000));
   lastMs = nowMs;
+
+  if (canvas.clientWidth !== cssW || canvas.clientHeight !== cssH) {
+    resize();
+  }
 
   if (rhythmMode) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
