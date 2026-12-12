@@ -213,7 +213,7 @@ export const WAR_GOD_BOONS: readonly BoonSpec[] = [
     'cunning',
     'army_stem',
     'Every cleared call loots extra War-Scrap.',
-    ['+4 Scrap/call', '+7 Scrap/call', '+10 Scrap/call'],
+    ['+1 Scrap/call', '+2 Scrap/call', '+3 Scrap/call'],
     70,
   ),
   // Rhythm: combo, Chant-Back, Overdrive

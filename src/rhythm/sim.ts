@@ -48,7 +48,7 @@ export const ASSIST_PERFECT_MS = 110;
 export const ASSIST_GOOD_MS = 180;
 
 /** Scrap bounty for razing a stage 1/2 outpost before the stage ends. */
-export const OUTPOST_BOUNTY = 30;
+export const OUTPOST_BOUNTY = 15;
 
 /** Finale damage multiplier by Finale tier (0 = finale not started). */
 export const FINALE_TIER_DMG_MUL = [1, 1, 1.35, 1.75] as const;
@@ -359,8 +359,8 @@ export function createRhythmRun(
     drumPerfectFlash: 0,
     chantBackTimer: 0,
     guardHeld: false,
-    bossHp: 520,
-    bossMaxHp: 520,
+    bossHp: 2400,
+    bossMaxHp: 2400,
     bossLabel: 'OUTPOST GARRISON',
     rescuedCells: 0,
     boons: [],
@@ -495,7 +495,7 @@ function registerJudge(
       if (hasBoon(run, 'heavy_drummers')) {
         damageBoss(run, boonValue(run, 'heavy_drummers', [40, 70, 100]));
       }
-      run.scrapPot += 6;
+      run.scrapPot += 2;
       addEffect(run, 'chant_back', 0.5, 0.72, 0.85);
       addJudgeText(run, 'WARBAND CHANT!', '#4ade80', 0.5, 0.54);
       cb?.onChantBack?.();
@@ -522,6 +522,15 @@ function breakCombo(run: RhythmRunState): void {
     return;
   }
   run.combo = 0;
+}
+
+/** The telegraphed GUARD call (parry or hold-counter) currently being cued, if any. */
+export function getUpcomingGuardCall(run: RhythmRunState): ActiveQteState | null {
+  for (const q of run.qtes) {
+    if (q.resolved || (q.spec.kind !== 'parry' && q.spec.kind !== 'hold_counter')) continue;
+    if (run.stageBeat >= q.telegraphBeat - 0.15 && run.stageBeat <= q.resolveBeat + 0.3) return q;
+  }
+  return null;
 }
 
 export function getUpcomingGuardCue(run: RhythmRunState): 'parry' | 'hold' | null {
@@ -698,7 +707,7 @@ function resolveQteOutcome(
 
   damageBoss(run, dmg);
   addHeat(run, heatBonus);
-  run.scrapPot += (judge === 'perfect' ? 14 : 9) + boonValue(run, 'scavengers', [4, 7, 10]);
+  run.scrapPot += (judge === 'perfect' ? 4 : 3) + boonValue(run, 'scavengers', [1, 2, 3]);
   run.lastJudgedBeat = Math.max(run.lastJudgedBeat, q.resolveBeat);
   registerJudge(
     run,
@@ -802,7 +811,7 @@ export function hitStrikeButton(
     damageBoss(run, (judge === 'perfect' ? 28 : 18) * mul);
     const hornMul = 1 + boonValue(run, 'war_horn', [0.25, 0.5, 0.75]);
     addHeat(run, (judge === 'perfect' ? 6.5 : 3.5) * hornMul, true);
-    run.scrapPot += judge === 'perfect' ? 3 : 2;
+    run.scrapPot += judge === 'perfect' ? 1 : 0;
     addEffect(run, 'drum_boom', laneX, 0.72, 0.32);
     registerJudge(run, judge, laneX, 0.66, undefined, cb);
   }
@@ -997,7 +1006,7 @@ export function triggerOverdrive(run: RhythmRunState, cb?: SimEventCallbacks): b
   const dmg = (260 + run.rescuedCells * 35) * (1 + boonValue(run, 'overcharge', [0.25, 0.5, 0.75]));
   damageBoss(run, dmg);
   run.morale = Math.min(run.maxMorale, run.morale + 18);
-  run.scrapPot += 25;
+  run.scrapPot += 8;
   addEffect(run, 'overdrive_drop', 0.5, 0.3, 0.95);
   addJudgeText(run, 'ROK-DROP!!', '#f97316', 0.5, 0.34);
   setBanner(run, 'OVERDRIVE ROK-DROP! HEAVY SIEGE BLAST!', 'good', 2.2);
@@ -1138,7 +1147,7 @@ function finishCampaignVictory(
 
   const tierBonus = 1 + run.difficultyTier * 0.25;
   const scrapMul = run.commander?.trait.scrapMul ?? 1;
-  const victoryBonus = 140 + stars * 40;
+  const victoryBonus = 60 + stars * 20;
   run.scrapPot += victoryBonus;
   run.bankedPayout = Math.round(run.scrapPot * tierBonus * scrapMul);
   run.starsEarned = stars;
@@ -1223,7 +1232,9 @@ export function stepRhythmRun(
   for (let ticks = 0; run.lastBeatTicked < floorBeat && ticks < 16; ticks++) {
     run.lastBeatTicked += 1;
     const b = run.lastBeatTicked;
-    run.drumSwing = Math.max(run.drumSwing, 0.68);
+    // The warband stomps hard on march beats and sways on the others.
+    const stomp = getCurrentStage(run).marchBeats.includes(b) ? 0.85 : 0.45;
+    run.drumSwing = Math.max(run.drumSwing, stomp);
     cb?.onBeat?.(b, b % 4 === 0);
     if (b > 0 && b % 4 === 0) {
       if (run.moraleLostThisBar <= 0) {
@@ -1282,7 +1293,7 @@ export function stepRhythmRun(
   // Stage completion checks
   if (run.stageBeat >= stage.totalBeats) {
     if (run.stageIndex === 0 || run.stageIndex === 1) {
-      const clearBonus = run.stageIndex === 0 ? 55 : 95;
+      const clearBonus = run.stageIndex === 0 ? 20 : 35;
       run.scrapPot += clearBonus;
       run.phase = 'lull';
       run.lullLoopBeat = 0;

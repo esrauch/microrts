@@ -12,7 +12,13 @@
  */
 import type { PaintedArtBank } from '../render/art_bank';
 import { drawSprite } from '../render/sprites';
-import { getActiveStitchedPhrase, hasBoon } from './sim';
+import {
+  getActiveStitchedPhrase,
+  getChainNodeBeat,
+  getCurrentStage,
+  getOverdriveThreshold,
+  hasBoon,
+} from './sim';
 import type { ActiveQteState, RhythmRunState } from './types';
 
 export interface PlayfieldRect {
@@ -265,6 +271,8 @@ export function renderRhythmFrame(
   const beat = run.visualBeat;
   const beatFrac = beat - Math.floor(beat);
   const beatPulse = Math.pow(Math.max(0, 1 - beatFrac * 2.6), 2);
+  // Bar lines (beat 1) pulse the whole field; other beats pulse it gently.
+  const barPulse = ((Math.floor(beat) % 4) + 4) % 4 === 0 ? beatPulse : beatPulse * 0.35;
   const phrase = getActiveStitchedPhrase(run);
   const calloutLabels: PixelCalloutLabel[] = [];
 
@@ -355,7 +363,7 @@ export function renderRhythmFrame(
     // Active track subtle warm highlight
     const activeTrackX = run.armyLane === 'left' ? wallW : midX + 2;
     const trackW = midX - wallW - 2;
-    rctx.fillStyle = `rgba(250, 204, 21, ${0.03 + beatPulse * 0.05})`;
+    rctx.fillStyle = `rgba(250, 204, 21, ${0.03 + barPulse * 0.09})`;
     rctx.fillRect(activeTrackX, 0, trackW, rh);
 
     // Scrolling pixel beat-pulse ground markers
@@ -499,7 +507,12 @@ export function renderRhythmFrame(
 
       // Pixel Heat ring beneath warband
       if (run.heat >= 30) {
-        const ringColor = run.heat >= 100 ? (beatPulse > 0.4 ? '#fde047' : '#f97316') : '#d97706';
+        const ringColor =
+          run.heat >= getOverdriveThreshold(run)
+            ? beatPulse > 0.4
+              ? '#fde047'
+              : '#f97316'
+            : '#d97706';
         pxCircle(rctx, laneCenterX, warbandY + 4, 28, ringColor, 1);
       }
 
@@ -794,9 +807,18 @@ function drawPixelQte(
       const px = Math.round(pt.x * rw);
       const py = Math.round(pt.y * rh);
       const hit = q.chainHits.includes(idx);
+      const nodeJudge = q.chainJudges[idx];
+      const hitFill =
+        nodeJudge === 'miss' ? '#991b1b' : nodeJudge === 'good' ? '#0369a1' : '#15803d';
+      // Each node has its own beat: a shrinking ring lands on it exactly then.
+      const untilNode = getChainNodeBeat(q, idx) - run.visualBeat;
+      if (!hit && untilNode > -0.2 && untilNode < 2) {
+        const ringR = 11 + Math.round(Math.max(0, untilNode) * 10);
+        pxCircle(rctx, px, py, ringR, untilNode < 0.35 ? '#fef08a' : '#38bdf8', 1);
+      }
       rctx.fillStyle = '#05070a';
       rctx.fillRect(px - 10, py - 10, 20, 20);
-      rctx.fillStyle = hit ? '#15803d' : urgent ? '#0284c7' : '#0f172a';
+      rctx.fillStyle = hit ? hitFill : urgent ? '#0284c7' : '#0f172a';
       rctx.fillRect(px - 9, py - 9, 18, 18);
       pxFrameRect(rctx, px - 9, py - 9, 18, 18, hit ? '#86efac' : '#7dd3fc', 1);
       labels.push({
@@ -808,7 +830,7 @@ function drawPixelQte(
     });
     const first = q.spec.points[0] ?? { x: 0.5, y: 0.34 };
     labels.push({
-      text: `SWIPE 1→2→3 · ${q.spec.label}`,
+      text: `DRAG 1→2→3 ON THE BEATS · ${q.spec.label}`,
       nx: 0.5,
       ny: first.y - 0.08,
       color: '#bae6fd',
@@ -913,7 +935,7 @@ function drawPixelQte(
     pxFrameRect(rctx, safeX, topBand, halfW, bandH, '#4ade80', 1);
 
     labels.push({
-      text: safe === 'left' ? '◀ TAP LEFT!' : 'TAP RIGHT! ▶',
+      text: safe === 'left' ? '◀◀ SWIPE LEFT' : 'SWIPE RIGHT ▶▶',
       nx: (safeX + halfW * 0.5) / rw,
       ny: 0.45,
       color: '#86efac',
@@ -970,9 +992,12 @@ export function renderPixelBeatHighway(canvas: HTMLCanvasElement, run: RhythmRun
     const dist = Math.round((delta / lookaheadBeats) * (cx - 6));
 
     // Classify this beat so players read Attack vs Parry vs Hold vs Silence at a glance!
-    let tickColor = '#facc15'; // Normal STRIKE beat
-    let tickW = 3;
-    let tickH = 12;
+    // Only march beats (1 & 3, outside call rests) ask for STRIKE; other beats are dim pips.
+    const isMarch =
+      run.phase === 'lull' ? b % 2 === 0 : getCurrentStage(run).marchBeats.includes(b);
+    let tickColor = isMarch ? '#facc15' : '#3f4b59';
+    let tickW = isMarch ? 3 : 1;
+    let tickH = isMarch ? 12 : 4;
 
     if (run.phase === 'playing' || run.phase === 'sudden_death') {
       const parry = run.qtes.find(

@@ -13,6 +13,7 @@ import {
   dragPlayfieldChain,
   getChainNodeBeat,
   getCurrentStage,
+  getOverdriveThreshold,
   hitStrikeButton,
   pickLullBoon,
   selectCommander,
@@ -199,6 +200,21 @@ export function runBot(kind: BotKind, seed: number, opts: BotOptions = {}): BotR
   meta.highestDifficultyTier = Math.max(meta.highestDifficultyTier, meta.selectedDifficultyTier);
   const run = createRhythmRun(meta, seed);
   selectCommander(run, meta, opts.commanderIndex ?? 0);
+  return driveRun(run, meta, kind, opts);
+}
+
+/**
+ * Drive an already-started run with a bot policy until it ends, or until `stopWhen`
+ * returns true (then the report describes the run so far).
+ */
+export function driveRun(
+  run: RhythmRunState,
+  meta: MetaSaveState,
+  kind: BotKind,
+  opts: BotOptions = {},
+  stopWhen?: (run: RhythmRunState) => boolean,
+): BotRunReport {
+  const seed = run.seed;
 
   const rng = createRng(seed * 7919 + 17);
   const sdMs = kind === 'human' ? (opts.timingSdMs ?? 40) : 0;
@@ -233,8 +249,13 @@ export function runBot(kind: BotKind, seed: number, opts: BotOptions = {}): BotR
     }
   };
 
+  let stopped = false;
   for (let step = 0; step < MAX_STEPS; step++) {
     if (run.phase === 'victory' || run.phase === 'defeat') break;
+    if (stopWhen?.(run)) {
+      stopped = true;
+      break;
+    }
     if (run.phase === 'lull') {
       opts.onLull?.(run, meta);
       if (run.phase === 'lull') pickLullBoon(run, 0);
@@ -252,7 +273,7 @@ export function runBot(kind: BotKind, seed: number, opts: BotOptions = {}): BotR
     }
     if (kind === 'idle') continue;
 
-    if ((kind === 'ideal' || kind === 'human') && run.heat >= 100) {
+    if ((kind === 'ideal' || kind === 'human') && run.heat >= getOverdriveThreshold(run)) {
       triggerOverdrive(run);
     }
 
@@ -288,7 +309,7 @@ export function runBot(kind: BotKind, seed: number, opts: BotOptions = {}): BotR
       if (run.phase !== 'playing' && run.phase !== 'sudden_death') break;
     }
   }
-  if (run.phase !== 'victory' && run.phase !== 'defeat') {
+  if (!stopped && run.phase !== 'victory' && run.phase !== 'defeat') {
     throw new Error(`Bot ${kind} seed ${seed} did not finish within ${MAX_STEPS} steps`);
   }
 

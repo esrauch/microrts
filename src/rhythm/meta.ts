@@ -152,11 +152,9 @@ export function rollCommanderChoices(meta: MetaSaveState, seed: number): RolledC
           break;
         }
       }
-      if (
-        safePool.length >= 3 &&
-        choices.some((c) => c.archetypeId === candidate.id) &&
-        attempt < 6
-      ) {
+      // Prefer archetypes not yet offered while any remain.
+      const offered = new Set(choices.map((c) => c.archetypeId));
+      if (offered.has(candidate.id) && offered.size < safePool.length && attempt < 7) {
         continue;
       }
       picked = candidate;

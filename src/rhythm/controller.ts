@@ -238,6 +238,14 @@ export function mountRhythmCommander(
     },
   });
 
+  if (import.meta.env.DEV) {
+    // Dev-only handle so playtests can inspect or drive the live run (e.g. with a bot).
+    (window as unknown as { __rhythm?: unknown }).__rhythm = {
+      getRun: () => run,
+      meta,
+    };
+  }
+
   return {
     updateAndRender(ctx, cssW, cssH, dpr, dt, art): void {
       const audioBeat =

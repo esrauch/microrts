@@ -6,10 +6,50 @@
  * - Pixelated Space Orc sprite portraits in Commander Draft, Lull, War-Camp & Summary modals
  * - Zero-thrash in-place live DOM updates
  */
+import { FAMILY_SYNERGIES } from './content';
 import { getCommanderArchetype, listWarCampUpgrades, type MetaUpgradeId } from './meta';
 import { renderPixelBeatHighway } from './render';
-import { getUpcomingGuardCue } from './sim';
-import type { MetaSaveState, RhythmRunState } from './types';
+import {
+  boonLevel,
+  familyCount,
+  getOverdriveThreshold,
+  getStageAccuracy,
+  getUpcomingGuardCall,
+  getUpcomingGuardCue,
+  isMarchResting,
+} from './sim';
+import type { BoonFamily, MetaSaveState, QteKind, RhythmRunState } from './types';
+
+const FAMILIES: readonly BoonFamily[] = ['brutality', 'cunning', 'rhythm'];
+const FAMILY_SHORT: Readonly<Record<BoonFamily, string>> = {
+  brutality: 'BRU',
+  cunning: 'CUN',
+  rhythm: 'RHY',
+};
+const CALL_NAMES: Readonly<Record<QteKind, string>> = {
+  parry: 'Parries',
+  snipe: 'Snipes',
+  chain: 'Chains',
+  hold_counter: 'Hold-counters',
+  stealth_silence: 'Stealth',
+  lane_shuffle: 'Lane swipes',
+  finale_step: 'Finale steps',
+};
+
+function familyPortrait(family: BoonFamily): string {
+  if (family === 'brutality') return './sprites/hd/orc_drummer.png';
+  if (family === 'cunning') return './sprites/hd/orc_raider.png';
+  return './sprites/hd/orc_gunner.png';
+}
+
+/** Compact family row: pips for owned boons, lit when a set bonus is active. */
+function familyRowHtml(run: RhythmRunState): string {
+  return FAMILIES.map((fam) => {
+    const n = familyCount(run, fam);
+    const pips = '■'.repeat(Math.min(3, n)) + '□'.repeat(Math.max(0, 3 - n));
+    return `<span class="rh-fam ${fam} ${n >= 2 ? 'set' : ''}">${FAMILY_SHORT[fam]} ${pips}</span>`;
+  }).join('');
+}
 
 export interface RhythmHudCallbacks {
   getRun(): RhythmRunState;
@@ -277,6 +317,15 @@ function ensureRhythmStyles(): void {
     .rh-card:active { transform: translateY(2px); box-shadow: inset 2px 2px 0 #facc15, 0 1px 0 #05070a; }
     .rh-card.brutality { border-left: 5px solid #dc2626; }
     .rh-card.cunning { border-left: 5px solid #0284c7; }
+    .rh-card.rhythm { border-left: 5px solid #a855f7; }
+    .rh-fams { display: flex; gap: 4px; justify-content: center; }
+    .rh-fam { font: 900 9px/1 ui-monospace, monospace; padding: 2px 4px; background: #0a0e14; color: #64748b; border: 1px solid #1d2530; }
+    .rh-fam.set.brutality { color: #fca5a5; border-color: #dc2626; }
+    .rh-fam.set.cunning { color: #7dd3fc; border-color: #0284c7; }
+    .rh-fam.set.rhythm { color: #d8b4fe; border-color: #a855f7; }
+    .rh-lvl { color: #facc15; font-size: 10px; font-weight: 900; }
+    .rh-beat-btn.rest { opacity: 0.38; filter: grayscale(0.7); }
+    .rh-loss { font-size: 11px; color: #fca5a5; }
     .rh-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
     .rh-card-head { display: flex; justify-content: space-between; font-weight: 900; font-size: 12px; }
     .rh-up { color: #4ade80; font-size: 10px; font-weight: 900; }
@@ -352,6 +401,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
                 <div class="rh-meter-lbl" id="rh-heat-lbl">HEAT 0%</div>
               </div>
             </div>
+            <div class="rh-fams" id="rh-fams"></div>
             <div class="rh-meter" id="rh-boss-meter">
               <div class="rh-meter-fill boss" id="rh-boss-fill"></div>
               <div class="rh-meter-lbl" id="rh-boss-lbl">OUTPOST GARRISON</div>
@@ -368,7 +418,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           <div class="rh-highway-frame">
             <canvas class="rh-highway-canvas" id="rh-highway" width="160" height="22"></canvas>
             <div class="rh-highway-legend">
-              <span style="color:#facc15">■ GOLD:STRIKE</span>
+              <span style="color:#facc15">■ GOLD:STRIKE 1&amp;3</span>
               <span style="color:#38bdf8">■ CYAN:PARRY</span>
               <span style="color:#fb923c">■ ORG:FIELD QTE</span>
             </div>
@@ -377,7 +427,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           <div class="rh-beat-row">
             <button class="rh-beat-btn strike" id="rh-strike">
               <span class="rh-beat-title">STRIKE</span>
-              <span class="rh-beat-sub">ATTACK ON BEAT [J]</span>
+              <span class="rh-beat-sub">MARCH ON 1 &amp; 3 [J]</span>
             </button>
             <button class="rh-beat-btn guard" id="rh-guard">
               <span class="rh-beat-title" id="rh-guard-title">GUARD / HOLD</span>
@@ -415,6 +465,8 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   const guardTitleEl = req<HTMLSpanElement>(root, '#rh-guard-title');
   const guardSubEl = req<HTMLSpanElement>(root, '#rh-guard-sub');
   const modalEl = req<HTMLDivElement>(root, '#rh-modal');
+  const famsEl = req<HTMLDivElement>(root, '#rh-fams');
+  let lastFamSig: string | null = null;
   const pips = Array.from(root.querySelectorAll<HTMLSpanElement>('.rh-pip'));
 
   assistBtn.addEventListener('click', () => cb.onToggleAssist());
@@ -502,7 +554,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
             <div class="rh-portrait" style="background-image:url('./sprites/hd/orc_drummer.png')"></div>
             <div>
               <h2>SPACE ORC RHYTHM COMMANDER</h2>
-              <div class="rh-sub">Draft 1 Commander for a 3-stage vertical raid (100→124 BPM). Tap <b>STRIKE</b> on gold beats, <b>GUARD</b> on cyan parry shots, and answer playfield QTEs!</div>
+              <div class="rh-sub">Draft 1 Commander for a 3-stage raid (100→124 BPM). March with <b>STRIKE</b> on beats 1 &amp; 3, <b>GUARD</b> cyan volleys, and when a call lights up, take your thumb to the field: tap, drag or swipe on its beat.</div>
             </div>
           </div>
           <div class="rh-row">
@@ -536,27 +588,43 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
     if (run.phase === 'lull') {
       const nextStageNum = run.stageIndex + 2;
       const cards = run.lullOffer
-        .map(
-          (b, idx) => `
+        .map((b, idx) => {
+          const lvl = boonLevel(run, b.id);
+          const next = Math.min(b.maxLevel, lvl + 1);
+          const famAfter = familyCount(run, b.family) + (lvl === 0 ? 1 : 0);
+          const setNote =
+            lvl === 0 && famAfter >= 2 && famAfter <= 3
+              ? `<div class="rh-up">SET BONUS ${FAMILY_SYNERGIES[b.family][famAfter - 2] ?? ''}</div>`
+              : '';
+          return `
           <button class="rh-card ${b.family}" data-pick-boon="${idx}">
-            <div class="rh-portrait" style="background-image:url('${b.family === 'brutality' ? './sprites/hd/orc_drummer.png' : './sprites/hd/orc_gunner.png'}')"></div>
+            <div class="rh-portrait" style="background-image:url('${familyPortrait(b.family)}')"></div>
             <div class="rh-card-body">
               <div class="rh-card-head">
                 <span>${b.name}</span>
-                <span>${b.family.toUpperCase()}</span>
+                <span class="rh-lvl">${lvl === 0 ? 'NEW' : `LV${lvl}→${next}`} · ${b.family.toUpperCase()}</span>
               </div>
               <div class="rh-sub">${b.desc}</div>
+              <div class="rh-up">LV${next}: ${b.levels[next - 1] ?? ''}</div>
+              ${setNote}
             </div>
           </button>
-        `,
-        )
+        `;
+        })
         .join('');
+      const micro = run.microBoons[run.microBoons.length - 1];
+      const accPct = Math.round(getStageAccuracy(run) * 100);
 
       modalEl.innerHTML = `
         <div class="rh-panel">
           <h2>STAGE ${run.stageIndex + 1} CLEARED · WAR GOD BOON</h2>
+          <div class="rh-row">
+            <span class="rh-pill">ACCURACY ${accPct}%</span>
+            ${micro ? `<span class="rh-pill" style="color:#4ade80">FREE: ${micro}</span>` : ''}
+          </div>
+          <div class="rh-fams">${familyRowHtml(run)}</div>
           <div class="rh-sub">
-            Pick 1 run-only Boon for Stage ${nextStageNum} — or <b>Cash Out</b> now to bank 100% of your ⚙ ${run.scrapPot} pot safely.
+            Pick 1 run-only Boon for Stage ${nextStageNum} (repeat picks level up) — or <b>Cash Out</b> now to bank 100% of your ⚙ ${run.scrapPot} pot safely.
           </div>
           ${cards || '<button class="rh-action-btn primary" data-pick-boon="0">CONTINUE TO NEXT STAGE</button>'}
           <div class="rh-actions">
@@ -672,6 +740,23 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
     const badges: string[] = [];
     if (run.assistMode) badges.push('ASSIST MODE');
     if (run.suddenDeath) badges.push('SUDDEN DEATH (1★ CAP)');
+    const log = run.moraleLog;
+    const losses = (Object.keys(log.callMoraleLost) as QteKind[])
+      .map((k) => ({ k, lost: log.callMoraleLost[k] ?? 0, fails: log.callFails[k] ?? 0 }))
+      .sort((a, b) => b.lost - a.lost)
+      .slice(0, 3)
+      .map(
+        (l) =>
+          `${CALL_NAMES[l.k]}: ${l.fails > 0 ? `${l.fails} failed, ` : ''}−${Math.round(l.lost)}`,
+      );
+    if (log.marchMisses > 0) {
+      losses.push(`March: ${log.marchMisses} missed beats, −${Math.round(log.marchMoraleLost)}`);
+    }
+    const lossHtml =
+      !won && losses.length > 0
+        ? `<div class="rh-loss"><b>WHAT ROUTED YOU</b><br/>${losses.join('<br/>')}</div>`
+        : '';
+    const boonList = run.boons.map((b) => `${b.name} LV${boonLevel(run, b.id)}`).join(', ');
 
     modalEl.innerHTML = `
       <div class="rh-panel">
@@ -685,9 +770,11 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         <div class="rh-sub">
           Commander: <b>${run.commander?.name ?? 'Warboss'}</b> (${run.commander?.trait.name ?? ''})<br/>
           Accuracy: <b>${accPct}%</b> (${run.perfects}P / ${run.goods}G / ${run.misses}M)<br/>
-          Max Combo: <b>${run.maxCombo}×</b> · Rescued Cells: <b>${run.rescuedCells}</b><br/>
+          Max Combo: <b>${run.maxCombo}×</b> · Rescued Cells: <b>${run.rescuedCells}</b>${run.finaleTier > 0 ? ` · Finale Tier <b>${run.finaleTier}</b>` : ''}<br/>
+          ${boonList ? `Boons: <b>${boonList}</b><br/>` : ''}
           War-Scrap Banked: <b style="color:#facc15">+⚙ ${run.bankedPayout}</b> (Total: ⚙ ${meta.warScrap})
         </div>
+        ${lossHtml}
         <div class="rh-actions">
           <button class="rh-action-btn" id="rh-end-camp">WAR-CAMP</button>
           <button class="rh-action-btn primary" id="rh-end-new">DRAFT NEW RUN</button>
@@ -740,28 +827,56 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       const beatFrac = beat - Math.floor(beat);
       const guardCue =
         run.phase === 'playing' || run.phase === 'sudden_death' ? getUpcomingGuardCue(run) : null;
-      strikeBtn.classList.toggle('pulse', beatFrac < 0.22 && guardCue === null);
+      const resting =
+        (run.phase === 'playing' || run.phase === 'sudden_death') && isMarchResting(run);
+      strikeBtn.classList.toggle('rest', resting);
+      strikeBtn.classList.toggle(
+        'pulse',
+        !resting && beatFrac < 0.22 && guardCue === null && Math.floor(beat) % 2 === 0,
+      );
       strikeBtn.classList.toggle('yield', guardCue === 'parry');
       guardBtn.classList.toggle('cue', guardCue !== null);
+      guardBtn.classList.toggle(
+        'rest',
+        (run.phase === 'playing' || run.phase === 'sudden_death') &&
+          guardCue === null &&
+          !run.guardHeld,
+      );
       guardBtn.classList.toggle('pressed', run.guardHeld);
+      // Count the player in: the cue lights a bar early, "NOW" only on the last beat.
+      const guardCall = guardCue ? getUpcomingGuardCall(run) : null;
+      const actionBeat = guardCall
+        ? guardCall.spec.kind === 'hold_counter' && !guardCall.holding
+          ? guardCall.resolveBeat - guardCall.spec.durationBeats
+          : guardCall.resolveBeat
+        : 0;
+      const beatsLeft = Math.ceil(actionBeat - run.visualBeat - 0.05);
+      const countIn = beatsLeft >= 1 ? ` IN ${beatsLeft}` : ' NOW!';
       if (guardCue === 'parry') {
-        setText(guardTitleEl, 'PARRY NOW!');
+        setText(guardTitleEl, `PARRY${countIn}`);
         setText(guardSubEl, 'TAP GUARD ON BEAT [K]');
       } else if (guardCue === 'hold') {
-        setText(guardTitleEl, run.guardHeld ? 'RELEASE ON 4!' : 'HOLD GUARD!');
+        setText(guardTitleEl, run.guardHeld ? `RELEASE${countIn}` : `HOLD${countIn}`);
         setText(guardSubEl, 'ABSORB BARRAGE [K]');
       } else {
         setText(guardTitleEl, 'GUARD / HOLD');
         setText(guardSubEl, 'PARRY OR HOLD [K]');
       }
 
-      const ready = run.heat >= 100;
+      const famSig = run.boons.map((b) => b.id).join(',');
+      if (famSig !== lastFamSig) {
+        lastFamSig = famSig;
+        famsEl.innerHTML = familyRowHtml(run);
+      }
+
+      const threshold = getOverdriveThreshold(run);
+      const ready = run.heat >= threshold;
       overdriveBtn.classList.toggle('ready', ready);
       setText(
         overdriveBtn,
         ready
           ? '⚡ FIRE OVERDRIVE ROK-DROP!! [SPACE]'
-          : `OVERDRIVE ROK-DROP · ${Math.floor(run.heat)}% HEAT`,
+          : `OVERDRIVE ROK-DROP · ${Math.floor(run.heat)}/${threshold} HEAT`,
       );
 
       if (run.banner) {
