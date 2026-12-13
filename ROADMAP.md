@@ -1,115 +1,70 @@
-# microrts: Roadmap
+# microrts: Space Orc Crusade Roadmap
 
-From the playable **"Prison Break"** vertical slice to a polished 10-mission
-single-player sneaky-hero RTS campaign (updated 2026-12-09 for the campaign
-redesign in `GAME.md`).
-
----
-
-## Context
-
-Following the audit of 243 classic RTS hero/small-squad missions in
-[SOLO_RTS_INSPIRATION_AUDIT.md](SOLO_RTS_INSPIRATION_AUDIT.md), the design
-pivoted from an endless HQ Walker climb to a **handcrafted single-player
-sneaky-hero RTS campaign** (`GAME.md`, `UPGRADES.md`):
-
-- **One perma-cloaked Spec-Ops Hero** navigating visible enemy detector radii
-  (Sensor Towers, patrolling Recon Drones, Laser Tripwires).
-- **4-button active kit + 1 Calldown** (`Snipe`, `Hack/Dominate`, `EMP`,
-  `Blink`, plus base-charged `Orbital Strike` / `Tactical Nuke`), customizable
-  via a **3-slot Loadout** and mid-mission **Armory Boxes**.
-- **Autonomous AI Allied Base & Waves** influenced strictly through map play:
-  clearing hard counters, capturing forward outposts (advancing waves + saving
-  checkpoints), and freeing prisoner tech cells that permanently upgrade waves.
-
-**Platform & Pipeline:** Canvas 2D + DOM HUD + Web Audio (phone-first portrait +
-desktop mouse/keyboard), procedural 3D-to-pixel offline sprites (`tools/sprites/`),
-world-anchored normal-mapped terrain & stratified cliffs (`src/render/terrain.ts`).
+From the **Space Orc Crusade Vertical Slice** to a complete, replayable
+3-Mission Roguelite Hero-Warband RTS with unified **Vallejo / Norem / Ken Kelly
+/ Michael Whelan / Gerald Brom / Frazetta → SC1-era retro pixel art**
+(see [GAME.md](GAME.md), [ART.md](ART.md), [UPGRADES.md](UPGRADES.md)).
 
 ---
 
 ## Milestones
 
-Each milestone has a **gate** before moving on.
+### M0: Docs & Space Orc Crusade Vertical Slice (Current)
+- Rewrite `ART.md`, `GAME.md`, `UPGRADES.md`, `ROADMAP.md`, and `README.md` to
+  lock in the Space Orc Hero-Warband Roguelite RTS direction and heavy-metal
+  retro pixel-art bible.
+- Build pure headless simulation (`src/game/crusade_*.ts`):
+  - **Reincarnation Draft** (3 Hero Classes × 6 Quirks) + persistent
+    **Reincarnation Altar** (`localStorage` Glory, unlocks, bounded perks).
+  - **Hero-Direct + Warband Banner** (`FOLLOW / CHARGE / HOLD` + placeable
+    Rally Flag) & **Scrap-powered 1-tap Reinforcements** (no workers/buildings).
+  - **3-Mission Crusade Loop**:
+    1. *Scrapyard Breakout* (Outpost push vs Iron Directorate)
+    2. *Tin-Can Hijack* (Detectors, sabotage & vehicle looting)
+    3. *Krump da Void-Beast!* (Giant Space-Monster Boss + telegraphed AoEs)
+  - **Cosmic War-God Announcer**: Live over-the-top commentary, intermission
+    Blessings, and death roasts.
+- Generate & bake first wave of **Vallejo/Norem/Kelly/Whelan/Brom → retro pixel
+  art** portraits, War-God splash, icons, and battlefield sprites.
+- Wire retro-pixel Canvas 2D renderer + Brom-iron portrait/desktop HUD while
+  keeping the 4 legacy SC2 proof-of-concept missions accessible under
+  `?legacy=1` / **Archives**.
+- **Gate:** Full 3-Mission Crusade playable start-to-finish on `375×812` phone
+  and `1280×800` desktop; headless Vitest suite covers all 3 Hero classes,
+  Warband Banner orders, Scrap reinforcements, Boss telegraphs, and
+  Reincarnation persistence; `npm run check && npm run build` passes.
 
-### M0: Vertical Slice — Mission 2 "Prison Break" (*Breakout*) 🚧 In Progress
-Build the flagship mission end-to-end as a proving ground for every core pillar:
-- **Hero & Stealth Loop**: Perma-cloak, visible detector rings (Sensor Towers,
-  patrolling Recon Drones, Laser Tripwire Gate), "DETECTED!" feedback, allied
-  Medic healing.
-- **Full 4-Button Kit + Calldown**: `Snipe` (or Blade Dash / Rail Pierce),
-  `Hack` (dominate 1 enemy unit at a time with optional 1-tap order), `EMP`
-  (stuns & disables detectors/turrets for 4.5s), `Blink` (cross cliffs & lasers),
-  and `Calldown` (Orbital Strike → upgrades to 3 Tactical Nukes at Outpost 2).
-- **Autonomous Allied Base & Map Influence**: Allied waves march up the main
-  lane; capturing Outpost 1 & Outpost 2 advances wave spawns, upgrades wave
-  composition, and saves mid-mission checkpoints; freeing Cell Blocks A & B
-  permanently adds Assault Walkers and Siege Tanks to every wave.
-- **Mid-Mission Armory Box & Pickups**: Swap Weapon/Suit/Gadget on the fly;
-  Medkit & Energy supply crates on side flanks.
-- **Scrollable Hero-Following Camera**: `36 × 96` handcrafted map rendered from
-  a cached SC:R-style terrain buffer at 60 fps, with touch tap-to-move/attack and
-  desktop mouse + `Q/W/E/R/F` + `Space` controls.
-- **Gate:** "Prison Break" is genuinely fun and beatable end-to-end on both
-  phone portrait and desktop, with headless simulation tests proving every
-  mechanic and checkpoint restore.
+### M1: Heavy-Metal Retro Pixel Art Pass (Full Unit, Boss & Biome Bake)
+- Bake dedicated SC1-era pixel sprite sheets for all 3 Space Orc Heroes, all 4
+  Warband unit classes, Iron Directorate Troopers/Wardens/Walkers/Bunkers, and
+  the Void-Maw Leviathan Boss.
+- Bake 3 distinct Whelan/Kelly/Brom planetary tilesets (Volcanic Scrapyard,
+  Gilded Iron Foundry, Bioluminescent Crater Nest).
+- Add pixelated jagged explosions, meteor drop craters, War-God lightning, and
+  purple Kommando cloak shimmer.
+- **Gate:** Visual QA pass at `375×812` and `1280×800` confirms instant
+  silhouette legibility and unmistakable heavy-metal retro cohesion.
 
-### M1: Campaign Shell, Saves & Difficulty (2 weeks)
-- **Campaign Save Store** (`src/game/save.ts`): Persist unlocked missions,
-  unlocked loadout gear, best completion times, difficulty medals, and active
-  mid-mission checkpoint snapshots in `localStorage` with schema versioning.
-- **Title Screen, Mission Select & Loadout Briefing**: Clean mission map UI,
-  3 difficulty tiers (Standard / Hard / Brutal), and pre-mission 3-slot gear
-  selection.
-- **Tactical Pause & Minimap**: Crisp corner minimap showing ally waves,
-  outposts, cell blocks, and camera viewport (tap minimap to peek ahead).
-- **Headless Playtest Bot** (`tools/sim/autoplay.ts`): Verifies mission
-  solvability, wave stalemate timings (waves stall without hero help, win with
-  hero intervention), and difficulty tuning.
-- **Gate:** Reloading mid-mission restores the exact checkpoint; bot confirms
-  waves cannot solo the fortress without hero help.
+### M2: Crusade Variety, Balance & Replayability
+- Expand encounter & map variants per Crusade stage so repeated reincarnations
+  stay fresh (seeded side objectives, lootable Directorate tanks, bonus Scrap
+  convoys, extra Space-Monster mini-bosses).
+- Add headless bot playtesting across all 3 Hero classes and Crusade Tiers 0–3
+  to prove tactical decisions (Banner splits, Reinforcements, Boss dodges)
+  drive clear rate.
+- **Gate:** All 3 Hero classes viable with distinct tactical profiles; passive
+  play loses reliably while smart Hero + Warband coordination clears reliably.
 
-### M2: Fun Gate & Early Campaign (Missions 1–4) (3 weeks)
-- Build **Mission 1 ("Silent Entry")**, **Mission 3 ("Blackout Harbor" —
-  *Hampton Roads* sabotage with red barrels & garrisons)**, and **Mission 4
-  ("Sublevel Zero" — indoor corridor dungeon with laser puzzles)**.
-- **Baseline Game Feel**: Procedural Web Audio SFX (snipe crack, EMP zap, blink
-  whoosh, hack chime, nuke siren/boom, detector alarm), white hit flashes,
-  screen shake, floating damage/status callouts.
-- **External Playtest**: 5–8 testers on phone and desktop checking stealth
-  readability, tap ergonomics, and mission pacing (~4–7 min target).
-- **Gate:** Testers immediately understand detector radii and ally-wave
-  synergy without a text manual and ask for the next mission.
-
-### M3: Full 10-Mission Campaign & Bosses (6 weeks)
-- Build **Missions 5–10**: *Iron Hijack* (Domination puzzle), *Dead Drop*
-  (Escape), *Gridlock* (Two-lane Breakout), *Ghost Protocol* (Rival Cloaked Boss
-  duel), *Power Up* (Dormant ally base activation), and *Apex Citadel*
-  (Multi-phase fortress & mech boss).
-- Complete all **Weapon / Suit / Gadget** gear pieces and bonus objectives.
-- **Gate:** All 10 missions pass automated smoke tests and playtest clear rates
-  across Standard and Hard.
-
-### M4: Art Direction — SC:R HD-2D Pass (6 weeks, overlaps M3)
-- Follow [ART.md](ART.md): upgrade terrain/unit pipeline to `32px/tile`,
-  sculpted autotiled cliffs, indoor facility tileset (grated floors, laser
-  emitters, prison cells, armory boxes), dedicated Spec-Ops Hero sprite with
-  distinct weapon silhouettes, and baked explosion/EMP/nuke VFX sprites.
-- **Gate:** Phone-size screenshot check passes commercial visual readability bar.
-
-### M5: Audio & Music (3 weeks, alongside M4)
-- Web Audio mixer with iOS Safari unlock, contracted stealth/combat SFX, and
-  adaptive stealth ↔ combat music layers.
-
-### M6: Mobile PWA Polish & Launch QA (3 weeks)
-- Safe-area insets, installable PWA manifest & offline cache, accessibility
-  settings (colorblind detector rings, reduced shake, text scale), full iOS
-  Safari / Android Chrome / desktop QA matrix.
+### M3: Audio, Juice & Mobile PWA Polish
+- Procedural Web Audio retro soundboard (choppa crunch, dakka chatter, War-God
+  horn/thunder stings, meteor impact boom, squig-bomb squeal) with iOS Safari
+  unlock and mute toggle.
+- Safe-area phone polish, touch drag-to-aim previews, colorblind-safe telegraph
+  outlines, and offline PWA support.
 
 ---
 
-## Verification
+## Verification Contract
 - **Every change:** `npm run check` (`eslint`, `prettier --check`, `tsc --noEmit`, `vitest run`).
-- **Headless simulation:** Every mission mechanic (stealth, detection, EMP,
-  Snipe, Hack, Blink, Outpost capture, Wave spawning, Cell rescue, Nuke,
-  Checkpoint reload) covered by deterministic Vitest suites in `tests/`.
+- **Pure simulation:** Keep `src/game/` strictly free of Canvas/DOM/WebAudio.
+- **Bounded loops:** No unbounded `while (true)` loops; cap all one-off CLI runs with `timeout`.

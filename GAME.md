@@ -1,196 +1,127 @@
-# microrts: Game Design
+# microrts: Space Orc Crusade — Game Design
 
-A **single-player sneaky-hero RTS campaign** for phone and desktop, inspired by
-the iconic solo-commando and hero-plus-AI-base missions of *StarCraft II*
-(*Breakout*, *Ghost of a Chance*, *In the Enemy's Shadow*), *Command & Conquer 3*
-(*Hampton Roads*, *Stuttgart*), *Red Alert 3*, and *Warcraft III* (see
-[SOLO_RTS_INSPIRATION_AUDIT.md](SOLO_RTS_INSPIRATION_AUDIT.md)).
+An **over-the-top, light-hearted Space Orc Hero-Warband Roguelite RTS** for
+phone and desktop, built in TypeScript + HTML5 Canvas 2D with gritty *StarCraft
+1*–era retro pixel art inspired by Boris Vallejo, Earl Norem, Ken Kelly, Michael
+Whelan, Gerald Brom, and Frank Frazetta (see [ART.md](ART.md)).
 
-You control **one perma-cloaked Spec-Ops Hero** infiltrating fortified enemy
-bases, hijacking heavy war machines, disabling detection grids, and painting
-devastating support strikes — while your **autonomous Allied Base** marches
-waves down the main lanes. You never build workers or manage an economy; instead,
-your hero is the scalpel that breaks deadlocks, captures forward outposts, and
-rescues tech units that permanently upgrade your ally's army.
+You are a Space Orc Warboss on a glorious 3-mission **Crusade** for **one
+booming, unhinged Cosmic War-God** who narrates your battles like a cosmic
+pro-wrestling announcer. When you die in glory, your run ends, the War-God
+roasts your performance, banks your **Glory**, and **reincarnates your soul**
+into a fresh, quirky Space Orc Hero to dive right back into the fray.
 
 ---
 
-## Decided
+## Decided Core Pillars
 
-- **Phone first, desktop playable** (2026-11-20, updated 2026-12-08). Played in
-  portrait on touch (tap-to-move/attack, 4 thumb ability buttons + 1 calldown
-  button), with full mouse + `Q/W/E/R` + `F` support on desktop.
-- **Top-down 2D pixel art** (2026-12-05). Crisp Canvas 2D pixel sprites over
-  normal-mapped heightfield terrain and stratified cliffs (see [ART.md](ART.md)),
-  now with a **hero-following scrolling camera** over larger handcrafted mission
-  maps.
-- **Handcrafted single-player campaign** (2026-12-08, replacing the endless-climb
-  HQ Walker roguelike of 2026-12-06). **8–12 handcrafted missions** (~4–7 minutes
-  each), 3 difficulty tiers (Standard / Hard / Brutal), bonus objectives, and
-  between-mission gear unlocks. No multiplayer, skirmish, or map editor.
-- **One sneaky hero + influenced AI allies** (2026-12-08). You primarily control
-  one specialist hero; you never micromanage workers or base construction. Allies
-  are autonomous, readable, and shaped by what your hero accomplishes on the map.
-- **Mid-mission checkpoint autosaves** (2026-12-08). Every captured outpost or
-  cleared facility section saves a checkpoint; dying reloads the last checkpoint
-  so daring stealth plays feel snappy rather than punishing.
-
----
-
-## 1. Stealth & Detection Loop
-
-Stealth is a **spatial puzzle**, not a twitch timer:
-
-- **Permanent Cloak**: By default, your hero is cloaked and cannot be targeted by
-  standard enemies. Attacking or using abilities **does not** break cloak unless
-  you are inside an enemy detector's radius (or hit by an EMP/sensor pulse).
-- **Clear, Visible Detector Radii**: Every enemy detector renders a crisp
-  on-ground ring/cone so you can read safe lanes and ambush corners at a glance:
-  - **Sensor Towers / Missile Turrets** — static circular detection zones
-    guarding chokes and artillery.
-  - **Patrolling Recon Drones** — moving detection circles on readable patrol
-    routes, creating timing windows to slip past or snipe them.
-  - **Laser Tripwires / Security Gates** — narrow beams across facility corridors
-    that stun, decloak, and trigger reinforcements if crossed (bypassable with
-    **Blink**, **EMP**, or a **Hacked** enemy unit).
-- **Counterplay Loop**: Spot the detector → stun it with **EMP**, snipe it from
-  an unguarded angle, wait for your AI ally's wave to draw turret fire, or
-  **Blink** over a cliff to hit the Power Plant / Starport behind it.
-
----
-
-## 2. Hero Core Kit & 3-Slot Spec-Ops Loadout
-
-Your hero always has **4 active ability buttons** (plus **1 Calldown button**
-when an allied base or mission pickup provides support strikes):
-
-| Slot | Core Verb | Default Ability | Tactical Role |
-| :---: | --- | --- | --- |
-| **Q / 1** | **Assassinate** | **Snipe** | High-damage precision shot; priority-kills detectors, casters, medics, and snipers. |
-| **W / 2** | **Hijack** | **Hack / Dominate** | Temporarily take control of **1 enemy unit** (Siege Tank, Heavy Mech, Recon Drone, Turret) at a time. Gives you temporary combined-arms firepower without permanent army micro. |
-| **E / 3** | **Disrupt** | **EMP / Flashbang** | Small AoE blast that stuns enemies and **disables detectors & turrets** for 3s, opening a safe kill window. |
-| **R / 4** | **Mobility** | **Blink / Phase Dash** | Short-range teleport across cliffs, chasms, laser gates, and telegraphed boss AoEs. |
-| **F / 5** | **Calldown** | **Allied Support** | Paint a target for base-charged strikes (**Tactical Nuke**, **Orbital Strike**, **Drop Pod Squad**, or **Recon Scan**). |
-
-### Between-Mission Unlocks & Mid-Mission Armory Boxes (*Nova Covert Ops* style)
-Your hero equips **3 Loadout Slots**, unlocked by completing missions and bonus
-objectives, and swappable between missions **or mid-mission at field Armory
-Boxes**:
-
-1. **Weapon** (shapes basic attack + Slot 1):
-   - *Canister Rifle* (long-range Snipe — default)
-   - *Monomolecular Blade* (high-burst melee + Blink-Strike dash)
-   - *Breacher Shotgun* (short-range cone cleave + armor shred)
-   - *Plasma Railgun* (piercing line shot through corridors & armored targets)
-2. **Suit** (shapes survivability + Slot 4):
-   - *Shadow Cloak Rig* (perma-cloak + Blink — default)
-   - *Turbo Jumpsuit* (cliff-jump + faster move speed, shorter Blink cooldown)
-   - *Psi-Barrier Frame* (absorbs heavy burst damage when detected)
-3. **Gadget** (shapes Slots 2 & 3):
-   - *Neural Visor + EMP* (Hack/Dominate + EMP — default)
-   - *Sabotage C4 + Flashbang* (instant high-damage structure/vehicle demolition)
-   - *Stim Injector + Holo-Decoy* (self-heal + bait decoy to pull patrols & turret fire)
+1. **Halfway Hero-RTS — Hero + Direct Warband Squad**:
+   - You directly command **1 Space Orc Hero** (tap ground/enemy to move &
+     attack, plus 4 active abilities + 1 War-God Calldown).
+   - You also command a **4–12 Orc Warband** (*Choppa Boyz*, *Shoota Boyz*,
+     *Burna Boyz*, *Scrap Buggies*) via a **1-tap Warband Banner**: toggle
+     `FOLLOW`, `CHARGE`, or `HOLD`, or drop a **Rally Flag** anywhere on the map
+     so your Boyz flank, hold chokes, or dogpile while you micro Hero abilities.
+   - **No workers, no base building, no grid placement**: killing enemies and
+     smashing crates drops auto-collected **Scrap**. Tap **2–3 compact
+     Reinforcement buttons** to drop fresh Boyz at your forward War-Camp /
+     captured Outpost up to your Warband pop cap.
+2. **Roguelite Run-to-Run Reincarnation**:
+   - **3-Mission Crusade Run** (~4–6 min per mission, ~12–18 min total):
+     1. **Mission 1 — Scrapyard Breakout** (*Outpost Lane Push* vs Iron
+        Directorate)
+     2. **Mission 2 — Tin-Can Hijack** (*Sabotage, Detectors & Vehicle Looting*
+        vs Iron Directorate)
+     3. **Mission 3 — Krump da Void-Beast!** (*Giant Wild Space-Monster Boss +
+        Directorate Escort*)
+   - Clearing Mission 1 or 2 opens the **War-God Intermission**: pick 1 of 3
+     ridiculous **War-God Blessings** (building run synergies) or heal/upgrade
+     your Warband before the next sector.
+   - **Dying ends the run**: the Cosmic War-God roasts how you died, pays out
+     your accumulated **Glory**, and opens the **Reincarnation Altar** (permanent
+     meta unlocks + a fresh draft of **3 quirky Reincarnated Heroes**).
+   - Winning all 3 missions completes the Crusade, pays a massive Glory jackpot,
+     and unlocks the next **Crusade Tier** (faster enemies, tougher elites,
+     bigger Glory payouts).
+3. **One Booming Cosmic War-God (Over-the-Top, Light-Hearted, Silly Tone)**:
+   - One loud, theatrical cosmic deity (**DA WAR-GOD / LORD KRUMPUS**) watches
+     every fight from the sky like an unhinged pro-wrestling commentator —
+     cheering huge explosions, roasting whiffed ultimates, and chucking your
+     soul into a fresh Orc body whenever you splat.
+   - **Art vs. Tone**: Visuals are played 100% deadpan heavy-metal epic
+     (Vallejo/Norem/Kelly/Whelan/Brom → retro pixel art), contrasting with
+     absurd Space Orc wargear, duct-taped cannons, purple "invisible" paint, and
+     horrified, spotless **Iron Directorate** officers.
+4. **3 Reincarnation Hero Classes (Drafted Each Run with Silly Quirks)**:
+   - Every reincarnation drafts **3 Hero Candidates** combining one of **3 Hero
+     Classes** + a random **Reincarnation Quirk** (1 funny upside + 1 funny
+     downside, *Rogue Legacy* style).
+   - All 3 classes share the exact same **4-button (`Q/W/E/R`) + 1 Calldown
+     (`F`)** ergonomic layout on phone and desktop.
+5. **Tight Enemy Roster**:
+   - **One polished rival faction — The Iron Directorate** (pompous spotless
+     crimson-and-gold Tin-Can troopers, Shield Wardens, Sensor Turrets,
+     patrolling Recon Drones, Bunkers, and Siege Walkers/Tanks).
+   - **Giant Wild Space-Monsters** for Boss encounters (telegraphed cone spits,
+     burrow slams, shockwave sweeps, and brood spawns).
+6. **Legacy Archives Preservation**:
+   - The 4 original SC2 proof-of-concept missions (*Breakout*, *Ghost of a
+     Chance*, *Enemy Within*, *Supreme*) remain playable via `?legacy=1` or the
+     **Archives** button during transition.
 
 ---
 
-## 3. Autonomous Allies & Map-Driven Influence
+## 1. The 3 Reincarnation Hero Classes
 
-No worker queues, no building placement, and no finicky AI co-commander
-synchronization. In missions with an allied base, your AI partner is **sturdy,
-predictable, and lane-based** (*Breakout* style), and you influence it through
-**four concrete map mechanics**:
-
-1. **Clear Hard Counters**: Enemy Siege Tanks, Bunkers, and heavy turrets shred
-   allied infantry waves. Your hero flanks ahead, disables or hijacks those
-   counters, and lets the wave roll through.
-2. **Capture Forward Outposts**: Clearing an enemy forward base causes your AI
-   ally to **claim it automatically**, moving its wave spawn point forward,
-   saving a checkpoint, and **upgrading wave composition** (e.g., adding Heavy
-   Infantry and Medics).
-3. **Rescue Tech Cells & Bonus Units**: Optional side rooms hold captured
-   allied squads/vehicles (e.g., Rocket Buggies, Siege Tanks, Gunships). Freeing
-   them **permanently adds that unit type to every future AI wave** in the
-   mission.
-4. **Hero-Painted Support Calldowns**: As your allied base holds territory (or
-   when you capture a Nuke Silo / Command Post), it charges support powers
-   (**Nuke**, **Orbital Strike**, **Drop Pod**, **Recon Scan**) that only your
-   hero can paint on the frontline.
-5. **Field Symbiosis**: Allied Medics heal your hero when you duck back to the
-   wave; friendly waves draw turret/tank aggro so you can strike safely.
+| Class | Playstyle | Q (Core Strike) | W (Signature Trick) | E (Disrupt / Utility) | R (Mobility / Survivability) | F (War-God Calldown) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Mega-Boss** | Loud frontline brawler & Warband buffer | **Big Choppa Cleave** — massive cone smash + armor break | **Waaagh! Banner** — Warband +45% attack/move speed & shield for 6s | **Headbutt Stun** — heavy AoE stun + knocks back nearby foes | **Jump-Pack Slam** — rocket-leap across cliffs/gaps & crush landing zone | **Meteor Rok-Drop** — War-God hurls a flaming asteroid onto painted target |
+| **Purple Kommando** | Ridiculously badly-painted "invisible" infiltrator (perma-cloak outside detectors) | **Silenced Dakka Snipe** — long-range priority kill on detectors & elites | **Loot & Hijack** — steal control of 1 enemy Tank/Walker/Turret for your Warband | **Smoke-Squig EMP** — stuns enemies & blinds Sensor Towers/Turrets for 4.5s | **Sneaky Tumble** — instant phase-roll through laser gates, cliffs, and boss AoEs | **Dakka-Bomb Barrage** — painted heavy artillery strike from orbit |
+| **Scrap-Mek** | Mad duct-tape inventor & army multiplier | **Kustom Zap-Blasta** — piercing chain-lightning arc through tight groups | **Drop Grot-Turret** — slams down a crazy auto-firing Scrap Turret (max 2) | **Duct-Tape Repair Wave** — heals Hero, Warband & Vehicles + overcharges weapons | **Tellyporta Hop** — erratic blink that leaves a live **Squig-Mine** behind | **Orbital Junk-Heap** — rains explosive scrap + instant Scrap pickup windfall |
 
 ---
 
-## 4. Campaign Structure (10 Handcrafted Missions)
+## 2. Controls & Readability (Phone Portrait First, Desktop Native)
 
-A tight 10-mission arc mixing all proven single-hero RTS archetypes so no two
-consecutive missions feel the same:
-
-| # | Mission | Archetype | Allied Presence | Key Twist / Unlock |
-| :-: | --- | --- | --- | --- |
-| **1** | **Silent Entry** | Commando Sabotage | Reinforcements after AA falls | Teaches perma-cloak, sensor tower radii, Snipe, and Blink; unlocks *EMP*. |
-| **2** | **Prison Break** | *Breakout* Lane Push | Autonomous AI base + waves | Clear 2 forward outposts; rescue Cell Blocks A & B to add Tanks & Buggies to ally waves; late-mission Nukes. |
-| **3** | **Blackout Harbor** | Commando Sabotage (*Hampton Roads*) | Naval strike + drop-pod squad | Destroy radar/power to blind base; red barrels & garrisons; bonus objective to solo with hero only. |
-| **4** | **Sublevel Zero** | Installation Dungeon Crawl | None (rescued allies only) | Corridor stealth, laser tripwires, mid-mission Armory Box, unlocks *Hack / Dominate*. |
-| **5** | **Iron Hijack** | Domination Puzzle (*Ghost of a Chance*) | Small escorted strike team | Dominate enemy Recon Drones, Siege Tanks, and a Heavy Mech to break fortified high-ground chokes. |
-| **6** | **Dead Drop** | Escape / Extraction | Allied perimeter at exit | Race out of a collapsing facility past pursuit patrols using Blink/cliff-jumps; unlocks *Turbo Jumpsuit*. |
-| **7** | **Gridlock** | *Breakout* Two-Lane Push | Autonomous AI base (2 lanes) | Flip between East & West lanes to keep both ally waves alive; capture a Nuke Silo to break the central citadel. |
-| **8** | **Ghost Protocol** | Stealth Infiltration + Rival Boss | None | Multi-room facility (*In the Enemy's Shadow*), Armory Boxes, rival cloaked assassin boss duel. |
-| **9** | **Power Up** | Sabotage → Allied Surge (*Stuttgart*) | Dormant allied base | Solo Phase 1 with no radar to rescue Engineers & power up abandoned ally base + Orbital Strike array. |
-| **10** | **Apex Citadel** | Boss Fortress Siege | Full upgraded AI ally waves | Multi-phase fortress & mech-boss with telegraphed attacks, allied wave pushes, and painted Nuke/Orbital finishes. |
-
----
-
-## 5. Controls, Camera & Readability
-
-- **Scrollable Maps with Smart Follow Camera**: Maps are larger than one phone
-  screen (e.g., `40 × 90` tiles for lane-push missions or `60 × 60` for facility
-  infiltrations). The camera smoothly tracks the hero, with optional pan-ahead
-  drag and a 1-tap snap-back button.
-- **Phone Controls (Portrait)**:
-  - **Tap ground**: move hero (pathfinds cleanly around walls/cliffs).
-  - **Tap enemy / object**: attack or interact (armory box, gate switch, rescue
-    cell).
-  - **Bottom thumb bar**: 4 ability buttons (`Snipe`, `Hack`, `EMP`, `Blink`) +
-    1 `Calldown` button. Targeted abilities support **tap-button → tap-target**
-    or **drag-from-button** with live range/AoE preview.
-  - **Hacked Unit**: when a unit is dominated, it automatically follows and
-    assists your hero, and tapping a small portrait lets you give it a 1-tap
-    move/attack order.
-- **Desktop Controls**: Right-click move/attack (or left-click), `Q/W/E/R` for
-  abilities, `F` for Calldown, `Space` to snap camera to hero, `Tab` to command
-  a hacked unit.
-- **Visual Clarity**:
-  - Detector rings drawn crisp on the ground (red = active, blue/dashed =
-    EMP-disabled).
-  - Enemy sightlines/telegraphs (boss AoE cones, sniper laser lock-ons, Nuke
-    warning dots) are always high-contrast and readable.
+- **Hero Control**:
+  - **Phone**: Tap ground to move Hero; tap enemy/crate/cage to focus-attack.
+  - **Desktop**: Right-click (or left-click) move/attack; `Q / W / E / R` for
+    Hero abilities; `F` for War-God Calldown; `Space` snaps camera to Hero.
+- **Warband Banner (`1` / bottom-left thumb cluster)**:
+  - **FOLLOW**: Boyz escort Hero and engage enemies in sight.
+  - **CHARGE**: Boyz push aggressively along the lane / toward your **Rally
+    Flag**!
+  - **HOLD**: Boyz dig in around the Rally Flag to hold a choke or protect a
+    captured Outpost.
+  - **PLACE RALLY**: 1-tap arms the Warband Banner → tap anywhere on the map to
+    plant your glowing checkered Rally Flag so the Boyz flank independently!
+- **Scrap Reinforcements (compact 3-button strip)**:
+  - Auto-collected **Scrap** (⚙) fills continuously as you smash Iron
+    Directorate units, turrets, and scrap crates.
+  - Tap **Choppa Boyz** (`25⚙`), **Shoota Boyz** (`35⚙`), or **Scrap Buggy /
+    Burnas** (`60⚙`) to drop fresh Boyz at your furthest captured Outpost (or
+    War-Camp) up to your Warband cap (`8` base, upgradeable to `12`).
+- **Map Influence**:
+  - **Capture Outposts**: Clearing an Iron Directorate forward base claims it as
+    an Orc **Drop-Totem**, shifting your reinforcement spawn point forward and
+    dropping a free Scrap cache.
+  - **Free Orc Cages**: Smashing guarded containment cages immediately deploys
+    free veteran Boyz or a looted Scrap Buggy directly into your Warband!
 
 ---
 
-## 6. Factions & Enemy Roles
+## 3. Consequence Model & Run Tension
 
-Keeping the existing three-faction sci-fi visual identity and baked pixel
-sprites:
-
-- **Enemy Infantry & Light Patrols** (*Troopers, Runners, Spitters*): Dangerous
-  only if you're detected; great targets for EMP + AoE or Hijacked splash units.
-- **Detectors** (*Sensor Towers, Patrolling Recon Drones, Laser Gates*): Primary
-  puzzle pieces; always high-priority Snipe/EMP targets.
-- **Lane Stoppers** (*Siege Tanks, Bunkers, Heavy Walkers, Barricades*): Shut
-  down your AI ally's waves until your hero flanks, hacks, or sabotages them.
-- **Specialists & Bosses** (*Enemy Ghosts/Assassins with EMP, Shielded Psionic
-  Elites, Fortress Bosses*): Force active Blink dodges, loadout swaps, and
-  ability timing.
-
----
-
-## Open / To Tune in Prototype
-
-- **Exact Energy vs. Cooldown model**: Should hero abilities share a single
-  regenerating **Energy pool** (like Tosh/Nova, encouraging resource choices and
-  *Consumption*/Medkit pickups) or use **independent cooldowns** (simpler on a
-  phone)?
-- **Mission 1 Prototype Scope**: Build **Mission 2 ("Prison Break" — the
-  *Breakout* slice)** first as our vertical slice, since it exercises every core
-  pillar at once (perma-cloak, detectors, 4-button kit, AI ally base & waves,
-  outpost capture, prisoner rescue, and Nuke calldown).
+Every Crusade mission has clear pushback so passive play fails:
+- **Escalating Directorate Threat**: Iron Directorate garrisons send periodic
+  counter-patrols and artillery fire toward captured Outposts; stalling lets
+  them stack heavy Walkers and Bunkers.
+- **No Infinite Free Respawns**: Your Hero is mortal for the duration of a
+  Crusade! Managing Hero HP, rotating Warband Boyz to soak fire, and choosing
+  when to spend Scrap on reinforcements vs saving for heavy Buggies creates
+  constant tactical decisions.
+- **Telegraphed Bosses & Counters**: Sensor Turrets project crisp single-layer
+  red detection zones (crucial for Purple Kommando); Siege Tanks show deadzones
+  & shell impact rings; Space-Monster Bosses telegraph lethal AoE cones, burrow
+  rings, and sweeps that demand **Jump-Pack / Tumble / Tellyporta** dodges and
+  **Warband Rally** repositioning.

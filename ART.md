@@ -1,141 +1,111 @@
-# microrts: Art Direction & HD 2.5D Asset Bible
+# microrts: Space Orc Art Bible (Heavy-Metal Fantasy → Gritty SC1 Pixel Art)
 
-Visual specification, hybrid asset production pipeline, and checklist for
-**StarCraft: Remastered / Factorio–grade pre-rendered HD 2.5D visuals** on
-HTML5 Canvas 2D (native `dpr` resolution, 60 fps on desktop and mobile).
+Visual direction, palette contract, and unified retro pixel-painting pipeline
+for **Space Orc Hero-Warband RTS** on HTML5 Canvas 2D (60 fps on phone portrait
+and desktop).
 
 ---
 
 ## 1. Visual North Star
 
-- **Baseline to Beat**: 1998 *StarCraft: Brood War* (`32 px/tile` sprite sheets).
-- **Target Look**: **Pre-rendered HD 2.5D sprites & richly textured terrain** in
-  the lineage of *StarCraft: Remastered*, *Red Alert 2*, and *Factorio*:
-  - Crisp `~55–60°` tilted orthographic 2.5D projection across every cliff,
-    building, vehicle, and infantryman.
-  - Real metallic materiality (oxidized gunmetal, brushed armor plates, rivets,
-    scratches, scorched basalt, ambient occlusion) — no flat vector/Flash fills
-    and no blurry upscaled low-res buffers.
-  - **Gritty Industrial Realism**: Desaturated, soot-weathered industrial decks
-    and dark volcanic rock so vivid tactical signals pop effortlessly:
-    - Molten orange/gold magma fissures & warm rim bounce-light.
-    - High-contrast **Cobalt Blue** (`#2c7be5`, Raynor) vs **Crimson Red**
-      (`#cf362d`, Dominion) team armor markings.
-    - Unmistakable **Cyan / Gold** (Tosh cloak, Psi Shield, sniper rail) and
-      **Electric Violet** (Mind Blast, Consumption, Ghost EMP) psionics.
+We fuse **1970s–1990s Heavy-Metal Fantasy & Sci-Fi Paperback Cover Painting**
+with **gritty *StarCraft: Brood War*–era (`32 px/tile`) retro pixel art**:
+
+### Core Painterly Lineage (Played 100% Deadpan-Epic)
+- **Frank Frazetta** *(era touchstone)*: Muscular silhouettes, kinetic weight,
+  dramatic warm-vs-cool chiaroscuro, craggy rocky silhouettes, visceral energy.
+- **Boris Vallejo**: Sculpted heroic anatomy, gleaming oiled-muscle highlights,
+  crisp metallic specular sheen, high-contrast rim lighting against rich darks.
+- **Earl Norem**: Pulp sci-fi/fantasy illustration punch — bold dynamic posing,
+  vivid dramatic skies, heroic figure-ground separation, comic-magazine grit.
+- **Ken Kelly**: Monumental heavy-metal album-cover atmosphere — brooding
+  volcanic/craggy citadels, flaming skies, towering silhouettes, fierce battle
+  tableaux.
+- **Michael Whelan**: Otherworldly sci-fi vistas — alien twin moons, rich
+  jewel-toned nebulae, glowing bioluminescent alien flora/ichor, atmospheric
+  depth on distant horizons.
+- **Gerald Brom**: Gothic dark-iron materiality — distressed wrought metal,
+  spiked bone-and-rivet totems, weathered parchment/rust textures, ominous
+  cathedral-industrial silhouettes and cold slate shadows.
+
+### Tone Contrast Rule: Deadpan Epic Art × Ridiculous Space Orcs
+The **painting technique, anatomy, drama, and lighting are played 100%
+straight** like a legendary heavy-metal LP sleeve — while the **subjects are
+gloriously absurd Space Orcs**:
+- Rippling Vallejo-lit green war-muscles strapped into mismatched checkered
+  scrap-plate held together with hazard tape and rusted chains.
+- A *Purple-Painted Kommando* crouching heroically in dramatic Brom chiaroscuro
+  with sloppy purple paint streaks smeared over his armor (because everyone
+  knows purple is invisible).
+- Rocket-strapped tiny gremlins, flaming exhaust-pipe cannons, and glowing
+  War-God skull totems towering over spotless, horrified crimson-and-gold
+  **Iron Directorate** tin-cans.
 
 ---
 
-## 2. Global Lighting & Projection Contract
+## 2. Unified Retro Pixel-Painting Pipeline (Two-Tier Contract)
 
-Every generated texture, painted structure, and 3D-baked unit MUST obey one
-shared lighting and camera rig so the hybrid assets fuse seamlessly:
+Every screen in the game — Title Splash, War-God Reincarnation Altar, Hero
+Portraits, Ability Icons, Terrain, Structures, and Mobile Units — shares **one
+cohesive retro pixel-art look** (classic late-90s DOS/VGA / SC1-era craft,
+zero smooth vector/Flash fills, zero blurry bilinear upscaling):
+
+| Asset Tier | Target Pixel Resolution | Production Method | Display Rule |
+| :--- | :--- | :--- | :--- |
+| **Title / Altar / Victory Splashes** | `320×180` or `256×144` px | Painted in full Vallejo/Norem/Kelly/Whelan/Brom style, then down-res baked with crisp edge preservation & subtle ordered (Bayer) dithering into a rich retro palette. | Integer/nearest-neighbor (`image-rendering: pixelated`). |
+| **War-God & Hero Portraits** | `64×64` or `80×80` px | Dramatic heavy-metal bust paintings baked to crisp retro pixel art with warm/cool rim lighting and dark ink outlines. | Nearest-neighbor inside gothic-iron HUD frames. |
+| **Ability & Unit Icons** | `32×32` px | High-contrast painted pixel emblems on dark slate bevels (no Unicode emojis in battle controls). | `image-rendering: pixelated` at `1×` or `2×`. |
+| **Gameplay Terrain & Cliffs** | `32 px/tile` retro buffer | Seamless painted alien-volcanic/scrapyard textures + Brom gothic iron cliff walls + Whelan glowing chasm/alien-mire bands, baked to retro pixel resolution. | Rendered to a zoomed retro offscreen buffer and blitted crisp (`imageSmoothingEnabled = false`). |
+| **Gameplay Structures** | `64×64` to `128×128` px | `60°` oblique painted 2.5D sprites (Orc War-Camp Totem, Scrap-Drop Pad, Directorate Bunkers/Turrets/Fortress, Monster Nests) baked with pixel-crisp edges & ambient occlusion. | Ground-layered underneath mobile units; flame/smoke damage states below 55% HP. |
+| **Gameplay Units & Bosses** | `24×24` (Boyz) to `72×72` px (Void-Beast Boss) | Crisp SC1-era retro pixel sprites (32-dir or multi-frame animated sheets) with high-contrast green muscle, bright checkered scrap accents, crimson-gold Directorate armor, and bold contact shadows. | Smooth heading transitions + hit-flash white frames + knockback/recoil. |
+
+---
+
+## 3. Global Lighting, Projection & Palette Contract
+
+Every sprite, tile, and portrait obeys one shared lighting rig:
 
 | Parameter | Standard |
 | :--- | :--- |
-| **Camera Projection** | Top-down oblique orthographic, **`60°` elevation** (looking North). |
-| **Primary Key Light** | Fixed **upper-left directional sun** (azimuth `315°`, elevation `52°`), warm neutral-cream tint. |
-| **Secondary Bounce Light** | Subtle **warm molten-orange underglow** (`#ff6e20`) along chasm rims, south cliff faces, and underside bevels. |
-| **Contact Shadows** | Soft directional drop shadows cast to the **lower-right (SE)**; airborne units (`Raven`, `Battlecruiser`) cast offset elevated shadows. |
-| **Native Render Scale** | Native `dpr`-aware Canvas 2D (`~40–48 px/tile` desktop, `~23–28 px/tile` phone, `0.65×–1.65×` tactical zoom). |
+| **Camera Projection** | Top-down oblique orthographic, **`60°` elevation** (looking North), zoomed retro pixel buffer (~`32 px/tile` logical retro crunch). |
+| **Primary Key Light** | **Upper-left warm heroic key** (azimuth `315°`, elevation `52°`, golden-amber highlight `#fde68a` / `#fb923c`). |
+| **Secondary Rim Light** | **Cool alien-moon / psychic rim** (Michael Whelan cyan-violet `#38bdf8` / `#a855f7` or Brom cold slate `#64748b`) + **molten/acid ground underglow** along chasms. |
+| **Value Hierarchy** | Desaturated dark crags, soot-stained basalt, and oxidized Brom iron (`#15181e`–`#3a3f4a`) so vivid faction silhouettes pop immediately at phone scale. |
+| **Space Orc Palette** | Vivid Vallejo war-green skin (`#4d8b31` → `#84cc16` specular), rusted iron & ochre scrap (`#b45309`, `#d97706`), black-and-white checkered trim, blazing War-God gold/orange (`#f59e0b`, `#ef4444`), and hilarious **Kommando Purple** (`#9333ea`). |
+| **Iron Directorate Palette** | Spotless polished alabaster/steel (`#cbd5e1`), pompous Imperial Crimson (`#dc2626`), and burnished gold trim (`#eab308`) with harsh blue-white visor/sensor glints. |
+| **Wild Space-Monster Palette** | Michael Whelan alien chitin — deep obsidian-indigo carapace (`#1e1b4b`), glowing acid-emerald / magenta bioluminescent sacs (`#22c55e`, `#ec4899`), and bone-ivory horns. |
 
 ---
 
-## 3. Hybrid Asset Pipeline
+## 4. Heroic Unit Proportions & Readability at Phone Scale
 
-Play to the exact strength of each production method:
+Classic SC1-era heroic exaggeration (oversized weapons, pauldrons, banners, and
+horns) ensures instant silhouette recognition on a `375×812` portrait screen:
 
-### A. AI-Generated Painted HD Textures, Structures & Icons (`public/art/`)
-Best for painterly surface grit, weathering, and monumental static silhouettes
-where multi-angle rotation isn't required:
-- **Seamless Terrain Atlases** (`512×512` tileable PNGs):
-  - `terrain_steel_deck.png`: Riveted, oil-stained New Folsom industrial steel plating with recessed seams and subtle surface scratches.
-  - `terrain_volcanic_ash.png`: Charred dark basalt dirt, grit, and ash pockets for Raynor's SE staging plateau.
-  - `terrain_lava_base.png` & `terrain_lava_fissures.png`: Dual seamless molten magma textures for live opposing-scroll volcanic chasms.
-  - `terrain_cliff_wall.png`: 3D vertical industrial girder/bulkhead cliff face with warm orange magma underglow at the base.
-  - `terrain_bulkhead_wall.png`: 45° chamfered armored Dominion barrier wall tileset.
-- **Painted Static Structures** (`192×192` to `320×320` transparent PNGs, `60°` oblique, baked AO & team-mask ready):
-  - `struct_prison_hq.png` (`Main Prison Base`, `4.2` tiles)
-  - `struct_ally_hq.png` (`Raynor's Command Center`, `4.0` tiles)
-  - `struct_bunker.png` (`Dominion / Raynor Bunker`, `2.2` tiles)
-  - `struct_factory.png` (`Dominion Factory` w/ glowing furnace bay & smokestacks, `3.0` tiles)
-  - `struct_starport.png` (`Dominion Starport` w/ illuminated landing bay, `3.0` tiles)
-  - `struct_turret_base.png` (`Missile Turret` bolted octagonal foundation pedestal, `1.6` tiles)
-- **Curated Environmental Props** (`public/art/props/`):
-  - Prison containment cell cages / stasis bars (`Cell Block A` & `Cell Block B`), riveted bridge grate overlays, spanning molten-lava conduit pipes, and scorched crater/oil ground decals.
-- **Painted Ability Icons** (`96×96` PNGs replacing Unicode emojis in the HUD):
-  - `icon_mind_blast.png`, `icon_psi_shield.png`, `icon_consumption.png`, `icon_nuke.png`.
-
-### B. Upgraded Textured HD 3D-Baked Unit Sprites (`tools/sprites/` → `public/sprites/hd/`)
-Best for **100% consistent 16/32-direction rotation & crisp frame-accurate walk/attack/deploy animations**:
-- Upgrade the offline 3D rasterizer (`tools/sprites/rasterizer.ts`) from untextured `16 px` boxes to **HD anti-aliased textured 3D renders (`64–128 px/frame`)** with:
-  - Procedural tri-planar brushed-metal & panel-seam surface textures + weathering grime.
-  - Screen-space/vertex ambient occlusion (dark crevices around joints, turret rings, and treads).
-  - Crisp upper-left specular highlights + optional orange lava rim-bounce + `.mask.png` team-color channel.
-  - Smooth heading interpolation at runtime so units pivot naturally between compass directions.
+- **Heroes** (`1.2–1.35` tiles, golden War-God ground ring + distinct silhouette):
+  - **Mega-Boss**: Towering horned scrap-plate juggernaut, giant notched Choppa, roaring exhaust stacks, tattered war-banner on back.
+  - **Purple Kommando**: Hunched muscular infiltrator smeared in bright purple war-paint, oversized suppressed dakka-rifle, glowing red goggles, shimmering translucent purple-glass cloak when outside detectors.
+  - **Scrap-Mek**: Wild welding-mask engineer carrying a crackling copper Tesla-blasta and backpack grot-crane.
+- **Space Orc Warband** (`0.85–1.5` tiles):
+  - **Choppa Boyz**: Hulking green melee brawlers with cleavers & iron jawplates.
+  - **Shoota Boyz**: Wide-stanced gunners lugging smoking drum-fed scrap cannons.
+  - **Burna Boyz**: Soot-stained pyro-orcs with oversized pressurized flame tanks.
+  - **Scrap Buggy**: Spiked red-painted jalopy with roof dakka-turret and billowing flame exhaust.
+- **Iron Directorate** (`0.85–2.2` tiles):
+  - **Tin-Can Troopers**, **Shield Wardens**, **Sensor Turrets** (crisp single-layer red detector union wash), **Patrolling Recon Drones**, **Siege Walkers / Tanks** (distinct deployed artillery silhouette), and **Fortress Bunkers**.
+- **Wild Space-Monster Bosses** (`2.6–3.4` tiles):
+  - **Void-Maw Leviathan / Crater-Wyrm**: Massive Frazetta/Whelan alien apex predator with unmistakable bright ground telegraph zones (acid cones, burrow tremor rings, tail-sweep arcs).
 
 ---
 
-## 4. Heroic Unit Proportions & Cloak Spec
+## 5. Gritty Pixel Combat VFX & Gothic-Scrap HUD Chrome
 
-Classic SC1/SC2 heroic proportions so infantry stay readable while vehicles and
-buildings tower convincingly:
-
-| Category | Units | Visual Footprint (Tiles) | Baked Frame Size | Key Visual Signature |
-| :--- | :--- | :--- | :--- | :--- |
-| **Hero** | `Tosh (Spectre)` | `1.15` | `72×72` (32-dir) | Charcoal stealth suit, gold pauldrons, cyan visor & twin-rail psi-rifle. **Cloak**: Predator-style translucent glass refraction shimmer + subtle cyan rim + clean ground tactical selection ring + overhead cyan diamond. |
-| **Infantry** | `Marine`, `Medic`, `SCV`, `Ghost` | `0.85–0.95` | `64×64` (32-dir) | Bulky CMC pauldrons (`Marine`), white armor + emerald cross buckler (`Medic`), yellow exo-rig + welding arc (`SCV`), hooded sniper silhouette (`Ghost`). |
-| **Heavy Infantry** | `Marauder` | `1.15` | `72×72` (32-dir) | Wide exosuit with twin Punisher forearm grenade launchers. |
-| **Light Vehicles / Air** | `Hellion`, `Diamondback`, `Raven`, `Turret Head` | `1.4–1.7` | `88×88` (32-dir) | 4-wheel buggy + roof flamer (`Hellion`), hovering twin-prong rail-tank (`Diamondback`), twin-wing drone + spinning radar (`Raven`), spinning missile pod head (`Turret`). |
-| **Heavy Armor** | `Siege Tank` (Tank + Siege modes), `Thor` | `1.9–2.4` | `112×112` (32-dir) | Distinct **Tank Mode** vs **Siege Mode** (extended X-brace stabilizer legs + long Crucio Shock Cannon + recoil); towering bipedal `Thor` with shoulder missile racks & twin hammer arms. |
-| **Capital Ship** | `Battlecruiser` | `3.0` | `144×144` (32-dir) | Minotaur-class hammerhead prow, glowing bridge core, twin blue ion exhaust plumes, elevated offset shadow. |
-| **Structures** | `Bunker`, `Factory`, `Starport`, `HQs` | `2.2–4.2` | `192–320 px` painted | Layered underneath mobile ground units so repairing SCVs are never hidden behind buildings. |
-
----
-
-## 5. Terrain Architecture & Curated Props (New Folsom `96 × 64`)
-
-Keep the combat floor clean and instantly legible while elevating environmental storytelling:
-- **Seamless Blended Surface**: Tile `terrain_steel_deck.png` over prison islands and `terrain_volcanic_ash.png` over Raynor's SE landing plateau with multi-frequency grime/scorch variation to hide tile repetition.
-- **45° Chamfered Cliff Edges**: Bevel island corners and bridge approaches into industrial octagons matching `15-breakout-map.jpg`, bordered by yellow-black hazard trim and 3D south-facing steel drop walls catching orange magma bounce-light.
-- **Curated Non-Cluttering Props**:
-  - Spanning industrial lava pipes connecting islands across chasms (purely visual under/beside bridges).
-  - Riveted steel grate overlays across Bridge 1, Cell Block bridges, and the Grand Fortress Bridge.
-  - Glowing cyan containment cages & floor markings at **Cell Block A** and **Cell Block B**.
-  - Subtle pools of warm industrial floodlight at Dominion Base 1, Base 2, and the Main Prison Plaza.
-
----
-
-## 6. Gritty Combat VFX, Wreckage & Dynamic Lighting
-
-Upgrade from smooth glowing circles to visceral **SC1 Remastered / Factorio** combat feedback:
-- **Multi-Frame Jagged Explosions**: Pre-rendered or layered noise-perturbed fireball bursts (white-hot core → jagged orange tongues → dark billowing smoke plumes) + ballistic flying metallic shrapnel.
-- **Fading Wreckage & Scorch Scars**: Destroyed vehicles/structures leave brief burning chassis husks and cooling ember craters; destroyed infantry leave subtle fading scorch/crumple marks.
-- **Dynamic Ground Flash Lighting**: Muzzle bursts, Siege Tank impacts, Hellion flame cones, Mind Blast pulses, and Tactical Nukes cast brief additive illumination pools onto the surrounding steel deck.
-- **Signature Weapons & Spells**:
-  - **Siege Tank**: Heavy barrel recoil, muzzle smoke ring, crisp smoke-trailed blast + ground shockwave dust + crater.
-  - **Hellion**: Roaring directional volumetric fire cone + lingering ground burn marks.
-  - **SCV Repair**: Short flickering amber/cyan welding arc + localized sparks (visually unmistakable from weapon fire).
-  - **Tosh Psionics**: High-contrast cyan rifle rail + electric violet Mind Blast lightning + rotating hexagonal Psi Shield energy dome + streaming violet Consumption orbs + orbital red Nuke laser culminating in a blinding flash, screen shake, and towering mushroom fireball.
-- **Smooth Unit Animation**: Interpolated visual heading rotation (eliminates instant snapping), recoil kickback, hover bob, and damaged-structure fire/smoke below 55% HP.
-
----
-
-## 7. Compact Terran Industrial Console HUD
-
-Replace generic rounded dark-blue pills with a cohesive **Terran Military Console** aesthetic while preserving the 375 px phone-safe footprint:
-- **Chrome**: Chamfered dark gunmetal plates (`clip-path` angled corners), brushed-steel inset borders, recessed amber/cyan LED telemetry indicators, and subtle inner shadow bevels.
-- **Spell Bar (`Q / W / E / R`)**: Custom painted HD icons (`public/art/icons/`) replacing emojis, crisp radial or vertical-fill cooldown sweeps, vivid armed highlight (`TAP MAP`), and `siphon-ready` violet rim glow.
-- **Zero DOM Thrashing**: All HUD updates mutate existing `Text` nodes in-place (`nodeValue`) and skip unchanged class/disabled writes so clicks never drop at 60 fps.
-- **Tactical Overlays**: Non-stacking single-layer red detector union wash + crisp dashed perimeters + soft radar sweep wedges; subtle amber Siege Tank deadzone ring when Tosh is nearby; crisp SC2 segmented health & shield bars; `3:2` landscape minimap framed in chamfered gunmetal showing steel islands over lava.
-
----
-
-## 8. Phased Implementation Checklist
-
-| Phase | Scope | Key Deliverables |
-| :--- | :--- | :--- |
-| **Phase 1: Terrain, Structures & Props** | AI-generated seamless textures & painted 2.5D buildings (`public/art/`), 45° chamfered cliffs, props, and `new_folsom_terrain.ts` integration. | Seamless steel/basalt/lava/cliff PNGs; painted `HQ`, `Bunker`, `Factory`, `Starport`, `Turret` base; Cell Block cages & lava pipes. |
-| **Phase 2: Terran Console HUD & Icons** | Chamfered gunmetal HUD restyle + 4 painted HD ability icons + radial cooldown sweeps (`index.html`, `src/ui/mission_hud.ts`). | `icon_mind_blast.png`, `icon_psi_shield.png`, `icon_consumption.png`, `icon_nuke.png`; Terran console CSS verified at `375×812` & `1280×800`. |
-| **Phase 3: HD Textured 3D-Baked Unit Roster** | Upgrade `tools/sprites/` to textured, AO-shaded `64–144 px` 32-direction unit bakes for all 13 mobile/turret Breakout units (incl. Siege Tank Tank+Siege modes). | `npm run bake:sprites:hd` pipeline + dedicated 3D meshes for `Tosh`, `Marine`, `Marauder`, `Medic`, `SCV`, `Hellion`, `Diamondback`, `Siege Tank`, `Thor`, `Battlecruiser`, `Ghost`, `Raven`, `Turret Head`. |
-| **Phase 4: Gritty VFX, Wreckage & Dynamic Lighting** | Multi-frame jagged explosions, shrapnel, fading wreckage/corpses, dynamic ground flash lighting, smooth heading interpolation, Predator refraction cloak (`src/render/vfx.ts`, `src/render/mission_canvas.ts`). | Full 60 fps verification on desktop & mobile + visual QA pass across all 7 Breakout beats. |
+- **VFX (`src/render/vfx.ts`)**: Multi-frame pixelated jagged fireballs, bright
+  muzzle sparks, flying scrap bolts, lingering scorch craters, purple smoke-squig
+  clouds, crackling green War-God lightning, and dramatic **Meteor Reincarnation
+  Drop** flames. Zero smooth translucent vector circles on explosions.
+- **HUD Chrome (`src/ui/`)**: Riveted **Gerald Brom dark-iron & hazard-scrap
+  plates** with hammered bronze/gold borders, crisp pixel ability icons,
+  Warband Banner toggle (`FOLLOW / CHARGE / HOLD / RALLY`), compact Scrap
+  Reinforcement buttons, and a booming **War-God Announcer Banner** at top-center
+  for live commentary & glory calls.
