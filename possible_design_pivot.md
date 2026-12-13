@@ -409,7 +409,10 @@ warband? Or only like remembering patterns?
 
 ## Prototype Rebuild Plan (2026-12-13)
 
-The current `src/rhythm/` code (~7,100 lines) is a two-lane note highway. The
+> **Status:** built (commits `6b42f98`, `56c8142`, `6e0e0ae`). The
+> audit and the next steps are in *Roadmap: Closer to Patapon* below.
+
+Before the rebuild, the `src/rhythm/` code (~7,100 lines) was a two-lane note highway. The
 rebuild replaces its game rules and keeps its plumbing. It runs in three
 milestones; **the first answers "do choices matter?" with bots before any UI
 work**.
@@ -557,6 +560,208 @@ gap is the whole point of the pivot.
 - The design doc's open questions are answered from the playtest, or
   re-asked.
 
+---
+
+## Roadmap: Closer to Patapon (2026-12-13)
+
+### Where the prototype stands
+
+The command loop works: drumming chants, chant-back, Fever, stalls and
+call-outs are in, and the choice gap holds. With perfect timing and call-outs
+always answered (40 seeds):
+
+| Policy | Wins |
+| --- | --- |
+| Tactician | 40/40 |
+| Random chants | 0/40 |
+| March, then Attack on contact | 0/40 |
+| March / Attack / Defend when hit | 12/40 |
+
+It still falls short of Patapon in four ways:
+
+1. **March is a chore and the songs run out.** Attack only hits what you've
+   Marched into, so March is 54% of a perfect player's chants. Every perfect
+   run hits Sudden Death in stage 3 (1★ cap). A run takes ~309s, against a
+   3–4 minute target.
+2. **War God's Call dominates.** Fever comes back after three Perfect chants,
+   and the Call hits everything within 6 bands, so a perfect player fires it on
+   ~20% of chants and never Defends.
+3. **Defend is unreadable and rarely worth it.**
+   - Orange means both "winding up" and "fires next bar".
+   - Nothing shows *when* a hit lands, or how much is coming in total.
+   - Small shots aren't worth a whole cycle to block.
+4. **The army is a number, not units.** The squad is damage multipliers on
+   one Morale bar. In *Patapon*, army make-up (each unit's position, range,
+   health and death) is most of the tactics.
+
+### What *Patapon* does that we want
+
+- **March is traversal; Attack fights.** On Attack, every unit moves to its
+  own class's range and strikes: spears throw from mid-range, archers stay
+  back, shields close in. You never March just to get into range.
+- **Units are individuals.** Each has HP, a class and a place in formation;
+  fallen units are lost for the mission. The mission fails if the **flag
+  bearer** falls, or if the whole army does.
+- **Defend and Retreat answer big, readable attacks.** Bosses rear back with
+  long, unmistakable wind-ups. Normal fire is tanked or out-killed. "When the
+  big thing rears back, shields up" is learned in one fight.
+- **Charge powers up the next order.** It doesn't attack on its own; the
+  following Attack or Defend becomes a stronger version.
+- **The miracle is utility, not a nuke.** The miracle chant, played during
+  Fever, summons weather (rain, wind) that changes the battlefield.
+- **Fever is a state you protect.** It makes every order stronger and changes
+  how units attack. Breaking the chain is the punishment.
+
+### R1 — Fix the foundations (balance bugs)
+
+1. **Attack moves units to range** (the *Patapon* rule). Melee classes close
+   to contact (up to 2 bands per Attack), ranged classes stop at their range.
+   March becomes traversal between encounters.
+2. **Fit songs to traversal.** Measure the tactician's bars per stage and set
+   each stage's song to that length plus about 20%. Sudden Death becomes a
+   real fail state, not the normal ending.
+3. **War God's Call re-arms slowly:** after a Call, Fever needs the full clean
+   streak again (not the 3-Perfect shortcut), with a one-cycle cooldown.
+4. **Isolate the choice-gap test:** the random bot answers call-outs correctly,
+   so the gap measures command choice only.
+
+**Accept when:**
+- a perfect run finishes stage 3 before its song ends in at least 90% of
+  seeds, in 3–4 minutes, earning 2–3★;
+- no single command exceeds 45% of the tactician's chants;
+- War God's Call stays at or under 10%;
+- the choice gap still holds.
+
+### R2 — Readable interaction (telegraph language)
+
+5. **One colour, one meaning:**
+   - **red** = lands on the next warband bar;
+   - **amber** = winding up, lands the bar after;
+   - **blue** = call-out.
+   - Each telegraph carries **countdown pips** (●● → ●), so "when" is always
+     visible.
+6. **An INCOMING total over the warband:** the summed damage landing next bar,
+   coloured by threat (chip, heavy, lethal). The decision reads as "block 79,
+   or kill the shooters and take it".
+7. **Big wind-up animations** for heavy attacks: Brutes and the Champion rear
+   back over a full bar with a screen-edge flash. Normal shots stay small.
+8. **Range rings:** a faint band marker for each class's reach, so "can I hit
+   it from here" never needs maths.
+9. **Answer feedback:** a successful Defend, Retreat or Charge shows what it
+   answered ("BLOCKED SWING 55", "DODGED") at the moment the hit would land.
+
+**Accept when:**
+- a first-time playtester can say what each colour means after one stage;
+- they Defend a Brute swing without being told.
+
+### R3 — Units as individuals (formation and classes)
+
+10. **The squad becomes units.** Each unit is a sprite with HP, a class and a
+    formation slot. Formation goes **shields front, melee middle, ranged back,
+    drummers and flag at the rear**.
+11. **Class behaviour per chant:**
+
+    | Class | Attack | Defend | Notes |
+    | --- | --- | --- | --- |
+    | **Shield Boyz** | Close to contact, short swing | Step forward; block for units behind | The front line |
+    | **Spear Boyz** | Throw from range 2 | Crouch | The *Patapon* spear role |
+    | **Lootas** | Fire from range 3–4 | Take cover | The ranged role |
+    | **Burnas** | Close to range 1, burn the area | Crouch | Area damage |
+
+12. **Damage goes to units.** Enemy hits strike the front of the formation (or
+    a targeted class). Units at 0 HP fall for the rest of the stage.
+    **Morale is replaced** by the flag bearer's HP plus unit losses: the run
+    fails if the **Warboss drummer** (our flag bearer, at the rear) falls or
+    every unit is down. *(Decision to confirm.)*
+13. **Freed cells add units**, as now, and teach their chant. Lulls offer a
+    **reinforcement** (replace fallen units) as an alternative to a boon, so
+    losses carry across stages and matter.
+
+**Accept when:**
+- the squad you pick changes the tactician's command mix (an all-Lootas squad
+  Volleys and Retreats more than an all-shields squad);
+- losing your shields visibly raises the incoming damage to the rest.
+
+### R4 — Commands and Fever aligned with *Patapon*
+
+14. **Charge becomes a power-up** (`DUM KA KA`): no attack itself, but the
+    next Attack is a charged assault (distance and damage), or the next Defend
+    is a charged parry that staggers.
+15. **Defend pays off:** a Perfect Defend staggers the attacker (bonus damage
+    next Attack), and Spiked Shields reflects. Retreat fully dodges swings and
+    falls back one band.
+16. **War God's Call becomes the miracle** (`KA KA KA`, Fever only). It
+    summons a War God effect that changes the battlefield, chosen by your
+    leading boon family:
+    - **quake:** topples barricades;
+    - **storm:** extends ranged reach;
+    - **blood-rain:** heals units;
+    - **thunder:** staggers everything.
+
+    Big damage moves to the finale.
+17. **Fever changes how units attack** (Lootas fire bursts, Spear Boyz throw
+    twice) rather than just multiplying numbers, so entering Fever is
+    something you see.
+
+**Accept when:**
+- the tactician uses Charge and Defend each on at least 10% of chants;
+- the miracle stays at or under 10%;
+- a no-miracle tactician still wins.
+
+### R5 — Enemies and bosses with readable patterns
+
+18. **Each enemy has one signature pattern**, learnable in a single meeting:
+    - the Trooper shoots every other bar;
+    - the Gunner shoots at long range every other bar;
+    - the Brute winds up for a bar, then swings hard;
+    - the Shield-bearer blocks frontal Attack and needs Volley or a charged
+      assault;
+    - the Mortar lobs a 2-bar telegraphed blast that only Retreat avoids.
+19. **Bosses (the Champion) cycle 3–4 named attacks**, each with a distinct
+    wind-up and one right answer:
+    - a sweep: Defend;
+    - a slam: Retreat;
+    - a summon: Volley the adds;
+    - a call-out: echo it.
+
+    The finale is a call-out chain.
+20. **Validator:** every enemy pattern has an answer among the chants a player
+    can have by then, and no two heavy telegraphs land on the same bar unless
+    one answer covers both.
+
+**Accept when:**
+- the tactician's answers to boss attacks are correct at least 95% of the
+  time;
+- a "ignore telegraphs" bot loses the Champion fight in at least 80% of seeds.
+
+### R6 — Roster and gear (meta)
+
+21. **The roster holds unit classes** you unlock by winning runs and freeing
+    new kinds of cells. Before each run you pick a squad (e.g. 6 units across
+    up to 3 classes).
+22. **Gear per class**, crafted from War-Scrap, follows *Keeping timing king*:
+    reach, range bands and on-hit effects first, small capped stats second,
+    capped per difficulty tier.
+23. **Fallen units come back after a run** (no permadeath in the roster).
+    Their loss is felt within the run through formation gaps and lull
+    reinforcement choices.
+
+**Accept when:**
+- for a fixed-skill bot, the best and worst squad choices differ by at least
+  20 points of win rate on the same seeds (squads matter);
+- gear at the tier cap raises the human bot's win rate by at most 15 points
+  (timing stays king).
+
+### Order and measurement
+
+R1 comes first, because R2–R5 are tuned against its numbers. R2 is cheap and
+can follow straight away, since it's mostly render and HUD. R3 is the biggest
+change (the sim's damage model and the render), and R4–R5 build on it. R6 waits
+until a full run with units feels right.
+
+After each step, re-run the bots (tactician, random, simple policies, human),
+and note the command mix and win rates in the step's commit.
+
 ## Future Ideas (deferred)
 
 - **Daily seeded run:** the same Commander, squad, boons and stages for
@@ -570,8 +775,9 @@ gap is the whole point of the pivot.
   and should learned chants ever change a starting pattern?
 - **Potency model:** does a chant's strength come from its worst hit, its
   average, or only from Perfect count?
-- **Unit losses:** can individual units die in-run (*Patapon*), or is Morale
-  the only health?
+- **Unit losses:** R3 proposes *Patapon*-style unit deaths, with the run lost
+  when the Warboss drummer (flag bearer) falls or every unit is down,
+  replacing Morale. Confirm before building R3.
 - **Squad size and gear caps:** how many roster slots per run, and what is the
   per-tier gear cap?
 - **One or two thumbs:** three hits per bar on two pads is one-thumb friendly;
