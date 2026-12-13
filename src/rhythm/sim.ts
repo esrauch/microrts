@@ -288,7 +288,7 @@ function enterStage(
   const nextIdRef = { nextId: run.nextId };
   const prevBattle = run.battle;
   const carryMorale =
-    stageIdx === 0 ? prevBattle.maxMorale : Math.min(prevBattle.maxMorale, prevBattle.morale + 4);
+    stageIdx === 0 ? prevBattle.maxMorale : Math.min(prevBattle.maxMorale, prevBattle.morale + 14);
   run.battle = createBattleState(
     stage,
     stageIdx === 0 ? meta.selectedSquad : prevBattle.squad,
@@ -640,6 +640,8 @@ export function stepRhythmRun(
       run.chant.fever = false;
       run.chant.cleanStreak = 0;
       run.chant.perfectStreak = 0;
+      run.chant.warCallCooldownCycles = 8;
+      run.chant.warCallRequiresFullStreak = true;
       pushEffect(run, { kind: 'war_call_nuke', x: 0.5, band: 2, duration: 0.85 });
       pushJudge(run, "WAR GOD'S CALL!!", '#facc15', 0.5, 0.36);
     } else if (cmd === 'volley' && events.damageDealt > 0) {

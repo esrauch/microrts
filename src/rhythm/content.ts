@@ -454,7 +454,7 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
     id: 'trench_outpost',
     label: 'TRENCH OUTPOST',
     sectionId: 's1_intro',
-    lengthBands: 4,
+    lengthBands: 3,
     enemies: [
       { kind: 'barricade', offset: 2 },
       { kind: 'trooper', offset: 3 },
@@ -475,7 +475,7 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
     id: 'guarded_volley_cell',
     label: 'LOOTA CELL BLOCK',
     sectionId: 's1_verse',
-    lengthBands: 4,
+    lengthBands: 3,
     enemies: [{ kind: 'trooper', offset: 2 }],
     cell: {
       offset: 3,
@@ -521,7 +521,7 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
     id: 'charge_cell_raid',
     label: 'RAIDER CELL RAID',
     sectionId: 's2_industrial',
-    lengthBands: 4,
+    lengthBands: 3,
     enemies: [{ kind: 'barricade', offset: 2 }],
     cell: {
       offset: 3,
@@ -535,7 +535,7 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
     id: 'retreat_cell_raid',
     label: 'SHIELD CELL RAID',
     sectionId: 's2_industrial',
-    lengthBands: 4,
+    lengthBands: 3,
     enemies: [{ kind: 'trooper', offset: 2 }],
     cell: {
       offset: 3,
@@ -570,7 +570,7 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
     id: 'rally_cell_altar',
     label: 'SHAMAN CELL',
     sectionId: 's3_boss_march',
-    lengthBands: 4,
+    lengthBands: 3,
     enemies: [
       { kind: 'trooper', offset: 2 },
       { kind: 'gunner', offset: 4 },
@@ -639,7 +639,7 @@ function buildStageFromPhrases(
     bossLabel,
     sections,
     encounters,
-    stageGoalPos: posCursor + 1,
+    stageGoalPos: posCursor,
   };
 }
 
@@ -651,16 +651,15 @@ export function buildCampaignStages(
   const rng = createRng(seed);
   const tierBpm = Math.min(20, Math.max(0, difficultyTier) * 5) + bonusBpm;
 
-  const s1Mid =
-    rng.next() > 0.5 ? ['barricade_pair', 'gunner_nest'] : ['gunner_nest', 'barricade_pair'];
+  const s1Mid = rng.next() > 0.5 ? 'barricade_pair' : 'gunner_nest';
   const s1 = buildStageFromPhrases(
     1,
     'STAGE 1 · BREACH',
     100 + tierBpm,
-    120,
+    184,
     false,
     'TRENCH GATE BASTION',
-    ['trench_outpost', 'guarded_volley_cell', ...s1Mid, 'brute_gate'],
+    ['trench_outpost', 'guarded_volley_cell', s1Mid, 'brute_gate'],
   );
 
   const s2Cell = rng.next() > 0.5 ? 'charge_cell_raid' : 'retreat_cell_raid';
@@ -668,17 +667,17 @@ export function buildCampaignStages(
     2,
     'STAGE 2 · ESCALATION',
     112 + tierBpm,
-    144,
+    192,
     false,
     'IRON CITADEL FORGE',
-    ['foundry_vanguard', s2Cell, 'gunner_nest', 'elite_forge'],
+    ['foundry_vanguard', s2Cell, 'elite_forge'],
   );
 
   const s3 = buildStageFromPhrases(
     3,
     'STAGE 3 · RIVAL GOD CHAMPION',
     124 + tierBpm,
-    168,
+    216,
     true,
     'PLAGUE SOVEREIGN',
     ['altar_guard', 'rally_cell_altar', 'champion_throne'],

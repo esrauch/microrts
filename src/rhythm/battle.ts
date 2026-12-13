@@ -49,12 +49,12 @@ export const DEFAULT_BATTLE_MODS: BattleModifiers = {
 
 function makeEnemy(id: number, kind: EnemyKind, pos: number, hpMul = 1): BattleEnemy {
   const specs: Record<EnemyKind, { name: string; hp: number; range: number; damage: number }> = {
-    trooper: { name: 'Rival Trooper', hp: 36, range: 2, damage: 24 },
-    gunner: { name: 'Rival Gunner', hp: 34, range: 4, damage: 26 },
-    brute: { name: 'Siege Brute', hp: 72, range: 1, damage: 55 },
-    barricade: { name: 'Iron Barricade', hp: 44, range: 0, damage: 0 },
-    elite: { name: 'War-Caller Elite', hp: 86, range: 3, damage: 28 },
-    champion: { name: 'Plague Sovereign', hp: 220, range: 3, damage: 58 },
+    trooper: { name: 'Rival Trooper', hp: 32, range: 2, damage: 24 },
+    gunner: { name: 'Rival Gunner', hp: 30, range: 4, damage: 26 },
+    brute: { name: 'Siege Brute', hp: 62, range: 1, damage: 55 },
+    barricade: { name: 'Iron Barricade', hp: 36, range: 0, damage: 0 },
+    elite: { name: 'War-Caller Elite', hp: 74, range: 3, damage: 28 },
+    champion: { name: 'Plague Sovereign', hp: 185, range: 3, damage: 58 },
   };
   const s = specs[kind];
   const maxHp = Math.max(10, Math.round(s.hp * hpMul));
@@ -431,7 +431,8 @@ export function resolveResponseBar(
 
   // 1. Execute Warband Command
   if (command === 'march') {
-    const steps = fever && !mods.heavyMarch ? 2 : 1;
+    // R1: March is brisk traversal between encounters (2 bands normal, 3 in Fever, 1 Heavy-Footed).
+    const steps = mods.heavyMarch ? 1 : fever ? 3 : 2;
     for (let s = 0; s < steps; s++) {
       if (hasContactBlocker(battle)) break;
       if (battle.warbandPos < battle.stageGoalPos) {
@@ -442,7 +443,6 @@ export function resolveResponseBar(
         warbandMoved += 1;
       }
     }
-    // Marching past a cell still requires attacking it, or reaching contact with it.
   } else if (command === 'retreat') {
     if (battle.warbandPos > 0) {
       battle.warbandPos -= 1;
@@ -453,13 +453,36 @@ export function resolveResponseBar(
     if (isMomentumCharge) comboTriggered = 'MOMENTUM CHARGE!!';
     if (isCounterStrike) comboTriggered = 'COUNTER-STRIKE ×2!!';
 
-    if (isCharge) {
-      for (let s = 0; s < 2; s++) {
-        if (hasContactBlocker(battle)) break;
-        if (battle.warbandPos < battle.stageGoalPos) {
-          battle.warbandPos += 1;
-          warbandMoved += 1;
+    // R1 (Patapon rule): Attack closes melee classes to contact (up to 2 bands) while ranged
+    // classes stop at their effective range — you never March just to step into melee!
+    const aheadEnemies = livingEnemies(battle)
+      .filter((e) => e.pos >= battle.warbandPos)
+      .sort((a, b) => a.pos - b.pos);
+    const aheadCells = battle.cells
+      .filter((c) => !c.freed && c.pos >= battle.warbandPos)
+      .sort((a, b) => a.pos - b.pos);
+    const nearestEnemyDist = aheadEnemies[0] ? aheadEnemies[0].pos - battle.warbandPos : Infinity;
+    const nearestCellDist = aheadCells[0] ? aheadCells[0].pos - battle.warbandPos : Infinity;
+    const nearestTargetDist = Math.min(nearestEnemyDist, nearestCellDist);
+
+    const isPureRanged = battle.squad.length > 0 && battle.squad.every((c) => c === 'lootas');
+    const desiredRange = isPureRanged ? squad.rangedMaxBand : 1;
+    const maxCloseSteps = isCharge ? 2 : nearestTargetDist <= 5 ? 2 : 0;
+    const stepsNeeded =
+      nearestTargetDist > desiredRange && Number.isFinite(nearestTargetDist)
+        ? Math.min(maxCloseSteps, nearestTargetDist - desiredRange)
+        : isCharge
+          ? 2
+          : 0;
+
+    for (let s = 0; s < stepsNeeded; s++) {
+      if (hasContactBlocker(battle)) break;
+      if (battle.warbandPos < battle.stageGoalPos) {
+        if (mods.scorchedMarch > 0 || squad.hasBurnas) {
+          battle.fireBands.push({ pos: battle.warbandPos, barsLeft: 2 });
         }
+        battle.warbandPos += 1;
+        warbandMoved += 1;
       }
     }
 
@@ -471,7 +494,7 @@ export function resolveResponseBar(
         .filter((e) => e.pos - battle.warbandPos <= 1 && e.pos - battle.warbandPos >= 0)
         .sort((a, b) => a.pos - b.pos);
 
-      if (inContact.length > 0) {
+      if (inContact.length > 0 && !isPureRanged) {
         const meleeDmg = squad.meleeDmg * potency * chargeMul;
         if (mods.cleaveAttack > 0) {
           for (const e of inContact) hitEnemy(e, meleeDmg);
@@ -480,19 +503,19 @@ export function resolveResponseBar(
           if (front) hitEnemy(front, meleeDmg);
         }
       } else if (squad.rangedDmg > 0) {
-        // Lootas in squad let Attack reach out to band 3!
+        // Ranged Lootas stop at range and fire!
         const rangedTarget = livingEnemies(battle)
           .filter(
             (e) =>
-              e.pos - battle.warbandPos > 1 && e.pos - battle.warbandPos <= squad.rangedMaxBand,
+              e.pos - battle.warbandPos >= 1 && e.pos - battle.warbandPos <= squad.rangedMaxBand,
           )
           .sort((a, b) => a.pos - b.pos)[0];
         if (rangedTarget) {
-          hitEnemy(rangedTarget, squad.rangedDmg * potency);
+          hitEnemy(rangedTarget, squad.rangedDmg * potency * (isPureRanged ? 1.35 : 1));
         }
       }
       // Also smash adjacent caged Orc cells!
-      tryDamageCells(Math.round(squad.meleeDmg * potency), 1);
+      tryDamageCells(Math.round(squad.meleeDmg * potency), isPureRanged ? squad.rangedMaxBand : 1);
     }
   } else if (command === 'volley') {
     const maxBand = 4 + mods.longVolley;

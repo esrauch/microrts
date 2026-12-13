@@ -207,8 +207,8 @@ describe('M1 — Battle Column (contact, Defend vs Brute, Volley vs Gunner, Cell
     resolveResponseBar(b, 6, 'attack', 1, true, false, ['attack'], DEFAULT_BATTLE_MODS);
     expect(b.enemies[0]?.hp).toBe(0);
     const r4 = resolveResponseBar(b, 8, 'march', 1, true, false, ['march'], DEFAULT_BATTLE_MODS);
-    expect(r4.warbandMoved).toBe(1);
-    expect(b.warbandPos).toBe(1);
+    expect(r4.warbandMoved).toBe(2);
+    expect(b.warbandPos).toBe(2);
   });
 
   it('Defend cancels a telegraphed Brute swing; stalling takes full Brute damage', () => {

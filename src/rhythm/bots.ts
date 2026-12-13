@@ -18,7 +18,14 @@ import {
 import type { CommandId, DrumPattern, RhythmPhase, RhythmRunState } from './types';
 
 export type BotProfileName =
-  'tactician' | 'random_commander' | 'one_chant_spammer' | 'masher' | 'idle' | 'human';
+  | 'tactician'
+  | 'random_commander'
+  | 'march_then_attack'
+  | 'basic_defend'
+  | 'one_chant_spammer'
+  | 'masher'
+  | 'idle'
+  | 'human';
 
 interface BotProfile {
   readonly timingSdMs: number;
@@ -31,6 +38,8 @@ interface BotProfile {
 export const BOT_PROFILES: Readonly<Record<BotProfileName, BotProfile>> = {
   tactician: { timingSdMs: 4, tacticianProb: 1.0, fumbleProb: 0 },
   random_commander: { timingSdMs: 4, tacticianProb: 0, fumbleProb: 0 },
+  march_then_attack: { timingSdMs: 4, tacticianProb: 0, fumbleProb: 0 },
+  basic_defend: { timingSdMs: 4, tacticianProb: 0, fumbleProb: 0 },
   one_chant_spammer: { timingSdMs: 4, tacticianProb: 0, fumbleProb: 0 },
   masher: { timingSdMs: 0, tacticianProb: 0, fumbleProb: 0 },
   idle: { timingSdMs: 0, tacticianProb: 0, fumbleProb: 0 },
@@ -47,6 +56,11 @@ export interface BotRunSummary {
   readonly calloutsFailed: number;
   readonly rescuedCells: number;
   readonly stars: number;
+  readonly suddenDeath: boolean;
+  readonly durationSec: number;
+  readonly stageBeatsUsed: readonly [number, number, number];
+  readonly commandCounts: Readonly<Record<CommandId, number>>;
+  readonly totalCommands: number;
 }
 
 function gaussian(rng: Rng): number {
@@ -81,21 +95,19 @@ export function chooseTacticalCommand(
     }
   }
 
-  // 1. Full Fever + crowded/strong foes -> unleash War God's Call!
+  // 1. Full Fever + ready War-Call + crowded/strong foes -> unleash War God's Call!
   if (
     !allowedOverride &&
     run.chant.fever &&
+    run.chant.warCallCooldownCycles === 0 &&
     alive.some((e) => enemyDistance(b, e) <= 6) &&
     (alive.length >= 2 || alive.some((e) => e.hp >= 40))
   ) {
     return 'war_call';
   }
 
-  // 2. Huge Brute/Champion swing, twin crossfire volley, or lethal blow -> DEFEND!
-  if (
-    has('defend') &&
-    (incomingSwing >= 30 || incomingTotal >= 34 || incomingTotal >= b.morale * 0.45)
-  ) {
+  // 2. Huge Brute/Champion swing, heavy crossfire, or lethal blow -> DEFEND!
+  if (has('defend') && (incomingSwing >= 30 || incomingTotal >= 52 || incomingTotal >= b.morale)) {
     return 'defend';
   }
 
@@ -104,11 +116,11 @@ export function chooseTacticalCommand(
     return 'rally';
   }
 
-  // 4. Adjacent caged Orc cell -> Attack it to learn its chant & heal!
-  const adjCell = b.cells.find(
-    (c) => !c.freed && c.pos - b.warbandPos <= 1 && c.pos - b.warbandPos >= 0,
+  // 4. Nearby caged Orc cell (within Attack's 2-band close + strike!) -> Attack it!
+  const nearCell = b.cells.find(
+    (c) => !c.freed && c.pos - b.warbandPos <= 3 && c.pos - b.warbandPos >= 0,
   );
-  if (adjCell && has('attack')) {
+  if (nearCell && has('attack')) {
     return 'attack';
   }
 
@@ -124,31 +136,36 @@ export function chooseTacticalCommand(
     return 'attack';
   }
 
-  // 6. Enemy within Volley range (2..4) -> Volley if known (especially against Gunners)!
-  const rangedFoe = alive.find((e) => {
+  // 6. R1 Patapon rule: Attack closes up to 2 bands & strikes foes at band 1..3 (advances while fighting!)
+  const closeFoes = alive.filter((e) => {
     const d = enemyDistance(b, e);
-    return d >= 2 && d <= 4;
+    return d >= 1 && d <= 3;
   });
-  if (rangedFoe && has('volley')) {
+  const backlineGunners = alive.filter((e) => {
+    const d = enemyDistance(b, e);
+    return d >= 3 && d <= 4 && (e.kind === 'gunner' || e.kind === 'elite');
+  });
+
+  // Volley excels against backline Gunners / multi-target packs at band 3..4!
+  if (has('volley') && (backlineGunners.length >= 1 || closeFoes.length >= 2)) {
     return 'volley';
   }
 
-  // 7. Enemy at band 2–3 with Charge known & safe -> Charge straight in!
-  const chargeFoe = alive.find((e) => {
-    const d = enemyDistance(b, e);
-    return d >= 2 && d <= 3;
-  });
-  if (chargeFoe && has('charge') && incomingTotal === 0) {
+  // Enemy at band 2–3 with Charge known & safe -> Charge straight in!
+  if (has('charge') && incomingTotal === 0 && closeFoes.length > 0) {
     return 'charge';
   }
 
-  // 8. Enemy within Loota Attack range (band 2..3) -> Attack if squad has Lootas & no blockers!
-  const hasLootas = b.squad.includes('lootas');
-  if (hasLootas && alive.some((e) => enemyDistance(b, e) <= 3 && enemyDistance(b, e) >= 1)) {
+  if (closeFoes.length > 0) {
     return 'attack';
   }
 
-  // 9. Otherwise advance toward enemies / stage exit!
+  // Long-range straggler at band 4 -> Volley if known!
+  if (has('volley') && alive.some((e) => enemyDistance(b, e) === 4)) {
+    return 'volley';
+  }
+
+  // 9. Otherwise March for traversal between encounters or to stage exit!
   return has('march') ? 'march' : 'attack';
 }
 
@@ -176,12 +193,28 @@ export function simulateBotRun(
   let plannedBar = -1;
   let barHits: { beat: number; drum: 'dum' | 'ka' }[] = [];
   let mashNextBeat = 4.0;
+  let totalDurationSec = 0;
+  const stageBeatsUsed: [number, number, number] = [0, 0, 0];
+  let anySuddenDeath = false;
+  const commandCounts: Record<CommandId, number> = {
+    march: 0,
+    attack: 0,
+    defend: 0,
+    volley: 0,
+    charge: 0,
+    retreat: 0,
+    rally: 0,
+    war_call: 0,
+  };
+  let totalCommands = 0;
 
   // Bounded simulation: up to 36000 frames (600s @ 60Hz)
   for (let frame = 0; frame < 36000; frame++) {
     if (run.phase === 'victory' || run.phase === 'defeat') break;
 
     if (run.phase === 'lull') {
+      stageBeatsUsed[run.stageIndex] = Math.max(stageBeatsUsed[run.stageIndex], run.stageBeat);
+      if (run.battle.suddenDeath) anySuddenDeath = true;
       if (run.stageIndex >= maxStage) {
         return {
           phase: 'victory',
@@ -192,7 +225,12 @@ export function simulateBotRun(
           calloutsWon: run.battle.calloutsWon,
           calloutsFailed: run.battle.calloutsFailed,
           rescuedCells: run.rescuedCells,
-          stars: 3,
+          stars: anySuddenDeath ? 1 : 3,
+          suddenDeath: anySuddenDeath,
+          durationSec: totalDurationSec,
+          stageBeatsUsed,
+          commandCounts,
+          totalCommands,
         };
       }
       pickLullBoon(run, meta, 0);
@@ -203,6 +241,9 @@ export function simulateBotRun(
     }
 
     stepRhythmRun(run, meta, dt);
+    totalDurationSec += dt;
+    stageBeatsUsed[run.stageIndex] = Math.max(stageBeatsUsed[run.stageIndex], run.stageBeat);
+    if (run.battle.suddenDeath) anySuddenDeath = true;
     if (run.phase !== 'playing' || profileName === 'idle') continue;
 
     // Masher bot hits on every single beat (including response bars & rest beats!)
@@ -231,14 +272,12 @@ export function simulateBotRun(
             barHits.push({ beat: curBar * 4 + 1, drum: 'dum' });
           }
         } else if (activeCo.pattern) {
+          // R1.4: random_commander, march_then_attack, and basic_defend answer call-outs
+          // correctly so the Choice Gap isolates command selection ONLY!
           const pat: DrumPattern =
             fumble || profileName === 'one_chant_spammer'
               ? COMMAND_SPECS.attack.pattern
-              : profileName === 'random_commander'
-                ? rng.next() < 0.25
-                  ? activeCo.pattern
-                  : COMMAND_SPECS.march.pattern
-                : activeCo.pattern;
+              : activeCo.pattern;
           for (let i = 0; i < 3; i++) {
             const errBeats = ((gaussian(rng) * profile.timingSdMs) / 1000) * (run.bpm / 60);
             barHits.push({ beat: curBar * 4 + i + errBeats, drum: pat[i] ?? 'dum' });
@@ -253,12 +292,24 @@ export function simulateBotRun(
           cmd = 'attack';
         } else if (profileName === 'random_commander') {
           cmd = known[rng.int(known.length)] ?? 'attack';
+        } else if (profileName === 'march_then_attack') {
+          cmd = hasContactBlocker(run.battle) ? 'attack' : 'march';
+        } else if (profileName === 'basic_defend') {
+          const incoming = livingEnemies(run.battle).some(
+            (e) =>
+              (e.intent === 'swing' && enemyDistance(run.battle, e) <= 1) ||
+              (e.intent === 'shoot' && enemyDistance(run.battle, e) <= e.range),
+          );
+          cmd = incoming ? 'defend' : hasContactBlocker(run.battle) ? 'attack' : 'march';
         } else if (rng.next() < profile.tacticianProb) {
           cmd = bestCmd;
         } else {
           const alts = known.filter((c) => c !== bestCmd);
           cmd = alts[rng.int(alts.length)] ?? bestCmd;
         }
+
+        commandCounts[cmd] += 1;
+        totalCommands += 1;
 
         const pat = COMMAND_SPECS[cmd].pattern;
         const hitCount = fumble ? 2 : 3;
@@ -287,5 +338,10 @@ export function simulateBotRun(
     calloutsFailed: run.battle.calloutsFailed,
     rescuedCells: run.rescuedCells,
     stars: run.starsEarned,
+    suddenDeath: anySuddenDeath || run.battle.suddenDeath,
+    durationSec: totalDurationSec,
+    stageBeatsUsed,
+    commandCounts,
+    totalCommands,
   };
 }

@@ -906,7 +906,11 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       feverFill.classList.toggle('hot', run.chant.fever);
       setText(
         feverLbl,
-        run.chant.fever ? '🔥 FEVER! (KA KA KA)' : `FEVER ${run.chant.cleanStreak}/${feverReq}`,
+        run.chant.fever
+          ? run.chant.warCallCooldownCycles > 0
+            ? `🔥 FEVER! (CALL IN ${run.chant.warCallCooldownCycles})`
+            : '🔥 FEVER! (KA KA KA)'
+          : `FEVER ${run.chant.cleanStreak}/${feverReq}`,
       );
 
       const progPct = Math.max(

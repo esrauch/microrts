@@ -26,12 +26,38 @@ describe('M1/M3 — Patapon Command Bot Acceptance (50 seeds, Choice Gap Proof)'
     expect(rate).toBeLessThanOrEqual(0.2);
   });
 
-  it('proves the CHOICE GAP (>= 60 pts): tactician >= 95% vs random commander <= 20% at identical perfect timing', () => {
-    const tacticianRate = winRate('tactician');
-    const randomRate = winRate('random_commander');
+  it('proves the CHOICE GAP (>= 60 pts) with isolated call-out answers and satisfies R1 pacing/mix targets', () => {
+    const tacRuns = SEEDS.map((seed) => simulateBotRun(seed, 'tactician'));
+    const rndRuns = SEEDS.map((seed) => simulateBotRun(seed, 'random_commander'));
+
+    const tacticianRate = tacRuns.filter((r) => r.phase === 'victory').length / SEEDS.length;
+    const randomRate = rndRuns.filter((r) => r.phase === 'victory').length / SEEDS.length;
     expect(tacticianRate).toBeGreaterThanOrEqual(0.95);
     expect(randomRate).toBeLessThanOrEqual(0.2);
     expect(tacticianRate - randomRate).toBeGreaterThanOrEqual(0.6);
+
+    // R1 acceptance: >= 90% finish Stage 3 before song ends (no Sudden Death), 3-4 min, 2-3★
+    const noSdRate =
+      tacRuns.filter((r) => r.phase === 'victory' && !r.suddenDeath).length / SEEDS.length;
+    const avgDur = tacRuns.reduce((s, r) => s + r.durationSec, 0) / SEEDS.length;
+    const avgStars = tacRuns.reduce((s, r) => s + r.stars, 0) / SEEDS.length;
+    expect(noSdRate).toBeGreaterThanOrEqual(0.9);
+    expect(avgDur).toBeGreaterThanOrEqual(160);
+    expect(avgDur).toBeLessThanOrEqual(245);
+    expect(avgStars).toBeGreaterThanOrEqual(2.0);
+
+    // R1 acceptance: no single command > 45%, War God's Call <= 10%
+    const totalCmds = tacRuns.reduce((s, r) => s + r.totalCommands, 0);
+    const counts: Record<string, number> = {};
+    for (const r of tacRuns) {
+      for (const [k, v] of Object.entries(r.commandCounts)) {
+        counts[k] = (counts[k] ?? 0) + v;
+      }
+    }
+    for (const share of Object.values(counts).map((v) => v / Math.max(1, totalCmds))) {
+      expect(share).toBeLessThanOrEqual(0.45);
+    }
+    expect((counts['war_call'] ?? 0) / Math.max(1, totalCmds)).toBeLessThanOrEqual(0.1);
   });
 
   it('a realistic human (40ms spread, 85% tactical, 5% fumble) wins 50–80% of runs', () => {

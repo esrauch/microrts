@@ -149,6 +149,8 @@ export function createChantState(initialCleanStreak = 0): ChantState {
     perfectStreak: 0,
     fever: false,
     feverBars: 0,
+    warCallCooldownCycles: 0,
+    warCallRequiresFullStreak: false,
     masteryCounts: {},
     offsetSamplesMs: [],
     suggestedOffsetDeltaMs: null,
@@ -171,6 +173,8 @@ export function resetChantForStage(chant: ChantState, initialCleanStreak = 0): v
   chant.perfectStreak = 0;
   chant.fever = false;
   chant.feverBars = 0;
+  chant.warCallCooldownCycles = 0;
+  chant.warCallRequiresFullStreak = false;
   chant.lastDrumHit = null;
 }
 
@@ -443,6 +447,9 @@ export function finalizeCallBar(
     if (!chant.fever) {
       return fail('NEEDS FULL FEVER!');
     }
+    if (chant.warCallCooldownCycles > 0) {
+      return fail('WAR-CALL COOLING!');
+    }
   } else if (!opts.knownCommands.includes(matched.id)) {
     return fail(`${matched.name} NOT LEARNED`);
   }
@@ -461,12 +468,18 @@ export function finalizeCallBar(
 
   const threshold = Math.max(2, opts.feverThreshold ?? BASE_FEVER_CLEAN_STREAK);
   let enteredFever = false;
+  const allowPerfectShortcut = !chant.warCallRequiresFullStreak;
   if (
     !chant.fever &&
-    (chant.cleanStreak >= threshold || chant.perfectStreak >= BASE_FEVER_PERFECT_STREAK)
+    (chant.cleanStreak >= threshold ||
+      (allowPerfectShortcut && chant.perfectStreak >= BASE_FEVER_PERFECT_STREAK))
   ) {
     chant.fever = true;
     enteredFever = true;
+    chant.warCallRequiresFullStreak = false;
+  }
+  if (!matched.requiresFever && chant.warCallCooldownCycles > 0) {
+    chant.warCallCooldownCycles -= 1;
   }
   if (chant.fever) {
     chant.feverBars += 1;

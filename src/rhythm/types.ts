@@ -87,6 +87,10 @@ export interface ChantState {
   perfectStreak: number;
   fever: boolean;
   feverBars: number;
+  /** R1: cycles remaining before War God's Call can be invoked again. */
+  warCallCooldownCycles: number;
+  /** R1: after a War God's Call, Fever requires the full clean streak (no 3-Perfect shortcut). */
+  warCallRequiresFullStreak: boolean;
   /** Clean uses per command — command card fades an entry after 3 clean uses, resets on fumble. */
   masteryCounts: Partial<Record<CommandId, number>>;
   /** Auto-recalibration rolling timing samples. */
