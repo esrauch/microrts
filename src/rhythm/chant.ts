@@ -2,11 +2,16 @@
  * Pure Patapon-style Chant Engine for Space Orc Rhythm Commander.
  * Zero DOM/Canvas/WebAudio imports.
  *
- * - 4/4 meter: Bar 0 is count-in; odd bars (1, 3, 5...) are CALL bars (player drums
- *   3 hits on beats 1-2-3, rest on beat 4); even bars (2, 4, 6...) are RESPONSE bars
- *   (warband performs and chants back while the player rests).
- * - Early Beat 1 hits within the Good window before a call bar starts are attributed
- *   to that upcoming call bar so slightly early entries never falsely break the chain.
+ * - 4/4 meter with FREE-ENTRY 3-hit chants:
+ *   - Bar 0 is the 4-beat audible count-in.
+ *   - Any bar >= 1 is a CALL bar unless `barIndex === chant.responseBarIndex`
+ *     (which is reserved for the warband's chant-back or an enemy Call-Out telegraph).
+ *   - Clean 3-hit chants (beats 1-2-3, rest on 4) trigger a Response bar on `bar + 1`
+ *     and seamlessly return to Call on `bar + 2`.
+ *   - Idle bars or fumbles do NOT lock you out for a dead bar: the very next bar is
+ *     immediately free-entry Call so you can jump back onto Beat 1 right away!
+ *   - Early Beat 1 hits within the Good window before a Call bar start attach cleanly
+ *     to that upcoming Call bar.
  */
 import type {
   BarKind,
@@ -101,9 +106,16 @@ export const COMMAND_SPECS: Readonly<Record<CommandId, CommandSpec>> = Object.fr
 
 export const STARTER_COMMANDS: readonly CommandId[] = ['march', 'attack', 'defend'];
 
-export function getBarKind(barIndex: number): BarKind {
+export function getBarKind(barIndex: number, responseBarIndex: number | null = null): BarKind {
   if (barIndex <= 0) return 'count_in';
-  return barIndex % 2 === 1 ? 'call' : 'response';
+  return responseBarIndex !== null && barIndex === responseBarIndex ? 'response' : 'call';
+}
+
+export function getResponseSyllables(
+  command: CommandId,
+): readonly [string, string, string, string] {
+  const parts = COMMAND_SPECS[command].chantText.split(' ');
+  return [parts[0] ?? 'DUM!', parts[1] ?? 'DUM!', parts[2] ?? 'DUM!', parts[3] ?? 'HUP!'];
 }
 
 export function getTimingWindows(
@@ -122,6 +134,7 @@ export function createChantState(initialCleanStreak = 0): ChantState {
   return {
     barIndex: 0,
     barKind: 'count_in',
+    responseBarIndex: null,
     barBeat: 0,
     slots: [null, null, null],
     slotsBarIndex: 1,
@@ -143,6 +156,7 @@ export function createChantState(initialCleanStreak = 0): ChantState {
 export function resetChantForStage(chant: ChantState, initialCleanStreak = 0): void {
   chant.barIndex = 0;
   chant.barKind = 'count_in';
+  chant.responseBarIndex = null;
   chant.barBeat = 0;
   chant.slots = [null, null, null];
   chant.slotsBarIndex = 1;
@@ -161,7 +175,7 @@ export function syncChantClock(chant: ChantState, beat: number): void {
   const safeBeat = Math.max(0, beat);
   const barIndex = Math.floor(safeBeat / 4);
   chant.barIndex = barIndex;
-  chant.barKind = getBarKind(barIndex);
+  chant.barKind = getBarKind(barIndex, chant.responseBarIndex);
   chant.barBeat = safeBeat - barIndex * 4;
 }
 
@@ -223,7 +237,7 @@ export function recordDrumHit(
   const absMs = Math.abs(signedErrorMs);
   const targetBar = Math.floor(targetBeat / 4);
   const slotIndex = targetBeat % 4;
-  const targetKind = getBarKind(targetBar);
+  const targetKind = getBarKind(targetBar, chant.responseBarIndex);
 
   const { perfectMs: basePerfMs, goodMs } = getTimingWindows(assistMode, 1);
 
@@ -258,7 +272,9 @@ export function recordDrumHit(
 
   // Beat 4 (slotIndex === 3) is the mandatory HUP! rest.
   if (slotIndex === 3) {
-    dropFever(chant, 'HIT ON REST BEAT!');
+    const reason =
+      chant.slots[0] || chant.slots[1] || chant.slots[2] ? 'REST ON BEAT 4!' : 'START ON BEAT 1!';
+    dropFever(chant, reason);
     chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
     return {
       judge: 'miss',
@@ -266,7 +282,7 @@ export function recordDrumHit(
       targetBar,
       slotIndex,
       brokeChain: true,
-      reason: 'HIT ON REST BEAT!',
+      reason,
     };
   }
 
@@ -364,12 +380,18 @@ export function finalizeCallBar(
         }
       }
     }
+    const preserveNextBar = !hasBarSlots && chant.slotsBarIndex > callBarIndex;
+    const savedBroken = chant.brokenThisBar;
     dropFever(chant, reason);
     chant.lastRecognized = null;
     if (hasBarSlots) {
       chant.slots = [null, null, null];
-      chant.slotsBarIndex = callBarIndex + 2;
+      // Free-entry: next bar is immediately open for a fresh Call!
+      chant.slotsBarIndex = callBarIndex + 1;
       chant.brokenThisBar = false;
+    } else if (preserveNextBar) {
+      // Do not poison an early Beat-1 tap already buffered for the next free-entry Call bar!
+      chant.brokenThisBar = savedBroken;
     }
     return {
       ok: false,
@@ -447,6 +469,7 @@ export function finalizeCallBar(
   }
 
   chant.stallReason = null;
+  chant.responseBarIndex = callBarIndex + 1;
   chant.lastRecognized = {
     command: matched.id,
     potency,

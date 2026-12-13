@@ -6,7 +6,7 @@
  */
 import { createRng, type Rng } from '../game/rng';
 import { enemyDistance, hasContactBlocker, livingEnemies } from './battle';
-import { COMMAND_SPECS, getBarKind } from './chant';
+import { COMMAND_SPECS } from './chant';
 import { createDefaultMeta } from './meta';
 import {
   createRhythmRun,
@@ -215,7 +215,7 @@ export function simulateBotRun(
     }
 
     const curBar = run.chant.barIndex;
-    if (getBarKind(curBar) === 'call' && plannedBar !== curBar) {
+    if (run.chant.barKind === 'call' && plannedBar !== curBar) {
       plannedBar = curBar;
       barHits = [];
 

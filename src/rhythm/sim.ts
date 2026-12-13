@@ -31,6 +31,7 @@ import {
   dropFever,
   finalizeCallBar,
   getBarKind,
+  getResponseSyllables,
   recordDrumHit,
   resetChantForStage,
   STARTER_COMMANDS,
@@ -63,9 +64,14 @@ import type {
 
 export interface SimEventCallbacks {
   onDrumHit?: (drum: DrumId, judge: BeatJudge, brokeChain: boolean) => void;
-  onChantRecognized?: (command: CommandId, potency: number, enteredFever: boolean) => void;
+  onChantRecognized?: (
+    command: CommandId,
+    potency: number,
+    enteredFever: boolean,
+    startBeat: number,
+  ) => void;
   onStall?: (reason: string) => void;
-  onCalloutTelegraph?: (pattern: DrumPattern | null, isSilence: boolean) => void;
+  onCalloutTelegraph?: (pattern: DrumPattern | null, isSilence: boolean, startBeat: number) => void;
   onCalloutResult?: (succeeded: boolean, isFinaleComplete: boolean) => void;
   onEnemyHit?: (damage: number) => void;
   onCellFreed?: (command: CommandId) => void;
@@ -197,6 +203,8 @@ export function createRhythmRun(meta: MetaSaveState, seedOverride?: number): Rhy
     rightDrumFlash: 0,
     playerHitFlash: 0,
     missDuckTimer: 0,
+    stallFlashTimer: 0,
+    lastChantEchoBeat: -1,
     lastSectionLabel: '',
     triggeredSilenceEncounters: [],
 
@@ -272,13 +280,15 @@ function enterStage(
   run.rightDrumFlash = 0;
   run.playerHitFlash = 0;
   run.missDuckTimer = 0;
+  run.stallFlashTimer = 0;
+  run.lastChantEchoBeat = -1;
   run.lastSectionLabel = '';
   run.triggeredSilenceEncounters = [];
 
   const nextIdRef = { nextId: run.nextId };
   const prevBattle = run.battle;
   const carryMorale =
-    stageIdx === 0 ? prevBattle.maxMorale : Math.min(prevBattle.maxMorale, prevBattle.morale + 8);
+    stageIdx === 0 ? prevBattle.maxMorale : Math.min(prevBattle.maxMorale, prevBattle.morale + 4);
   run.battle = createBattleState(
     stage,
     stageIdx === 0 ? meta.selectedSquad : prevBattle.squad,
@@ -521,6 +531,7 @@ export function stepRhythmRun(
   run.rightDrumFlash = Math.max(0, run.rightDrumFlash - safeDt * 6.5);
   run.playerHitFlash = Math.max(0, run.playerHitFlash - safeDt);
   run.missDuckTimer = Math.max(0, run.missDuckTimer - safeDt);
+  run.stallFlashTimer = Math.max(0, run.stallFlashTimer - safeDt);
   if (run.chant.lastDrumHit) run.chant.lastDrumHit.age += safeDt;
   for (const e of run.battle.enemies) {
     if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - safeDt);
@@ -556,72 +567,158 @@ export function stepRhythmRun(
   }
 
   const curBar = run.chant.barIndex;
-  const curKind = run.chant.barKind;
 
-  // Handle bar transitions cleanly (even if a frame jumps across a bar boundary)
+  const prepareCallBar = (bar: number): void => {
+    if (run.callout.active && run.callout.active.resolved) {
+      run.callout.active = null;
+    }
+    const allowNewCallout = !run.callout.active;
+    const calloutReq = prepareEnemyTelegraphs(
+      run.battle,
+      bar,
+      allowNewCallout,
+      run.seed + bar * 13,
+    );
+    if (calloutReq && !run.callout.active) {
+      if (calloutReq.isFinale) {
+        startFinaleChain(
+          run.callout,
+          run.nextId++,
+          calloutReq.enemy.id,
+          bar + 1,
+          calloutReq.damage,
+        );
+        setBanner(run, 'BOSS FINALE NEXT BAR! LISTEN CLOSE!', 'warn', 2.2);
+      } else {
+        startCallout(run.callout, run.nextId++, {
+          sourceEnemyId: calloutReq.enemy.id,
+          kind: 'pattern',
+          label: `${calloutReq.enemy.name.toUpperCase()} CALLS!`,
+          pattern: calloutReq.pattern,
+          telegraphBar: bar + 1,
+          damage: calloutReq.damage,
+        });
+      }
+    } else if (
+      allowNewCallout &&
+      encInfo &&
+      encInfo.encounter.phrase.hasSilenceCall &&
+      !run.triggeredSilenceEncounters.includes(encInfo.index)
+    ) {
+      run.triggeredSilenceEncounters.push(encInfo.index);
+      startCallout(run.callout, run.nextId++, {
+        sourceEnemyId: -1,
+        kind: 'silence',
+        label: 'SEARCHLIGHT SWEEP! SILENCE!',
+        pattern: null,
+        telegraphBar: bar + 1,
+        damage: 20,
+      });
+    }
+  };
+
+  const applyBattleResolution = (
+    resolveBar: number,
+    cmd: CommandId | null,
+    potency: number,
+    allPerf: boolean,
+  ): boolean => {
+    const events = resolveResponseBar(
+      run.battle,
+      resolveBar,
+      cmd,
+      potency,
+      allPerf,
+      run.chant.fever,
+      run.chant.commandHistory,
+      getBattleModifiers(run),
+    );
+
+    if (cmd === 'war_call') {
+      run.chant.fever = false;
+      run.chant.cleanStreak = 0;
+      run.chant.perfectStreak = 0;
+      pushEffect(run, { kind: 'war_call_nuke', x: 0.5, band: 2, duration: 0.85 });
+      pushJudge(run, "WAR GOD'S CALL!!", '#facc15', 0.5, 0.36);
+    } else if (cmd === 'volley' && events.damageDealt > 0) {
+      pushEffect(run, { kind: 'volley_salvo', x: 0.5, band: 0, targetBand: 4, duration: 0.32 });
+    } else if (cmd === 'charge' && events.damageDealt > 0) {
+      pushEffect(run, { kind: 'charge_slash', x: 0.5, band: 1, duration: 0.32 });
+    } else if (cmd === 'attack' && events.damageDealt > 0) {
+      pushEffect(run, { kind: 'hit_burst', x: 0.5, band: 1, duration: 0.28 });
+    } else if (cmd === 'rally' && events.moraleHealed > 0) {
+      pushEffect(run, { kind: 'rally_wave', x: 0.5, band: 0, duration: 0.4 });
+      pushJudge(run, `+${events.moraleHealed} MORALE`, '#4ade80', 0.5, 0.5);
+    }
+
+    if (events.comboTriggered) {
+      pushJudge(run, events.comboTriggered, '#facc15', 0.5, 0.36);
+    }
+    if (events.damageBlocked > 0) {
+      pushEffect(run, { kind: 'shield_block', x: 0.5, band: 0, duration: 0.34 });
+      pushJudge(
+        run,
+        events.damageReflected > 0
+          ? `REFLECTED ${events.damageReflected}!`
+          : `BLOCKED ${events.damageBlocked}!`,
+        '#7dd3fc',
+        0.5,
+        0.5,
+      );
+    }
+    if (events.damageTaken > 0) {
+      run.playerHitFlash = 0.28;
+      pushEffect(run, { kind: 'enemy_hit', x: 0.5, band: 0, duration: 0.3 });
+      pushJudge(run, `-${events.damageTaken} MORALE`, '#ef4444', 0.5, 0.56);
+      cb?.onEnemyHit?.(events.damageTaken);
+    }
+    if (events.killedEnemyIds.length > 0) {
+      addScrap(run, events.killedEnemyIds.length * 10);
+    }
+    if (events.freedCell) {
+      run.rescuedCells += 1;
+      addScrap(run, 20);
+      pushEffect(run, { kind: 'cell_freed', x: 0.5, band: 1, duration: 0.5 });
+      const learned = COMMAND_SPECS[events.freedCell.teachesCommand];
+      setBanner(run, `FREED! LEARNED ${learned.name}!`, 'good', 2.4);
+      cb?.onCellFreed?.(events.freedCell.teachesCommand);
+    }
+
+    if (run.battle.morale <= 0) {
+      triggerDefeat(run, meta, cb);
+      return true;
+    }
+    return false;
+  };
+
+  // Handle bar transitions cleanly (free-entry 3-hit chants: no dead lockout bars!)
   if (curBar > prevBar) {
     for (let bar = prevBar + 1; bar <= curBar; bar++) {
-      const kind = getBarKind(bar);
+      const prevKind = getBarKind(bar - 1, run.chant.responseBarIndex);
 
-      if (kind === 'call') {
-        // Clear finished callout from previous cycle
-        if (run.callout.active && run.callout.active.resolved) {
-          run.callout.active = null;
+      if (prevKind === 'count_in') {
+        run.chant.responseBarIndex = null;
+        prepareCallBar(bar);
+      } else if (prevKind === 'response') {
+        // Warband finished chanting back / enemy finished telegraphing -> open Call bar!
+        run.chant.responseBarIndex = null;
+        run.battle.activeOrder = null;
+        run.battle.stalledThisBar = false;
+        if (run.callout.active && run.callout.active.answerBar === bar) {
+          setBanner(
+            run,
+            run.callout.active.kind === 'silence'
+              ? 'SEARCHLIGHT! HANDS OFF!'
+              : `ECHO NOW! ${run.callout.active.label}`,
+            'warn',
+            1.8,
+          );
+        } else {
+          prepareCallBar(bar);
         }
-        // Prepare enemy telegraphs a FULL call bar ahead of resolution!
-        const allowNewCallout = !run.callout.active;
-        const calloutReq = prepareEnemyTelegraphs(
-          run.battle,
-          bar,
-          allowNewCallout,
-          run.seed + bar * 13,
-        );
-        // Queue elite/champion call-out to telegraph on the upcoming response bar (bar + 1)
-        // and be answered on the next call bar (bar + 2) — OR if silence encounter triggers!
-        if (calloutReq && !run.callout.active) {
-          if (calloutReq.isFinale) {
-            const fc = startFinaleChain(
-              run.callout,
-              run.nextId++,
-              calloutReq.enemy.id,
-              bar + 1,
-              calloutReq.damage,
-            );
-            setBanner(run, 'BOSS FINALE DUEL! ECHO THE CALL!!', 'warn', 2.4);
-            cb?.onCalloutTelegraph?.(fc.pattern, false);
-          } else {
-            const co = startCallout(run.callout, run.nextId++, {
-              sourceEnemyId: calloutReq.enemy.id,
-              kind: 'pattern',
-              label: `${calloutReq.enemy.name.toUpperCase()} CALLS!`,
-              pattern: calloutReq.pattern,
-              telegraphBar: bar + 1,
-              damage: calloutReq.damage,
-            });
-            setBanner(run, `${calloutReq.enemy.name.toUpperCase()} CALL-OUT!`, 'warn', 2.0);
-            cb?.onCalloutTelegraph?.(co.pattern, false);
-          }
-        } else if (
-          allowNewCallout &&
-          encInfo &&
-          encInfo.encounter.phrase.hasSilenceCall &&
-          !run.triggeredSilenceEncounters.includes(encInfo.index)
-        ) {
-          run.triggeredSilenceEncounters.push(encInfo.index);
-          startCallout(run.callout, run.nextId++, {
-            sourceEnemyId: -1,
-            kind: 'silence',
-            label: 'SEARCHLIGHT SWEEP! SILENCE!',
-            pattern: null,
-            telegraphBar: bar + 1,
-            damage: 20,
-          });
-          setBanner(run, 'SEARCHLIGHT NEXT BAR! STAY SILENT!', 'warn', 2.0);
-          cb?.onCalloutTelegraph?.(null, true);
-        }
-      } else if (kind === 'response') {
+      } else {
+        // Completed a Call bar (bar - 1)
         const callBar = bar - 1;
-        // Did the player just answer a Call-Out on `callBar`?
         if (run.callout.active && run.callout.active.answerBar === callBar) {
           const res = finalizeCalloutBar(run.callout);
           if (res) {
@@ -688,7 +785,6 @@ export function stepRhythmRun(
               }
             }
 
-            // Queue next step of the 3-call Finale if still ongoing and Champion lives!
             if (res.nextFinalePattern && source && source.hp > 0) {
               const nextCo = startCallout(run.callout, run.nextId++, {
                 sourceEnemyId: source.id,
@@ -700,44 +796,121 @@ export function stepRhythmRun(
                 stepIndex: run.callout.finaleStep,
                 totalSteps: run.callout.finaleTotalSteps,
               });
-              cb?.onCalloutTelegraph?.(nextCo.pattern, false);
+              run.chant.responseBarIndex = bar;
+              run.battle.resolvedResponseBar = bar;
+              run.battle.activeOrder = null;
+              run.battle.stalledThisBar = false;
+              cb?.onCalloutTelegraph?.(nextCo.pattern, false, bar * 4);
+            } else if (res.succeeded) {
+              run.chant.responseBarIndex = bar;
+              run.battle.resolvedResponseBar = bar;
+              run.battle.activeOrder = null;
+              run.battle.stalledThisBar = false;
+            } else {
+              // Free-entry recovery right on `bar` after a missed Call-Out!
+              run.chant.responseBarIndex = null;
+              run.battle.activeOrder = null;
+              run.battle.stalledThisBar = false;
+              prepareCallBar(bar);
             }
           }
-          // Skip normal battle resolution on call-out response bar (call-out replaced the bar!)
-          run.battle.resolvedResponseBar = bar;
-          run.battle.activeOrder = null;
-          run.battle.stalledThisBar = false;
         } else {
-          // Normal Call Bar -> recognize command!
+          // Normal Call Bar -> recognize 3-hit command!
           const fin = finalizeCallBar(run.chant, callBar, {
             knownCommands: run.battle.knownCommands,
             feverThreshold: getFeverThreshold(run),
             attackDoubleFever: Boolean(run.commander?.trait.attackDoubleFever),
             keepFeverOnAlternate: hasBoon(run, 'drum_circle'),
           });
+          const telegraphNow =
+            run.callout.active &&
+            !run.callout.active.resolved &&
+            run.callout.active.telegraphBar === bar
+              ? run.callout.active
+              : null;
+
           if (fin.ok && fin.command) {
             run.battle.cleanChants += 1;
             if (fin.allPerfect) run.battle.perfectChants += 1;
             run.battle.activeOrder = fin.command;
             run.battle.activeOrderPotency = fin.potency;
             run.battle.stalledThisBar = false;
+            run.stallFlashTimer = 0;
             if (fin.enteredFever) {
-              pushJudge(run, 'WAAAGH! FEVER!!', '#f97316', 0.5, 0.38);
-            } else {
-              pushJudge(run, COMMAND_SPECS[fin.command].chantText, '#fef08a', 0.5, 0.44);
+              pushJudge(run, 'WAAAGH! FEVER!!', '#f97316', 0.5, 0.36);
             }
-            cb?.onChantRecognized?.(fin.command, fin.potency, fin.enteredFever);
+            cb?.onChantRecognized?.(fin.command, fin.potency, fin.enteredFever, bar * 4);
+            if (telegraphNow) {
+              setBanner(
+                run,
+                telegraphNow.kind === 'silence'
+                  ? 'SEARCHLIGHT NEXT BAR! STAY SILENT!'
+                  : `LISTEN! ${telegraphNow.label}`,
+                'warn',
+                2.0,
+              );
+              cb?.onCalloutTelegraph?.(
+                telegraphNow.pattern,
+                telegraphNow.kind === 'silence',
+                bar * 4,
+              );
+            }
           } else {
             run.battle.stalls += 1;
             run.battle.activeOrder = null;
             run.battle.activeOrderPotency = 0;
             run.battle.stalledThisBar = true;
-            run.missDuckTimer = 0.32;
+            run.stallFlashTimer = 1.15;
+            run.missDuckTimer = 0.28;
             pushJudge(run, fin.reason ?? 'STALLED!', '#f97316', 0.5, 0.48);
             cb?.onStall?.(fin.reason ?? 'STALLED!');
+
+            // Enemies still punish stalled/idle bars immediately so timing + choice matter!
+            if (applyBattleResolution(callBar, null, 0, false)) return;
+
+            if (telegraphNow) {
+              // Reserve `bar` so the enemy plays its Call-Out telegraph cleanly before you echo on `bar + 1`.
+              run.chant.responseBarIndex = bar;
+              run.battle.resolvedResponseBar = bar;
+              setBanner(
+                run,
+                telegraphNow.kind === 'silence'
+                  ? 'SEARCHLIGHT NEXT BAR! STAY SILENT!'
+                  : `LISTEN! ${telegraphNow.label}`,
+                'warn',
+                2.0,
+              );
+              cb?.onCalloutTelegraph?.(
+                telegraphNow.pattern,
+                telegraphNow.kind === 'silence',
+                bar * 4,
+              );
+            } else {
+              // FREE ENTRY: no dead-bar lockout! `bar` is immediately open for a fresh Beat 1!
+              run.chant.responseBarIndex = null;
+              prepareCallBar(bar);
+            }
           }
         }
       }
+    }
+    // Re-sync barKind immediately after transition updates to `responseBarIndex`.
+    syncChantClock(run.chant, run.stageBeat);
+  }
+
+  const curKind = run.chant.barKind;
+
+  // Pop warband chant-back syllables beat-by-beat (Beats 1, 2, 3, 4) in lockstep with audio!
+  if (curKind === 'response' && run.battle.activeOrder) {
+    const intBeat = Math.floor(run.stageBeat);
+    if (intBeat > run.lastChantEchoBeat) {
+      run.lastChantEchoBeat = intBeat;
+      const slot = intBeat % 4;
+      const syllables = getResponseSyllables(run.battle.activeOrder);
+      const text = syllables[slot] ?? 'HUP!';
+      const xPos = slot === 3 ? 0.5 : 0.28 + slot * 0.22;
+      const color = slot === 3 ? '#4ade80' : run.chant.fever ? '#facc15' : '#fef08a';
+      pushJudge(run, text, color, xPos, 0.56);
     }
   }
 
@@ -751,73 +924,7 @@ export function stepRhythmRun(
     const cmd = rec && rec.barIndex === curBar - 1 ? rec.command : null;
     const potency = rec && rec.barIndex === curBar - 1 ? rec.potency : 0;
     const allPerf = rec && rec.barIndex === curBar - 1 ? rec.allPerfect : false;
-
-    const events = resolveResponseBar(
-      run.battle,
-      curBar,
-      cmd,
-      potency,
-      allPerf,
-      run.chant.fever,
-      run.chant.commandHistory,
-      getBattleModifiers(run),
-    );
-
-    // War God's Call consumes Fever after blasting the battlefield!
-    if (cmd === 'war_call') {
-      run.chant.fever = false;
-      run.chant.cleanStreak = 0;
-      run.chant.perfectStreak = 0;
-      pushEffect(run, { kind: 'war_call_nuke', x: 0.5, band: 2, duration: 0.85 });
-      pushJudge(run, "WAR GOD'S CALL!!", '#facc15', 0.5, 0.36);
-    } else if (cmd === 'volley' && events.damageDealt > 0) {
-      pushEffect(run, { kind: 'volley_salvo', x: 0.5, band: 0, targetBand: 4, duration: 0.32 });
-    } else if (cmd === 'charge' && events.damageDealt > 0) {
-      pushEffect(run, { kind: 'charge_slash', x: 0.5, band: 1, duration: 0.32 });
-    } else if (cmd === 'attack' && events.damageDealt > 0) {
-      pushEffect(run, { kind: 'hit_burst', x: 0.5, band: 1, duration: 0.28 });
-    } else if (cmd === 'rally' && events.moraleHealed > 0) {
-      pushEffect(run, { kind: 'rally_wave', x: 0.5, band: 0, duration: 0.4 });
-      pushJudge(run, `+${events.moraleHealed} MORALE`, '#4ade80', 0.5, 0.5);
-    }
-
-    if (events.comboTriggered) {
-      pushJudge(run, events.comboTriggered, '#facc15', 0.5, 0.36);
-    }
-    if (events.damageBlocked > 0) {
-      pushEffect(run, { kind: 'shield_block', x: 0.5, band: 0, duration: 0.34 });
-      pushJudge(
-        run,
-        events.damageReflected > 0
-          ? `REFLECTED ${events.damageReflected}!`
-          : `BLOCKED ${events.damageBlocked}!`,
-        '#7dd3fc',
-        0.5,
-        0.5,
-      );
-    }
-    if (events.damageTaken > 0) {
-      run.playerHitFlash = 0.28;
-      pushEffect(run, { kind: 'enemy_hit', x: 0.5, band: 0, duration: 0.3 });
-      pushJudge(run, `-${events.damageTaken} MORALE`, '#ef4444', 0.5, 0.56);
-      cb?.onEnemyHit?.(events.damageTaken);
-    }
-    if (events.killedEnemyIds.length > 0) {
-      addScrap(run, events.killedEnemyIds.length * 10);
-    }
-    if (events.freedCell) {
-      run.rescuedCells += 1;
-      addScrap(run, 20);
-      pushEffect(run, { kind: 'cell_freed', x: 0.5, band: 1, duration: 0.5 });
-      const learned = COMMAND_SPECS[events.freedCell.teachesCommand];
-      setBanner(run, `FREED! LEARNED ${learned.name}!`, 'good', 2.4);
-      cb?.onCellFreed?.(events.freedCell.teachesCommand);
-    }
-
-    if (run.battle.morale <= 0) {
-      triggerDefeat(run, meta, cb);
-      return;
-    }
+    if (applyBattleResolution(curBar, cmd, potency, allPerf)) return;
   }
 
   // Stage Clear check: all living enemies defeated and warband reached stage exit (or Champion slain!)

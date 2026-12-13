@@ -79,7 +79,8 @@ describe('M1 — Chant Engine (4/4 call/response, timing, Fever, mastery)', () =
     expect(restHit.brokeChain).toBe(true);
     expect(finalizeCallBar(chant, 1, { knownCommands: STARTER_COMMANDS }).ok).toBe(false);
 
-    // Drumming during a Response bar (bar 2, beat 9) drops Fever
+    // Drumming during an ACTIVE Response bar (bar 2 after a clean bar 1) drops Fever
+    chant.responseBarIndex = 2;
     chant.fever = true;
     chant.cleanStreak = 5;
     const respHit = recordDrumHit(chant, 'dum', 9.0, 120, false);
@@ -87,9 +88,49 @@ describe('M1 — Chant Engine (4/4 call/response, timing, Fever, mastery)', () =
     expect(chant.fever).toBe(false);
 
     // Off-beat miss (+200ms = 0.4 beats at 120 BPM) breaks bar 3
+    chant.responseBarIndex = null;
     const offHit = recordDrumHit(chant, 'dum', 12.4, 120, false);
     expect(offHit.brokeChain).toBe(true);
     expect(finalizeCallBar(chant, 3, { knownCommands: STARTER_COMMANDS }).ok).toBe(false);
+  });
+
+  it('supports Free-Entry after an idle or stalled bar without dead-bar lockout', () => {
+    const meta = createDefaultMeta();
+    const run = createRhythmRun(meta, 42);
+    selectCommander(run, meta, 0);
+
+    // Step through Count-In (bar 0) and stay completely idle through Bar 1
+    const recognizedBeats: number[] = [];
+    const cb = {
+      onChantRecognized: (_cmd: unknown, _pot: number, _fev: boolean, startBeat: number) => {
+        recognizedBeats.push(startBeat);
+      },
+    };
+    for (let i = 0; i < 320; i++) {
+      stepRhythmRun(run, meta, 1 / 60, undefined, cb);
+      if (run.chant.barIndex === 2) break;
+    }
+
+    // Free-entry: Bar 2 MUST immediately be an open Call bar (not a dead Response lockout!)
+    expect(run.chant.barIndex).toBe(2);
+    expect(run.chant.barKind).toBe('call');
+    expect(run.chant.responseBarIndex).toBeNull();
+
+    // Drum MARCH (DUM DUM DUM) right on Bar 2 (beats 8, 9, 10) -> succeeds and makes Bar 3 Response!
+    pressDrumInput(run, 'dum', 8.0);
+    pressDrumInput(run, 'dum', 9.0);
+    pressDrumInput(run, 'dum', 10.0);
+    for (let i = 0; i < 200; i++) {
+      stepRhythmRun(run, meta, 1 / 60, undefined, cb);
+      if (run.chant.barIndex === 3) break;
+    }
+
+    expect(run.chant.barIndex).toBe(3);
+    expect(run.chant.barKind).toBe('response');
+    expect(run.chant.responseBarIndex).toBe(3);
+    expect(run.battle.activeOrder).toBe('march');
+    // Grid-locked audio callback receives exact Response bar startBeat (3 * 4 = 12)!
+    expect(recognizedBeats).toEqual([12]);
   });
 
   it('triggers Fever after 3 all-Perfect chants (or 5 clean chants) and tracks command card mastery fade', () => {

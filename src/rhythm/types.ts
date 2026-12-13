@@ -70,6 +70,8 @@ export interface RecognizedChant {
 export interface ChantState {
   barIndex: number;
   barKind: BarKind;
+  /** Bar index currently reserved for warband chant-back / callout telegraph (null = free-entry call!). */
+  responseBarIndex: number | null;
   /** 0..4 beat offset within the current bar. */
   barBeat: number;
   /** Three drum slots for beats 1, 2, 3 of the active call bar. */
@@ -410,6 +412,10 @@ export interface RhythmRunState {
   rightDrumFlash: number;
   playerHitFlash: number;
   missDuckTimer: number;
+  /** Brief timer showing "THE WARBAND HESITATES" on stall without locking out the next bar. */
+  stallFlashTimer: number;
+  /** Tracks last integer beat index that popped a beat-by-beat warband chant syllable. */
+  lastChantEchoBeat: number;
   lastSectionLabel: string;
   /** Tracks which silence encounter indices have fired. */
   triggeredSilenceEncounters: number[];

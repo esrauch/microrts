@@ -851,7 +851,8 @@ export function renderRhythmFrame(
         run.battle.activeOrder === 'volley' ||
         run.battle.activeOrder === 'war_call');
     const isDefending = isResponding && run.battle.activeOrder === 'defend';
-    const hop = isResponding ? Math.round(beatPulse * 4) : Math.round(beatPulse * 1.5);
+    const beatInBar = Math.floor(beat) % 4;
+    const hop = isResponding ? Math.round(beatPulse * 6) : Math.round(beatPulse * 3.5);
 
     // Shield wall glow when Defending!
     if (isDefending) {
@@ -926,12 +927,22 @@ export function renderRhythmFrame(
       [rightDrumX, run.rightDrumFlash, true],
     ] as const) {
       const lit = flash > 0.15;
-      const frame = lit ? 3 : isResponding ? (isRight ? 2 : 1) : 0;
+      // Drummers visibly keep time on EVERY beat (alternating raise/tap on 1-2-3-4)!
+      const grooveActive = beatInBar % 2 === (isRight ? 1 : 0);
+      const frame = lit ? 3 : isResponding ? (grooveActive ? 2 : 1) : grooveActive ? 1 : 0;
+      const drumBob = lit ? 4 : Math.round(beatPulse * 2.5);
       pxShadow(rctx, dx, drummerY - 2, 14, 4);
       if (lit) {
-        pxCircle(rctx, dx, drummerY - 12, 16, isRight ? '#7dd3fc' : '#fef08a', 2);
+        pxCircle(
+          rctx,
+          dx,
+          drummerY - 12,
+          16 + Math.round((1 - flash) * 8),
+          isRight ? '#7dd3fc' : '#fef08a',
+          2,
+        );
       }
-      drawStripFrame(rctx, rArt.orcDrummer, 4, frame, dx, drummerY - (lit ? 3 : 0));
+      drawStripFrame(rctx, rArt.orcDrummer, 4, frame, dx, drummerY - drumBob);
     }
 
     // 6. Effects, Sparks, Embers & Fever Flames
@@ -1013,16 +1024,113 @@ export function renderRhythmFrame(
     ctx.restore();
   }
 
-  ctx.strokeStyle = fever ? '#f97316' : '#39414b';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(pf.x + 1, pf.y + 1, pf.w - 2, pf.h - 2);
+  // ===========================================================================
+  // PATAPON-STYLE PERIPHERAL FULL-SCREEN BEAT PULSE BORDER (never shakes!)
+  // ===========================================================================
+  const frameBeatIdx = Math.floor(beat) % 4;
+  const sharpPulse = Math.pow(Math.max(0, 1 - beatFrac * 2.5), 2);
+  const anticipate = beatFrac > 0.74 ? (beatFrac - 0.74) / 0.26 : 0;
+  const coFrame = run.callout.active;
+  const inCalloutAns = Boolean(
+    coFrame && !coFrame.resolved && run.chant.barIndex === coFrame.answerBar,
+  );
+  const isSilenceFrame = Boolean(inCalloutAns && coFrame?.kind === 'silence');
+  const isRestBeat = run.chant.barKind === 'call' && !inCalloutAns && frameBeatIdx === 3;
+  const drumFlash = Math.max(run.leftDrumFlash, run.rightDrumFlash);
+
+  let borderCol = '#39414b';
+  let borderGlow = 'rgba(250, 204, 21, 0)';
+  let borderWidth = 2;
+
+  if (run.phase === 'playing') {
+    if (drumFlash > 0.25) {
+      const isDumFlash = run.leftDrumFlash >= run.rightDrumFlash;
+      borderCol = isDumFlash ? '#f87171' : '#38bdf8';
+      borderGlow = isDumFlash
+        ? `rgba(248, 113, 113, ${(drumFlash * 0.45).toFixed(2)})`
+        : `rgba(56, 189, 248, ${(drumFlash * 0.45).toFixed(2)})`;
+      borderWidth = 4 + Math.round(drumFlash * 4);
+    } else if (isSilenceFrame) {
+      borderCol = sharpPulse > 0.35 ? '#f87171' : '#7f1d1d';
+      borderGlow = `rgba(239, 68, 68, ${(0.14 + sharpPulse * 0.32).toFixed(2)})`;
+      borderWidth = 3 + Math.round(sharpPulse * 4);
+    } else if (inCalloutAns) {
+      borderCol = sharpPulse > 0.35 ? '#e0f2fe' : '#38bdf8';
+      borderGlow = `rgba(56, 189, 248, ${(0.12 + sharpPulse * 0.34).toFixed(2)})`;
+      borderWidth = 3 + Math.round(sharpPulse * 4);
+    } else if (run.chant.barKind === 'count_in') {
+      borderCol = sharpPulse > 0.3 ? '#fefce8' : '#94a3b8';
+      borderGlow = `rgba(254, 249, 195, ${(sharpPulse * 0.35).toFixed(2)})`;
+      borderWidth = 3 + Math.round(sharpPulse * 4);
+    } else if (run.chant.barKind === 'response') {
+      borderCol = fever
+        ? sharpPulse > 0.3
+          ? '#fef08a'
+          : '#f97316'
+        : sharpPulse > 0.3
+          ? '#86efac'
+          : '#16a34a';
+      borderGlow = fever
+        ? `rgba(249, 115, 22, ${(0.18 + sharpPulse * 0.38).toFixed(2)})`
+        : `rgba(34, 197, 94, ${(0.1 + sharpPulse * 0.3).toFixed(2)})`;
+      borderWidth = (fever ? 4 : 3) + Math.round(sharpPulse * 4);
+    } else if (isRestBeat) {
+      // Beat 4 (HUP! rest): noticeably calmer, muted amber frame so you FEEL the 3+1 breath!
+      borderCol = anticipate > 0.35 ? '#fde047' : '#785a16';
+      borderGlow = `rgba(250, 204, 21, ${(anticipate * 0.24).toFixed(2)})`;
+      borderWidth = 2 + Math.round(anticipate * 2);
+    } else {
+      // Active Call beats 1-2-3: unmistakable crisp Patapon white-gold beat pulse!
+      const isDownbeat = frameBeatIdx === 0;
+      borderCol = sharpPulse > 0.32 ? '#fefce8' : '#eab308';
+      borderGlow = `rgba(250, 204, 21, ${(0.1 + sharpPulse * (isDownbeat ? 0.42 : 0.3)).toFixed(2)})`;
+      borderWidth = 3 + Math.round(sharpPulse * (isDownbeat ? 5 : 3.5));
+    }
+  }
+
+  ctx.save();
+  if (run.phase === 'playing') {
+    ctx.strokeStyle = borderGlow;
+    ctx.lineWidth = borderWidth + 6;
+    ctx.strokeRect(
+      pf.x + (borderWidth + 6) / 2,
+      pf.y + (borderWidth + 6) / 2,
+      pf.w - (borderWidth + 6),
+      pf.h - (borderWidth + 6),
+    );
+  }
+  ctx.strokeStyle = borderCol;
+  ctx.lineWidth = borderWidth;
+  ctx.strokeRect(
+    pf.x + borderWidth / 2,
+    pf.y + borderWidth / 2,
+    pf.w - borderWidth,
+    pf.h - borderWidth,
+  );
+  ctx.restore();
 
   // ===========================================================================
-  // PASS 2: Unshaken Crisp Arcade Telegraph Labels & Floating Callouts
+  // PASS 2: Unshaken Crisp Arcade Telegraph Labels, Count-In & Floating Callouts
   // ===========================================================================
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+
+  // Bold Count-In Numbers on Bar 0 ("1", "2", "3", "GO!") synced to the audible stick count-in!
+  if (run.phase === 'playing' && run.chant.barKind === 'count_in') {
+    const countLabel = frameBeatIdx < 3 ? String(frameBeatIdx + 1) : 'GO!';
+    const scale = 1 + sharpPulse * 0.32;
+    ctx.save();
+    ctx.translate(pf.x + pf.w * 0.5, pf.y + pf.h * 0.44);
+    ctx.scale(scale, scale);
+    ctx.font = '900 44px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#05070a';
+    ctx.fillText(countLabel, 3, 3);
+    ctx.fillText(countLabel, -2, 0);
+    ctx.fillStyle = frameBeatIdx === 3 ? '#4ade80' : '#fef08a';
+    ctx.fillText(countLabel, 0, 0);
+    ctx.restore();
+  }
 
   ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, monospace';
   for (const b of telegraphBadges) {

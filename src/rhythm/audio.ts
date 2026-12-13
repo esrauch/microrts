@@ -10,6 +10,7 @@
 import { COMMAND_SPECS } from './chant';
 import { MUSIC_SECTIONS } from './content';
 import type {
+  BarKind,
   BeatJudge,
   CommandId,
   DrumId,
@@ -31,6 +32,8 @@ export interface RhythmAudioSnapshot {
   readonly softCue: boolean;
   readonly missDuck: boolean;
   readonly inSilenceCall?: boolean;
+  readonly barKind?: BarKind;
+  readonly responseBarIndex?: number | null;
 }
 
 export class RhythmAudioEngine {
@@ -286,39 +289,65 @@ export class RhythmAudioEngine {
     const lullVol = snap.isLull ? 0.55 : 1.0;
     const silence = Boolean(snap.inSilenceCall);
 
-    // Clear 4-beat pulse metronome accent on Call bars so the bar cycle feels rock-solid!
     const barIdx = Math.floor(beatIndex / 4);
-    if (!snap.isLull && absStep % 4 === 0 && !silence) {
-      const beatInBar = beatIndex % 4;
-      const isCall = barIdx % 2 === 1;
-      if (beatInBar === 0) {
-        this.scheduleHiHat(t, (isCall ? 0.24 : 0.15) * cueVol);
+    const beatInBar = beatIndex % 4;
+    const isQuarter = absStep % 4 === 0;
+
+    // Bar 0: Crisp, unmistakable 4-beat Patapon-style audible count-in ("1 - 2 - 3 - 4!")
+    if (!snap.isLull && barIdx === 0) {
+      if (isQuarter) {
+        this.scheduleCountInStick(t, beatInBar, cueVol);
       }
+      return;
     }
 
+    const isResponse =
+      !snap.isLull &&
+      (snap.responseBarIndex !== undefined && snap.responseBarIndex !== null
+        ? barIdx === snap.responseBarIndex
+        : snap.barKind === 'response');
+    const isCall = !snap.isLull && !isResponse;
+
+    // Patapon-style dry 4-on-the-floor quarter-note pulse on EVERY live beat!
+    // Distinct accent on Beat 1, crisp ticks on 2 & 3, soft HUP-rest breath on Beat 4.
+    if (!snap.isLull && isQuarter && !silence) {
+      this.schedulePulseTick(t, beatInBar, isCall, cueVol);
+    }
+
+    // Call bars strip back off-beat syncopation and lead guitar so YOUR drums carry the groove;
+    // Response bars swell the full warband band + choir for unmistakable turn contrast!
     const kick = sec.kick[step] ?? 0;
-    if (kick > 0) this.scheduleKick(t, 0.72 * kick * lullVol * (silence ? 0.45 : 1));
+    if (kick > 0 && (!isCall || isQuarter)) {
+      const kickScale = isCall ? 0.34 : 0.72;
+      this.scheduleKick(t, kickScale * kick * lullVol * (silence ? 0.4 : 1));
+    }
 
     const snare = sec.snare[step] ?? 0;
-    if (snare > 0 && !silence) this.scheduleSnare(t, 0.45 * snare * lullVol);
+    if (snare > 0 && !silence && !isCall) {
+      this.scheduleSnare(t, 0.44 * snare * lullVol);
+    }
 
     const hat = sec.hat[step] ?? 0;
-    if (hat > 0) this.scheduleHiHat(t, 0.14 * hat * cueVol * lullVol * (silence ? 0.4 : 1));
+    if (hat > 0 && (!isCall || isQuarter)) {
+      const hatScale = isCall ? 0.08 : 0.14;
+      this.scheduleHiHat(t, hatScale * hat * cueVol * lullVol * (silence ? 0.35 : 1));
+    }
 
     const bassMidi = sec.bass[step] ?? 0;
-    if (bassMidi > 0) {
-      this.scheduleBass(t, bassMidi, secPerStep * 1.8, 0.28 * lullVol * (silence ? 0.6 : 1));
+    if (bassMidi > 0 && (!isCall || isQuarter)) {
+      const bassScale = isCall ? 0.18 : 0.28;
+      this.scheduleBass(t, bassMidi, secPerStep * 1.8, bassScale * lullVol * (silence ? 0.55 : 1));
     }
 
     const leadMidi = sec.lead[step] ?? 0;
-    if (leadMidi > 0 && !snap.isLull && !silence) {
+    if (leadMidi > 0 && !snap.isLull && !silence && isResponse) {
       const duckMul = snap.missDuck ? 0.4 : 1.0;
       this.scheduleLeadGuitar(t, leadMidi, secPerStep * 1.9, (snap.fever ? 0.22 : 0.14) * duckMul);
     }
 
     const harmMidi = sec.harmony[step] ?? 0;
     const harmVol =
-      snap.isLull || silence
+      snap.isLull || silence || isCall
         ? 0
         : Math.min(0.18, snap.rescuedCells * 0.05 + (snap.fever ? 0.1 : 0));
     if (harmMidi > 0 && harmVol > 0) {
@@ -452,6 +481,82 @@ export class RhythmAudioEngine {
     osc.stop(time + dur + 0.02);
   }
 
+  private scheduleCountInStick(time: number, beatInBar: number, cueVol: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    const pitch = beatInBar === 0 ? 1120 : beatInBar === 3 ? 1320 : 840;
+    osc.frequency.setValueAtTime(pitch, time);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 0.68, time + 0.055);
+    g.gain.setValueAtTime((beatInBar === 0 ? 0.36 : 0.28) * cueVol, time);
+    g.gain.exponentialRampToValueAtTime(0.001, time + 0.075);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.085);
+    if (beatInBar === 0) this.scheduleKick(time, 0.42 * cueVol);
+  }
+
+  private schedulePulseTick(
+    time: number,
+    beatInBar: number,
+    isCall: boolean,
+    cueVol: number,
+  ): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    // Beat 1 = crisp high wood-rim downbeat; Beats 2-3 = clean pulse; Beat 4 = soft low HUP rest cue.
+    const freq =
+      beatInBar === 0 ? (isCall ? 980 : 760) : beatInBar === 3 ? 420 : isCall ? 680 : 580;
+    const vol =
+      (beatInBar === 0 ? (isCall ? 0.28 : 0.18) : beatInBar === 3 ? 0.13 : isCall ? 0.2 : 0.12) *
+      cueVol;
+    osc.frequency.setValueAtTime(freq, time);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.65, time + 0.045);
+    g.gain.setValueAtTime(vol, time);
+    g.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.065);
+  }
+
+  private scheduleVocalFormant(
+    time: number,
+    baseHz: number,
+    formantHz: number,
+    dur: number,
+    vol: number,
+  ): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const bp = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(baseHz, time);
+    osc.frequency.exponentialRampToValueAtTime(baseHz * 0.88, time + dur);
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(formantHz, time);
+    bp.Q.setValueAtTime(3.2, time);
+    g.gain.setValueAtTime(0.001, time);
+    g.gain.linearRampToValueAtTime(vol, time + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private beatToCtxTime(beat: number): number {
+    if (!this.ctx) return 0;
+    const spb = 60 / Math.max(60, this.bpm);
+    return this.anchorCtxTime + beat * spb;
+  }
+
   // ===========================================================================
   // Patapon War-Drums (DUM / KA), Warband Chant-Back, Stall Fill & Call-Outs
   // ===========================================================================
@@ -461,29 +566,29 @@ export class RhythmAudioEngine {
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     if (drum === 'dum') {
-      // Deep resonant Orc war-drum (DUM!)
+      // Deep resonant Orc war-tom + chest-voice "DUM!" formant (distinct from backing kick!)
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(175, time);
-      osc.frequency.exponentialRampToValueAtTime(64, time + 0.14);
+      osc.frequency.setValueAtTime(195, time);
+      osc.frequency.exponentialRampToValueAtTime(76, time + 0.14);
       g.gain.setValueAtTime(vol, time);
-      g.gain.exponentialRampToValueAtTime(0.001, time + 0.17);
+      g.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
       osc.connect(g);
       g.connect(this.masterGain);
       osc.start(time);
-      osc.stop(time + 0.18);
-      this.scheduleKick(time, vol * 0.65);
+      osc.stop(time + 0.19);
+      this.scheduleVocalFormant(time, 118, 520, 0.15, vol * 0.42);
     } else {
-      // Crisp high battle-rim / horn-drum (KA!)
+      // Crisp hollow woodblock/rim crack + sharp "KA!" bark formant (distinct from backing snare!)
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(520, time);
-      osc.frequency.exponentialRampToValueAtTime(240, time + 0.085);
-      g.gain.setValueAtTime(vol * 0.9, time);
-      g.gain.exponentialRampToValueAtTime(0.001, time + 0.1);
+      osc.frequency.setValueAtTime(920, time);
+      osc.frequency.exponentialRampToValueAtTime(380, time + 0.075);
+      g.gain.setValueAtTime(vol * 0.92, time);
+      g.gain.exponentialRampToValueAtTime(0.001, time + 0.095);
       osc.connect(g);
       g.connect(this.masterGain);
       osc.start(time);
       osc.stop(time + 0.11);
-      this.scheduleSnare(time, vol * 0.62);
+      this.scheduleVocalFormant(time, 235, 1480, 0.11, vol * 0.36);
     }
   }
 
@@ -494,29 +599,35 @@ export class RhythmAudioEngine {
       this.playStallFill();
       return;
     }
-    this.playWarDrumAt(t, drum, judge === 'perfect' ? 0.56 : 0.38);
+    this.playWarDrumAt(t, drum, judge === 'perfect' ? 0.62 : 0.42);
   }
 
-  /** Plays the warband's 4-beat rhythmic CHANT-BACK across the Response bar! */
-  public playChantBack(command: CommandId, enteredFever: boolean): void {
+  /** Plays the warband's 4-beat rhythmic CHANT-BACK grid-locked to the exact Response bar! */
+  public playChantBack(command: CommandId, enteredFever: boolean, startBeat?: number): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const t = this.ctx.currentTime;
+    const now = this.ctx.currentTime;
     const spb = 60 / Math.max(60, this.bpm);
+    const gridBase =
+      startBeat !== undefined && !this.pendingResync ? this.beatToCtxTime(startBeat) : now;
     const pat = COMMAND_SPECS[command].pattern;
     const baseMidi =
       command === 'defend' ? 53 : command === 'march' ? 50 : command === 'war_call' ? 62 : 55;
 
     for (let i = 0; i < 3; i++) {
-      const bt = t + i * spb;
+      const rawBt = gridBase + i * spb;
+      const bt = Math.max(now, rawBt);
       const drum = pat[i] ?? 'dum';
-      this.playWarDrumAt(bt, drum, 0.32);
+      this.playWarDrumAt(bt, drum, 0.34);
       const voiceMidi = drum === 'dum' ? baseMidi : baseMidi + 5;
-      this.scheduleBrass(bt, voiceMidi, spb * 0.55, 0.24);
+      this.scheduleBrass(bt, voiceMidi, spb * 0.55, 0.25);
     }
-    // Beat 4 "HUP!" / "WAAAGH!" accent!
-    this.scheduleBrass(t + 3 * spb, baseMidi + 7, spb * 0.45, 0.28);
+    // Beat 4 "HUP!" / "WAAAGH!" accent locked to exact beat 3 of the Response bar!
+    const bt4 = Math.max(now, gridBase + 3 * spb);
+    this.scheduleBrass(bt4, baseMidi + 7, spb * 0.45, 0.3);
     if (enteredFever) {
-      [50, 57, 62, 69].forEach((m, idx) => this.scheduleBrass(t + idx * 0.06, m, 0.28, 0.22));
+      [50, 57, 62, 69].forEach((m, idx) =>
+        this.scheduleBrass(Math.max(now, gridBase) + idx * 0.06, m, 0.28, 0.22),
+      );
     }
   }
 
@@ -537,20 +648,26 @@ export class RhythmAudioEngine {
     osc.stop(t + 0.2);
   }
 
-  /** Plays the enemy Elite/Champion's 3-beat call-out pattern across the telegraph bar! */
-  public playCalloutTelegraph(pattern: DrumPattern | null, isSilence: boolean): void {
+  /** Plays the enemy Elite/Champion's 3-beat call-out pattern grid-locked to `startBeat`! */
+  public playCalloutTelegraph(
+    pattern: DrumPattern | null,
+    isSilence: boolean,
+    startBeat?: number,
+  ): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const t = this.ctx.currentTime;
+    const now = this.ctx.currentTime;
     const spb = 60 / Math.max(60, this.bpm);
+    const gridBase =
+      startBeat !== undefined && !this.pendingResync ? this.beatToCtxTime(startBeat) : now;
     if (isSilence || !pattern) {
-      this.scheduleBass(t, 45, spb * 1.4, 0.28);
+      this.scheduleBass(Math.max(now, gridBase), 45, spb * 1.4, 0.28);
       return;
     }
     for (let i = 0; i < 3; i++) {
-      const bt = t + i * spb;
+      const bt = Math.max(now, gridBase + i * spb);
       const d = pattern[i] ?? 'dum';
-      this.scheduleBrass(bt, d === 'dum' ? 48 : 60, spb * 0.45, 0.3);
-      this.playWarDrumAt(bt, d, 0.28);
+      this.scheduleBrass(bt, d === 'dum' ? 48 : 60, spb * 0.45, 0.32);
+      this.playWarDrumAt(bt, d, 0.3);
     }
   }
 

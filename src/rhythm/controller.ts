@@ -74,6 +74,8 @@ export function mountRhythmCommander(
       softCue: Boolean(run.commander?.trait.softAudioCue),
       missDuck: run.missDuckTimer > 0,
       inSilenceCall,
+      barKind: run.chant.barKind,
+      responseBarIndex: run.chant.responseBarIndex,
     };
   };
 
@@ -91,9 +93,11 @@ export function mountRhythmCommander(
 
   const simCallbacks: SimEventCallbacks = {
     onDrumHit: (drum, judge, brokeChain) => audio.playDrumHit(drum, judge, brokeChain),
-    onChantRecognized: (cmd, _potency, enteredFever) => audio.playChantBack(cmd, enteredFever),
+    onChantRecognized: (cmd, _potency, enteredFever, startBeat) =>
+      audio.playChantBack(cmd, enteredFever, startBeat),
     onStall: () => audio.playStallFill(),
-    onCalloutTelegraph: (pat, isSilence) => audio.playCalloutTelegraph(pat, isSilence),
+    onCalloutTelegraph: (pat, isSilence, startBeat) =>
+      audio.playCalloutTelegraph(pat, isSilence, startBeat),
     onCalloutResult: (ok, isFinale) => audio.playCalloutResult(ok, isFinale),
     onEnemyHit: () => audio.playEnemyHit(),
     onCellFreed: () => audio.playCellFreed(),

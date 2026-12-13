@@ -167,9 +167,10 @@ function ensureRhythmStyles(): void {
       text-shadow: 1px 1px 0 #05070a, -1px 0 0 #05070a;
     }
 
-    /* 4-Pip Bar Clock (never shakes!) */
+    /* 4-Pip Bar Clock with continuous beat sweep (never shakes!) */
     .rh-clock {
-      margin-top: 4px; padding: 4px 6px;
+      position: relative; overflow: hidden;
+      margin-top: 4px; padding: 4px 6px 8px;
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
       background: #10151c; border: 2px solid #05070a;
       box-shadow: inset 1px 1px 0 #3f4b59, 0 2px 0 #05070a;
@@ -187,12 +188,31 @@ function ensureRhythmStyles(): void {
       width: 24px; height: 18px; display: flex; align-items: center; justify-content: center;
       font-size: 9px; font-weight: 900;
       background: #1b222c; color: #64748b; border: 2px solid #05070a;
+      transition: transform 60ms ease-out;
     }
-    .rh-pip.active { background: #facc15; color: #05070a; }
+    .rh-pip.active { background: #facc15; color: #05070a; transform: scale(1.1); }
     .rh-pip.dum { background: #dc2626; color: #fef2f2; border-color: #fef08a; }
     .rh-pip.ka { background: #0284c7; color: #f0f9ff; border-color: #fef08a; }
-    .rh-pip.rest { background: #141920; color: #94a3b8; font-size: 8px; }
-    .rh-pip.rest.active { background: #4ade80; color: #05070a; }
+    .rh-pip.rest {
+      width: 28px; background: #0d1117; color: #64748b;
+      border: 1px dashed #475569; font-size: 7.5px; letter-spacing: 0.02em;
+    }
+    .rh-pip.rest.active { background: #334155; color: #f8fafc; border-color: #94a3b8; }
+    .rh-clock.response .rh-pip.rest.active { background: #4ade80; color: #05070a; border-color: #05070a; }
+    .rh-sweep-track {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+      background: #07090c;
+    }
+    .rh-sweep-fill {
+      height: 100%; width: 0%;
+      background: #facc15;
+    }
+    .rh-clock.response .rh-sweep-fill { background: #4ade80; }
+    .rh-clock.callout .rh-sweep-fill { background: #38bdf8; }
+    .rh-clock.silence .rh-sweep-fill { background: #ef4444; }
+    .rh-sweep-tick {
+      position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.32);
+    }
 
     /* Call-Out Panel */
     .rh-callout-box {
@@ -424,7 +444,13 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
               <span class="rh-pip" id="rh-pip-0">1</span>
               <span class="rh-pip" id="rh-pip-1">2</span>
               <span class="rh-pip" id="rh-pip-2">3</span>
-              <span class="rh-pip rest" id="rh-pip-3">HUP</span>
+              <span class="rh-pip rest" id="rh-pip-3">REST</span>
+            </div>
+            <div class="rh-sweep-track">
+              <div class="rh-sweep-fill" id="rh-sweep-fill"></div>
+              <span class="rh-sweep-tick" style="left:25%"></span>
+              <span class="rh-sweep-tick" style="left:50%"></span>
+              <span class="rh-sweep-tick" style="left:75%"></span>
             </div>
           </div>
 
@@ -469,6 +495,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   const progLbl = req<HTMLDivElement>(root, '#rh-prog-lbl');
   const clockEl = req<HTMLDivElement>(root, '#rh-clock');
   const clockLbl = req<HTMLSpanElement>(root, '#rh-clock-lbl');
+  const sweepFill = req<HTMLDivElement>(root, '#rh-sweep-fill');
   const pipEls = [
     req<HTMLSpanElement>(root, '#rh-pip-0'),
     req<HTMLSpanElement>(root, '#rh-pip-1'),
@@ -881,6 +908,9 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         setText(clockLbl, order ? `WARBAND: ${COMMAND_SPECS[order].name}!` : 'WARBAND RESTS');
       }
 
+      const visualBarBeat = ((run.visualBeat % 4) + 4) % 4;
+      sweepFill.style.width = `${Math.min(100, (visualBarBeat / 4) * 100).toFixed(1)}%`;
+
       const activeBeatIdx = Math.min(3, Math.floor(run.chant.barBeat));
       const slots =
         inCalloutAnswer && co
@@ -897,6 +927,8 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         el.classList.toggle('ka', slot?.drum === 'ka');
         if (i < 3) {
           setText(el, slot ? (slot.drum === 'dum' ? 'D' : 'K') : String(i + 1));
+        } else {
+          setText(el, run.chant.barKind === 'response' ? 'HUP' : 'REST');
         }
       }
 
@@ -924,9 +956,8 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         }
       }
 
-      // Stall Indicator ("THE WARBAND HESITATES")
-      const showStall =
-        run.phase === 'playing' && run.chant.barKind === 'response' && run.battle.stalledThisBar;
+      // Stall Indicator ("THE WARBAND HESITATES") flashes briefly without locking out free-entry!
+      const showStall = run.phase === 'playing' && run.stallFlashTimer > 0;
       stallEl.classList.toggle('rh-hidden', !showStall);
 
       if (cb.isPausedForAudio()) {

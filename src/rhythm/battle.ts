@@ -49,9 +49,9 @@ export const DEFAULT_BATTLE_MODS: BattleModifiers = {
 
 function makeEnemy(id: number, kind: EnemyKind, pos: number, hpMul = 1): BattleEnemy {
   const specs: Record<EnemyKind, { name: string; hp: number; range: number; damage: number }> = {
-    trooper: { name: 'Rival Trooper', hp: 36, range: 2, damage: 22 },
+    trooper: { name: 'Rival Trooper', hp: 36, range: 2, damage: 24 },
     gunner: { name: 'Rival Gunner', hp: 34, range: 4, damage: 26 },
-    brute: { name: 'Siege Brute', hp: 72, range: 1, damage: 52 },
+    brute: { name: 'Siege Brute', hp: 72, range: 1, damage: 55 },
     barricade: { name: 'Iron Barricade', hp: 44, range: 0, damage: 0 },
     elite: { name: 'War-Caller Elite', hp: 86, range: 3, damage: 28 },
     champion: { name: 'Plague Sovereign', hp: 220, range: 3, damage: 58 },
