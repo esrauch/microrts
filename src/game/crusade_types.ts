@@ -1,5 +1,5 @@
 /**
- * Pure data types for Space Orc Crusade — Hero-Warband Roguelite RTS.
+ * Pure data types for Space Orc Crusade — Territory & Socket-Base Roguelite RTS.
  * Zero DOM/Canvas/WebAudio imports so simulation and tests run cleanly in Node.
  */
 
@@ -21,10 +21,13 @@ type GameMap = CrusadeMap;
 
 export type CrusadePhase = 'draft' | 'playing' | 'intermission' | 'altar' | 'victory' | 'defeat';
 
+export type CrusadeMissionIndex = 0 | 1 | 2 | 3 | 4;
+
 export type HeroClassId = 'megaboss' | 'kommando' | 'scrapmek';
 
-export type WarbandUnitKind =
-  'choppa' | 'shoota' | 'burna' | 'buggy' | 'grot_turret' | 'hijacked_walker';
+export type TrainableUnitKind = 'choppa' | 'shoota' | 'burna' | 'buggy' | 'meganob' | 'battlewagon';
+
+export type WarbandUnitKind = TrainableUnitKind | 'grot_turret' | 'hijacked_walker' | 'war_camp_hq';
 
 export type EnemyUnitKind =
   | 'tin_trooper'
@@ -34,14 +37,26 @@ export type EnemyUnitKind =
   | 'siege_walker'
   | 'bunker'
   | 'outpost_hq'
+  | 'staging_base'
   | 'fortress_hq'
   | 'reactor_core'
+  | 'void_nest'
   | 'void_maw'
   | 'void_brood';
 
 export type CrusadeUnitKind = HeroClassId | WarbandUnitKind | EnemyUnitKind;
 
+export type ArmorClass = 'light' | 'armored' | 'structure';
+
 export type BannerMode = 'follow' | 'charge' | 'hold';
+
+export type SquadGroupId = 'all' | 'hero' | 'boyz' | 'dakka' | 'rigs';
+
+export type UnitStance = 'attack_move' | 'hold';
+
+export type BasePadKind = 'empty' | 'boyz_hut' | 'mek_shop' | 'waaagh_totem' | 'scrap_turret';
+
+export type MekUpgradeId = 'spiky_armor' | 'moar_dakka' | 'super_fuel';
 
 /** 0=Q, 1=W, 2=E, 3=R, 4=F (War-God Calldown). */
 export type CrusadeSpellSlot = 0 | 1 | 2 | 3 | 4;
@@ -89,6 +104,8 @@ export interface ReincarnationQuirkSpec {
   readonly hpMul?: number;
   readonly abilityMul?: number;
   readonly scrapMul?: number;
+  readonly furyMul?: number;
+  readonly padCostMul?: number;
   readonly calldownCooldownMul?: number;
   readonly critChance?: number;
   readonly startingBoyzDelta?: number;
@@ -111,7 +128,8 @@ export type BlessingId =
   | 'turbo_grots'
   | 'overcharged_rok'
   | 'chain_zap'
-  | 'double_warband';
+  | 'double_warband'
+  | 'loot_happy';
 
 export interface WarGodBlessingSpec {
   readonly id: BlessingId;
@@ -121,13 +139,19 @@ export interface WarGodBlessingSpec {
 }
 
 export interface WarbandReinforceSpec {
-  readonly kind: 'choppa' | 'shoota' | 'burna' | 'buggy';
+  readonly kind: TrainableUnitKind;
   readonly name: string;
   readonly shortName: string;
   readonly role: string;
+  readonly requiredTier: 1 | 2 | 3;
+  readonly requiredPad: 'boyz_hut' | 'mek_shop';
   readonly scrapCost: number;
+  readonly furyCost: number;
+  readonly trainTime: number;
   readonly popCost: number;
   readonly countPerDrop: number;
+  readonly armorClass: ArmorClass;
+  readonly sightRadius: number;
   readonly maxHp: number;
   readonly speed: number;
   readonly range: number;
@@ -137,12 +161,48 @@ export interface WarbandReinforceSpec {
   readonly unlockCost: number;
 }
 
+export interface BasePadSpec {
+  readonly kind: Exclude<BasePadKind, 'empty'>;
+  readonly name: string;
+  readonly shortName: string;
+  readonly desc: string;
+  readonly requiredTier: 1 | 2 | 3;
+  readonly scrapCost: number;
+  readonly furyCost: number;
+  readonly buildTime: number;
+  readonly maxHp: number;
+  readonly popBonus: number;
+  readonly sightRadius: number;
+}
+
+export interface HqTierSpec {
+  readonly tier: 2 | 3;
+  readonly name: string;
+  readonly desc: string;
+  readonly scrapCost: number;
+  readonly furyCost: number;
+  readonly duration: number;
+}
+
+export interface MekUpgradeSpec {
+  readonly id: MekUpgradeId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly desc: string;
+  readonly requiredTier: 2 | 3;
+  readonly scrapCost: number;
+  readonly furyCost: number;
+  readonly duration: number;
+}
+
 export interface CrusadeUnit {
   readonly id: number;
   team: 'player' | 'enemy';
   readonly kind: CrusadeUnitKind;
   readonly isHero: boolean;
   readonly isStructure: boolean;
+  readonly armorClass: ArmorClass;
+  readonly sightRadius: number;
   readonly popCost: number;
   pos: Vec2;
   heading: number;
@@ -154,7 +214,7 @@ export interface CrusadeUnit {
   range: number;
   damage: number;
   attackCooldown: number;
-  readonly maxAttackCooldown: number;
+  maxAttackCooldown: number;
   cloaked: boolean;
   cloakTimer: number;
   detected: boolean;
@@ -164,6 +224,8 @@ export interface CrusadeUnit {
   readonly detectRadius: number;
   lifeTimer: number | null;
   moveTarget: Vec2 | null;
+  attackMoveTarget: Vec2 | null;
+  orderHold: boolean;
   attackTargetId: number | null;
   patrolA: Vec2 | null;
   patrolB: Vec2 | null;
@@ -178,6 +240,47 @@ export interface CrusadeUnit {
   /** Cumulative distance walked (drives smooth walk-cycle frames 1 & 2). */
   walkCycleDist: number;
   readonly label?: string | undefined;
+}
+
+export interface CrusadeBasePad {
+  readonly id: number;
+  /** 0 = War-Camp HQ site, >0 = Outpost ID. */
+  readonly ownerSiteId: number;
+  readonly pos: Vec2;
+  kind: BasePadKind;
+  team: 'player' | 'enemy' | 'neutral';
+  hp: number;
+  maxHp: number;
+  /** 0..1 progress; 1 = operational. */
+  buildProgress: number;
+  buildTime: number;
+  attackCooldown: number;
+}
+
+export interface CrusadeScrapNode {
+  readonly id: number;
+  readonly name: string;
+  readonly pos: Vec2;
+  readonly radius: number;
+  readonly incomePerSec: number;
+  owner: 'neutral' | 'player' | 'enemy';
+  /** -1 = fully Directorate, 0 = neutral, +1 = fully Space Orc. */
+  captureProgress: number;
+  captureTeam: 'player' | 'enemy' | null;
+}
+
+export interface TrainQueueItem {
+  readonly id: number;
+  readonly kind: TrainableUnitKind;
+  readonly padId: number;
+  remaining: number;
+  readonly duration: number;
+}
+
+export interface ActiveMekResearch {
+  readonly id: MekUpgradeId;
+  remaining: number;
+  readonly duration: number;
 }
 
 export interface CrusadeOutpost {
@@ -196,7 +299,7 @@ export interface CrusadeCage {
   hp: number;
   readonly maxHp: number;
   freed: boolean;
-  readonly grantKind: 'choppa' | 'shoota' | 'burna' | 'buggy';
+  readonly grantKind: TrainableUnitKind;
   readonly grantCount: number;
   readonly label: string;
 }
@@ -225,12 +328,14 @@ export interface CrusadeTelegraph {
   readonly sourceId: number;
 }
 
-export type ProjectileKind = 'dakka' | 'snipe' | 'zap' | 'flame' | 'shell' | 'acid' | 'choppa_wave';
+export type ProjectileKind =
+  'dakka' | 'snipe' | 'zap' | 'flame' | 'shell' | 'lobba' | 'acid' | 'choppa_wave';
 
 export interface CrusadeProjectile {
   readonly id: number;
   readonly team: 'player' | 'enemy';
   readonly kind: ProjectileKind;
+  readonly attackerKind: CrusadeUnitKind;
   readonly from: Vec2;
   pos: Vec2;
   readonly targetPos: Vec2;
@@ -255,22 +360,59 @@ export interface CrusadeVfxEvent {
     | 'float_text'
     | 'scorch';
   readonly pos: Vec2;
-  readonly targetPos?: Vec2;
-  readonly radius?: number;
-  readonly text?: string;
-  readonly color?: string;
+  readonly targetPos?: Vec2 | undefined;
+  readonly radius?: number | undefined;
+  readonly text?: string | undefined;
+  readonly color?: string | undefined;
   age: number;
   readonly duration: number;
 }
 
+export type CrusadeAudioEvent =
+  | 'choppa'
+  | 'dakka'
+  | 'burna'
+  | 'shell'
+  | 'zap'
+  | 'snipe'
+  | 'explosion'
+  | 'build_done'
+  | 'train_done'
+  | 'tier_up'
+  | 'capture'
+  | 'waaagh'
+  | 'rez'
+  | 'error';
+
 export type BiomeTheme = 'volcanic_scrap' | 'gilded_foundry' | 'void_crater';
 
+export interface DirectorateAiState {
+  readonly enabled: boolean;
+  scrap: number;
+  techTier: 1 | 2 | 3;
+  produceTimer: number;
+  attackWaveTimer: number;
+  recaptureTimer: number;
+  defenseAlertTimer: number;
+  defenseAlertPos: Vec2 | null;
+  nestSpawnTimer: number;
+}
+
+export interface RememberedEnemyStructure {
+  readonly id: number;
+  readonly kind: EnemyUnitKind;
+  readonly pos: Vec2;
+  readonly radius: number;
+}
+
 export interface CrusadeMissionBlueprint {
-  readonly index: 0 | 1 | 2;
+  readonly index: CrusadeMissionIndex;
   readonly id: string;
   readonly title: string;
   readonly subtitle: string;
   readonly biome: BiomeTheme;
+  readonly hasHq: boolean;
+  readonly aiEnabled: boolean;
   readonly map: GameMap;
   readonly campPos: Vec2;
   readonly heroSpawn: Vec2;
@@ -278,6 +420,8 @@ export interface CrusadeMissionBlueprint {
   readonly enemyWaveOrigin: Vec2;
   readonly units: CrusadeUnit[];
   readonly outposts: CrusadeOutpost[];
+  readonly basePads: CrusadeBasePad[];
+  readonly scrapNodes: CrusadeScrapNode[];
   readonly cages: CrusadeCage[];
   readonly scrapDrops: CrusadeScrapDrop[];
 }
@@ -285,7 +429,7 @@ export interface CrusadeMissionBlueprint {
 export interface CrusadeMetaState {
   glory: number;
   unlockedClasses: HeroClassId[];
-  unlockedWarband: ('choppa' | 'shoota' | 'burna' | 'buggy')[];
+  unlockedWarband: TrainableUnitKind[];
   rerollsLevel: number;
   popCapLevel: number;
   startScrapLevel: number;
@@ -299,21 +443,37 @@ export interface CrusadeMetaState {
   totalDeaths: number;
 }
 
+export interface CrusadeSaveCheckpoint {
+  readonly seed: number;
+  readonly tier: number;
+  readonly missionIndex: CrusadeMissionIndex;
+  readonly heroCandidate: RolledHeroCandidate;
+  readonly blessings: BlessingId[];
+  readonly gloryPot: number;
+  readonly totalTime: number;
+  readonly kills: number;
+  readonly outpostsCaptured: number;
+  readonly cagesFreed: number;
+}
+
 export interface CrusadeRunState {
   readonly seed: number;
   readonly tier: number;
   phase: CrusadePhase;
-  missionIndex: 0 | 1 | 2;
+  missionIndex: CrusadeMissionIndex;
   missionId: string;
   missionTitle: string;
   missionSubtitle: string;
   biome: BiomeTheme;
+  hasHq: boolean;
 
   candidates: RolledHeroCandidate[];
   rerollsLeft: number;
   heroCandidate: RolledHeroCandidate | null;
   heroClass: HeroClassSpec;
   spellCooldowns: [number, number, number, number, number];
+  /** 0 when Hero is alive; >0 countdown until War-God slams a fresh Hero at War-Camp HQ. */
+  heroRezTimer: number;
 
   blessings: BlessingId[];
   intermissionOffer: BlessingId[];
@@ -321,8 +481,21 @@ export interface CrusadeRunState {
   gloryPot: number;
   bankedGlory: number;
   scrap: number;
+  scrapFrac: number;
+  fury: number;
+  maxFury: number;
+  combatIdleTimer: number;
   maxWarbandPop: number;
 
+  hqTier: 1 | 2 | 3;
+  hqUpgradeTimer: number;
+  hqUpgradeDuration: number;
+  mekUpgrades: MekUpgradeId[];
+  activeMekResearch: ActiveMekResearch | null;
+  trainQueue: TrainQueueItem[];
+
+  activeGroup: SquadGroupId;
+  selectedUnitIds: number[];
   bannerMode: BannerMode;
   rallyPos: Vec2;
   campPos: Vec2;
@@ -330,13 +503,19 @@ export interface CrusadeRunState {
   enemyWaveTimer: number;
 
   map: GameMap;
+  fog: Uint8Array;
+  rememberedEnemyStructures: RememberedEnemyStructure[];
+  ai: DirectorateAiState;
   units: CrusadeUnit[];
   outposts: CrusadeOutpost[];
+  basePads: CrusadeBasePad[];
+  scrapNodes: CrusadeScrapNode[];
   cages: CrusadeCage[];
   scrapDrops: CrusadeScrapDrop[];
   telegraphs: CrusadeTelegraph[];
   projectiles: CrusadeProjectile[];
   vfx: CrusadeVfxEvent[];
+  audioEvents: CrusadeAudioEvent[];
 
   warGodLine: string;
   warGodTimer: number;

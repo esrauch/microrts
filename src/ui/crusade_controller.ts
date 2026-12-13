@@ -1,5 +1,5 @@
 /**
- * Interactive Browser Controller for Space Orc Crusade (Canvas + Input + HUD + Loop).
+ * Interactive Browser Controller for Space Orc Crusade (Canvas + Hybrid Input + Minimap + HUD + Audio).
  */
 import {
   buyAltarUpgrade,
@@ -8,33 +8,46 @@ import {
   type AltarUpgradeId,
 } from '../game/crusade_meta';
 import {
+  buildOnBasePad,
   castHeroAbility,
   commandHeroAttackOrMove,
+  commandSelectionMove,
   createCrusadeRun,
   patchUpAtIntermission,
   pickCrusadeBlessing,
   placeWarbandRally,
-  reinforceWarband,
+  queueUnitTraining,
+  repairBasePad,
   rerollCrusadeDraft,
+  resumeCrusadeFromCheckpoint,
+  salvageBasePad,
   selectCrusadeHero,
-  setWarbandBannerMode,
+  selectSquadGroup,
+  selectUnitsInBox,
+  setSelectionHold,
+  startHqTierUpgrade,
+  startMekUpgrade,
   stepCrusade,
 } from '../game/crusade_sim';
 import type {
-  BannerMode,
   CrusadeMetaState,
   CrusadeRunState,
   CrusadeSpellSlot,
+  SquadGroupId,
 } from '../game/crusade_types';
 import type { Vec2 } from '../game/mission_types';
 import type { PaintedArtBank } from '../render/art_bank';
 import {
   createCrusadeCamera,
+  getCrusadeMinimapRect,
+  minimapScreenToWorld,
   renderCrusadeFrame,
   screenToWorldCrusade,
   updateCrusadeCamera,
+  worldToScreenCrusade,
 } from '../render/crusade_canvas';
-import { createCrusadeHud } from './crusade_hud';
+import { createCrusadeAudio } from './crusade_audio';
+import { createCrusadeHud, type HudDockMode } from './crusade_hud';
 
 export interface CrusadeAppController {
   destroy(): void;
@@ -48,36 +61,72 @@ export function mountSpaceOrcCrusade(
   onOpenArchives: () => void,
 ): CrusadeAppController {
   const meta: CrusadeMetaState = loadCrusadeMeta();
+  const audio = createCrusadeAudio(meta.muted);
   let run: CrusadeRunState = createCrusadeRun(meta);
   let cam = createCrusadeCamera(run);
+
   let armedSpell: CrusadeSpellSlot | null = null;
   let armingRally = false;
+  let armingAttackMove = false;
+  let dockMode: HudDockMode = 'combat';
+  let selectedPadId: number | null = null;
   let cameraFree = false;
   let pointerWorld: Vec2 | null = null;
+
   let dragging = false;
   let dragMoved = false;
+  let dragIsMouseBox = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
   let lastDragX = 0;
   let lastDragY = 0;
+  let dragBoxScreen: { x0: number; y0: number; x1: number; y1: number } | null = null;
+
   let prevPhaseBeforeAltar: CrusadeRunState['phase'] = 'draft';
   let rafId = 0;
   let destroyed = false;
+
+  const resetUiModes = (): void => {
+    armedSpell = null;
+    armingRally = false;
+    armingAttackMove = false;
+    selectedPadId = null;
+    dragBoxScreen = null;
+  };
 
   const hud = createCrusadeHud(hudRoot, {
     getRun: () => run,
     getMeta: () => meta,
     getArmedSpell: () => armedSpell,
     isArmingRally: () => armingRally,
+    isArmingAttackMove: () => armingAttackMove,
+    getDockMode: () => dockMode,
+    getSelectedPadId: () => selectedPadId,
+    getPadScreenPos(padId: number): Vec2 | null {
+      const pad = run.basePads.find((p) => p.id === padId);
+      if (!pad) return null;
+      return worldToScreenCrusade(cam, pad.pos);
+    },
     onSelectHero(idx): void {
+      audio.unlock();
       selectCrusadeHero(run, meta, idx);
       cam = createCrusadeCamera(run);
-      armedSpell = null;
-      armingRally = false;
+      resetUiModes();
+      cameraFree = false;
+    },
+    onResumeCheckpoint(snap): void {
+      audio.unlock();
+      run = resumeCrusadeFromCheckpoint(meta, snap);
+      cam = createCrusadeCamera(run);
+      resetUiModes();
       cameraFree = false;
     },
     onRerollDraft(): void {
+      audio.unlock();
       rerollCrusadeDraft(run, meta);
     },
     onOpenAltar(): void {
+      audio.unlock();
       if (run.phase !== 'altar') prevPhaseBeforeAltar = run.phase;
       run.phase = 'altar';
     },
@@ -90,6 +139,7 @@ export function mountSpaceOrcCrusade(
       }
     },
     onBuyAltarUpgrade(id: AltarUpgradeId): void {
+      audio.unlock();
       buyAltarUpgrade(meta, id);
     },
     onSelectTier(t: number): void {
@@ -99,28 +149,31 @@ export function mountSpaceOrcCrusade(
       cam = createCrusadeCamera(run);
     },
     onPickBlessing(idx: number): void {
+      audio.unlock();
       pickCrusadeBlessing(run, meta, idx);
       cam = createCrusadeCamera(run);
-      armedSpell = null;
-      armingRally = false;
+      resetUiModes();
     },
     onPatchUp(): void {
+      audio.unlock();
       patchUpAtIntermission(run, meta);
       cam = createCrusadeCamera(run);
-      armedSpell = null;
-      armingRally = false;
+      resetUiModes();
     },
     onStartNewCrusade(): void {
+      audio.unlock();
       run = createCrusadeRun(meta);
       cam = createCrusadeCamera(run);
-      armedSpell = null;
-      armingRally = false;
+      resetUiModes();
       cameraFree = false;
     },
     onPressSpell(slot: CrusadeSpellSlot): void {
+      audio.unlock();
       if (run.phase !== 'playing') return;
       const spec = run.heroClass.abilities[slot];
       armingRally = false;
+      armingAttackMove = false;
+      selectedPadId = null;
       if (spec.targeting === 'instant') {
         castHeroAbility(run, meta, slot);
         armedSpell = null;
@@ -128,16 +181,69 @@ export function mountSpaceOrcCrusade(
         armedSpell = armedSpell === slot ? null : slot;
       }
     },
-    onSetBannerMode(mode: BannerMode): void {
+    onSelectSquadGroup(group: SquadGroupId): void {
+      audio.unlock();
       armingRally = false;
-      setWarbandBannerMode(run, mode);
+      selectSquadGroup(run, group);
+    },
+    onToggleAttackMoveArm(): void {
+      audio.unlock();
+      armedSpell = null;
+      armingRally = false;
+      selectedPadId = null;
+      armingAttackMove = !armingAttackMove;
+    },
+    onHoldSelected(): void {
+      audio.unlock();
+      armingAttackMove = false;
+      setSelectionHold(run);
     },
     onToggleRallyArm(): void {
+      audio.unlock();
       armedSpell = null;
+      armingAttackMove = false;
+      selectedPadId = null;
       armingRally = !armingRally;
     },
-    onReinforce(kind): void {
-      reinforceWarband(run, meta, kind);
+    onToggleDockMode(): void {
+      audio.unlock();
+      dockMode = dockMode === 'combat' ? 'base' : 'combat';
+    },
+    onTrainUnit(kind): void {
+      audio.unlock();
+      queueUnitTraining(run, meta, kind);
+    },
+    onUpgradeHqTier(): void {
+      audio.unlock();
+      startHqTierUpgrade(run);
+    },
+    onStartMekUpgrade(id): void {
+      audio.unlock();
+      startMekUpgrade(run, id);
+    },
+    onBuildPad(padId, kind): void {
+      audio.unlock();
+      if (buildOnBasePad(run, meta, padId, kind)) {
+        selectedPadId = null;
+      }
+    },
+    onRepairPad(padId): void {
+      audio.unlock();
+      repairBasePad(run, padId);
+    },
+    onSalvagePad(padId): void {
+      audio.unlock();
+      if (salvageBasePad(run, meta, padId)) {
+        selectedPadId = null;
+      }
+    },
+    onClosePadPopover(): void {
+      selectedPadId = null;
+    },
+    onToggleMute(): void {
+      meta.muted = !meta.muted;
+      audio.setMuted(meta.muted);
+      saveCrusadeMeta(meta);
     },
     onSnapCamera(): void {
       cameraFree = false;
@@ -146,10 +252,31 @@ export function mountSpaceOrcCrusade(
   });
 
   const onPointerDown = (e: PointerEvent): void => {
+    audio.unlock();
     if (run.phase !== 'playing') return;
     const rect = canvas.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
+
+    // 1. Check Interactive Minimap hit!
+    const mmRect = getCrusadeMinimapRect(cam.viewW, run.map);
+    const mmWorld = minimapScreenToWorld(mmRect, sx, sy, run.map);
+    if (mmWorld) {
+      if (e.button === 2 || armingAttackMove) {
+        e.preventDefault();
+        commandSelectionMove(run, mmWorld, true);
+        armingAttackMove = false;
+      } else if (armingRally) {
+        placeWarbandRally(run, mmWorld);
+        armingRally = false;
+      } else {
+        cameraFree = true;
+        cam.x = mmWorld.x;
+        cam.y = mmWorld.y;
+      }
+      return;
+    }
+
     const world = screenToWorldCrusade(cam, sx, sy);
     pointerWorld = world;
 
@@ -157,14 +284,38 @@ export function mountSpaceOrcCrusade(
       e.preventDefault();
       armedSpell = null;
       armingRally = false;
+      armingAttackMove = false;
+      selectedPadId = null;
       commandHeroAttackOrMove(run, world);
+      return;
+    }
+
+    if (armingRally) {
+      placeWarbandRally(run, world);
+      armingRally = false;
+      return;
+    }
+
+    if (armingAttackMove) {
+      commandSelectionMove(run, world, true);
+      armingAttackMove = false;
+      return;
+    }
+
+    if (armedSpell !== null) {
+      castHeroAbility(run, meta, armedSpell, world);
+      armedSpell = null;
       return;
     }
 
     dragging = true;
     dragMoved = false;
+    dragIsMouseBox = e.pointerType === 'mouse' && e.button === 0;
+    dragStartX = sx;
+    dragStartY = sy;
     lastDragX = sx;
     lastDragY = sy;
+    dragBoxScreen = null;
   };
 
   const onPointerMove = (e: PointerEvent): void => {
@@ -173,79 +324,103 @@ export function mountSpaceOrcCrusade(
     const sy = e.clientY - rect.top;
     pointerWorld = screenToWorldCrusade(cam, sx, sy);
 
-    if (dragging && run.phase === 'playing') {
-      const dx = sx - lastDragX;
-      const dy = sy - lastDragY;
-      if (Math.hypot(dx, dy) > 8) {
-        dragMoved = true;
+    if (!dragging) return;
+    const dxTotal = sx - dragStartX;
+    const dyTotal = sy - dragStartY;
+    if (Math.hypot(dxTotal, dyTotal) > 10) {
+      dragMoved = true;
+      if (dragIsMouseBox) {
+        dragBoxScreen = { x0: dragStartX, y0: dragStartY, x1: sx, y1: sy };
+      } else {
+        // Touch drag pans camera smoothly!
         cameraFree = true;
-        cam.x -= dx / cam.tilePxOnScreen;
-        cam.y -= dy / cam.tilePxOnScreen;
-        lastDragX = sx;
-        lastDragY = sy;
+        cam.x -= (sx - lastDragX) / cam.tilePxOnScreen;
+        cam.y -= (sy - lastDragY) / cam.tilePxOnScreen;
       }
     }
+    lastDragX = sx;
+    lastDragY = sy;
   };
 
   const onPointerUp = (e: PointerEvent): void => {
     if (!dragging) return;
-    dragging = false;
-    if (dragMoved || run.phase !== 'playing') return;
-
     const rect = canvas.getBoundingClientRect();
-    const world = screenToWorldCrusade(cam, e.clientX - rect.left, e.clientY - rect.top);
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const world = screenToWorldCrusade(cam, sx, sy);
+    dragging = false;
 
-    if (armingRally) {
-      placeWarbandRally(run, world);
-      armingRally = false;
+    if (dragMoved) {
+      if (dragIsMouseBox && dragBoxScreen) {
+        const w0 = screenToWorldCrusade(cam, dragBoxScreen.x0, dragBoxScreen.y0);
+        const w1 = screenToWorldCrusade(cam, dragBoxScreen.x1, dragBoxScreen.y1);
+        selectUnitsInBox(run, w0, w1);
+      }
+      dragBoxScreen = null;
       return;
     }
-    if (armedSpell !== null) {
-      castHeroAbility(run, meta, armedSpell, world);
-      armedSpell = null;
+
+    dragBoxScreen = null;
+
+    // 1. Did the player tap a player-owned Base Pad? Open On-Map Base Pad Popover!
+    const tappedPad = run.basePads.find(
+      (p) => p.team === 'player' && Math.hypot(p.pos.x - world.x, p.pos.y - world.y) <= 1.65,
+    );
+    if (tappedPad) {
+      selectedPadId = selectedPadId === tappedPad.id ? null : tappedPad.id;
       return;
     }
+    selectedPadId = null;
+
+    // 2. Otherwise issue Hybrid Squad Move / Focus-Attack order!
     commandHeroAttackOrMove(run, world);
   };
 
-  const onContextMenu = (e: MouseEvent): void => e.preventDefault();
+  const onContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (run.phase !== 'playing') return;
+    audio.unlock();
     const k = e.key.toLowerCase();
-    if (k === 'q') {
-      const spec = run.heroClass.abilities[0];
-      if (spec.targeting === 'instant') castHeroAbility(run, meta, 0);
-      else armedSpell = armedSpell === 0 ? null : 0;
-    } else if (k === 'w') {
-      const spec = run.heroClass.abilities[1];
-      if (spec.targeting === 'instant') castHeroAbility(run, meta, 1);
-      else armedSpell = armedSpell === 1 ? null : 1;
-    } else if (k === 'e') {
-      const spec = run.heroClass.abilities[2];
-      if (spec.targeting === 'instant') castHeroAbility(run, meta, 2);
-      else armedSpell = armedSpell === 2 ? null : 2;
-    } else if (k === 'r') {
-      const spec = run.heroClass.abilities[3];
-      if (spec.targeting === 'instant') castHeroAbility(run, meta, 3);
-      else armedSpell = armedSpell === 3 ? null : 3;
-    } else if (k === 'f') {
-      armedSpell = armedSpell === 4 ? null : 4;
-    } else if (k === '1') {
-      setWarbandBannerMode(run, 'follow');
-    } else if (k === '2') {
-      setWarbandBannerMode(run, 'charge');
-    } else if (k === '3') {
-      setWarbandBannerMode(run, 'hold');
-    } else if (k === '4') {
-      armingRally = !armingRally;
+    const spellKeys: Record<string, CrusadeSpellSlot> = { q: 0, w: 1, e: 2, r: 3, f: 4 };
+    const slot = spellKeys[k];
+    if (slot !== undefined) {
+      const spec = run.heroClass.abilities[slot];
+      armingRally = false;
+      armingAttackMove = false;
+      selectedPadId = null;
+      if (spec.targeting === 'instant') {
+        castHeroAbility(run, meta, slot);
+        armedSpell = null;
+      } else {
+        armedSpell = armedSpell === slot ? null : slot;
+      }
+      return;
+    }
+    if (k === '1') selectSquadGroup(run, 'all');
+    else if (k === '2') selectSquadGroup(run, 'hero');
+    else if (k === '3') selectSquadGroup(run, 'boyz');
+    else if (k === '4') selectSquadGroup(run, 'dakka');
+    else if (k === '5') selectSquadGroup(run, 'rigs');
+    else if (k === 'a') {
       armedSpell = null;
+      armingRally = false;
+      armingAttackMove = !armingAttackMove;
+    } else if (k === 'h') {
+      setSelectionHold(run);
+    } else if (k === 'b') {
+      dockMode = dockMode === 'combat' ? 'base' : 'combat';
+    } else if (k === 'm') {
+      meta.muted = !meta.muted;
+      audio.setMuted(meta.muted);
+      saveCrusadeMeta(meta);
     } else if (k === ' ') {
       e.preventDefault();
       cameraFree = false;
     } else if (k === 'escape') {
-      armedSpell = null;
-      armingRally = false;
+      resetUiModes();
     }
   };
 
@@ -256,21 +431,42 @@ export function mountSpaceOrcCrusade(
   window.addEventListener('keydown', onKeyDown);
 
   let lastTs = performance.now();
-  const loop = (now: number): void => {
+  const loop = (ts: number): void => {
     if (destroyed) return;
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-    lastTs = now;
+    const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+    lastTs = ts;
 
-    const vw = window.innerWidth || 375;
-    const vh = window.innerHeight || 812;
     stepCrusade(run, meta, dt);
+    if (run.audioEvents.length > 0) {
+      audio.drain(run.audioEvents);
+    }
+
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) {
+      canvas.width = Math.round(vw * dpr);
+      canvas.height = Math.round(vh * dpr);
+      canvas.style.width = `${vw}px`;
+      canvas.style.height = `${vh}px`;
+    }
+
     updateCrusadeCamera(cam, run, vw, vh, cameraFree, dt);
     renderCrusadeFrame(
       ctx,
-      run,
       cam,
-      { armedSpell, armingRally, pointerWorld, cameraFree },
+      run,
       getArt(),
+      {
+        armedSpell,
+        armingRally,
+        armingAttackMove,
+        selectedPadId,
+        pointerWorld,
+        dragBoxScreen,
+        cameraFree,
+      },
+      dpr,
     );
     hud.sync();
     rafId = requestAnimationFrame(loop);

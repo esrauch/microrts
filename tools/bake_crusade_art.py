@@ -31,9 +31,12 @@ def clamp_byte(v: float) -> int:
 
 
 def latest_artifact(prefix: str) -> str:
-    matches = sorted(glob.glob(os.path.join(ART_DIR, f"{prefix}_*.jpg")))
+    matches = glob.glob(os.path.join(ART_DIR, f"{prefix}_*.jpg")) + glob.glob(
+        os.path.join(ART_DIR, f"{prefix}_*.png")
+    )
     if not matches:
         raise FileNotFoundError(f"Missing artifact for {prefix}")
+    matches.sort(key=os.path.getmtime)
     return matches[-1]
 
 
@@ -186,6 +189,21 @@ def bake_sprite(src_path: str, dst_name: str, target_px: int) -> None:
     print(f"  baked {out_path} ({target_px}x{target_px})")
 
 
+def bake_biome_tile(src_path: str, dst_name: str, size: int = 128) -> None:
+    out_dir = os.path.join(OUT_DIR, "biomes")
+    os.makedirs(out_dir, exist_ok=True)
+    im = Image.open(src_path).convert("RGB")
+    im = im.resize((size, size), Image.LANCZOS)
+    im = ImageEnhance.Sharpness(im).enhance(1.25)
+    im = ImageEnhance.Contrast(im).enhance(1.08)
+    # Darken slightly so vivid unit silhouettes pop cleanly on phone screens
+    im = ImageEnhance.Brightness(im).enhance(0.84)
+    im = quantize_bayer(im, levels=12, hard_alpha=False, outline=False).convert("RGB")
+    out_path = os.path.join(out_dir, dst_name)
+    im.save(out_path, optimize=True)
+    print(f"  baked {out_path} ({size}x{size})")
+
+
 def main() -> None:
     bake_plate(latest_artifact("raw_splash"), "crusade_splash.png", (320, 180), levels=15)
     bake_plate(latest_artifact("raw_portrait_wargod"), "portrait_wargod.png", (64, 64), levels=14)
@@ -196,6 +214,25 @@ def main() -> None:
     bake_sprite(latest_artifact("raw_struct_orc_camp"), "struct_orc_camp.png", 92)
     bake_sprite(latest_artifact("raw_struct_orc_outpost"), "struct_orc_outpost.png", 66)
     bake_sprite(latest_artifact("raw_boss_void_maw"), "boss_void_maw.png", 84)
+
+    # New M1b Orc Base Pads & Scrap Node
+    bake_sprite(latest_artifact("raw_pad_empty"), "pad_empty.png", 52)
+    bake_sprite(latest_artifact("raw_pad_boyz_hut"), "pad_boyz_hut.png", 60)
+    bake_sprite(latest_artifact("raw_pad_mek_shop"), "pad_mek_shop.png", 64)
+    bake_sprite(latest_artifact("raw_pad_waaagh_totem"), "pad_waaagh_totem.png", 56)
+    bake_sprite(latest_artifact("raw_pad_scrap_turret"), "pad_scrap_turret.png", 52)
+    bake_sprite(latest_artifact("raw_node_scrap"), "node_scrap.png", 54)
+
+    # New M1b Iron Directorate & Void Structures
+    bake_sprite(latest_artifact("raw_struct_dir_bunker"), "struct_dir_bunker.png", 64)
+    bake_sprite(latest_artifact("raw_struct_dir_sensor"), "struct_dir_sensor.png", 50)
+    bake_sprite(latest_artifact("raw_struct_dir_citadel"), "struct_dir_citadel.png", 104)
+    bake_sprite(latest_artifact("raw_struct_void_nest"), "struct_void_nest.png", 68)
+
+    # New M1b 3 Planetary Biome Tilesets
+    bake_biome_tile(latest_artifact("raw_biome_volcanic"), "biome_volcanic_ground.png", 128)
+    bake_biome_tile(latest_artifact("raw_biome_foundry"), "biome_foundry_deck.png", 128)
+    bake_biome_tile(latest_artifact("raw_biome_void_crater"), "biome_void_crater.png", 128)
 
 
 if __name__ == "__main__":

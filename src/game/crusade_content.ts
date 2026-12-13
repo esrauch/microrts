@@ -1,21 +1,33 @@
 /**
- * Content catalog & 3-Mission Crusade Builders for Space Orc Crusade.
+ * Content catalog, Armor/Damage counter matrix & 5-Mission Crusade Builders
+ * for Space Orc Crusade (Territory & Socket-Base Roguelite RTS).
  * Pure headless TypeScript (zero Canvas/DOM imports).
  */
 import type {
+  ArmorClass,
+  BasePadKind,
+  BasePadSpec,
   BlessingId,
+  CrusadeBasePad,
   CrusadeCage,
   CrusadeMap,
   CrusadeMissionBlueprint,
+  CrusadeMissionIndex,
   CrusadeOutpost,
   CrusadePos,
   CrusadeScrapDrop,
+  CrusadeScrapNode,
   CrusadeTile,
   CrusadeUnit,
+  CrusadeUnitKind,
   EnemyUnitKind,
   HeroClassId,
   HeroClassSpec,
+  HqTierSpec,
+  MekUpgradeId,
+  MekUpgradeSpec,
   ReincarnationQuirkSpec,
+  TrainableUnitKind,
   WarbandReinforceSpec,
   WarGodBlessingSpec,
 } from './crusade_types';
@@ -69,7 +81,7 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
     title: 'Loud Scrap Juggernaut',
     playstyle: 'Frontline brawler & Warband hype machine',
     portrait: './art/crusade/portrait_megaboss.png',
-    maxHp: 340,
+    maxHp: 350,
     speed: 4.5,
     range: 1.85,
     damage: 34,
@@ -92,7 +104,7 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
         slot: 1,
         key: 'W',
         name: 'WAAAGH! HORN',
-        shortDesc: 'Hero + Warband +45% speed/DPS & shield (6s)',
+        shortDesc: 'Hero + nearby army +45% speed/DPS & shield (6s)',
         targeting: 'instant',
         cooldown: 14,
         range: 12,
@@ -138,9 +150,9 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
     id: 'kommando',
     name: 'Purple Kommando',
     title: 'Badly-Painted Stealth Boss',
-    playstyle: 'Perma-cloak infiltrator, detector sniper & tank looter',
+    playstyle: 'Perma-cloak scout, detector sniper & tank looter',
     portrait: './art/crusade/portrait_kommando.png',
-    maxHp: 235,
+    maxHp: 240,
     speed: 5.1,
     range: 7.2,
     damage: 26,
@@ -209,15 +221,15 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
     id: 'scrapmek',
     name: 'Scrap-Mek',
     title: 'Duct-Tape Tesla Inventor',
-    playstyle: 'Chain-lightning, auto-turrets & Warband field repair',
+    playstyle: 'Chain-lightning, turrets, pad & vehicle field repair',
     portrait: './art/crusade/portrait_scrapmek.png',
-    maxHp: 265,
+    maxHp: 270,
     speed: 4.7,
     range: 6.4,
     damage: 24,
     attackCooldown: 0.74,
     permaCloak: false,
-    unlockCost: 140,
+    unlockCost: 150,
     abilities: [
       {
         slot: 0,
@@ -245,7 +257,7 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
         slot: 2,
         key: 'E',
         name: 'DUCT-TAPE FIX',
-        shortDesc: 'Heals Hero & Warband (+85 HP) + +25% DPS',
+        shortDesc: 'Heals Hero, army, vehicles & nearby Base Pads',
         targeting: 'instant',
         cooldown: 13,
         range: 10,
@@ -267,7 +279,7 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
         slot: 4,
         key: 'F',
         name: 'JUNK-HEAP',
-        shortDesc: 'Drops explosive orbital scrap + +45 Scrap bonus!',
+        shortDesc: 'Drops explosive orbital scrap + +55 Scrap bonus!',
         targeting: 'point',
         cooldown: 28,
         range: 16,
@@ -285,14 +297,14 @@ export function getHeroClassSpec(id: HeroClassId): HeroClassSpec {
 }
 
 // =============================================================================
-// 2. Reincarnation Quirks (Rogue Legacy-style Upside + Silly Downside)
+// 2. Reincarnation Quirks & War-God Blessings
 // =============================================================================
 
 export const REINCARNATION_QUIRKS: readonly ReincarnationQuirkSpec[] = [
   {
     id: 'red_painted',
     name: 'Red-Painted',
-    upside: '+22% Hero & Warband move speed ("RED WUNZ GO FASTA!")',
+    upside: '+22% Hero & army move speed ("RED WUNZ GO FASTA!")',
     downside: '-15% Hero Max HP (forgot to bolt chestplate on)',
     speedMul: 1.22,
     hpMul: 0.85,
@@ -317,7 +329,7 @@ export const REINCARNATION_QUIRKS: readonly ReincarnationQuirkSpec[] = [
   {
     id: 'klepto_boss',
     name: 'Klepto-Boss',
-    upside: '+35% Scrap payout from kills & crates',
+    upside: '+35% Scrap from kills, crates & Scrap Nodes',
     downside: 'Starts each mission with 1 fewer Choppa Boy',
     scrapMul: 1.35,
     startingBoyzDelta: -1,
@@ -325,73 +337,76 @@ export const REINCARNATION_QUIRKS: readonly ReincarnationQuirkSpec[] = [
   {
     id: 'loud_mouth',
     name: 'Loud-Mouth',
-    upside: 'War-God Calldown recharges 30% faster',
+    upside: '+30% Waaagh! Fury gain & faster Calldown recharge',
     downside: 'Constantly yells — enemies aggro from +2.5 tiles',
-    calldownCooldownMul: 0.7,
+    furyMul: 1.3,
+    calldownCooldownMul: 0.72,
     aggroBonus: 2.5,
   },
   {
     id: 'lucky_grot',
     name: 'Lucky Grot Mascot',
-    upside: '+22% critical hit chance (1.8× dmg) for Hero & Boyz',
-    downside: '-10% Hero Max HP (the grot steals snacks)',
-    critChance: 0.22,
-    hpMul: 0.9,
+    upside: '+20% critical hit chance (1.8× dmg) for Hero & army',
+    downside: 'Base Pads cost +10% Scrap (grots keep nicking bolts)',
+    critChance: 0.2,
+    padCostMul: 1.1,
   },
 ];
-
-// =============================================================================
-// 3. In-Run War-God Blessings (Offered Between Crusade Missions)
-// =============================================================================
 
 export const WAR_GOD_BLESSINGS: readonly WarGodBlessingSpec[] = [
   {
     id: 'explosive_choppas',
     name: 'Explosive Choppas',
-    desc: 'Hero & Choppa kills erupt in fiery 35-dmg shrapnel bursts.',
+    desc: 'Hero, Choppa & Mega-Nob melee kills erupt in fiery splash bursts.',
     tag: 'KABOOM',
   },
   {
     id: 'moar_dakka',
     name: 'Moar Dakka!',
-    desc: 'Shoota Boyz & Scrap Buggies gain +35% fire rate & +2 range.',
+    desc: 'Shootas & Scrap Buggies gain +30% fire rate & +1.8 range.',
     tag: 'DAKKA',
   },
   {
     id: 'purple_bucket',
     name: 'Purple Paint Bucket',
-    desc: 'Planting a Rally Flag cloaks your entire Warband for 4s!',
+    desc: 'Planting a Rally Flag cloaks your selected squad for 3.5s!',
     tag: 'SNEAKY',
   },
   {
     id: 'spiky_plates',
     name: 'Spiky Scrap-Plates',
-    desc: 'Warband Boyz gain +35% Max HP & reflect 30% melee damage.',
+    desc: 'Army units gain +25% Max HP & reflect 30% melee damage.',
     tag: 'TOUGH',
   },
   {
     id: 'turbo_grots',
     name: 'Turbo-Grot Mechanics',
-    desc: 'Captured Outposts heal nearby Orcs & drop +12 Scrap every 15s.',
+    desc: 'Captured Outposts & Nodes heal nearby Orcs & drop +12 Scrap every 18s.',
     tag: 'SCRAP',
   },
   {
     id: 'overcharged_rok',
     name: 'Overcharged Rok-Drop',
-    desc: 'Your War-God Calldown drops 2 free Choppa Boyz out of the crater!',
+    desc: 'Your War-God Calldown drops 3 free Choppa Boyz out of the crater!',
     tag: 'WAAAGH',
   },
   {
     id: 'chain_zap',
     name: 'Chain-Zap Scrap',
-    desc: 'Hero abilities arc +28 War-God lightning to 2 nearby enemies.',
+    desc: 'Hero abilities arc +28 War-God lightning to 3 nearby foes, stunning turrets.',
     tag: 'ZAPPY',
   },
   {
     id: 'double_warband',
-    name: 'Double-Size Warband',
-    desc: '+3 Max Warband Pop Cap and 20% cheaper Scrap Reinforcements.',
+    name: 'Double-Size Waaagh!',
+    desc: 'Waaagh! Totems grant +8 Pop Cap (up from +6) & +25% faster training.',
     tag: 'HORDE',
+  },
+  {
+    id: 'loot_happy',
+    name: 'Loot-Happy Grots',
+    desc: 'Capturing a Scrap Node or smashing an enemy building awards +20🔥 Fury!',
+    tag: 'FURY',
   },
 ];
 
@@ -402,22 +417,153 @@ export function getBlessingSpec(id: BlessingId): WarGodBlessingSpec {
 }
 
 // =============================================================================
-// 4. Warband Reinforceable Unit Catalog (1-Tap Scrap Reinforcements)
+// 3. Socket-Base Pads, HQ Tech Tiers, Mek-Shop Upgrades & T1-T3 Unit Roster
 // =============================================================================
+
+export const BASE_PAD_SPECS: readonly BasePadSpec[] = [
+  {
+    kind: 'boyz_hut',
+    name: 'Boyz Hut',
+    shortName: 'HUT',
+    desc: 'Trains Choppas, Shootas & (T3) Mega-Nobz. Extra huts run parallel queues.',
+    requiredTier: 1,
+    scrapCost: 65,
+    furyCost: 0,
+    buildTime: 4.5,
+    maxHp: 320,
+    popBonus: 0,
+    sightRadius: 7.0,
+  },
+  {
+    kind: 'mek_shop',
+    name: 'Mek-Shop',
+    shortName: 'MEK',
+    desc: 'T2: Trains Burnas, Buggies, (T3) Battle-Wagons + 3 Mek Tech Upgrades.',
+    requiredTier: 2,
+    scrapCost: 95,
+    furyCost: 20,
+    buildTime: 5.5,
+    maxHp: 380,
+    popBonus: 0,
+    sightRadius: 7.0,
+  },
+  {
+    kind: 'waaagh_totem',
+    name: 'Waaagh! Totem',
+    shortName: 'TOTEM',
+    desc: '+6 Pop Cap (+8 w/ Blessing) & +15% speed/DPS aura +25% Fury nearby.',
+    requiredTier: 1,
+    scrapCost: 55,
+    furyCost: 0,
+    buildTime: 3.5,
+    maxHp: 260,
+    popBonus: 6,
+    sightRadius: 7.5,
+  },
+  {
+    kind: 'scrap_turret',
+    name: 'Scrap-Turret',
+    shortName: 'TURRET',
+    desc: 'Fortified Grot defense bunker (long range + cloaked unit detection).',
+    requiredTier: 1,
+    scrapCost: 70,
+    furyCost: 0,
+    buildTime: 4.0,
+    maxHp: 340,
+    popBonus: 0,
+    sightRadius: 8.5,
+  },
+];
+
+export function getBasePadSpec(kind: Exclude<BasePadKind, 'empty'>): BasePadSpec {
+  const found = BASE_PAD_SPECS.find((p) => p.kind === kind) ?? BASE_PAD_SPECS[0];
+  if (!found) throw new Error('BASE_PAD_SPECS must not be empty');
+  return found;
+}
+
+export const HQ_TIER_SPECS: readonly HqTierSpec[] = [
+  {
+    tier: 2,
+    name: 'T2: MEK-YARD',
+    desc: 'Unlocks Mek-Shop, Burnas, Scrap Buggies & Mek Tech Upgrades',
+    scrapCost: 110,
+    furyCost: 45,
+    duration: 8.0,
+  },
+  {
+    tier: 3,
+    name: 'T3: FULL WAAAGH!',
+    desc: 'Unlocks Mega-Nobz, Kustom Battle-Wagons & Supercharged Calldowns',
+    scrapCost: 175,
+    furyCost: 90,
+    duration: 10.0,
+  },
+];
+
+export function getHqTierSpec(tier: 2 | 3): HqTierSpec {
+  const found = HQ_TIER_SPECS.find((t) => t.tier === tier) ?? HQ_TIER_SPECS[0];
+  if (!found) throw new Error('HQ_TIER_SPECS must not be empty');
+  return found;
+}
+
+export const MEK_UPGRADE_SPECS: readonly MekUpgradeSpec[] = [
+  {
+    id: 'spiky_armor',
+    name: 'Spiky Scrap-Armor',
+    shortName: 'ARMOR',
+    desc: '+25% Max HP on infantry & Mega-Nobz + 15% melee thorns.',
+    requiredTier: 2,
+    scrapCost: 70,
+    furyCost: 25,
+    duration: 6.0,
+  },
+  {
+    id: 'moar_dakka',
+    name: 'Moar Dakka Barrels',
+    shortName: 'DAKKA',
+    desc: '+22% fire rate & +1.2 range on ranged units, vehicles & turrets.',
+    requiredTier: 2,
+    scrapCost: 80,
+    furyCost: 30,
+    duration: 6.0,
+  },
+  {
+    id: 'super_fuel',
+    name: 'Red-Hot Super-Fuel',
+    shortName: 'FUEL',
+    desc: '+20% move speed across army & +25% Waaagh! Fury gain in combat.',
+    requiredTier: 3,
+    scrapCost: 90,
+    furyCost: 40,
+    duration: 7.0,
+  },
+];
+
+export function getMekUpgradeSpec(id: MekUpgradeId): MekUpgradeSpec {
+  const found = MEK_UPGRADE_SPECS.find((u) => u.id === id) ?? MEK_UPGRADE_SPECS[0];
+  if (!found) throw new Error('MEK_UPGRADE_SPECS must not be empty');
+  return found;
+}
 
 export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
   {
     kind: 'choppa',
     name: 'Choppa Boyz',
     shortName: 'CHOPPA',
-    role: 'Frontline Slashers (×2)',
-    scrapCost: 25,
-    popCost: 2,
-    countPerDrop: 2,
-    maxHp: 95,
-    speed: 4.4,
-    range: 1.5,
-    damage: 16,
+    role: 'T1 Melee Brawlers (bonus vs Light)',
+    requiredTier: 1,
+    requiredPad: 'boyz_hut',
+    scrapCost: 30,
+    furyCost: 0,
+    trainTime: 3.0,
+    popCost: 1,
+    countPerDrop: 1,
+    armorClass: 'light',
+    sightRadius: 6.8,
+    maxHp: 105,
+    speed: 4.5,
+    range: 1.55,
+    damage: 17,
     attackCooldown: 0.78,
     radius: 0.48,
     unlockCost: 0,
@@ -426,14 +572,20 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     kind: 'shoota',
     name: 'Shoota Boyz',
     shortName: 'SHOOTA',
-    role: 'Loud Dakka Gunners (×2)',
-    scrapCost: 35,
-    popCost: 2,
-    countPerDrop: 2,
-    maxHp: 72,
+    role: 'T1 Dakka Gunners (bonus vs Light/Drones)',
+    requiredTier: 1,
+    requiredPad: 'boyz_hut',
+    scrapCost: 40,
+    furyCost: 0,
+    trainTime: 3.5,
+    popCost: 1,
+    countPerDrop: 1,
+    armorClass: 'light',
+    sightRadius: 7.5,
+    maxHp: 82,
     speed: 4.1,
-    range: 6.4,
-    damage: 13,
+    range: 6.6,
+    damage: 14,
     attackCooldown: 0.72,
     radius: 0.46,
     unlockCost: 0,
@@ -442,80 +594,184 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     kind: 'burna',
     name: 'Burna Boyz',
     shortName: 'BURNA',
-    role: 'Close-Range Flame Splash',
-    scrapCost: 45,
+    role: 'T2 Pyro Flamers (melts Light swarms & Bunkers)',
+    requiredTier: 2,
+    requiredPad: 'mek_shop',
+    scrapCost: 55,
+    furyCost: 0,
+    trainTime: 4.0,
     popCost: 2,
-    countPerDrop: 2,
-    maxHp: 90,
+    countPerDrop: 1,
+    armorClass: 'light',
+    sightRadius: 7.0,
+    maxHp: 118,
     speed: 4.3,
-    range: 3.4,
-    damage: 20,
-    attackCooldown: 0.85,
+    range: 3.6,
+    damage: 24,
+    attackCooldown: 0.84,
     radius: 0.48,
-    unlockCost: 110,
+    unlockCost: 100,
   },
   {
     kind: 'buggy',
     name: 'Scrap Buggy',
     shortName: 'BUGGY',
-    role: 'Fast Armored Dakka Jalopy',
-    scrapCost: 60,
+    role: 'T2 Fast Spiked Raider (flanks nodes & kites melee)',
+    requiredTier: 2,
+    requiredPad: 'mek_shop',
+    scrapCost: 75,
+    furyCost: 15,
+    trainTime: 4.5,
     popCost: 2,
     countPerDrop: 1,
-    maxHp: 210,
-    speed: 5.5,
-    range: 6.8,
-    damage: 25,
-    attackCooldown: 0.65,
+    armorClass: 'armored',
+    sightRadius: 8.8,
+    maxHp: 215,
+    speed: 6.0,
+    range: 6.5,
+    damage: 22,
+    attackCooldown: 0.68,
     radius: 0.72,
     unlockCost: 160,
   },
+  {
+    kind: 'meganob',
+    name: 'Mega-Nobz',
+    shortName: 'MEGANOB',
+    role: 'T3 Armored Shock-Troops (crushes Walkers & Wardens)',
+    requiredTier: 3,
+    requiredPad: 'boyz_hut',
+    scrapCost: 95,
+    furyCost: 30,
+    trainTime: 5.5,
+    popCost: 3,
+    countPerDrop: 1,
+    armorClass: 'armored',
+    sightRadius: 7.2,
+    maxHp: 310,
+    speed: 3.9,
+    range: 1.8,
+    damage: 42,
+    attackCooldown: 0.92,
+    radius: 0.62,
+    unlockCost: 220,
+  },
+  {
+    kind: 'battlewagon',
+    name: 'Kustom Battle-Wagon',
+    shortName: 'WAGON',
+    role: 'T3 Spiked Siege Rig (demolishes Bunkers & Armor)',
+    requiredTier: 3,
+    requiredPad: 'mek_shop',
+    scrapCost: 140,
+    furyCost: 50,
+    trainTime: 6.5,
+    popCost: 4,
+    countPerDrop: 1,
+    armorClass: 'armored',
+    sightRadius: 9.2,
+    maxHp: 460,
+    speed: 3.8,
+    range: 8.2,
+    damage: 54,
+    attackCooldown: 1.45,
+    radius: 0.96,
+    unlockCost: 280,
+  },
 ];
 
-export function getWarbandSpec(
-  kind: 'choppa' | 'shoota' | 'burna' | 'buggy',
-): WarbandReinforceSpec {
+export function getWarbandSpec(kind: TrainableUnitKind): WarbandReinforceSpec {
   const found = WARBAND_SPECS.find((w) => w.kind === kind) ?? WARBAND_SPECS[0];
   if (!found) throw new Error('WARBAND_SPECS must not be empty');
   return found;
 }
 
+/**
+ * Armor/Damage Counter Matrix (`Light` / `Armored` / `Structure`).
+ * Rewards mixed army comps rather than single-unit spam.
+ */
+export function getArmorMultiplier(attacker: CrusadeUnitKind, targetArmor: ArmorClass): number {
+  switch (attacker) {
+    case 'choppa':
+      return targetArmor === 'light' ? 1.25 : targetArmor === 'armored' ? 0.78 : 1.0;
+    case 'shoota':
+      return targetArmor === 'light' ? 1.25 : targetArmor === 'structure' ? 0.8 : 0.95;
+    case 'burna':
+      return targetArmor === 'light' ? 1.4 : targetArmor === 'structure' ? 1.45 : 0.85;
+    case 'buggy':
+      return targetArmor === 'light' ? 1.25 : targetArmor === 'armored' ? 0.95 : 0.9;
+    case 'meganob':
+      return targetArmor === 'armored' ? 1.45 : targetArmor === 'structure' ? 1.25 : 1.0;
+    case 'battlewagon':
+      return targetArmor === 'structure' ? 1.55 : targetArmor === 'armored' ? 1.3 : 1.0;
+    case 'siege_walker':
+    case 'hijacked_walker':
+      return targetArmor === 'armored' ? 1.3 : targetArmor === 'structure' ? 1.35 : 0.95;
+    case 'tin_trooper':
+      return targetArmor === 'light' ? 1.15 : targetArmor === 'armored' ? 0.85 : 0.9;
+    case 'void_brood':
+      return targetArmor === 'light' ? 1.2 : 0.85;
+    default:
+      return 1.0;
+  }
+}
+
 // =============================================================================
-// 5. Cosmic War-God Pro-Wrestling Announcer Lines
+// 4. Cosmic War-God Commentary (Booming, Over-the-Top, Silly)
 // =============================================================================
 
 export const WARGOD_LINES = {
   missionStart: [
-    'LADIES AN’ GROTS! WELCOME TO DA SCRAPYARD SMACKDOWN!! KRUMP ’EM ALL!',
-    'LOOK AT DOZE SHINY TIN-CANS! GO DENT THEIR FANCY HATS FOR ME!!',
-    'I JUST DROPPED YER SOUL IN A FRESH BODY — DON’T WASTE IT IN FIVE SECONDS!',
+    'LADIES AN’ GROTS! WELCOME TO DA SCRAPYARD SMACKDOWN!! CAPTURE DEM NODES AN’ KRUMP ‘EM ALL!',
+    'I JUST DROPPED YER SOUL IN A FRESH BODY — BUILD SOME HUTS AN’ MAKE ME PROUD!',
+    'NO TURTLIN’ ON MY WATCH! FIGHT TO FILL YER WAAAGH! FURY AN’ CRANK DA TECH!!',
+    'DA IRON DIRECTORATE JUST POLISHED THEIR SHINY BOOTS! GO GET ‘EM REAL MUDDY!!',
   ],
   outpostCaptured: [
-    'OHHH!! OUTPOST STOLEN! DA TIN-CANS ARE CRYIN’ ON DA RADIO!!',
-    'DAT’S OUR DROP-TOTEM NOW! RAIN MORE BOYZ FROM DA SKY!!',
-    'TEN OUTTA TEN PROPERTY DAMAGE! KEEP MARCHIN’, CHAMP!',
+    'OUTPOST LOOTED!! NEW BASE PADS OPENED — SLAP DOWN A MEK-SHOP AN’ CRANK OUT DA BOYZ!',
+    'LOOK AT THAT CHECKERED BANNER!! DA TIN-CANS ARE CRYIN’ IN THEIR HELMETS!',
+    'FORWARD DROP-TOTEM ONLINE! NOW DAT’S PROPER SPACE ORC REAL ESTATE!',
+  ],
+  nodeCaptured: [
+    'SCRAP NODE CLAIMED!! LET DAT SALVAGE FLOW RIGHT INTO DA BOYZ HUTS!',
+    'SHINY SCRAP PILE SECURED!! DON’T LEAVE IT UNGUARDED — DEM TIN-CANS LOVE STEALIN’ IT BACK!',
+  ],
+  tierUp: [
+    'WAR-CAMP UPGRADED!! TIME FER BIGGER GUNZ, LOUDER RIGS, AN’ PROPER EXPLOSIONS!!',
+    'FULL WAAAGH! TECH ONLINE!! UNLEASH DA MEGA-NOBZ AN’ BATTLE-WAGONS!!',
   ],
   cageFreed: [
-    'JAILBREAK!! FRESH BOYZ OFF DA TOP ROPE!!',
-    'DEY TRIED TA CAGE SPACE ORCS?! ROOKIE MISTAKE!!',
+    'PRISON BREAK!! LOOK AT DEM FRESH BOYZ SPRINTIN’ STRAIGHT FER DA FIGHT!',
+    'CAGE SMASHED!! FREE MUSCLE FOR DA HORDE!',
   ],
   calldown: [
-    'FROM DA COSMIC TOP ROPE — INCOMING ROK-DROP!!',
-    'OHH DA HUMANITY — ER, TIN-CANITY!! WATCH OUT BELOW!!',
+    'INCOMIN’ SPECIAL DELIVERY FROM YER FAVORITE COSMIC WAR-GOD!! WATCH YER HEADS!!',
+    'OHHH YEAH!! CATCH THIS FLAMING SPACE-ROK, TIN-CANS!!',
+    'FROM THE TOP ROPE OF ORBIT!! KABOOOOOOM!!',
   ],
-  bossStart: [
-    'MAIN EVENT TIME!! IT’S DA VOID-MAW LEVIATHAN!! DODGE DA GLOWY BITS!!',
-    'BIGGEST BUG IN DA GALAXY! SHOW IT WHO RUNS DIS RING!!',
+  hijack: [
+    'HA!! HE JUST WELDED CHECKERS ON THEIR WALKER AND STOLE IT!! LEGEND!!',
+    'NOT YOUR TANK ANYMORE, SHINY-BOY!!',
+  ],
+  heroRezStart: [
+    'HAHA! YA GOT SQUISHED! GOOD THING YER WAR-CAMP STILL STANDS — COOKIN’ UP A FRESH BODY IN 15 SECONDS!!',
+    'OOF! FLAT AS A SQUIG-CAKE! HOLD DA FORT, BOYZ — RE-DROPPIN’ DA BOSS AT HQ SOON!!',
+  ],
+  heroRezDone: [
+    'BACK FROM DA WARP!! FRESH BOOTS, SAME BIG MOUTH — GET BACK IN DA BRAWL!!',
+    'SOUL RE-INSERTED!! NOW GO SMASH WHOEVER DID THAT!!',
+  ],
+  bossIntro: [
+    'BEHOLD DA VOID-MAW LEVIATHAN!! HOLD YER SCRAP NODES, DODGE DA GLOWY CIRCLES, AN’ KRUMP IT!!',
   ],
   victory: [
-    'NEW UNDISPUTED CRUSADE CHAMPION!! I’M CRYIN’ TEARS OF PURE PROMETHIUM!!',
-    'FLAWLESS KRUMPIN’! TAKE DIS MOUNTAIN O’ GLORY AN’ GO AGAIN!!',
+    'CRUSADE CHAMPION!! GREATEST SHOW IN DA GALAXY!! NEXT TIER UNLOCKED — EVEN BIGGER EXPLOSIONS!!',
   ],
-  deathRoast: [
-    'OHHH! FLAT AS A PANCAKE! DAT ONE DIDN’T COUNT — GET BACK IN A FRESH BODY!',
-    'YA STOOD IN DA BIG GLOWY CIRCLE, DIDN’T YA?! REINCARNATIN’ YA ANYWAY!',
-    'TIN-CANS GOT LUCKY! MY SHOW NEEDS RATINGS — SOUL RE-DEPLOYED!',
-    'GLORIOUS SPLAT! SEVEN OUTTA TEN FOR STYLE, ZERO FOR SURVIVAL!',
+  deathRoasts: [
+    'OHHH! BASE SMASHED FLAT AS A PANCAKE! BANKIN’ YER GLORY — GET BACK IN A FRESH BODY!',
+    'DA WAR-CAMP WENT KABOOM!! MY SHOW NEEDS RATINGS — SOUL RE-DEPLOYED TO DA ALTAR!',
+    'TIN-CANS GOT LUCKY! SEVEN OUTTA TEN FOR STYLE, ZERO FOR BASE DEFENSE!',
+    'GLORIOUS SPLAT!! TAKE YER GLORY TO DA ALTAR AN’ COME BACK EVEN LOUDER!',
   ],
 } as const;
 
@@ -525,7 +781,7 @@ export function pickWarGodLine(category: keyof typeof WARGOD_LINES, seed: number
 }
 
 // =============================================================================
-// 6. Enemy Factory & 3 Crusade Mission Blueprints
+// 5. Enemy Factory & 5 Handcrafted RTS Crusade Mission Blueprints
 // =============================================================================
 
 export function makeEnemyUnit(
@@ -547,126 +803,175 @@ export function makeEnemyUnit(
       cd: number;
       radius: number;
       detect: number;
+      sight: number;
+      armor: ArmorClass;
       structure: boolean;
       label?: string;
     }
   > = {
     tin_trooper: {
-      hp: 58,
-      speed: 3.3,
-      range: 5.5,
+      hp: 62,
+      speed: 3.4,
+      range: 5.6,
       dmg: 9,
       cd: 0.9,
       radius: 0.44,
       detect: 0,
+      sight: 7,
+      armor: 'light',
       structure: false,
     },
     shield_warden: {
-      hp: 130,
-      speed: 2.7,
+      hp: 165,
+      speed: 2.9,
       range: 2.0,
-      dmg: 14,
+      dmg: 16,
       cd: 1.0,
       radius: 0.56,
       detect: 0,
+      sight: 6.5,
+      armor: 'armored',
       structure: false,
     },
     sensor_turret: {
-      hp: 120,
+      hp: 150,
       speed: 0,
       range: 6.5,
-      dmg: 12,
-      cd: 0.95,
+      dmg: 13,
+      cd: 0.88,
       radius: 0.72,
-      detect: 7.5,
+      detect: 7.4,
+      sight: 8,
+      armor: 'structure',
       structure: true,
-      label: 'SENSOR TURRET',
+      label: 'SENSOR TOWER',
     },
     recon_drone: {
-      hp: 70,
-      speed: 3.6,
+      hp: 68,
+      speed: 3.8,
       range: 4.5,
-      dmg: 6,
-      cd: 1.1,
-      radius: 0.5,
-      detect: 7.0,
+      dmg: 7,
+      cd: 1.0,
+      radius: 0.42,
+      detect: 6.8,
+      sight: 8.5,
+      armor: 'light',
       structure: false,
-      label: 'RECON DRONE',
     },
     siege_walker: {
-      hp: 220,
-      speed: 2.1,
-      range: 8.5,
-      dmg: 26,
-      cd: 1.9,
-      radius: 0.85,
+      hp: 255,
+      speed: 2.7,
+      range: 8.2,
+      dmg: 27,
+      cd: 1.55,
+      radius: 0.88,
       detect: 0,
+      sight: 8.5,
+      armor: 'armored',
       structure: false,
       label: 'SIEGE WALKER',
     },
     bunker: {
-      hp: 260,
+      hp: 340,
       speed: 0,
-      range: 6.8,
+      range: 7.0,
       dmg: 18,
       cd: 0.85,
       radius: 1.15,
       detect: 0,
+      sight: 8,
+      armor: 'structure',
       structure: true,
-      label: 'TIN-CAN BUNKER',
+      label: 'DIRECTORATE BUNKER',
     },
     outpost_hq: {
-      hp: 340,
+      hp: 400,
       speed: 0,
-      range: 6.0,
-      dmg: 14,
+      range: 6.5,
+      dmg: 15,
       cd: 1.1,
       radius: 1.35,
       detect: 0,
+      sight: 8.5,
+      armor: 'structure',
       structure: true,
       label: 'DIRECTORATE OUTPOST',
     },
-    fortress_hq: {
-      hp: 760,
+    staging_base: {
+      hp: 560,
       speed: 0,
-      range: 7.5,
-      dmg: 22,
+      range: 7.8,
+      dmg: 21,
+      cd: 1.05,
+      radius: 1.55,
+      detect: 6.5,
+      sight: 9,
+      armor: 'structure',
+      structure: true,
+      label: 'ARTILLERY STAGING BASE',
+    },
+    fortress_hq: {
+      hp: 840,
+      speed: 0,
+      range: 7.8,
+      dmg: 24,
       cd: 1.0,
       radius: 1.85,
       detect: 7.5,
+      sight: 10,
+      armor: 'structure',
       structure: true,
       label: 'DIRECTORATE CITADEL',
     },
     reactor_core: {
-      hp: 460,
+      hp: 470,
       speed: 0,
       range: 5.5,
       dmg: 15,
       cd: 1.2,
       radius: 1.45,
       detect: 0,
+      sight: 7,
+      armor: 'structure',
       structure: true,
       label: 'GILDED REACTOR CORE',
     },
+    void_nest: {
+      hp: 420,
+      speed: 0,
+      range: 5.0,
+      dmg: 14,
+      cd: 1.25,
+      radius: 1.35,
+      detect: 0,
+      sight: 7.5,
+      armor: 'structure',
+      structure: true,
+      label: 'VOID BROOD NEST',
+    },
     void_maw: {
-      hp: 1150,
-      speed: 2.3,
-      range: 3.2,
-      dmg: 32,
-      cd: 1.35,
+      hp: 1380,
+      speed: 2.35,
+      range: 3.3,
+      dmg: 34,
+      cd: 1.3,
       radius: 1.75,
       detect: 8.5,
+      sight: 10,
+      armor: 'armored',
       structure: false,
       label: 'VOID-MAW LEVIATHAN',
     },
     void_brood: {
-      hp: 55,
+      hp: 58,
       speed: 4.5,
       range: 1.5,
       dmg: 11,
       cd: 0.8,
       radius: 0.42,
       detect: 0,
+      sight: 6.5,
+      armor: 'light',
       structure: false,
     },
   };
@@ -678,6 +983,8 @@ export function makeEnemyUnit(
     kind,
     isHero: false,
     isStructure: s.structure,
+    armorClass: s.armor,
+    sightRadius: s.sight,
     popCost: 0,
     pos: { x: pos.x, y: pos.y },
     heading: Math.PI / 2,
@@ -688,7 +995,7 @@ export function makeEnemyUnit(
     speed: s.speed,
     range: s.range,
     damage: Math.round(s.dmg * dmgScale),
-    attackCooldown: 0.35,
+    attackCooldown: 0.2,
     maxAttackCooldown: s.cd,
     cloaked: false,
     cloakTimer: 0,
@@ -699,6 +1006,8 @@ export function makeEnemyUnit(
     detectRadius: s.detect,
     lifeTimer: null,
     moveTarget: null,
+    attackMoveTarget: null,
+    orderHold: false,
     attackTargetId: null,
     patrolA: patrolB ? { x: pos.x, y: pos.y } : null,
     patrolB: patrolB ? { x: patrolB.x, y: patrolB.y } : null,
@@ -713,299 +1022,691 @@ export function makeEnemyUnit(
   };
 }
 
+function makePad(
+  id: number,
+  ownerSiteId: number,
+  pos: Vec2,
+  team: 'player' | 'enemy' | 'neutral',
+  kind: BasePadKind = 'empty',
+): CrusadeBasePad {
+  const spec = kind === 'empty' ? null : getBasePadSpec(kind);
+  return {
+    id,
+    ownerSiteId,
+    pos: { x: pos.x, y: pos.y },
+    kind,
+    team,
+    hp: spec ? spec.maxHp : 0,
+    maxHp: spec ? spec.maxHp : 0,
+    buildProgress: spec ? 1 : 0,
+    buildTime: spec ? spec.buildTime : 4,
+    attackCooldown: 0,
+  };
+}
+
+function makeScrapNode(
+  id: number,
+  name: string,
+  pos: Vec2,
+  owner: 'neutral' | 'player' | 'enemy',
+  incomePerSec = 5,
+): CrusadeScrapNode {
+  return {
+    id,
+    name,
+    pos: { x: pos.x, y: pos.y },
+    radius: 3.2,
+    incomePerSec,
+    owner,
+    captureProgress: owner === 'player' ? 1 : owner === 'enemy' ? -1 : 0,
+    captureTeam: null,
+  };
+}
+
 export function buildCrusadeMission(
-  missionIndex: 0 | 1 | 2,
+  missionIndex: CrusadeMissionIndex,
   tier: number,
   seed: number,
-  nextIdRef: { nextId: number },
+  idRef: { nextId: number },
 ): CrusadeMissionBlueprint {
-  const rng = createRng(seed ^ ((missionIndex + 1) * 9973));
-  const units: CrusadeUnit[] = [];
-  const outposts: CrusadeOutpost[] = [];
-  const cages: CrusadeCage[] = [];
-  const scrapDrops: CrusadeScrapDrop[] = [];
-  const addE = (kind: EnemyUnitKind, x: number, y: number, patrolB: Vec2 | null = null): void => {
-    units.push(makeEnemyUnit(nextIdRef.nextId++, kind, { x, y }, tier, patrolB));
-  };
-  const addScrap = (x: number, y: number, amount: number): void => {
-    scrapDrops.push({ id: nextIdRef.nextId++, pos: { x, y }, amount, age: 0 });
-  };
+  const rng = createRng(seed + missionIndex * 7919);
+  const next = (): number => idRef.nextId++;
 
+  // =========================================================================
+  // MISSION 1 (0): SCRAPYARD BREAKOUT — Expansion & Economy (Volcanic Scrap)
+  // =========================================================================
   if (missionIndex === 0) {
-    // =========================================================================
-    // MISSION 1: SCRAPYARD BREAKOUT (Volcanic Outpost Lane Push)
-    // =========================================================================
-    const map = createMap(42, 56);
-    // Border basalt cliffs + volcanic magma chasms on flanks
+    const map = createMap(42, 54);
     fillRect(map, 0, 0, 42, 2, 'cliff');
-    fillRect(map, 0, 54, 42, 2, 'cliff');
-    fillRect(map, 0, 0, 2, 56, 'cliff');
-    fillRect(map, 40, 0, 2, 56, 'cliff');
-    // Chasm pockets creating central bridge + flank lanes
-    fillRect(map, 2, 34, 11, 4, 'chasm');
-    fillRect(map, 29, 34, 11, 4, 'chasm');
-    fillRect(map, 17, 20, 8, 4, 'chasm');
-    // Road strips connecting War-Camp -> Outpost 1 -> Outpost 2 -> Citadel
-    fillRect(map, 18, 4, 6, 48, 'road');
-    fillRect(map, 6, 18, 30, 3, 'road');
-    fillRect(map, 6, 38, 30, 3, 'road');
-    // Decorative rock cover
-    setTile(map, 14, 42, 'wall');
-    setTile(map, 27, 42, 'wall');
-    setTile(map, 12, 14, 'wall');
-    setTile(map, 29, 14, 'wall');
+    fillRect(map, 0, 52, 42, 2, 'cliff');
+    fillRect(map, 0, 0, 2, 54, 'cliff');
+    fillRect(map, 40, 0, 2, 54, 'cliff');
+    // Main vertical highway + flanking loops
+    fillRect(map, 19, 6, 4, 43, 'road');
+    fillRect(map, 7, 16, 28, 3, 'road');
+    fillRect(map, 7, 33, 28, 3, 'road');
+    // Volcanic lava fissures framing the chokes
+    fillRect(map, 2, 38, 13, 3, 'chasm');
+    fillRect(map, 27, 38, 13, 3, 'chasm');
+    fillRect(map, 2, 22, 11, 3, 'chasm');
+    fillRect(map, 29, 22, 11, 3, 'chasm');
 
-    const campPos: Vec2 = { x: 21, y: 49 };
-    const heroSpawn: Vec2 = { x: 21, y: 45 };
+    const campPos: Vec2 = { x: 21, y: 47 };
+    const heroSpawn: Vec2 = { x: 21, y: 43 };
 
-    // Outpost 1 (Mid-South)
-    outposts.push({
-      id: nextIdRef.nextId++,
-      name: 'SCRAP GATE OUTPOST',
-      pos: { x: 21, y: 31 },
-      dropPos: { x: 21, y: 33 },
-      radius: 4.5,
-      captured: false,
-      healPulseTimer: 0,
-    });
-    addE('outpost_hq', 21, 31);
-    addE('tin_trooper', 18, 33);
-    addE('tin_trooper', 24, 33);
-    addE('shield_warden', 21, 34.5);
-    addE('sensor_turret', 15, 31);
+    const outposts: CrusadeOutpost[] = [
+      {
+        id: 1,
+        name: 'SCRAP JUNCTION',
+        pos: { x: 21, y: 31 },
+        dropPos: { x: 21, y: 34 },
+        radius: 4.5,
+        captured: false,
+        healPulseTimer: 0,
+      },
+      {
+        id: 2,
+        name: 'IRON OVERLOOK',
+        pos: { x: 21, y: 17 },
+        dropPos: { x: 21, y: 20 },
+        radius: 4.8,
+        captured: false,
+        healPulseTimer: 0,
+      },
+    ];
 
-    // Side Cage 1 (West flank — Burna Boyz or Shootas)
-    cages.push({
-      id: nextIdRef.nextId++,
-      pos: { x: 8, y: 26 },
-      hp: 85,
-      maxHp: 85,
-      freed: false,
-      grantKind: rng.next() > 0.45 ? 'burna' : 'shoota',
-      grantCount: 2,
-      label: 'CAGED BOYZ',
-    });
-    addE('tin_trooper', 9.5, 27.5);
-    addScrap(8, 29, 25);
+    const basePads: CrusadeBasePad[] = [
+      // War-Camp HQ pads (starts with 1 Boyz Hut + 2 open pads)
+      makePad(next(), 0, { x: 15, y: 47 }, 'player', 'boyz_hut'),
+      makePad(next(), 0, { x: 27, y: 47 }, 'player', 'empty'),
+      makePad(next(), 0, { x: 21, y: 50 }, 'player', 'empty'),
+      // Outpost 1 pads (unlock on capture)
+      makePad(next(), 1, { x: 16, y: 31 }, 'neutral', 'empty'),
+      makePad(next(), 1, { x: 26, y: 31 }, 'neutral', 'empty'),
+      // Outpost 2 pads
+      makePad(next(), 2, { x: 16, y: 17 }, 'neutral', 'empty'),
+      makePad(next(), 2, { x: 26, y: 17 }, 'neutral', 'empty'),
+    ];
 
-    // Outpost 2 (Mid-North)
-    outposts.push({
-      id: nextIdRef.nextId++,
-      name: 'IRON FORGE CHECKPOINT',
-      pos: { x: 29, y: 18 },
-      dropPos: { x: 29, y: 21 },
-      radius: 4.5,
-      captured: false,
-      healPulseTimer: 0,
-    });
-    addE('outpost_hq', 29, 18);
-    addE('bunker', 26, 20);
-    addE('tin_trooper', 31, 20);
-    addE('siege_walker', 29, 15.5);
+    const scrapNodes: CrusadeScrapNode[] = [
+      makeScrapNode(next(), 'CAMP SCRAP HEAP', { x: 12, y: 45 }, 'player', 5),
+      makeScrapNode(next(), 'WEST SLAG NODE', { x: 8, y: 34 }, 'neutral', 6),
+      makeScrapNode(next(), 'EAST SLAG NODE', { x: 34, y: 34 }, 'neutral', 6),
+      makeScrapNode(next(), 'CITADEL FOUNDRY NODE', { x: 33, y: 17 }, 'enemy', 6),
+    ];
 
-    // Side Cage 2 (West North — Free Scrap Buggy!)
-    cages.push({
-      id: nextIdRef.nextId++,
-      pos: { x: 8, y: 15 },
-      hp: 95,
-      maxHp: 95,
-      freed: false,
-      grantKind: 'buggy',
-      grantCount: 1,
-      label: 'LOOTED BUGGY CAGE',
-    });
-    addE('shield_warden', 10, 16);
-    addE('sensor_turret', 7, 17);
+    const cages: CrusadeCage[] = [
+      {
+        id: next(),
+        pos: { x: 9, y: 28 },
+        hp: 150,
+        maxHp: 150,
+        freed: false,
+        grantKind: 'choppa',
+        grantCount: 2,
+        label: 'BOYZ CAGE (+2 CHOPPAS)',
+      },
+      {
+        id: next(),
+        pos: { x: 33, y: 14 },
+        hp: 190,
+        maxHp: 190,
+        freed: false,
+        grantKind: 'buggy',
+        grantCount: 1,
+        label: 'LOOT GARAGE (+1 BUGGY)',
+      },
+    ];
 
-    // North Citadel Fortress HQ (Primary Objective)
-    addE('fortress_hq', 21, 7.5);
-    addE('bunker', 16, 10);
-    addE('bunker', 26, 10);
-    addE('siege_walker', 21, 11.5);
-    addE('recon_drone', 15, 13, { x: 27, y: 13 });
-    addE('tin_trooper', 19, 9);
-    addE('tin_trooper', 23, 9);
+    const scrapDrops: CrusadeScrapDrop[] = [
+      { id: next(), pos: { x: 16, y: 41 }, amount: 25, age: 0 },
+      { id: next(), pos: { x: 27, y: 36 }, amount: 30, age: 0 },
+      { id: next(), pos: { x: 13, y: 26 }, amount: 35, age: 0 },
+      { id: next(), pos: { x: 29, y: 20 }, amount: 40, age: 0 },
+    ];
 
-    // Free early Scrap crates
-    addScrap(16, 41, 20);
-    addScrap(26, 41, 20);
-    addScrap(12, 22, 30);
+    const units: CrusadeUnit[] = [
+      // Outpost 1 garrison
+      makeEnemyUnit(next(), 'bunker', { x: 21, y: 32 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 18, y: 33 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 24, y: 33 }, tier),
+      makeEnemyUnit(next(), 'sensor_turret', { x: 15, y: 34 }, tier),
+      // Mid patrol
+      makeEnemyUnit(next(), 'recon_drone', { x: 12, y: 27 }, tier, { x: 30, y: 27 }),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 10, y: 30 }, tier),
+      makeEnemyUnit(next(), 'shield_warden', { x: 21, y: 25 }, tier),
+      // Outpost 2 garrison
+      makeEnemyUnit(next(), 'outpost_hq', { x: 21, y: 17 }, tier),
+      makeEnemyUnit(next(), 'bunker', { x: 17, y: 19 }, tier),
+      makeEnemyUnit(next(), 'shield_warden', { x: 24, y: 19 }, tier),
+      makeEnemyUnit(next(), 'sensor_turret', { x: 27, y: 18 }, tier),
+      makeEnemyUnit(next(), 'siege_walker', { x: 21, y: 14 }, tier),
+      // Directorate Citadel HQ
+      makeEnemyUnit(next(), 'fortress_hq', { x: 21, y: 7 }, tier),
+      makeEnemyUnit(next(), 'bunker', { x: 16, y: 9 }, tier),
+      makeEnemyUnit(next(), 'bunker', { x: 26, y: 9 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 18, y: 11 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 24, y: 11 }, tier),
+    ];
 
     return {
       index: 0,
-      id: 'scrapyard_breakout',
-      title: 'MISSION 1 · SCRAPYARD BREAKOUT',
-      subtitle: 'Smash the Iron Directorate Citadel in the North!',
+      id: 'crusade_m1_scrapyard',
+      title: 'M1: SCRAPYARD BREAKOUT',
+      subtitle: 'Capture Scrap Nodes, build Base Pads & smash the Citadel!',
       biome: 'volcanic_scrap',
+      hasHq: true,
+      aiEnabled: true,
       map,
       campPos,
       heroSpawn,
-      objectiveSummary:
-        'Destroy the Directorate Citadel HQ (Capture Outposts to push drops forward)',
+      objectiveSummary: 'Capture Scrap Nodes & Outposts, then destroy the Directorate Citadel HQ',
       enemyWaveOrigin: { x: 21, y: 10 },
       units,
       outposts,
+      basePads,
+      scrapNodes,
       cages,
       scrapDrops,
     };
   }
 
+  // =========================================================================
+  // MISSION 2 (1): TIN-CAN HIJACK — Stealth, Sabotage & Vehicle Looting (NO HQ!)
+  // =========================================================================
   if (missionIndex === 1) {
-    // =========================================================================
-    // MISSION 2: TIN-CAN HIJACK (Gilded Foundry Sabotage & Dual Reactors)
-    // =========================================================================
     const map = createMap(44, 52);
-    fillRect(map, 0, 0, 44, 2, 'cliff');
-    fillRect(map, 0, 50, 44, 2, 'cliff');
-    fillRect(map, 0, 0, 2, 52, 'cliff');
-    fillRect(map, 42, 0, 2, 52, 'cliff');
-    // Foundry wall corridors creating left/center/right infiltration lanes
-    fillRect(map, 14, 16, 3, 18, 'wall');
-    fillRect(map, 27, 16, 3, 18, 'wall');
-    fillRect(map, 18, 24, 8, 2, 'chasm');
-    fillRect(map, 6, 6, 32, 3, 'road');
-    fillRect(map, 6, 37, 32, 3, 'road');
-    fillRect(map, 20, 10, 4, 36, 'road');
+    fillRect(map, 0, 0, 44, 2, 'wall');
+    fillRect(map, 0, 50, 44, 2, 'wall');
+    fillRect(map, 0, 0, 2, 52, 'wall');
+    fillRect(map, 42, 0, 2, 52, 'wall');
+    // Foundry corridors (west, center, east flanking routes)
+    fillRect(map, 14, 10, 2, 28, 'wall');
+    fillRect(map, 28, 10, 2, 28, 'wall');
+    fillRect(map, 14, 22, 2, 5, 'road');
+    fillRect(map, 28, 22, 2, 5, 'road');
+    fillRect(map, 14, 34, 2, 4, 'road');
+    fillRect(map, 28, 34, 2, 4, 'road');
+    fillRect(map, 20, 6, 4, 42, 'road');
+    fillRect(map, 6, 8, 3, 38, 'road');
+    fillRect(map, 35, 8, 3, 38, 'road');
 
-    const campPos: Vec2 = { x: 22, y: 45 };
-    const heroSpawn: Vec2 = { x: 22, y: 42 };
+    const campPos: Vec2 = { x: 22, y: 46 };
+    const heroSpawn: Vec2 = { x: 22, y: 43 };
 
-    // Central Forward Outpost
-    outposts.push({
-      id: nextIdRef.nextId++,
-      name: 'FOUNDRY PLAZA TOTEM',
-      pos: { x: 22, y: 31 },
-      dropPos: { x: 22, y: 34 },
-      radius: 4.5,
-      captured: false,
-      healPulseTimer: 0,
-    });
-    addE('outpost_hq', 22, 31);
-    addE('shield_warden', 20, 33);
-    addE('tin_trooper', 24, 33);
-    addE('recon_drone', 10, 31, { x: 34, y: 31 });
+    const outposts: CrusadeOutpost[] = [
+      {
+        id: 1,
+        name: 'MOTOR POOL BAY',
+        pos: { x: 22, y: 26 },
+        dropPos: { x: 22, y: 29 },
+        radius: 4.5,
+        captured: false,
+        healPulseTimer: 0,
+      },
+    ];
 
-    // West Reactor Core
-    addE('reactor_core', 9, 10);
-    addE('sensor_turret', 10, 15);
-    addE('siege_walker', 8.5, 13);
-    addE('tin_trooper', 7, 12);
-    addE('tin_trooper', 11, 12);
+    const basePads: CrusadeBasePad[] = [
+      makePad(next(), 1, { x: 18, y: 26 }, 'neutral', 'empty'),
+      makePad(next(), 1, { x: 26, y: 26 }, 'neutral', 'empty'),
+    ];
 
-    // East Reactor Core
-    addE('reactor_core', 35, 10);
-    addE('sensor_turret', 34, 15);
-    addE('siege_walker', 35.5, 13);
-    addE('bunker', 35, 18);
-    addE('recon_drone', 33, 22, { x: 38, y: 12 });
+    const scrapNodes: CrusadeScrapNode[] = [
+      makeScrapNode(next(), 'WEST RELAY CACHE', { x: 8, y: 31 }, 'neutral', 5),
+      makeScrapNode(next(), 'EAST RELAY CACHE', { x: 36, y: 31 }, 'neutral', 5),
+    ];
 
-    // Center Cage (Free Scrap Buggy!)
-    cages.push({
-      id: nextIdRef.nextId++,
-      pos: { x: 22, y: 16 },
-      hp: 90,
-      maxHp: 90,
-      freed: false,
-      grantKind: 'buggy',
-      grantCount: 1,
-      label: 'ARMORY BUGGY CAGE',
-    });
-    addE('tin_trooper', 22, 18);
+    const cages: CrusadeCage[] = [
+      {
+        id: next(),
+        pos: { x: 8, y: 36 },
+        hp: 150,
+        maxHp: 150,
+        freed: false,
+        grantKind: 'shoota',
+        grantCount: 2,
+        label: 'DETENTION PEN (+2 SHOOTAS)',
+      },
+      {
+        id: next(),
+        pos: { x: 36, y: 25 },
+        hp: 180,
+        maxHp: 180,
+        freed: false,
+        grantKind: 'burna',
+        grantCount: 2,
+        label: 'PYRO CELL (+2 BURNAS)',
+      },
+      {
+        id: next(),
+        pos: { x: 22, y: 33 },
+        hp: 190,
+        maxHp: 190,
+        freed: false,
+        grantKind: 'buggy',
+        grantCount: 1,
+        label: 'IMPOUND BAY (+1 BUGGY)',
+      },
+    ];
 
-    addScrap(10, 36, 25);
-    addScrap(34, 36, 25);
-    addScrap(22, 20, 35);
+    const scrapDrops: CrusadeScrapDrop[] = [
+      { id: next(), pos: { x: 9, y: 40 }, amount: 30, age: 0 },
+      { id: next(), pos: { x: 35, y: 40 }, amount: 30, age: 0 },
+      { id: next(), pos: { x: 22, y: 18 }, amount: 45, age: 0 },
+    ];
+
+    const units: CrusadeUnit[] = [
+      makeEnemyUnit(next(), 'sensor_turret', { x: 22, y: 36 }, tier),
+      makeEnemyUnit(next(), 'recon_drone', { x: 18, y: 32 }, tier, { x: 26, y: 32 }),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 20, y: 35 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 24, y: 35 }, tier),
+      makeEnemyUnit(next(), 'siege_walker', { x: 22, y: 27 }, tier),
+      makeEnemyUnit(next(), 'shield_warden', { x: 19, y: 26 }, tier),
+      makeEnemyUnit(next(), 'sensor_turret', { x: 25, y: 25 }, tier),
+      // West Reactor Core
+      makeEnemyUnit(next(), 'reactor_core', { x: 8, y: 12 }, tier),
+      makeEnemyUnit(next(), 'sensor_turret', { x: 9, y: 18 }, tier),
+      makeEnemyUnit(next(), 'siege_walker', { x: 8, y: 16 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 6, y: 14 }, tier),
+      // Center Reactor Core
+      makeEnemyUnit(next(), 'reactor_core', { x: 22, y: 8 }, tier),
+      makeEnemyUnit(next(), 'bunker', { x: 22, y: 13 }, tier),
+      makeEnemyUnit(next(), 'recon_drone', { x: 18, y: 15 }, tier, { x: 26, y: 15 }),
+      makeEnemyUnit(next(), 'shield_warden', { x: 20, y: 11 }, tier),
+      // East Reactor Core
+      makeEnemyUnit(next(), 'reactor_core', { x: 36, y: 12 }, tier),
+      makeEnemyUnit(next(), 'sensor_turret', { x: 35, y: 18 }, tier),
+      makeEnemyUnit(next(), 'siege_walker', { x: 36, y: 16 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 38, y: 14 }, tier),
+    ];
 
     return {
       index: 1,
-      id: 'tin_can_hijack',
-      title: 'MISSION 2 · TIN-CAN HIJACK',
-      subtitle: 'Sabotage BOTH Gilded Reactor Cores!',
+      id: 'crusade_m2_hijack',
+      title: 'M2: TIN-CAN HIJACK',
+      subtitle: 'Forward raid (NO HQ!) — dodge detectors, loot Walkers & blow 3 Reactors!',
       biome: 'gilded_foundry',
+      hasHq: false,
+      aiEnabled: false,
+      map,
+      campPos,
+      heroSpawn,
+      objectiveSummary: 'No HQ (keep Hero alive!) — Destroy all 3 Gilded Reactor Cores',
+      enemyWaveOrigin: { x: 22, y: 10 },
+      units,
+      outposts,
+      basePads,
+      scrapNodes,
+      cages,
+      scrapDrops,
+    };
+  }
+
+  // =========================================================================
+  // MISSION 3 (2): HOLD DA SCRAP-FORT — Defense & Counter-Push (Volcanic Scrap)
+  // =========================================================================
+  if (missionIndex === 2) {
+    const map = createMap(46, 48);
+    fillRect(map, 0, 0, 46, 2, 'cliff');
+    fillRect(map, 0, 46, 46, 2, 'cliff');
+    fillRect(map, 0, 0, 2, 48, 'cliff');
+    fillRect(map, 44, 0, 2, 48, 'cliff');
+
+    // Dual western & eastern assault lanes funneling toward the south-central Scrap-Fort!
+    fillRect(map, 17, 15, 12, 12, 'chasm'); // Central magma pit splits map into 2 flanks
+    fillRect(map, 8, 6, 4, 36, 'road');
+    fillRect(map, 34, 6, 4, 36, 'road');
+    fillRect(map, 8, 36, 30, 4, 'road');
+    fillRect(map, 8, 10, 30, 3, 'road');
+
+    const campPos: Vec2 = { x: 23, y: 40 };
+    const heroSpawn: Vec2 = { x: 23, y: 36 };
+
+    const outposts: CrusadeOutpost[] = [
+      {
+        id: 1,
+        name: 'WEST CHOKE BASTION',
+        pos: { x: 10, y: 26 },
+        dropPos: { x: 10, y: 29 },
+        radius: 4.5,
+        captured: false,
+        healPulseTimer: 0,
+      },
+      {
+        id: 2,
+        name: 'EAST CHOKE BASTION',
+        pos: { x: 36, y: 26 },
+        dropPos: { x: 36, y: 29 },
+        radius: 4.5,
+        captured: false,
+        healPulseTimer: 0,
+      },
+    ];
+
+    const basePads: CrusadeBasePad[] = [
+      // Scrap-Fort defensive pads (starts with Boyz Hut + 1 Turret + 2 open pads)
+      makePad(next(), 0, { x: 17, y: 41 }, 'player', 'boyz_hut'),
+      makePad(next(), 0, { x: 29, y: 41 }, 'player', 'empty'),
+      makePad(next(), 0, { x: 15, y: 35 }, 'player', 'scrap_turret'),
+      makePad(next(), 0, { x: 31, y: 35 }, 'player', 'empty'),
+      // Forward choke pads
+      makePad(next(), 1, { x: 10, y: 24 }, 'neutral', 'empty'),
+      makePad(next(), 2, { x: 36, y: 24 }, 'neutral', 'empty'),
+    ];
+
+    const scrapNodes: CrusadeScrapNode[] = [
+      makeScrapNode(next(), 'FORT SOUTH SALVAGE', { x: 23, y: 44 }, 'player', 5),
+      makeScrapNode(next(), 'WEST PASS NODE', { x: 9, y: 28 }, 'player', 6),
+      makeScrapNode(next(), 'EAST PASS NODE', { x: 37, y: 28 }, 'neutral', 6),
+      makeScrapNode(next(), 'NORTH BRIDGE MEGA-NODE', { x: 23, y: 11 }, 'enemy', 8),
+    ];
+
+    const cages: CrusadeCage[] = [
+      {
+        id: next(),
+        pos: { x: 6, y: 19 },
+        hp: 170,
+        maxHp: 170,
+        freed: false,
+        grantKind: 'burna',
+        grantCount: 2,
+        label: 'PYRO CRATE (+2 BURNAS)',
+      },
+      {
+        id: next(),
+        pos: { x: 40, y: 19 },
+        hp: 190,
+        maxHp: 190,
+        freed: false,
+        grantKind: 'buggy',
+        grantCount: 1,
+        label: 'WAR-RIG GARAGE (+1 BUGGY)',
+      },
+    ];
+
+    const scrapDrops: CrusadeScrapDrop[] = [
+      { id: next(), pos: { x: 12, y: 34 }, amount: 30, age: 0 },
+      { id: next(), pos: { x: 34, y: 34 }, amount: 30, age: 0 },
+    ];
+
+    const units: CrusadeUnit[] = [
+      // West Staging Base & guards
+      makeEnemyUnit(next(), 'staging_base', { x: 10, y: 8 }, tier),
+      makeEnemyUnit(next(), 'bunker', { x: 10, y: 14 }, tier),
+      makeEnemyUnit(next(), 'shield_warden', { x: 9, y: 18 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 11, y: 18 }, tier),
+      makeEnemyUnit(next(), 'siege_walker', { x: 12, y: 11 }, tier),
+      // East Staging Base & guards
+      makeEnemyUnit(next(), 'staging_base', { x: 36, y: 8 }, tier),
+      makeEnemyUnit(next(), 'bunker', { x: 36, y: 14 }, tier),
+      makeEnemyUnit(next(), 'shield_warden', { x: 35, y: 18 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 37, y: 18 }, tier),
+      makeEnemyUnit(next(), 'siege_walker', { x: 34, y: 11 }, tier),
+      // Bridge scouts
+      makeEnemyUnit(next(), 'recon_drone', { x: 16, y: 11 }, tier, { x: 30, y: 11 }),
+      makeEnemyUnit(next(), 'sensor_turret', { x: 23, y: 9 }, tier),
+    ];
+
+    return {
+      index: 2,
+      id: 'crusade_m3_scrapfort',
+      title: 'M3: HOLD DA SCRAP-FORT',
+      subtitle: 'Fortify both flanks, break the siege & crush both Staging Bases!',
+      biome: 'volcanic_scrap',
+      hasHq: true,
+      aiEnabled: true,
       map,
       campPos,
       heroSpawn,
       objectiveSummary:
-        'Destroy both Gilded Reactor Cores (Flank detectors or hijack Siege Walkers)',
-      enemyWaveOrigin: { x: 22, y: 8 },
+        'Defend your War-Camp & destroy both northern Directorate Artillery Staging Bases',
+      enemyWaveOrigin: { x: 23, y: 10 },
       units,
       outposts,
+      basePads,
+      scrapNodes,
       cages,
       scrapDrops,
     };
   }
 
-  // ===========================================================================
-  // MISSION 3: KRUMP DA VOID-BEAST! (Giant Wild Space-Monster Boss Arena)
-  // ===========================================================================
-  const map = createMap(42, 48);
-  fillRect(map, 0, 0, 42, 2, 'cliff');
-  fillRect(map, 0, 46, 42, 2, 'cliff');
-  fillRect(map, 0, 0, 2, 48, 'cliff');
-  fillRect(map, 40, 0, 2, 48, 'cliff');
-  // Crater rim walls framing the giant boss arena in the north
-  fillRect(map, 2, 26, 12, 3, 'cliff');
-  fillRect(map, 28, 26, 12, 3, 'cliff');
-  fillRect(map, 17, 10, 8, 32, 'road');
-  // Natural arena pillars for dodging
-  setTile(map, 12, 15, 'wall');
-  setTile(map, 29, 15, 'wall');
+  // =========================================================================
+  // MISSION 4 (3): FOUNDRY BLITZ — Full T1->T3 Base-vs-Base Siege (Foundry)
+  // =========================================================================
+  if (missionIndex === 3) {
+    const map = createMap(48, 58);
+    fillRect(map, 0, 0, 48, 2, 'wall');
+    fillRect(map, 0, 56, 48, 2, 'wall');
+    fillRect(map, 0, 0, 2, 58, 'wall');
+    fillRect(map, 46, 0, 2, 58, 'wall');
 
-  const campPos: Vec2 = { x: 21, y: 41 };
-  const heroSpawn: Vec2 = { x: 21, y: 38 };
+    // Symmetrical 3-lane industrial foundry arena with central Mega-Node plaza
+    fillRect(map, 22, 6, 4, 46, 'road');
+    fillRect(map, 8, 12, 3, 34, 'road');
+    fillRect(map, 37, 12, 3, 34, 'road');
+    fillRect(map, 8, 28, 32, 3, 'road');
+    fillRect(map, 14, 19, 5, 4, 'chasm');
+    fillRect(map, 29, 19, 5, 4, 'chasm');
+    fillRect(map, 14, 36, 5, 4, 'chasm');
+    fillRect(map, 29, 36, 5, 4, 'chasm');
 
-  // Crater Rim Outpost
-  outposts.push({
-    id: nextIdRef.nextId++,
-    name: 'CRATER RIM SHRINE',
-    pos: { x: 21, y: 29 },
-    dropPos: { x: 21, y: 32 },
-    radius: 4.5,
-    captured: false,
-    healPulseTimer: 0,
-  });
-  addE('outpost_hq', 21, 29);
-  addE('tin_trooper', 18, 31);
-  addE('tin_trooper', 24, 31);
-  addE('shield_warden', 21, 32);
+    const campPos: Vec2 = { x: 24, y: 50 };
+    const heroSpawn: Vec2 = { x: 24, y: 45 };
 
-  // Side Cage with heavy Buggy + Burnas before the boss
-  cages.push({
-    id: nextIdRef.nextId++,
-    pos: { x: 9, y: 34 },
-    hp: 80,
-    maxHp: 80,
-    freed: false,
-    grantKind: 'buggy',
-    grantCount: 1,
-    label: 'BOSS-KRUMPA BUGGY',
-  });
-  addE('tin_trooper', 10, 35.5);
+    const outposts: CrusadeOutpost[] = [
+      {
+        id: 1,
+        name: 'WEST SMELTER PAD',
+        pos: { x: 10, y: 29 },
+        dropPos: { x: 10, y: 32 },
+        radius: 4.6,
+        captured: false,
+        healPulseTimer: 0,
+      },
+      {
+        id: 2,
+        name: 'EAST SMELTER PAD',
+        pos: { x: 38, y: 29 },
+        dropPos: { x: 38, y: 32 },
+        radius: 4.6,
+        captured: false,
+        healPulseTimer: 0,
+      },
+    ];
 
-  // THE VOID-MAW LEVIATHAN (Giant Wild Space-Monster Boss!)
-  addE('void_maw', 21, 13);
-  addE('void_brood', 16, 17);
-  addE('void_brood', 26, 17);
-  addE('void_brood', 21, 18);
+    const basePads: CrusadeBasePad[] = [
+      // War-Camp HQ: 4 pads (starts with Boyz Hut + Waaagh Totem + 2 open for Mek-Shop/Turret!)
+      makePad(next(), 0, { x: 18, y: 50 }, 'player', 'boyz_hut'),
+      makePad(next(), 0, { x: 30, y: 50 }, 'player', 'waaagh_totem'),
+      makePad(next(), 0, { x: 19, y: 53 }, 'player', 'empty'),
+      makePad(next(), 0, { x: 29, y: 53 }, 'player', 'empty'),
+      // Mid-map Outposts
+      makePad(next(), 1, { x: 6, y: 29 }, 'neutral', 'empty'),
+      makePad(next(), 1, { x: 13, y: 29 }, 'neutral', 'empty'),
+      makePad(next(), 2, { x: 35, y: 29 }, 'neutral', 'empty'),
+      makePad(next(), 2, { x: 42, y: 29 }, 'neutral', 'empty'),
+    ];
 
-  addScrap(14, 36, 30);
-  addScrap(28, 36, 30);
-  addScrap(10, 20, 35);
-  addScrap(32, 20, 35);
+    const scrapNodes: CrusadeScrapNode[] = [
+      makeScrapNode(next(), 'SOUTH FOUNDRY NODE', { x: 14, y: 47 }, 'player', 5),
+      makeScrapNode(next(), 'WEST CONVEYOR NODE', { x: 9, y: 38 }, 'neutral', 6),
+      makeScrapNode(next(), 'CENTRAL MEGA-FOUNDRY', { x: 24, y: 29 }, 'neutral', 9),
+      makeScrapNode(next(), 'EAST CONVEYOR NODE', { x: 39, y: 38 }, 'neutral', 6),
+      makeScrapNode(next(), 'GRAND FOUNDRY NODE', { x: 34, y: 11 }, 'enemy', 7),
+    ];
+
+    const cages: CrusadeCage[] = [
+      {
+        id: next(),
+        pos: { x: 9, y: 20 },
+        hp: 200,
+        maxHp: 200,
+        freed: false,
+        grantKind: 'meganob',
+        grantCount: 1,
+        label: 'HEAVY VAULT (+1 MEGA-NOB)',
+      },
+    ];
+
+    const scrapDrops: CrusadeScrapDrop[] = [
+      { id: next(), pos: { x: 24, y: 41 }, amount: 35, age: 0 },
+      { id: next(), pos: { x: 24, y: 23 }, amount: 45, age: 0 },
+    ];
+
+    const units: CrusadeUnit[] = [
+      // Mid-map guards
+      makeEnemyUnit(next(), 'outpost_hq', { x: 10, y: 29 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 12, y: 31 }, tier),
+      makeEnemyUnit(next(), 'outpost_hq', { x: 38, y: 29 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 36, y: 31 }, tier),
+      makeEnemyUnit(next(), 'shield_warden', { x: 22, y: 28 }, tier),
+      makeEnemyUnit(next(), 'shield_warden', { x: 26, y: 28 }, tier),
+      makeEnemyUnit(next(), 'recon_drone', { x: 14, y: 25 }, tier, { x: 34, y: 25 }),
+      // Northern Fortress Line
+      makeEnemyUnit(next(), 'bunker', { x: 18, y: 15 }, tier),
+      makeEnemyUnit(next(), 'bunker', { x: 30, y: 15 }, tier),
+      makeEnemyUnit(next(), 'sensor_turret', { x: 24, y: 17 }, tier),
+      makeEnemyUnit(next(), 'siege_walker', { x: 20, y: 12 }, tier),
+      makeEnemyUnit(next(), 'siege_walker', { x: 28, y: 12 }, tier),
+      makeEnemyUnit(next(), 'fortress_hq', { x: 24, y: 7 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 22, y: 10 }, tier),
+      makeEnemyUnit(next(), 'tin_trooper', { x: 26, y: 10 }, tier),
+    ];
+
+    return {
+      index: 3,
+      id: 'crusade_m4_foundry',
+      title: 'M4: FOUNDRY BLITZ',
+      subtitle: 'Full T1→T3 base-vs-base war — tech to Mega-Nobz & Battle-Wagons!',
+      biome: 'gilded_foundry',
+      hasHq: true,
+      aiEnabled: true,
+      map,
+      campPos,
+      heroSpawn,
+      objectiveSummary:
+        'Contest the Central Mega-Foundry, tech to T3 & smash the Grand Foundry Citadel',
+      enemyWaveOrigin: { x: 24, y: 10 },
+      units,
+      outposts,
+      basePads,
+      scrapNodes,
+      cages,
+      scrapDrops,
+    };
+  }
+
+  // =========================================================================
+  // MISSION 5 (4): KRUMP DA VOID-BEAST! — Territory Survival & Boss (Void Crater)
+  // =========================================================================
+  const map = createMap(46, 52);
+  fillRect(map, 0, 0, 46, 2, 'cliff');
+  fillRect(map, 0, 50, 46, 2, 'cliff');
+  fillRect(map, 0, 0, 2, 52, 'cliff');
+  fillRect(map, 44, 0, 2, 52, 'cliff');
+  // Caldera road leading north into Void-Maw's bioluminescent crater
+  fillRect(map, 21, 14, 4, 34, 'road');
+  fillRect(map, 9, 26, 28, 3, 'road');
+  fillRect(map, 2, 31, 9, 4, 'chasm');
+  fillRect(map, 35, 31, 9, 4, 'chasm');
+  // Natural crater pillars for boss dodge cover
+  fillRect(map, 13, 15, 2, 2, 'cliff');
+  fillRect(map, 31, 15, 2, 2, 'cliff');
+
+  const campPos: Vec2 = { x: 23, y: 45 };
+  const heroSpawn: Vec2 = { x: 23, y: 40 };
+
+  const outposts: CrusadeOutpost[] = [
+    {
+      id: 1,
+      name: 'CRATER RIM DROP-TOTEM',
+      pos: { x: 23, y: 30 },
+      dropPos: { x: 23, y: 33 },
+      radius: 4.8,
+      captured: false,
+      healPulseTimer: 0,
+    },
+  ];
+
+  const basePads: CrusadeBasePad[] = [
+    makePad(next(), 0, { x: 17, y: 45 }, 'player', 'boyz_hut'),
+    makePad(next(), 0, { x: 29, y: 45 }, 'player', 'waaagh_totem'),
+    makePad(next(), 0, { x: 23, y: 48 }, 'player', 'empty'),
+    makePad(next(), 1, { x: 18, y: 30 }, 'neutral', 'empty'),
+    makePad(next(), 1, { x: 28, y: 30 }, 'neutral', 'empty'),
+  ];
+
+  const scrapNodes: CrusadeScrapNode[] = [
+    makeScrapNode(next(), 'CALDERA DROP NODE', { x: 13, y: 43 }, 'player', 6),
+    makeScrapNode(next(), 'WEST ICHOR NODE', { x: 10, y: 27 }, 'neutral', 7),
+    makeScrapNode(next(), 'EAST ICHOR NODE', { x: 36, y: 27 }, 'neutral', 7),
+  ];
+
+  const cages: CrusadeCage[] = [
+    {
+      id: next(),
+      pos: { x: 13, y: 34 },
+      hp: 150,
+      maxHp: 150,
+      freed: false,
+      grantKind: 'burna',
+      grantCount: 2,
+      label: 'CRASHED POD (+2 BURNAS)',
+    },
+    {
+      id: next(),
+      pos: { x: 33, y: 34 },
+      hp: 160,
+      maxHp: 160,
+      freed: false,
+      grantKind: 'buggy',
+      grantCount: 1,
+      label: 'SALVAGE POD (+1 BUGGY)',
+    },
+  ];
+
+  const scrapDrops: CrusadeScrapDrop[] = [
+    { id: next(), pos: { x: 23, y: 36 }, amount: 40, age: 0 },
+    { id: next(), pos: { x: 15, y: 24 }, amount: 35, age: 0 },
+    { id: next(), pos: { x: 31, y: 24 }, amount: 35, age: 0 },
+  ];
+
+  const bossX = 23 + (rng.next() - 0.5) * 2;
+  const units: CrusadeUnit[] = [
+    // Directorate containment escort guarding Crater Rim
+    makeEnemyUnit(next(), 'bunker', { x: 23, y: 31 }, tier),
+    makeEnemyUnit(next(), 'tin_trooper', { x: 20, y: 32 }, tier),
+    makeEnemyUnit(next(), 'tin_trooper', { x: 26, y: 32 }, tier),
+    makeEnemyUnit(next(), 'sensor_turret', { x: 23, y: 27 }, tier),
+    makeEnemyUnit(next(), 'siege_walker', { x: 16, y: 27 }, tier),
+    // Two Void Brood Nests flanking the caldera
+    makeEnemyUnit(next(), 'void_nest', { x: 10, y: 21 }, tier),
+    makeEnemyUnit(next(), 'void_nest', { x: 36, y: 21 }, tier),
+    makeEnemyUnit(next(), 'void_brood', { x: 12, y: 23 }, tier),
+    makeEnemyUnit(next(), 'void_brood', { x: 34, y: 23 }, tier),
+    makeEnemyUnit(next(), 'void_brood', { x: 19, y: 17 }, tier),
+    makeEnemyUnit(next(), 'void_brood', { x: 27, y: 17 }, tier),
+    // APEX BOSS: THE VOID-MAW LEVIATHAN!
+    makeEnemyUnit(next(), 'void_maw', { x: bossX, y: 11 }, tier),
+  ];
 
   return {
-    index: 2,
-    id: 'void_beast_arena',
-    title: 'MISSION 3 · KRUMP DA VOID-BEAST!',
-    subtitle: 'Slay the Void-Maw Leviathan for Eternal War-God Glory!',
+    index: 4,
+    id: 'crusade_m5_voidmaw',
+    title: 'M5: KRUMP DA VOID-BEAST!',
+    subtitle: 'Hold Crater Scrap Nodes, burn the Brood Nests & slay the Void-Maw!',
     biome: 'void_crater',
+    hasHq: true,
+    aiEnabled: false,
     map,
     campPos,
     heroSpawn,
-    objectiveSummary: 'Slay the Void-Maw Leviathan! (Dodge telegraphed cones, burrows & sweeps)',
-    enemyWaveOrigin: { x: 21, y: 12 },
+    objectiveSummary: 'Hold Scrap Nodes, crush the Void Nests & slay the Void-Maw Leviathan!',
+    enemyWaveOrigin: { x: 23, y: 12 },
     units,
     outposts,
+    basePads,
+    scrapNodes,
     cages,
     scrapDrops,
   };

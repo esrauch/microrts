@@ -31,6 +31,8 @@ SPRITE_SPECS: list[tuple[str, str, int, int, bool]] = [
     ("sheet_orc_shoota", "orc_shoota", 4, 30, False),
     ("sheet_orc_burna", "orc_burna", 4, 30, False),
     ("sheet_orc_buggy", "orc_buggy", 4, 44, False),
+    ("sheet_orc_meganob", "orc_meganob", 4, 38, False),
+    ("sheet_orc_battlewagon", "orc_battlewagon", 4, 56, False),
     ("sheet_orc_grot_turret", "orc_grot_turret", 2, 32, False),
     ("sheet_dir_trooper", "dir_trooper", 4, 28, False),
     ("sheet_dir_warden", "dir_warden", 4, 34, False),

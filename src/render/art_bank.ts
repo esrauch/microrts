@@ -1,9 +1,9 @@
 /**
- * Runtime loader for our Hybrid HD 2.5D Art Pipeline (`public/art/` + `public/sprites/hd/`):
- * - Painted seamless terrain & lava textures (`terrain_steel_deck`, `terrain_volcanic_ash`, `terrain_lava`).
- * - Painted 60° 2.5D static structures (`prison_hq`, `ally_hq`, `bunker`, `bunker_player`, `factory`, `starport`).
- * - Painted SC1-Remastered raster VFX flipbooks & battle-scar decal sheets (`public/art/vfx/`).
- * - Textured HD 32-direction 3D-baked unit spritesheet bank (`./sprites/hd/manifest.json`).
+ * Runtime loader for our Hybrid Retro Pixel-Art Pipeline (`public/art/` + `public/sprites/hd/`):
+ * - Painted seamless terrain & biome textures (Volcanic Scrapyard, Gilded Foundry, Void Crater).
+ * - Painted 60° 2.5D structures (Orc War-Camp, Base Pads, Scrap Nodes, Directorate & Void structures).
+ * - Painted SC1-era raster VFX flipbooks & battle-scar decal sheets (`public/art/retro/vfx/`).
+ * - All 16 Space Orc Crusade animated sprite sheets (`public/art/crusade/sprites/`).
  */
 import { loadSprites, type SpriteBank } from './sprites';
 
@@ -30,6 +30,8 @@ export interface CrusadeUnitSheets {
   readonly shoota: HTMLImageElement | null;
   readonly burna: HTMLImageElement | null;
   readonly buggy: HTMLImageElement | null;
+  readonly meganob: HTMLImageElement | null;
+  readonly battlewagon: HTMLImageElement | null;
   readonly grot_turret: HTMLImageElement | null;
   readonly tin_trooper: HTMLImageElement | null;
   readonly shield_warden: HTMLImageElement | null;
@@ -39,10 +41,31 @@ export interface CrusadeUnitSheets {
   readonly void_maw: HTMLImageElement | null;
 }
 
+export interface CrusadePadSprites {
+  readonly empty: HTMLImageElement | null;
+  readonly boyz_hut: HTMLImageElement | null;
+  readonly mek_shop: HTMLImageElement | null;
+  readonly waaagh_totem: HTMLImageElement | null;
+  readonly scrap_turret: HTMLImageElement | null;
+}
+
+export interface CrusadeBiomeTextures {
+  readonly volcanic: HTMLImageElement | null;
+  readonly foundry: HTMLImageElement | null;
+  readonly voidCrater: HTMLImageElement | null;
+}
+
 export interface CrusadeArtSprites {
   readonly orcCamp: HTMLImageElement | null;
   readonly orcOutpost: HTMLImageElement | null;
+  readonly scrapNode: HTMLImageElement | null;
+  readonly dirBunker: HTMLImageElement | null;
+  readonly dirSensor: HTMLImageElement | null;
+  readonly dirCitadel: HTMLImageElement | null;
+  readonly voidNest: HTMLImageElement | null;
   readonly voidMaw: HTMLImageElement | null;
+  readonly pads: CrusadePadSprites;
+  readonly biomes: CrusadeBiomeTextures;
   readonly sheets: CrusadeUnitSheets;
 }
 
@@ -74,7 +97,24 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
   crusade: {
     orcCamp: null,
     orcOutpost: null,
+    scrapNode: null,
+    dirBunker: null,
+    dirSensor: null,
+    dirCitadel: null,
+    voidNest: null,
     voidMaw: null,
+    pads: {
+      empty: null,
+      boyz_hut: null,
+      mek_shop: null,
+      waaagh_totem: null,
+      scrap_turret: null,
+    },
+    biomes: {
+      volcanic: null,
+      foundry: null,
+      voidCrater: null,
+    },
     sheets: {
       megaboss: null,
       kommando: null,
@@ -83,6 +123,8 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
       shoota: null,
       burna: null,
       buggy: null,
+      meganob: null,
+      battlewagon: null,
       grot_turret: null,
       tin_trooper: null,
       shield_warden: null,
@@ -123,7 +165,20 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     vfxCraters,
     orcCamp,
     orcOutpost,
+    scrapNode,
+    dirBunker,
+    dirSensor,
+    dirCitadel,
+    voidNest,
     voidMaw,
+    padEmpty,
+    padBoyzHut,
+    padMekShop,
+    padWaaaghTotem,
+    padScrapTurret,
+    biomeVolcanic,
+    biomeFoundry,
+    biomeVoidCrater,
     shMegaboss,
     shKommando,
     shScrapmek,
@@ -131,6 +186,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     shShoota,
     shBurna,
     shBuggy,
+    shMeganob,
+    shBattlewagon,
     shGrotTurret,
     shTrooper,
     shWarden,
@@ -157,7 +214,20 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/retro/vfx/vfx_crater_decal.png'),
     tryLoadImage('./art/crusade/struct_orc_camp.png'),
     tryLoadImage('./art/crusade/struct_orc_outpost.png'),
+    tryLoadImage('./art/crusade/node_scrap.png'),
+    tryLoadImage('./art/crusade/struct_dir_bunker.png'),
+    tryLoadImage('./art/crusade/struct_dir_sensor.png'),
+    tryLoadImage('./art/crusade/struct_dir_citadel.png'),
+    tryLoadImage('./art/crusade/struct_void_nest.png'),
     tryLoadImage('./art/crusade/boss_void_maw.png'),
+    tryLoadImage('./art/crusade/pad_empty.png'),
+    tryLoadImage('./art/crusade/pad_boyz_hut.png'),
+    tryLoadImage('./art/crusade/pad_mek_shop.png'),
+    tryLoadImage('./art/crusade/pad_waaagh_totem.png'),
+    tryLoadImage('./art/crusade/pad_scrap_turret.png'),
+    tryLoadImage('./art/crusade/biomes/biome_volcanic_ground.png'),
+    tryLoadImage('./art/crusade/biomes/biome_foundry_deck.png'),
+    tryLoadImage('./art/crusade/biomes/biome_void_crater.png'),
     tryLoadImage('./art/crusade/sprites/hero_megaboss.png'),
     tryLoadImage('./art/crusade/sprites/hero_kommando.png'),
     tryLoadImage('./art/crusade/sprites/hero_scrapmek.png'),
@@ -165,6 +235,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/crusade/sprites/orc_shoota.png'),
     tryLoadImage('./art/crusade/sprites/orc_burna.png'),
     tryLoadImage('./art/crusade/sprites/orc_buggy.png'),
+    tryLoadImage('./art/crusade/sprites/orc_meganob.png'),
+    tryLoadImage('./art/crusade/sprites/orc_battlewagon.png'),
     tryLoadImage('./art/crusade/sprites/orc_grot_turret.png'),
     tryLoadImage('./art/crusade/sprites/dir_trooper.png'),
     tryLoadImage('./art/crusade/sprites/dir_warden.png'),
@@ -191,7 +263,24 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     crusade: {
       orcCamp,
       orcOutpost,
+      scrapNode,
+      dirBunker,
+      dirSensor,
+      dirCitadel,
+      voidNest,
       voidMaw,
+      pads: {
+        empty: padEmpty,
+        boyz_hut: padBoyzHut,
+        mek_shop: padMekShop,
+        waaagh_totem: padWaaaghTotem,
+        scrap_turret: padScrapTurret,
+      },
+      biomes: {
+        volcanic: biomeVolcanic,
+        foundry: biomeFoundry,
+        voidCrater: biomeVoidCrater,
+      },
       sheets: {
         megaboss: shMegaboss,
         kommando: shKommando,
@@ -200,6 +289,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
         shoota: shShoota,
         burna: shBurna,
         buggy: shBuggy,
+        meganob: shMeganob,
+        battlewagon: shBattlewagon,
         grot_turret: shGrotTurret,
         tin_trooper: shTrooper,
         shield_warden: shWarden,
@@ -218,6 +309,6 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       craters: vfxCraters,
     },
     hdSprites,
-    version: 1,
+    version: 2,
   };
 }
