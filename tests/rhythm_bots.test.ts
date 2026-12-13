@@ -65,4 +65,27 @@ describe('M1/M3 — Patapon Command Bot Acceptance (50 seeds, Choice Gap Proof)'
     expect(humanRate).toBeGreaterThanOrEqual(0.5);
     expect(humanRate).toBeLessThanOrEqual(0.8);
   });
+
+  it('R3: squad composition changes the tactician command mix (all-Lootas Volleys & Retreats more than all-Shields)', () => {
+    let lootaVolleyRetreat = 0;
+    let lootaTotal = 0;
+    let shieldVolleyRetreat = 0;
+    let shieldTotal = 0;
+    for (const seed of SEEDS.slice(0, 15)) {
+      const l = simulateBotRun(seed, 'tactician', {
+        squadOverride: ['lootas', 'lootas', 'lootas'],
+      });
+      lootaVolleyRetreat += l.commandCounts.volley + l.commandCounts.retreat;
+      lootaTotal += l.totalCommands;
+
+      const s = simulateBotRun(seed, 'tactician', {
+        squadOverride: ['shield_boyz', 'shield_boyz', 'shield_boyz'],
+      });
+      shieldVolleyRetreat += s.commandCounts.volley + s.commandCounts.retreat;
+      shieldTotal += s.totalCommands;
+    }
+    const lootaShare = lootaVolleyRetreat / Math.max(1, lootaTotal);
+    const shieldShare = shieldVolleyRetreat / Math.max(1, shieldTotal);
+    expect(lootaShare).toBeGreaterThan(shieldShare + 0.12);
+  });
 });

@@ -5,17 +5,24 @@
  * identical perfect timing — proving that WHAT you drum genuinely decides the battle!
  */
 import { createRng, type Rng } from '../game/rng';
-import { enemyDistance, hasContactBlocker, livingEnemies } from './battle';
+import {
+  enemyDistance,
+  hasContactBlocker,
+  hasLivingShields,
+  livingEnemies,
+  livingUnits,
+} from './battle';
 import { COMMAND_SPECS } from './chant';
 import { createDefaultMeta } from './meta';
 import {
   createRhythmRun,
   pickLullBoon,
   pressDrumInput,
+  reinforceAtLull,
   selectCommander,
   stepRhythmRun,
 } from './sim';
-import type { CommandId, DrumPattern, RhythmPhase, RhythmRunState } from './types';
+import type { CommandId, DrumPattern, RhythmPhase, RhythmRunState, UnitClassId } from './types';
 
 export type BotProfileName =
   | 'tactician'
@@ -81,6 +88,11 @@ export function chooseTacticalCommand(
   const known = allowedOverride ?? b.knownCommands;
   const has = (c: CommandId): boolean => known.includes(c);
   const alive = livingEnemies(b);
+  const aliveUnits = livingUnits(b);
+  const shieldsAlive = hasLivingShields(b);
+  const rangedHeavy =
+    aliveUnits.length > 0 &&
+    aliveUnits.filter((u) => u.unitClass === 'lootas').length >= Math.ceil(aliveUnits.length * 0.6);
 
   // Incoming telegraphed damage landing on this upcoming response bar!
   let incomingSwing = 0;
@@ -106,17 +118,37 @@ export function chooseTacticalCommand(
     return 'war_call';
   }
 
-  // 2. Huge Brute/Champion swing, heavy crossfire, or lethal blow -> DEFEND!
+  // 2. R3: Ranged-heavy / shieldless squad Retreats from melee swings & contact!
+  if (
+    has('retreat') &&
+    !shieldsAlive &&
+    b.warbandPos > 0 &&
+    (incomingSwing >= 30 ||
+      (rangedHeavy && alive.some((e) => enemyDistance(b, e) <= 1 && e.kind !== 'barricade')))
+  ) {
+    return 'retreat';
+  }
+
+  // 2b. Huge Brute/Champion swing, heavy crossfire, or lethal blow -> DEFEND!
   if (has('defend') && (incomingSwing >= 30 || incomingTotal >= 52 || incomingTotal >= b.morale)) {
     return 'defend';
   }
 
-  // 3. Low Morale with safe window -> Rally if known!
+  // 3. Low Flag HP with safe window -> Rally if known!
   if (has('rally') && b.morale <= b.maxMorale * 0.55 && incomingTotal === 0) {
     return 'rally';
   }
 
-  // 4. Nearby caged Orc cell (within Attack's 2-band close + strike!) -> Attack it!
+  // 4. Ranged-heavy squads prioritize Volley at range 1..4 to stay out of contact!
+  if (
+    rangedHeavy &&
+    has('volley') &&
+    alive.some((e) => enemyDistance(b, e) >= 1 && enemyDistance(b, e) <= 4)
+  ) {
+    return 'volley';
+  }
+
+  // 5. Nearby caged Orc cell (within Attack's 2-band close + strike!) -> Attack it!
   const nearCell = b.cells.find(
     (c) => !c.freed && c.pos - b.warbandPos <= 3 && c.pos - b.warbandPos >= 0,
   );
@@ -124,10 +156,11 @@ export function chooseTacticalCommand(
     return 'attack';
   }
 
-  // 5. Contact blocker or enemy at band 1 -> Attack (or Charge if safe)!
+  // 6. Contact blocker or enemy at band 1 -> Attack (or Charge if safe)!
   if (hasContactBlocker(b)) {
     if (
       has('charge') &&
+      shieldsAlive &&
       incomingTotal === 0 &&
       !alive.some((e) => e.kind === 'barricade' && enemyDistance(b, e) <= 1)
     ) {
@@ -136,7 +169,7 @@ export function chooseTacticalCommand(
     return 'attack';
   }
 
-  // 6. R1 Patapon rule: Attack closes up to 2 bands & strikes foes at band 1..3 (advances while fighting!)
+  // 7. R1/R3 Patapon rule: Attack closes up to 2 bands & strikes foes at band 1..3!
   const closeFoes = alive.filter((e) => {
     const d = enemyDistance(b, e);
     return d >= 1 && d <= 3;
@@ -146,13 +179,16 @@ export function chooseTacticalCommand(
     return d >= 3 && d <= 4 && (e.kind === 'gunner' || e.kind === 'elite');
   });
 
-  // Volley excels against backline Gunners / multi-target packs at band 3..4!
-  if (has('volley') && (backlineGunners.length >= 1 || closeFoes.length >= 2)) {
+  const hasRangedSquad = aliveUnits.filter((u) => u.unitClass === 'lootas').length >= 2;
+  if (
+    has('volley') &&
+    hasRangedSquad &&
+    (backlineGunners.length >= 1 || (!shieldsAlive && closeFoes.length >= 2))
+  ) {
     return 'volley';
   }
 
-  // Enemy at band 2–3 with Charge known & safe -> Charge straight in!
-  if (has('charge') && incomingTotal === 0 && closeFoes.length > 0) {
+  if (has('charge') && shieldsAlive && incomingTotal === 0 && closeFoes.length > 0) {
     return 'charge';
   }
 
@@ -160,12 +196,10 @@ export function chooseTacticalCommand(
     return 'attack';
   }
 
-  // Long-range straggler at band 4 -> Volley if known!
-  if (has('volley') && alive.some((e) => enemyDistance(b, e) === 4)) {
+  if (has('volley') && hasRangedSquad && alive.some((e) => enemyDistance(b, e) === 4)) {
     return 'volley';
   }
 
-  // 9. Otherwise March for traversal between encounters or to stage exit!
   return has('march') ? 'march' : 'attack';
 }
 
@@ -176,6 +210,7 @@ export function simulateBotRun(
     readonly difficultyTier?: number;
     readonly maxStageIndex?: 0 | 1 | 2;
     readonly restrictedCommands?: readonly CommandId[];
+    readonly squadOverride?: readonly [UnitClassId, UnitClassId, UnitClassId];
   },
 ): BotRunSummary {
   const profile = BOT_PROFILES[profileName];
@@ -184,6 +219,9 @@ export function simulateBotRun(
   const maxStage = options?.maxStageIndex ?? 2;
   meta.selectedDifficultyTier = tier;
   meta.highestDifficultyTier = tier;
+  if (options?.squadOverride) {
+    meta.selectedSquad = [...options.squadOverride];
+  }
 
   const run: RhythmRunState = createRhythmRun(meta, seed);
   selectCommander(run, meta, 0);
@@ -233,7 +271,11 @@ export function simulateBotRun(
           totalCommands,
         };
       }
-      pickLullBoon(run, meta, 0);
+      if (run.battle.fallenUnits >= 2 || run.battle.morale < run.battle.maxMorale * 0.55) {
+        reinforceAtLull(run, meta);
+      } else {
+        pickLullBoon(run, meta, 0);
+      }
       plannedBar = -1;
       barHits = [];
       mashNextBeat = 4.0;

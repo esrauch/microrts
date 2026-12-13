@@ -211,6 +211,57 @@ describe('M1 — Battle Column (contact, Defend vs Brute, Volley vs Gunner, Cell
     expect(b.warbandPos).toBe(2);
   });
 
+  it('R3: losing Shield Boyz visibly raises incoming damage to the remaining units and Flag-Bearer', () => {
+    const stage = makeTestStage([{ kind: 'trooper', offset: 1 }]);
+    const withShields = createBattleState(
+      stage,
+      ['shield_boyz', 'boyz', 'lootas'],
+      STARTER_COMMANDS,
+      100,
+      100,
+      { nextId: 1 },
+    );
+    const noShields = createBattleState(
+      stage,
+      ['shield_boyz', 'boyz', 'lootas'],
+      STARTER_COMMANDS,
+      100,
+      100,
+      { nextId: 1 },
+    );
+    // Kill front Shield Boyz in the second formation
+    for (const u of noShields.units) {
+      if (u.unitClass === 'shield_boyz') {
+        u.hp = 0;
+        u.alive = false;
+      }
+    }
+    prepareEnemyTelegraphs(withShields, 1, false, 1);
+    prepareEnemyTelegraphs(noShields, 1, false, 1);
+    const evShields = resolveResponseBar(
+      withShields,
+      2,
+      null,
+      0,
+      false,
+      false,
+      [],
+      DEFAULT_BATTLE_MODS,
+    );
+    const evNoShields = resolveResponseBar(
+      noShields,
+      2,
+      null,
+      0,
+      false,
+      false,
+      [],
+      DEFAULT_BATTLE_MODS,
+    );
+    expect(evNoShields.damageTaken).toBeGreaterThan(evShields.damageTaken * 1.4);
+    expect(noShields.morale).toBeLessThan(withShields.morale);
+  });
+
   it('Defend cancels a telegraphed Brute swing; stalling takes full Brute damage', () => {
     const stage = makeTestStage([{ kind: 'brute', offset: 1 }]);
     const b = createBattleState(
@@ -256,7 +307,7 @@ describe('M1 — Battle Column (contact, Defend vs Brute, Volley vs Gunner, Cell
     const stage = makeTestStage([{ kind: 'gunner', offset: 4 }]);
     const b = createBattleState(
       stage,
-      ['boyz', 'boyz', 'shield_boyz'],
+      ['shield_boyz', 'shield_boyz', 'shield_boyz'],
       ['march', 'attack', 'defend', 'volley'],
       100,
       100,

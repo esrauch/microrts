@@ -10,6 +10,7 @@ import {
   createBattleState,
   findEncounterAtPos,
   isStageCleared,
+  isWarbandDefeated,
   livingEnemies,
   prepareEnemyTelegraphs,
   resolveResponseBar,
@@ -288,7 +289,7 @@ function enterStage(
   const nextIdRef = { nextId: run.nextId };
   const prevBattle = run.battle;
   const carryMorale =
-    stageIdx === 0 ? prevBattle.maxMorale : Math.min(prevBattle.maxMorale, prevBattle.morale + 14);
+    stageIdx === 0 ? prevBattle.maxMorale : Math.min(prevBattle.maxMorale, prevBattle.morale);
   run.battle = createBattleState(
     stage,
     stageIdx === 0 ? meta.selectedSquad : prevBattle.squad,
@@ -296,6 +297,7 @@ function enterStage(
     carryMorale,
     prevBattle.maxMorale,
     nextIdRef,
+    stageIdx === 0 ? undefined : prevBattle.units,
   );
   run.nextId = nextIdRef.nextId;
 
@@ -345,6 +347,23 @@ export function pickLullBoon(
     if (cur === 0) run.boons.push(picked);
     run.boonLevels[picked.id] = Math.min(picked.maxLevel, cur + 1);
   }
+  enterStage(run, meta, Math.min(2, run.stageIndex + 1) as 0 | 1 | 2, cb);
+}
+
+/** R3: Lull Reinforcement — alternative to picking a Boon; revives fallen units & heals Flag-Bearer. */
+export function reinforceAtLull(
+  run: RhythmRunState,
+  meta: MetaSaveState,
+  cb?: SimEventCallbacks,
+): void {
+  if (run.phase !== 'lull') return;
+  for (const u of run.battle.units) {
+    u.alive = true;
+    u.hp = u.maxHp;
+    u.hitFlash = 0;
+  }
+  run.battle.fallenUnits = 0;
+  run.battle.morale = Math.min(run.battle.maxMorale, run.battle.morale + 10);
   enterStage(run, meta, Math.min(2, run.stageIndex + 1) as 0 | 1 | 2, cb);
 }
 
@@ -538,6 +557,9 @@ export function stepRhythmRun(
   for (const e of run.battle.enemies) {
     if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - safeDt);
   }
+  for (const u of run.battle.units) {
+    if (u.hitFlash > 0) u.hitFlash = Math.max(0, u.hitFlash - safeDt);
+  }
   for (let i = run.judges.length - 1; i >= 0; i--) {
     const j = run.judges[i];
     if (!j) continue;
@@ -671,10 +693,17 @@ export function stepRhythmRun(
             : `BLOCKED FIRE ${events.damageBlocked}!`;
       pushJudge(run, blockLabel, '#7dd3fc', 0.5, 0.5);
     }
+    if (events.fallenUnitClasses.length > 0) {
+      const label =
+        events.fallenUnitClasses.length === 1
+          ? `${events.fallenUnitClasses[0]?.replace('_', ' ').toUpperCase()} FELL!`
+          : `${events.fallenUnitClasses.length} ORCS FELL!`;
+      pushJudge(run, label, '#f87171', 0.5, 0.62);
+    }
     if (events.damageTaken > 0) {
       run.playerHitFlash = 0.28;
       pushEffect(run, { kind: 'enemy_hit', x: 0.5, band: 0, duration: 0.3 });
-      pushJudge(run, `-${events.damageTaken} MORALE`, '#ef4444', 0.5, 0.56);
+      pushJudge(run, `-${events.damageTaken} DMG`, '#ef4444', 0.5, 0.56);
       cb?.onEnemyHit?.(events.damageTaken);
     }
     if (events.killedEnemyIds.length > 0) {
@@ -689,7 +718,7 @@ export function stepRhythmRun(
       cb?.onCellFreed?.(events.freedCell.teachesCommand);
     }
 
-    if (run.battle.morale <= 0) {
+    if (isWarbandDefeated(run.battle)) {
       triggerDefeat(run, meta, cb);
       return true;
     }
@@ -784,7 +813,7 @@ export function stepRhythmRun(
                 0.46,
               );
               cb?.onCalloutResult?.(false, false);
-              if (run.battle.morale <= 0) {
+              if (isWarbandDefeated(run.battle)) {
                 triggerDefeat(run, meta, cb);
                 return;
               }

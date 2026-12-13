@@ -18,6 +18,7 @@ import type {
   PlacedEncounter,
   StageConfig,
   UnitClassId,
+  WarbandUnit,
 } from './types';
 
 export const VISIBLE_BANDS = 8;
@@ -49,12 +50,12 @@ export const DEFAULT_BATTLE_MODS: BattleModifiers = {
 
 function makeEnemy(id: number, kind: EnemyKind, pos: number, hpMul = 1): BattleEnemy {
   const specs: Record<EnemyKind, { name: string; hp: number; range: number; damage: number }> = {
-    trooper: { name: 'Rival Trooper', hp: 32, range: 2, damage: 24 },
-    gunner: { name: 'Rival Gunner', hp: 30, range: 4, damage: 26 },
-    brute: { name: 'Siege Brute', hp: 62, range: 1, damage: 55 },
+    trooper: { name: 'Rival Trooper', hp: 32, range: 2, damage: 29 },
+    gunner: { name: 'Rival Gunner', hp: 30, range: 4, damage: 31 },
+    brute: { name: 'Siege Brute', hp: 62, range: 1, damage: 60 },
     barricade: { name: 'Iron Barricade', hp: 36, range: 0, damage: 0 },
-    elite: { name: 'War-Caller Elite', hp: 74, range: 3, damage: 28 },
-    champion: { name: 'Plague Sovereign', hp: 185, range: 3, damage: 58 },
+    elite: { name: 'War-Caller Elite', hp: 74, range: 3, damage: 34 },
+    champion: { name: 'Plague Sovereign', hp: 185, range: 3, damage: 66 },
   };
   const s = specs[kind];
   const maxHp = Math.max(10, Math.round(s.hp * hpMul));
@@ -77,6 +78,52 @@ function makeEnemy(id: number, kind: EnemyKind, pos: number, hpMul = 1): BattleE
   };
 }
 
+export function makeWarbandUnit(id: number, unitClass: UnitClassId): WarbandUnit {
+  const specs: Record<UnitClassId, { row: 0 | 1 | 2; range: number; maxHp: number }> = {
+    shield_boyz: { row: 0, range: 1, maxHp: 38 },
+    burnas: { row: 1, range: 1, maxHp: 26 },
+    boyz: { row: 1, range: 2, maxHp: 24 },
+    lootas: { row: 2, range: 4, maxHp: 20 },
+  };
+  const s = specs[unitClass];
+  return {
+    id,
+    unitClass,
+    row: s.row,
+    range: s.range,
+    hp: s.maxHp,
+    maxHp: s.maxHp,
+    alive: true,
+    hitFlash: 0,
+  };
+}
+
+export function spawnUnitsFromSquad(
+  squad: readonly UnitClassId[],
+  nextIdRef: { nextId: number },
+): WarbandUnit[] {
+  const units: WarbandUnit[] = [];
+  // Spawn 2 individual Orcs per roster slot (6 units in formation for a 3-slot roster).
+  for (const cls of squad) {
+    units.push(makeWarbandUnit(nextIdRef.nextId++, cls));
+    units.push(makeWarbandUnit(nextIdRef.nextId++, cls));
+  }
+  units.sort((a, b) => a.row - b.row);
+  return units;
+}
+
+export function livingUnits(battle: BattleState): WarbandUnit[] {
+  return battle.units.filter((u) => u.alive && u.hp > 0);
+}
+
+export function hasLivingShields(battle: BattleState): boolean {
+  return battle.units.some((u) => u.alive && u.hp > 0 && u.unitClass === 'shield_boyz');
+}
+
+export function isWarbandDefeated(battle: BattleState): boolean {
+  return battle.morale <= 0 || livingUnits(battle).length === 0;
+}
+
 export function createBattleState(
   stage: StageConfig,
   squad: readonly UnitClassId[],
@@ -84,6 +131,7 @@ export function createBattleState(
   morale: number,
   maxMorale: number,
   nextIdRef: { nextId: number },
+  carryUnits?: readonly WarbandUnit[],
 ): BattleState {
   const enemies: BattleEnemy[] = [];
   const cells: BattleCell[] = [];
@@ -106,12 +154,20 @@ export function createBattleState(
     }
   }
 
+  const units =
+    carryUnits && carryUnits.length > 0
+      ? carryUnits.map((u) => ({ ...u, hitFlash: 0 }))
+      : spawnUnitsFromSquad(squad, nextIdRef);
+  units.sort((a, b) => a.row - b.row);
+
   return {
     warbandPos: 0,
     warbandVisualPos: 0,
     stageGoalPos: stage.stageGoalPos,
     morale: Math.min(maxMorale, morale),
     maxMorale,
+    units,
+    fallenUnits: units.filter((u) => !u.alive || u.hp <= 0).length,
     squad: [...squad],
     knownCommands: Array.from(new Set([...STARTER_COMMANDS, ...knownCommands])),
     enemies,
@@ -160,29 +216,42 @@ export function getSquadStats(
   mods: BattleModifiers,
 ): {
   readonly meleeDmg: number;
+  readonly spearDmg: number;
   readonly rangedDmg: number;
+  readonly burnaDmg: number;
   readonly rangedMaxBand: number;
   readonly defendBlockFrac: number;
   readonly hasBurnas: boolean;
+  readonly shieldCount: number;
+  readonly spearCount: number;
+  readonly lootaCount: number;
+  readonly burnaCount: number;
 } {
   let boyz = 0;
   let shields = 0;
   let lootas = 0;
   let burnas = 0;
-  for (const u of battle.squad) {
-    if (u === 'boyz') boyz += 1;
-    else if (u === 'shield_boyz') shields += 1;
-    else if (u === 'lootas') lootas += 1;
-    else if (u === 'burnas') burnas += 1;
+  for (const u of livingUnits(battle)) {
+    if (u.unitClass === 'boyz') boyz += 1;
+    else if (u.unitClass === 'shield_boyz') shields += 1;
+    else if (u.unitClass === 'lootas') lootas += 1;
+    else if (u.unitClass === 'burnas') burnas += 1;
   }
-  const perkMelee = mods.starterPerk === 'cleave_power' ? 6 : 0;
+  const perkMelee = mods.starterPerk === 'cleave_power' ? 5 : 0;
   const perkRanged = mods.starterPerk === 'volley_mek' ? 5 : 0;
   return {
-    meleeDmg: 16 + boyz * 5 + shields * 2 + burnas * 4 + perkMelee,
-    rangedDmg: lootas > 0 ? 9 + lootas * 5 + perkRanged : 0,
-    rangedMaxBand: lootas > 0 ? 3 : 1,
-    defendBlockFrac: Math.min(1, 0.85 + shields * 0.12),
+    meleeDmg: 4 + shields * 4 + burnas * 5 + perkMelee,
+    spearDmg: boyz > 0 ? boyz * 5 : 0,
+    rangedDmg: lootas > 0 ? 2 + lootas * 5 + perkRanged : 0,
+    burnaDmg: burnas > 0 ? burnas * 6 : 0,
+    rangedMaxBand: lootas > 0 ? 4 : boyz > 0 ? 2 : 1,
+    // Shields stepping forward block 88-100%; crouching without shields only blocks 65%!
+    defendBlockFrac: shields > 0 ? Math.min(1, 0.86 + shields * 0.08) : 0.65,
     hasBurnas: burnas > 0,
+    shieldCount: shields,
+    spearCount: boyz,
+    lootaCount: lootas,
+    burnaCount: burnas,
   };
 }
 
@@ -377,6 +446,7 @@ export interface ResolveBarEvents {
   readonly dodgedSwing: number;
   readonly moraleHealed: number;
   readonly killedEnemyIds: number[];
+  readonly fallenUnitClasses: UnitClassId[];
   readonly freedCell: BattleCell | null;
   readonly comboTriggered: string | null;
 }
@@ -412,10 +482,41 @@ export function resolveResponseBar(
   let dodgedSwing = 0;
   let moraleHealed = 0;
   const killedEnemyIds: number[] = [];
+  const fallenUnitClasses: UnitClassId[] = [];
   let freedCell: BattleCell | null = null;
   let comboTriggered: string | null = null;
 
   const squad = getSquadStats(battle, mods);
+
+  /** Routes incoming enemy damage to front-most living units, then Flag-Bearer! */
+  const applyDamageToFormation = (rawIncoming: number, isHeavyArea: boolean): number => {
+    if (rawIncoming <= 0) return 0;
+    const shieldsUp = hasLivingShields(battle);
+    // Losing your shields exposes the fragile middle/backline to +45% damage!
+    const effective = Math.max(1, Math.round(rawIncoming * (shieldsUp ? 1.0 : 1.45)));
+    let remaining = effective;
+    const aliveU = livingUnits(battle).sort((a, b) => a.row - b.row);
+
+    // Front row absorbs frontal hits first; heavy swings spill across rows.
+    for (const u of aliveU) {
+      if (remaining <= 0) break;
+      const share = isHeavyArea ? Math.min(remaining, Math.ceil(effective * 0.65)) : remaining;
+      const dealt = Math.min(u.hp, share);
+      u.hp = Math.max(0, u.hp - dealt);
+      u.hitFlash = 0.28;
+      remaining -= dealt;
+      if (u.hp === 0) {
+        u.alive = false;
+        battle.fallenUnits += 1;
+        fallenUnitClasses.push(u.unitClass);
+      }
+    }
+
+    // Flag-Bearer at the rear takes 90% shock behind shields, or 100% directly once shields fall!
+    const flagHit = Math.max(remaining, Math.round(effective * (shieldsUp ? 0.9 : 1.0)));
+    battle.morale = Math.max(0, battle.morale - flagHit);
+    return effective;
+  };
 
   const hitEnemy = (e: BattleEnemy, raw: number): void => {
     if (e.hp <= 0 || raw <= 0) return;
@@ -443,8 +544,14 @@ export function resolveResponseBar(
             battle.knownCommands.push(c.teachesCommand);
           }
           battle.squad.push(c.grantsUnit);
-          const heal = 10;
+          const nextUnitId = battle.units.reduce((mx, u) => Math.max(mx, u.id), 1000) + 1;
+          battle.units.push(makeWarbandUnit(nextUnitId, c.grantsUnit));
+          battle.units.sort((a, b) => a.row - b.row);
+          const heal = 12;
           battle.morale = Math.min(battle.maxMorale, battle.morale + heal);
+          for (const u of livingUnits(battle)) {
+            u.hp = Math.min(u.maxHp, u.hp + 10);
+          }
           moraleHealed += heal;
         }
       }
@@ -499,8 +606,9 @@ export function resolveResponseBar(
     const nearestCellDist = aheadCells[0] ? aheadCells[0].pos - battle.warbandPos : Infinity;
     const nearestTargetDist = Math.min(nearestEnemyDist, nearestCellDist);
 
-    const isPureRanged = battle.squad.length > 0 && battle.squad.every((c) => c === 'lootas');
-    const desiredRange = isPureRanged ? squad.rangedMaxBand : 1;
+    const hasFrontline = squad.shieldCount > 0 || squad.burnaCount > 0;
+    const hasSpears = squad.spearCount > 0;
+    const desiredRange = hasFrontline ? 1 : hasSpears ? 2 : squad.rangedMaxBand;
     const maxCloseSteps = isCharge ? 2 : nearestTargetDist <= 5 ? 2 : 0;
     const stepsNeeded =
       nearestTargetDist > desiredRange && Number.isFinite(nearestTargetDist)
@@ -524,37 +632,58 @@ export function resolveResponseBar(
     const chargeMul = isCharge ? (mods.starterPerk === 'flank_charge' ? 1.65 : 1.45) : 1;
 
     for (let st = 0; st < strikes; st++) {
+      // Class 1: Shield Boyz & Warboss strike at contact (band 0..1)
       const inContact = livingEnemies(battle)
         .filter((e) => e.pos - battle.warbandPos <= 1 && e.pos - battle.warbandPos >= 0)
         .sort((a, b) => a.pos - b.pos);
-
-      if (inContact.length > 0 && !isPureRanged) {
+      if (inContact.length > 0 && squad.meleeDmg > 0) {
         const meleeDmg = squad.meleeDmg * potency * chargeMul;
-        if (mods.cleaveAttack > 0) {
+        if (mods.cleaveAttack > 0 || squad.burnaCount > 0) {
           for (const e of inContact) hitEnemy(e, meleeDmg);
         } else {
           const front = inContact[0];
           if (front) hitEnemy(front, meleeDmg);
         }
-      } else if (squad.rangedDmg > 0) {
-        // Ranged Lootas stop at range and fire!
-        const rangedTarget = livingEnemies(battle)
-          .filter(
-            (e) =>
-              e.pos - battle.warbandPos >= 1 && e.pos - battle.warbandPos <= squad.rangedMaxBand,
-          )
-          .sort((a, b) => a.pos - b.pos)[0];
-        if (rangedTarget) {
-          hitEnemy(rangedTarget, squad.rangedDmg * potency * (isPureRanged ? 1.35 : 1));
+        if (squad.burnaCount > 0) {
+          battle.fireBands.push({ pos: battle.warbandPos + 1, barsLeft: 2 });
         }
       }
-      // Also smash adjacent caged Orc cells!
-      tryDamageCells(Math.round(squad.meleeDmg * potency), isPureRanged ? squad.rangedMaxBand : 1);
+
+      // Class 2: Spear Boyz throw spears from range 1..2!
+      if (squad.spearDmg > 0) {
+        const spearTarget = livingEnemies(battle)
+          .filter((e) => e.pos - battle.warbandPos >= 0 && e.pos - battle.warbandPos <= 2)
+          .sort((a, b) => a.pos - b.pos)[0];
+        if (spearTarget) {
+          hitEnemy(spearTarget, squad.spearDmg * potency * chargeMul);
+        }
+      }
+
+      // Class 3: Loota Gunners fire from range 1..4!
+      if (squad.rangedDmg > 0) {
+        const rangedTarget = livingEnemies(battle)
+          .filter((e) => e.pos - battle.warbandPos >= 1 && e.pos - battle.warbandPos <= 4)
+          .sort((a, b) => a.pos - b.pos)[0];
+        if (rangedTarget) {
+          hitEnemy(rangedTarget, squad.rangedDmg * potency);
+        }
+      }
+
+      // Also smash nearby caged Orc cells within the squad's effective reach!
+      const cellReach = squad.lootaCount > 0 ? 3 : squad.spearCount > 0 ? 2 : 1;
+      tryDamageCells(
+        Math.round((squad.meleeDmg + squad.spearDmg * 0.6 + squad.rangedDmg * 0.5) * potency),
+        cellReach,
+      );
     }
   } else if (command === 'volley') {
     const maxBand = 4 + mods.longVolley;
     const baseVolley =
-      (16 + (mods.starterPerk === 'volley_mek' ? 6 : 0) + squad.rangedDmg * 0.6) * potency;
+      (12 +
+        (mods.starterPerk === 'volley_mek' ? 6 : 0) +
+        squad.rangedDmg * 0.8 +
+        squad.spearDmg * 0.35) *
+      potency;
     const targets = livingEnemies(battle)
       .filter((e) => e.pos - battle.warbandPos >= 1 && e.pos - battle.warbandPos <= maxBand)
       .sort((a, b) => a.pos - b.pos);
@@ -564,8 +693,11 @@ export function resolveResponseBar(
     }
     tryDamageCells(Math.round(baseVolley * 0.7), maxBand);
   } else if (command === 'rally') {
-    const heal = Math.round((10 + mods.warSong * 5) * potency);
+    const heal = Math.round((12 + mods.warSong * 5) * potency);
     battle.morale = Math.min(battle.maxMorale, battle.morale + heal);
+    for (const u of livingUnits(battle)) {
+      u.hp = Math.min(u.maxHp, u.hp + Math.round(heal * 0.9));
+    }
     moraleHealed += heal;
   } else if (command === 'war_call') {
     const nukeDmg = Math.round(36 * potency);
@@ -617,27 +749,28 @@ export function resolveResponseBar(
         const suddenMul = battle.suddenDeath ? 1.3 : 1;
         const incoming = Math.round(e.intentDamage * exposedMul * suddenMul);
         if (command === 'defend') {
-          const blockFrac = allPerfect ? 1.0 : squad.defendBlockFrac * Math.min(1, potency + 0.15);
+          const perfectBlock = squad.shieldCount > 0 ? 1.0 : 0.85;
+          const blockFrac = allPerfect
+            ? perfectBlock
+            : squad.defendBlockFrac * Math.min(1, potency + 0.15);
           const blocked = Math.round(incoming * Math.min(1, blockFrac));
           const net = Math.max(0, incoming - blocked);
           damageBlocked += blocked;
           if (e.intent === 'swing') blockedSwing += blocked;
-          damageTaken += net;
+          if (net > 0) {
+            damageTaken += applyDamageToFormation(net, e.intent === 'swing');
+          }
           if (mods.spikedShields > 0 && blocked > 0) {
             const refDmg = Math.round(blocked * (0.6 + mods.spikedShields * 0.4));
             hitEnemy(e, refDmg);
             damageReflected += refDmg;
           }
         } else {
-          damageTaken += incoming;
+          damageTaken += applyDamageToFormation(incoming, e.intent === 'swing');
         }
       }
     }
     e.cycle += 1;
-  }
-
-  if (damageTaken > 0) {
-    battle.morale = Math.max(0, battle.morale - damageTaken);
   }
 
   return {
@@ -650,6 +783,7 @@ export function resolveResponseBar(
     dodgedSwing,
     moraleHealed,
     killedEnemyIds,
+    fallenUnitClasses,
     freedCell,
     comboTriggered,
   };

@@ -7,6 +7,7 @@
  * - Stall indicator ("THE WARBAND HESITATES")
  * - Pre-run Commander Draft with 256×144 splash, 64×64 portraits & 3-slot Squad Picker
  */
+import { livingUnits } from './battle';
 import { COMMAND_SPECS, isCommandMastered } from './chant';
 import { FAMILY_SYNERGIES, getUnitClassSpec } from './content';
 import { getCommanderArchetype, listWarCampUpgrades, type MetaUpgradeId } from './meta';
@@ -61,6 +62,7 @@ export interface RhythmHudCallbacks {
   onRerollCommanders(): void;
   onSelectDifficultyTier(tier: number): void;
   onPickLullBoon(index: number): void;
+  onReinforceAtLull(): void;
   onCashOut(): void;
   onStartNewRun(): void;
   onOpenWarCamp(): void;
@@ -725,17 +727,28 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         })
         .join('');
 
+      const aliveCount = livingUnits(run.battle).length;
+      const totalUnits = run.battle.units.length;
+      const fallen = totalUnits - aliveCount;
+      const reinforceLabel =
+        fallen > 0
+          ? `REINFORCE WARBAND (REVIVE ${fallen} +10 FLAG)`
+          : 'REINFORCE WARBAND (HEAL SQUAD +10 FLAG)';
+
       modalEl.innerHTML = `
         <div class="rh-panel">
           <h2>STAGE ${run.stageIndex + 1} CLEARED · WAR GOD BOON</h2>
           <div class="rh-row">
-            <span class="rh-pill">MORALE ${Math.ceil(run.battle.morale)}/${run.battle.maxMorale}</span>
-            <span class="rh-pill">CHANTS ${run.battle.cleanChants} CLEAN</span>
+            <span class="rh-pill">⚑ FLAG ${Math.ceil(run.battle.morale)}/${run.battle.maxMorale}</span>
+            <span class="rh-pill">ORCS ${aliveCount}/${totalUnits}</span>
             <span class="rh-pill">CELLS ${run.rescuedCells}</span>
           </div>
           <div class="rh-fams">${familyRowHtml(run)}</div>
-          <div class="rh-sub">Pick 1 Boon to rewrite your chants for Stage ${nextStageNum} — or Cash Out ⚙ ${run.scrapPot} safely.</div>
+          <div class="rh-sub">Pick 1 Boon, Reinforce fallen units for Stage ${nextStageNum}, or Cash Out ⚙ ${run.scrapPot}.</div>
           ${cards}
+          <div class="rh-actions">
+            <button class="rh-action-btn primary" id="rh-reinforce">${reinforceLabel}</button>
+          </div>
           <div class="rh-actions">
             <button class="rh-action-btn cashout" id="rh-cashout">CASH OUT NOW (+⚙ ${run.scrapPot})</button>
           </div>
@@ -744,6 +757,9 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       modalEl.querySelectorAll<HTMLButtonElement>('[data-pick-boon]').forEach((btn) => {
         btn.addEventListener('click', () => cb.onPickLullBoon(Number(btn.dataset['pickBoon'])));
       });
+      modalEl
+        .querySelector('#rh-reinforce')
+        ?.addEventListener('click', () => cb.onReinforceAtLull());
       modalEl.querySelector('#rh-cashout')?.addEventListener('click', () => cb.onCashOut());
       return;
     }
@@ -885,7 +901,9 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       setText(stageEl, `S${run.stageIndex + 1}·${run.bpm}`);
       setText(scrapEl, `⚙${run.scrapPot}`);
 
-      const moraleSig = `${Math.ceil(run.battle.morale)}/${run.battle.maxMorale}`;
+      const aliveU = livingUnits(run.battle).length;
+      const totalU = run.battle.units.length;
+      const moraleSig = `${Math.ceil(run.battle.morale)}/${run.battle.maxMorale}:${aliveU}/${totalU}`;
       if (moraleSig !== lastMoraleSig) {
         lastMoraleSig = moraleSig;
         const frac = Math.max(
@@ -895,7 +913,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         moraleFillEl.style.width = `${(frac * 100).toFixed(1)}%`;
         moraleFillEl.classList.toggle('ok', frac >= 0.6);
         moraleFillEl.classList.toggle('mid', frac >= 0.3 && frac < 0.6);
-        setText(moraleLblEl, `♥ ${Math.ceil(run.battle.morale)}`);
+        setText(moraleLblEl, `⚑ ${Math.ceil(run.battle.morale)} · ${aliveU}/${totalU}`);
       }
 
       const feverReq = getFeverThreshold(run);

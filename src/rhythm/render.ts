@@ -9,7 +9,13 @@
  *   NEVER shake!
  */
 import type { PaintedArtBank } from '../render/art_bank';
-import { enemyDistance, getIncomingThreat, livingEnemies, VISIBLE_BANDS } from './battle';
+import {
+  enemyDistance,
+  getIncomingThreat,
+  livingEnemies,
+  livingUnits,
+  VISIBLE_BANDS,
+} from './battle';
 import type { BattleCell, BattleEnemy, RhythmRunState } from './types';
 
 export interface PlayfieldRect {
@@ -655,12 +661,15 @@ export function renderRhythmFrame(
     }
 
     // 2. Unshaken Single-Column Band Ruler & Class Range Rings (bands 1..8)
-    const hasLootas = run.battle.squad.includes('lootas');
+    const aliveUnits = livingUnits(run.battle);
+    const hasSpears = aliveUnits.some((u) => u.unitClass === 'boyz');
+    const hasLootas = aliveUnits.some((u) => u.unitClass === 'lootas');
     const hasVolley = run.battle.knownCommands.includes('volley');
     steady(() => {
       for (let band = 1; band <= VISIBLE_BANDS; band++) {
         const by = bandToY(band, rh);
         const isMelee = band === 1;
+        const isSpear = band === 2 && hasSpears;
         const isLoota = band === 3 && hasLootas;
         const isVolley = band === 4 && hasVolley;
         rctx.fillStyle = isMelee
@@ -669,10 +678,14 @@ export function renderRhythmFrame(
             ? 'rgba(56, 189, 248, 0.3)'
             : isLoota
               ? 'rgba(74, 222, 128, 0.25)'
-              : 'rgba(255, 255, 255, 0.07)';
+              : isSpear
+                ? 'rgba(251, 146, 60, 0.24)'
+                : 'rgba(255, 255, 255, 0.07)';
         rctx.fillRect(20, by, rw - 40, isMelee ? 2 : 1);
         if (isMelee) {
           rangeLabels.push({ y: pf.y + (by / rh) * pf.h, text: 'MELEE', color: '#fde047' });
+        } else if (isSpear) {
+          rangeLabels.push({ y: pf.y + (by / rh) * pf.h, text: 'SPEAR', color: '#fdba74' });
         } else if (isLoota) {
           rangeLabels.push({ y: pf.y + (by / rh) * pf.h, text: 'LOOTA', color: '#86efac' });
         } else if (isVolley) {
@@ -908,39 +921,90 @@ export function renderRhythmFrame(
       pxLine(rctx, 46, warbandY - 27, rw - 46, warbandY - 27, '#e0f2fe', 2);
     }
 
-    // Squad Units flanking the Warboss (up to 4 shown cleanly)
-    const squadSlots = [-38, 38, -68, 68];
-    for (let i = 0; i < Math.min(4, run.battle.squad.length); i++) {
-      const cls = run.battle.squad[i];
-      const sx = Math.round(rw * 0.5 + (squadSlots[i] ?? 0));
-      const sy = warbandY + (i >= 2 ? 4 : -4);
-      pxShadow(rctx, sx, sy - 2, 12, 4);
-      if (cls === 'lootas') {
-        drawStripFrame(rctx, rArt.orcGunner, 2, isAttacking ? 1 : 0, sx, sy - hop);
-      } else {
-        drawStripFrame(
-          rctx,
-          rArt.orcRaider,
-          3,
-          isResponding ? 2 : isAttacking ? 1 : 0,
-          sx,
-          sy - hop,
-        );
-        if (cls === 'shield_boyz') {
-          rctx.fillStyle = '#38bdf8';
-          rctx.fillRect(sx - 8, sy - 16 - hop, 16, 3);
-        } else if (cls === 'burnas') {
-          rctx.fillStyle = '#f97316';
-          rctx.fillRect(sx - 4, sy - 22 - hop, 8, 3);
+    // R3: Individual Units in True Patapon Formation!
+    // Row 0 = Shield Boyz front (step forward on Defend), Row 1 = Spear/Burnas middle,
+    // Row 2 = Lootas back, Row 3 = Warboss Flag-Bearer & Twin War-Drummers at the rear!
+    const rows: [typeof aliveUnits, typeof aliveUnits, typeof aliveUnits] = [[], [], []];
+    for (const u of aliveUnits) {
+      rows[u.row].push(u);
+    }
+    const rowYOff: readonly [number, number, number] = [
+      isDefending ? -24 : -16,
+      isDefending ? -2 : -4,
+      isDefending ? 10 : 8,
+    ];
+
+    for (let r = 0; r < 3; r++) {
+      const list = rows[r];
+      if (!list || list.length === 0) continue;
+      const spread = list.length <= 2 ? 42 : 30;
+      const startX = rw * 0.5 - ((list.length - 1) * spread) / 2;
+      for (let i = 0; i < list.length; i++) {
+        const u = list[i];
+        if (!u) continue;
+        const sx = Math.round(startX + i * spread);
+        const crouch = isDefending && u.row > 0 ? 3 : 0;
+        const sy = warbandY + (rowYOff[r] ?? 0) + crouch;
+        pxShadow(rctx, sx, sy - 2, 11, 3);
+        if (u.unitClass === 'lootas') {
+          drawStripFrame(
+            rctx,
+            rArt.orcGunner,
+            2,
+            isAttacking ? 1 : 0,
+            sx,
+            sy - hop,
+            u.hitFlash > 0,
+          );
+        } else {
+          drawStripFrame(
+            rctx,
+            rArt.orcRaider,
+            3,
+            isResponding ? 2 : isAttacking ? 1 : 0,
+            sx,
+            sy - hop,
+            u.hitFlash > 0,
+          );
+          if (u.unitClass === 'shield_boyz') {
+            rctx.fillStyle = isDefending ? '#7dd3fc' : '#38bdf8';
+            rctx.fillRect(sx - 8, sy - 16 - hop, 16, 4);
+          } else if (u.unitClass === 'burnas') {
+            rctx.fillStyle = '#f97316';
+            rctx.fillRect(sx - 5, sy - 22 - hop, 10, 3);
+          } else {
+            // Spear tip glint for Spear Boyz!
+            rctx.fillStyle = '#fef08a';
+            rctx.fillRect(sx + 4, sy - 28 - hop, 2, 8);
+          }
         }
+        // Individual unit HP bar!
+        const hpCol =
+          u.unitClass === 'shield_boyz'
+            ? '#38bdf8'
+            : u.unitClass === 'lootas'
+              ? '#4ade80'
+              : u.unitClass === 'burnas'
+                ? '#f97316'
+                : '#facc15';
+        drawMiniHpBar(rctx, sx, sy - 34 - hop, 18, u.hp, u.maxHp, hpCol);
       }
     }
 
-    // Commander centered at front of warband!
+    // Warboss Flag-Bearer centered at the rear with War-Banner!
+    const flagY = warbandY + 22;
     if (fever) {
-      pxFilledDisc(rctx, rw * 0.5, warbandY - 14, 26, 15, 'rgba(249, 115, 22, 0.28)');
+      pxFilledDisc(rctx, rw * 0.5, flagY - 14, 26, 15, 'rgba(249, 115, 22, 0.28)');
     }
-    pxShadow(rctx, rw * 0.5, warbandY + 2, 17, 5);
+    // War-Banner pole & pennant behind the Warboss
+    rctx.fillStyle = '#d6d3d1';
+    rctx.fillRect(Math.round(rw * 0.5) + 12, flagY - 46 - hop, 2, 34);
+    rctx.fillStyle = fever ? '#f97316' : '#dc2626';
+    rctx.fillRect(Math.round(rw * 0.5) + 14, flagY - 45 - hop, 12, 10);
+    rctx.fillStyle = '#fef08a';
+    rctx.fillRect(Math.round(rw * 0.5) + 16, flagY - 42 - hop, 6, 4);
+
+    pxShadow(rctx, rw * 0.5, flagY + 2, 17, 5);
     const bossFrame = isResponding ? 3 : isAttacking ? 2 : Math.floor(beat) % 2;
     drawStripFrame(
       rctx,
@@ -948,12 +1012,21 @@ export function renderRhythmFrame(
       4,
       bossFrame,
       rw * 0.5,
-      warbandY + 4 - hop,
+      flagY + 4 - hop,
       run.playerHitFlash > 0.12,
+    );
+    drawMiniHpBar(
+      rctx,
+      rw * 0.5,
+      flagY - 42 - hop,
+      32,
+      run.battle.morale,
+      run.battle.maxMorale,
+      '#4ade80',
     );
 
     // Twin War-Drummers (Left = DUM, Right = KA!)
-    const drummerY = warbandY + 42;
+    const drummerY = warbandY + 44;
     const leftDrumX = 48;
     const rightDrumX = rw - 48;
     if (fever && beatPulse > 0.2) {

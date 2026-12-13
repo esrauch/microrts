@@ -152,14 +152,31 @@ export interface FireBand {
   barsLeft: number;
 }
 
+export interface WarbandUnit {
+  readonly id: number;
+  readonly unitClass: UnitClassId;
+  /** Formation row: 0 = shields front, 1 = melee/spear/burna middle, 2 = ranged back. */
+  readonly row: 0 | 1 | 2;
+  readonly range: number;
+  hp: number;
+  readonly maxHp: number;
+  alive: boolean;
+  hitFlash: number;
+}
+
 export interface BattleState {
   /** Integer column position of the warband front. */
   warbandPos: number;
   warbandVisualPos: number;
   /** Reaching this band with all enemies defeated clears the stage. */
   stageGoalPos: number;
+  /** Warboss Flag-Bearer HP (mirrors `morale` for backwards-compatible telemetry/HUD). */
   morale: number;
   maxMorale: number;
+  /** R3: Individual units in formation (shields front, spears/burnas middle, lootas back). */
+  units: WarbandUnit[];
+  /** Number of units that have fallen in this run (restorable at Lull Reinforcement). */
+  fallenUnits: number;
   squad: UnitClassId[];
   knownCommands: CommandId[];
   enemies: BattleEnemy[];

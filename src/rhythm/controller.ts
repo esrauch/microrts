@@ -23,6 +23,7 @@ import {
   getCurrentStage,
   pickLullBoon,
   pressDrumInput,
+  reinforceAtLull,
   rerollCommanderDraft,
   selectCommander,
   setAssistMode,
@@ -176,6 +177,10 @@ export function mountRhythmCommander(
     onPickLullBoon: (index) => {
       audio.unlock();
       pickLullBoon(run, meta, index, simCallbacks);
+    },
+    onReinforceAtLull: () => {
+      audio.unlock();
+      reinforceAtLull(run, meta, simCallbacks);
     },
     onCashOut: () => {
       cashOutAtLull(run, meta, simCallbacks);
