@@ -31,7 +31,6 @@ export interface MissionHudCallbacks {
   dispatch(cmd: MissionCommand): void;
   selectMission(id: MissionId, difficulty: Difficulty): void;
   snapCamera(): void;
-  launchRhythmMode?(): void;
 }
 
 export interface MissionHudController {
@@ -193,40 +192,6 @@ export function createMissionHud(root: HTMLElement, cb: MissionHudCallbacks): Mi
 
     const list = document.createElement('div');
     list.className = 'mission-list';
-
-    if (cb.launchRhythmMode) {
-      const rhythmBtn = document.createElement('button');
-      rhythmBtn.className = 'mission-card';
-      rhythmBtn.type = 'button';
-      rhythmBtn.style.borderColor = '#facc15';
-      rhythmBtn.style.background = 'rgba(120, 53, 15, 0.35)';
-
-      const rHead = document.createElement('div');
-      rHead.className = 'mission-card-head';
-      const rTitle = document.createElement('span');
-      rTitle.className = 'mission-card-title';
-      rTitle.style.color = '#fde047';
-      rTitle.textContent = '⚡ SPACE ORC RHYTHM COMMANDER';
-      const rHero = document.createElement('span');
-      rHero.className = 'mission-card-hero';
-      rHero.textContent = 'NEW MODE';
-      rHead.appendChild(rTitle);
-      rHead.appendChild(rHero);
-      rhythmBtn.appendChild(rHead);
-
-      const rDesc = document.createElement('p');
-      rDesc.className = 'mission-card-desc';
-      rDesc.textContent =
-        'Portrait rhythm-command roguelite: beat buttons, Orc Drummers, 6 playfield QTEs, War God Boons & 3-stage Rival Boss raid.';
-      rhythmBtn.appendChild(rDesc);
-
-      rhythmBtn.addEventListener('click', () => {
-        selectorOpen = false;
-        lastModalKey = '';
-        cb.launchRhythmMode?.();
-      });
-      list.appendChild(rhythmBtn);
-    }
 
     for (const entry of MISSION_CATALOG) {
       const btn = document.createElement('button');

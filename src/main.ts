@@ -12,17 +12,11 @@ import type {
   MissionState,
   SpellSlot,
 } from './game/mission_types';
-import {
-  EMPTY_ART_BANK,
-  loadPaintedArtBank,
-  loadRhythmArtBank,
-  type PaintedArtBank,
-} from './render/art_bank';
+import { EMPTY_ART_BANK, loadPaintedArtBank, type PaintedArtBank } from './render/art_bank';
 import { renderMissionFrame, type MissionUiState } from './render/mission_canvas';
 import { attachMissionInput } from './render/mission_input';
 import { VfxEngine } from './render/vfx';
 import { viewportAt, type Viewport } from './render/viewport';
-import { mountRhythmCommander, type RhythmModeController } from './rhythm/controller';
 import { createMissionHud, type MissionHudController } from './ui/mission_hud';
 
 const rawCanvas = document.querySelector<HTMLCanvasElement>('#game');
@@ -58,15 +52,8 @@ let ui: MissionUiState = IDLE_UI;
 let art: PaintedArtBank = EMPTY_ART_BANK;
 const vfx = new VfxEngine();
 
-const initialModeParam = new URLSearchParams(window.location.search).get('mode');
-if (initialModeParam === 'rhythm') {
-  // Fast-load the 14 Rhythm PNGs first (~150ms), then hydrate full RTS bank in background
-  void loadRhythmArtBank().then((fast) => {
-    if (art.version < fast.version) art = fast;
-  });
-}
 void loadPaintedArtBank().then((loaded) => {
-  art = { ...loaded, version: 2 };
+  art = loaded;
 });
 
 let dpr = 1;
@@ -171,74 +158,26 @@ const setCamera = (x: number, y: number): void => {
   };
 };
 
-let hud: MissionHudController | null = null;
-let rhythmMode: RhythmModeController | null = null;
-
-function mountClassicHud(): void {
-  hud = createMissionHud(hudRoot, {
-    getMission: () => mission,
-    getUi: () => ui,
-    setUi,
-    dispatch,
-    selectMission,
-    snapCamera,
-    launchRhythmMode: () => enterRhythmMode(),
-  });
-}
-
-function enterRhythmMode(): void {
-  if (rhythmMode) return;
-  hud = null;
-  document.title = 'microrts · Space Orc Rhythm Commander';
-  const url = new URL(window.location.href);
-  url.searchParams.set('mode', 'rhythm');
-  window.history.replaceState(null, '', url.toString());
-  rhythmMode = mountRhythmCommander(canvas, hudRoot, () => exitRhythmMode());
-}
-
-function exitRhythmMode(): void {
-  if (!rhythmMode) return;
-  rhythmMode.destroy();
-  rhythmMode = null;
-  const url = new URL(window.location.href);
-  url.searchParams.delete('mode');
-  window.history.replaceState(null, '', url.toString());
-  document.title = `microrts · ${mission.title}`;
-  mountClassicHud();
-  hud?.openMissionSelector();
-}
-
-const initialMode = new URLSearchParams(window.location.search).get('mode');
-if (initialMode === 'rhythm') {
-  enterRhythmMode();
-} else {
-  mountClassicHud();
-}
+const hud: MissionHudController = createMissionHud(hudRoot, {
+  getMission: () => mission,
+  getUi: () => ui,
+  setUi,
+  dispatch,
+  selectMission,
+  snapCamera,
+});
 
 attachMissionInput(canvas, {
   getViewport: () => viewport,
   getMission: () => mission,
   getUi: () => ui,
-  setUi: (patch) => {
-    if (rhythmMode) return;
-    setUi(patch);
-  },
-  dispatch: (cmd) => {
-    if (rhythmMode) return;
-    dispatch(cmd);
-  },
-  panCamera: (dx, dy) => {
-    if (rhythmMode) return;
-    panCamera(dx, dy);
-  },
-  setCamera: (x, y) => {
-    if (rhythmMode) return;
-    setCamera(x, y);
-  },
+  setUi,
+  dispatch,
+  panCamera,
+  setCamera,
 });
 
 const triggerHotkeySlot = (slot: SpellSlot): void => {
-  if (rhythmMode) return;
   if (!mission.hero.unlockedSlots[slot]) return;
   const spec = getActiveSpellSpec(mission, slot);
   if (spec.instant) {
@@ -251,7 +190,6 @@ const triggerHotkeySlot = (slot: SpellSlot): void => {
 
 // Generalized hotkeys: Q/W/E/R for active hero's 4 spells, Space snap, P pause, M Mission Selector
 window.addEventListener('keydown', (e) => {
-  if (rhythmMode) return;
   if (e.code === 'Escape') {
     setUi({ armed: null });
   } else if (e.code === 'Space') {
@@ -260,7 +198,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyP') {
     dispatch({ type: 'togglePause' });
   } else if (e.code === 'KeyM') {
-    hud?.openMissionSelector();
+    hud.openMissionSelector();
   } else if (e.code === 'KeyQ') {
     triggerHotkeySlot(0);
   } else if (e.code === 'KeyW') {
@@ -282,13 +220,6 @@ function frame(nowMs: number): void {
 
   if (canvas.clientWidth !== cssW || canvas.clientHeight !== cssH) {
     resize();
-  }
-
-  if (rhythmMode) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    rhythmMode.updateAndRender(ctx, cssW, cssH, dpr, dt, art);
-    requestAnimationFrame(frame);
-    return;
   }
 
   if (mission.outcome === 'playing' && !mission.paused) {
@@ -320,7 +251,7 @@ function frame(nowMs: number): void {
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   renderMissionFrame(ctx, viewport, mission, ui, vfx, art, dpr);
-  hud?.sync();
+  hud.sync();
 
   requestAnimationFrame(frame);
 }

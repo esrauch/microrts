@@ -107,7 +107,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 /**
  * Load `manifest.json` and spritesheets from `basePath` (default `'./sprites'`).
  * Fault-tolerant per sprite so one failed image never blanks the entire bank.
- * Pass `onlyIds` to fast-load a subset (e.g. the 9 Rhythm sprites in <150ms).
+ * Pass `onlyIds` to fast-load a subset of sprites.
  */
 export async function loadSprites(
   basePath = './sprites',

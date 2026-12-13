@@ -38,6 +38,6 @@ Pushing to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`).
 - `GAME.md`: core sneaky-hero campaign design and decisions.
 - `UPGRADES.md`: 3-slot Spec-Ops loadout catalog, calldowns, and ally wave upgrades.
 - `SOLO_RTS_INSPIRATION_AUDIT.md`: audit of 243 single-hero & small-squad missions across SC2, RA3, C&C3, and WC3.
-- `ART.md`: Art Bible & two-tier retro pixel-art direction (Frank Frazetta, Julie Bell, Ken Kelly, Joe Jusko × *TMNT: The Cowabunga Collection* arcade pixel art).
+- `ART.md`: SC:R-style HD-2D art direction and baking spec.
 - `ROADMAP.md`: milestones from the "Prison Break" vertical slice to a 10-mission release.
 - `AGENTS.md`: contributor and agent guidelines.

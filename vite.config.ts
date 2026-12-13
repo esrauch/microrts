@@ -56,7 +56,7 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'src/**/*.test.ts'],
     environment: 'node',
-    // Simulation-heavy suites (pathfinding sweeps, rhythm bots) contend for CPU when the
+    // Simulation-heavy suites (pathfinding sweeps, mission sims) contend for CPU when the
     // workers run in parallel; the 5s default made them flaky on 4-core machines.
     testTimeout: 20_000,
   },
