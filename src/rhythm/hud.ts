@@ -258,26 +258,25 @@ function ensureRhythmStyles(): void {
     }
     /* Splash art is 256x144: shown at exactly 1 CSS px per art px (2 or 3 device px on
        phones) so pixelated scaling never mixes 2- and 3-pixel-wide art pixels. */
+    .rh-marquee {
+      margin: 0; text-align: center;
+      font-size: 15px; font-weight: 900; letter-spacing: 0.06em;
+      color: #facc15; white-space: nowrap;
+      text-shadow: 2px 2px 0 #05070a, -1px -1px 0 #451a03, 0 0 8px rgba(249, 115, 22, 0.55);
+    }
     .rh-splash-wrap {
       position: relative; width: 256px; height: 144px; margin: 0 auto; overflow: hidden;
       border: 2px solid #05070a;
-      box-shadow: inset 0 0 0 1px #ca8a04, 0 3px 0 #05070a;
+      box-shadow: 0 3px 0 #05070a;
       background: #090c10; flex-shrink: 0;
+    }
+    .rh-splash-wrap::after {
+      content: ''; position: absolute; inset: 0;
+      border: 1px solid #ca8a04; pointer-events: none;
     }
     .rh-splash {
       width: 256px; height: 144px; display: block;
       image-rendering: pixelated; image-rendering: crisp-edges;
-    }
-    .rh-splash-overlay {
-      position: absolute; inset: auto 0 0 0;
-      padding: 18px 8px 6px;
-      background: linear-gradient(180deg, rgba(5, 7, 10, 0) 0%, rgba(5, 7, 10, 0.88) 72%);
-      display: flex; flex-direction: column; gap: 2px;
-    }
-    .rh-splash-title {
-      margin: 0; font-size: 16px; font-weight: 900; letter-spacing: 0.06em;
-      color: #facc15;
-      text-shadow: 2px 2px 0 #05070a, -1px -1px 0 #451a03, 0 0 8px rgba(249, 115, 22, 0.65);
     }
     .rh-panel-head { display: flex; align-items: center; gap: 10px; }
     .rh-panel h2 {
@@ -449,12 +448,17 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   overdriveBtn.addEventListener('click', () => cb.onOverdrive());
 
   const bindLanePad = (btn: HTMLButtonElement, lane: LaneSide): void => {
+    const activePointers = new Set<number>();
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      activePointers.add(e.pointerId);
       btn.setPointerCapture?.(e.pointerId);
       cb.onLaneDown(lane, e.timeStamp);
     });
-    const up = (e: PointerEvent): void => cb.onLaneUp(lane, e.timeStamp);
+    const up = (e: PointerEvent): void => {
+      if (!activePointers.delete(e.pointerId)) return;
+      if (activePointers.size === 0) cb.onLaneUp(lane, e.timeStamp);
+    };
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
   };
@@ -522,11 +526,9 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
 
       modalEl.innerHTML = `
         <div class="rh-panel">
+          <h2 class="rh-marquee">SPACE ORC RHYTHM COMMANDER</h2>
           <div class="rh-splash-wrap">
             <img class="rh-splash" src="./art/rhythm/splash_warband.png" alt="Space Orc Warband" />
-            <div class="rh-splash-overlay">
-              <div class="rh-splash-title">SPACE ORC RHYTHM COMMANDER</div>
-            </div>
           </div>
           <div class="rh-sub">Smash Troopers &amp; Plasma at the Strike Line with <b>LEFT</b>, <b>RIGHT</b>, or <b>BOTH</b> — <b>HOLD</b> Bunkers, free green Cells, dodge red <b>×</b> Mines!</div>
           <div class="rh-row">
@@ -717,11 +719,9 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
 
     modalEl.innerHTML = `
       <div class="rh-panel">
+        <h2 class="rh-marquee">${endHeading}</h2>
         <div class="rh-splash-wrap">
           <img class="rh-splash" src="${endSplash}" alt="${won ? 'Warband Victory' : 'Warband Routed'}" />
-          <div class="rh-splash-overlay">
-            <div class="rh-splash-title">${endHeading}</div>
-          </div>
         </div>
         <div class="rh-panel-head">
           <div class="rh-portrait" style="background-image:url('${endPortrait}')"></div>
@@ -783,7 +783,12 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         Math.min(100, (run.stageBeat / Math.max(1, stage.totalBeats)) * 100),
       );
       songFill.style.width = `${songPct.toFixed(1)}%`;
-      setText(songLbl, `${stage.bossLabel} · ${Math.floor(songPct)}%`);
+      setText(
+        songLbl,
+        run.bossHp <= 0
+          ? `${stage.bossLabel} · BREACHED 2×`
+          : `${stage.bossLabel} · ${Math.floor(songPct)}%`,
+      );
 
       assistBtn.classList.toggle('on', meta.assistMode);
       setText(assistBtn, meta.assistMode ? 'AST+' : 'AST');

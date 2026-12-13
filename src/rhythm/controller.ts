@@ -131,6 +131,7 @@ export function mountRhythmCommander(
       pressLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
     onLaneUp: (lane, t) => {
+      if (audio.isClockStalled()) return;
       releaseLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
@@ -150,6 +151,7 @@ export function mountRhythmCommander(
       pressLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
     onLaneUp: (lane, t) => {
+      if (audio.isClockStalled()) return;
       releaseLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
@@ -282,12 +284,10 @@ export function mountRhythmCommander(
         : undefined;
       stepRhythmRun(run, meta, stalled ? 0 : dt, audioBeat, simCallbacks);
 
-      // Same convention as the sim's visualBeat (stageBeat + visualOffset): a positive
-      // picture-lag offset draws beats earlier, so nudging it moves ring and game together.
+      // Calibration taps measure against the raw click (calibrationMs = 0), so the
+      // visual calibration ring shifts ONLY by picture-lag (`visualOffsetMs`).
       const calBeat =
-        run.phase === 'calibrating'
-          ? audio.getCurrentBeat(meta.calibrationMs - meta.visualOffsetMs)
-          : null;
+        run.phase === 'calibrating' ? audio.getCurrentBeat(-meta.visualOffsetMs) : null;
       renderRhythmFrame(ctx, cssW, cssH, dpr, run, art, calBeat);
       hud.sync();
     },

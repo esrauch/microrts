@@ -170,11 +170,14 @@ function addHeat(run: RhythmRunState, amount: number): void {
 }
 
 function addScrap(run: RhythmRunState, base: number): void {
-  const mul = (run.commander?.trait.scrapMul ?? 1) * (familyCount(run, 'cunning') >= 2 ? 1.2 : 1);
+  const breachMul = run.bossHp === 0 && run.phase === 'playing' ? 2 : 1;
+  const mul =
+    (run.commander?.trait.scrapMul ?? 1) * (familyCount(run, 'cunning') >= 2 ? 1.2 : 1) * breachMul;
   run.scrapPot += Math.max(1, Math.round(base * mul));
 }
 
 function damageBoss(run: RhythmRunState, amount: number, staggerSec = 0): void {
+  const prevHp = run.bossHp;
   const staggerMul = run.bossStaggerTimer > 0 ? 1.5 : 1;
   const feverMul = run.feverBeatsLeft > 0 ? 2 : 1;
   const dmg = Math.max(1, Math.round(amount * staggerMul * feverMul));
@@ -182,6 +185,22 @@ function damageBoss(run: RhythmRunState, amount: number, staggerSec = 0): void {
   run.bossHitFlash = 0.14;
   if (staggerSec > 0) {
     run.bossStaggerTimer = Math.max(run.bossStaggerTimer, staggerSec);
+  }
+  // Depleting Bastion / Boss HP pays out a real mid-song Breach jackpot + 2× Scrap plunder!
+  if (prevHp > 0 && run.bossHp === 0 && run.phase === 'playing') {
+    const stage = getCurrentStage(run);
+    const bounty = run.stageIndex === 0 ? 30 : run.stageIndex === 1 ? 50 : 80;
+    run.scrapPot += bounty;
+    healMorale(run, 12);
+    pushEffect(run, { kind: 'overdrive_drop', x: 0.5, y: 0.28, duration: 0.65 });
+    pushJudge(
+      run,
+      stage.hasBoss ? 'SOVEREIGN BROKEN!!' : 'BASTION BREACHED!!',
+      '#facc15',
+      0.5,
+      0.42,
+    );
+    setBanner(run, `${stage.bossLabel} BREACHED! +⚙${bounty} · 2× SCRAP PLUNDER!`, 'good', 2.6);
   }
 }
 
@@ -196,14 +215,14 @@ function applyWarbandDamage(
   reasonLabel: string,
   moraleLoss: number,
   cb?: SimEventCallbacks,
-): void {
-  if (run.phase !== 'playing') return;
+): boolean {
+  if (run.phase !== 'playing') return false;
 
-  // Iron Groove boon auto-shields first misses!
+  // Iron Groove boon auto-shields first misses (protects Morale, combo AND accuracy!).
   if (run.shieldSavesLeft > 0) {
     run.shieldSavesLeft -= 1;
     pushJudge(run, 'GROOVE SHIELD!', '#a855f7', x, 0.56);
-    return;
+    return false;
   }
 
   run.morale = Math.max(0, run.morale - moraleLoss);
@@ -221,6 +240,7 @@ function applyWarbandDamage(
     run.phase = 'defeat';
     cb?.onPhaseChange?.('defeat');
   }
+  return true;
 }
 
 function registerSuccessfulHit(
@@ -309,17 +329,18 @@ function registerSuccessfulHit(
     const pLvl = boonLevel(run, 'parry_surge');
     const mult = pLvl === 0 ? 1 : pLvl + 1;
     bossDmg = (perf ? 5 : 3) * mult;
-    heatGain += pLvl >= 2 ? 18 : 10;
+    heatGain += pLvl >= 2 ? 20 : 10;
     damageBoss(run, bossDmg, 2.2);
     pushEffect(run, { kind: 'parry_beam', x: nx, y: 0.62, x2: 0.5, y2: 0.27, duration: 0.28 });
     pushJudge(run, perf ? 'PERFECT PARRY!' : 'PARRY!', '#7dd3fc', nx, 0.53);
-    if (pLvl >= 3 && perf && run.perfects % 3 === 0) {
+    if (pLvl >= 3 && perf) {
       healMorale(run, 8);
     }
   } else if (note.kind === 'both') {
     const duLvl = boonLevel(run, 'double_up');
     bossDmg += 3 + (duLvl > 0 ? 1 + duLvl * 3 : 0);
-    heatGain += 10 + (duLvl > 0 ? duLvl * 7 : 0);
+    const duHeatBonus = duLvl === 1 ? 10 : duLvl === 2 ? 16 : duLvl >= 3 ? 24 : 0;
+    heatGain += 10 + duHeatBonus;
     if (run.commanderSpec.starterPerk === 'hold_overcharge') heatGain += 6;
     damageBoss(run, bossDmg, 1.5);
     pushEffect(run, { kind: 'both_shockwave', x: 0.5, y: 0.62, duration: 0.34 });
@@ -539,7 +560,7 @@ function enterStage(run: RhythmRunState, stageIdx: 0 | 1 | 2, cb?: SimEventCallb
   }));
 
   const hitNotes = run.notes.filter((n) => n.kind !== 'mine').length;
-  run.bossMaxHp = Math.max(80, hitNotes * 3);
+  run.bossMaxHp = Math.max(120, Math.round(hitNotes * 3.4));
   run.bossHp = run.bossMaxHp;
   run.phase = 'playing';
   setBanner(run, `${stage.title} · ${stage.bpm} BPM`, 'info', 2.2);
@@ -683,13 +704,17 @@ export function pressLaneInput(
       best.grade = 'perfect';
       return registerSuccessfulHit(run, best, 'perfect', bestSignedMs, cb);
     }
-    best.state = 'missed';
-    best.grade = 'miss';
-    run.misses += 1;
     pushEffect(run, { kind: 'mine_boom', x: laneToX(best.lane), y: 0.62, duration: 0.4 });
-    applyWarbandDamage(run, meta, laneToX(best.lane), 'MINE BOOM!', MINE_MORALE, cb);
-    cb?.onNoteMiss?.('mine');
-    return 'miss';
+    const hurt = applyWarbandDamage(run, meta, laneToX(best.lane), 'MINE BOOM!', MINE_MORALE, cb);
+    if (hurt) {
+      best.state = 'missed';
+      best.grade = 'miss';
+      run.misses += 1;
+      cb?.onNoteMiss?.('mine');
+      return 'miss';
+    }
+    best.state = 'dodged';
+    return null;
   }
 
   const rawGrade: 'perfect' | 'good' = bestAbsMs <= perfMs ? 'perfect' : 'good';
@@ -733,7 +758,7 @@ export function releaseLaneInput(
   }
 }
 
-/** A hold let go before its end: the tail counts as a miss. */
+/** A hold let go before its end: the tail counts as a miss unless shielded. */
 function dropHoldNote(
   run: RhythmRunState,
   meta: MetaSaveState,
@@ -741,11 +766,15 @@ function dropHoldNote(
   cb?: SimEventCallbacks,
 ): void {
   if (note.state !== 'holding') return;
-  note.state = 'missed';
-  note.grade = 'miss';
-  run.misses += 1;
-  applyWarbandDamage(run, meta, laneToX(note.lane), 'DROPPED!', DROP_MORALE, cb);
-  cb?.onNoteMiss?.(note.kind);
+  const hurt = applyWarbandDamage(run, meta, laneToX(note.lane), 'DROPPED!', DROP_MORALE, cb);
+  if (hurt) {
+    note.state = 'missed';
+    note.grade = 'miss';
+    run.misses += 1;
+    cb?.onNoteMiss?.(note.kind);
+  } else {
+    note.state = 'dodged';
+  }
 }
 
 function completeHoldNote(run: RhythmRunState, note: LiveNote, cb?: SimEventCallbacks): void {
@@ -753,10 +782,10 @@ function completeHoldNote(run: RhythmRunState, note: LiveNote, cb?: SimEventCall
   note.state = 'hit';
   note.holdProgress = 1;
   const chLvl = boonLevel(run, 'chainsaw_hold');
+  const chHeatBonus = chLvl === 1 ? 15 : chLvl === 2 ? 25 : chLvl >= 3 ? 35 : 0;
   const bonusHeat =
-    (chLvl > 0 ? 5 + chLvl * 10 : 10) +
-    (run.commanderSpec.starterPerk === 'hold_overcharge' ? 8 : 0);
-  const bonusDmg = 5 + (chLvl >= 2 ? 4 : 0) + (chLvl >= 3 ? 3 : 0);
+    10 + chHeatBonus + (run.commanderSpec.starterPerk === 'hold_overcharge' ? 8 : 0);
+  const bonusDmg = chLvl > 0 ? 10 + (chLvl - 1) * 4 : 5;
   addHeat(run, bonusHeat);
   addScrap(run, 5);
   damageBoss(run, bonusDmg, 1.4);
@@ -895,11 +924,15 @@ export function stepRhythmRun(
         // Optional bonus cell missed — zero Heart penalty!
         n.state = 'missed';
       } else {
-        n.state = 'missed';
-        n.grade = 'miss';
-        run.misses += 1;
-        applyWarbandDamage(run, meta, laneToX(n.lane), 'MISS!', MISS_MORALE, cb);
-        cb?.onNoteMiss?.(n.kind);
+        const hurt = applyWarbandDamage(run, meta, laneToX(n.lane), 'MISS!', MISS_MORALE, cb);
+        if (hurt) {
+          n.state = 'missed';
+          n.grade = 'miss';
+          run.misses += 1;
+          cb?.onNoteMiss?.(n.kind);
+        } else {
+          n.state = 'dodged';
+        }
         if (run.phase !== 'playing') return;
       }
     }

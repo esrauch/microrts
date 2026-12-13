@@ -214,4 +214,32 @@ describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
     expect(run2.stageIndex).toBe(1);
     expect(run2.boons.length).toBe(1);
   });
+
+  it('Iron Groove shields protect accuracy (no miss recorded) and Boss Breach pays out +Scrap & 2× plunder', () => {
+    const { meta, run } = startRun(202);
+    run.shieldSavesLeft = 1;
+    run.notes = [makeNote({ id: 50, beat: 4.0, lane: 'left', kind: 'trooper' })];
+    const moraleBefore = run.morale;
+    stepRhythmRun(run, meta, 0.016, 4.6);
+    expect(run.shieldSavesLeft).toBe(0);
+    expect(run.misses).toBe(0);
+    expect(run.morale).toBe(moraleBefore);
+    expect(run.notes[0]?.state).toBe('dodged');
+
+    // Depleting bossHp triggers Breach jackpot + 2× scrap on subsequent hits
+    run.bossHp = 2;
+    run.morale = run.maxMorale - 20;
+    const scrapBefore = run.scrapPot;
+    run.notes = [
+      makeNote({ id: 51, beat: 6.0, lane: 'left', kind: 'trooper' }),
+      makeNote({ id: 52, beat: 7.0, lane: 'right', kind: 'trooper' }),
+    ];
+    expect(pressLaneInput(run, meta, 'left', 6.0)).toBe('perfect');
+    expect(run.bossHp).toBe(0);
+    expect(run.scrapPot).toBeGreaterThanOrEqual(scrapBefore + 30);
+    expect(run.morale).toBeGreaterThan(run.maxMorale - 20);
+    const scrapAfterBreach = run.scrapPot;
+    expect(pressLaneInput(run, meta, 'right', 7.0)).toBe('perfect');
+    expect(run.scrapPot - scrapAfterBreach).toBeGreaterThanOrEqual(4); // 2× base 2 scrap on Perfect!
+  });
 });

@@ -145,8 +145,8 @@ export const WAR_GOD_BOONS: readonly BoonSpec[] = [
     'Chainsaw Breach',
     'brutality',
     'beat_kit',
-    'Holding Armored Bunkers deals 2× Boss damage and refills huge Heat on release.',
-    ['+15 Heat on release', '+25 Heat + 4 dmg', '+35 Heat + 7 dmg'],
+    'Holding Armored Bunkers deals 2×+ Boss damage and surges huge Heat on release.',
+    ['+15 Heat, 2× Hold dmg', '+25 Heat, 14 Hold dmg', '+35 Heat, 18 Hold dmg'],
   ),
 
   // CUNNING
@@ -164,7 +164,7 @@ export const WAR_GOD_BOONS: readonly BoonSpec[] = [
     'cunning',
     'beat_kit',
     'Hitting cyan Plasma Orbs reflects supercharged beams that stagger the Boss.',
-    ['×2 Parry dmg', '×3 Parry dmg + +10 Heat', '×4 Parry + every 3rd Perfect heals 8 Morale'],
+    ['×2 Parry dmg', '×3 Parry dmg + +10 Heat', '×4 Parry + Perfect Parries heal 8 Morale'],
   ),
   boon(
     'sharp_eyes',

@@ -22,6 +22,18 @@ const BOTH_KEYS = new Set(['KeyS', 'KeyW', 'ArrowUp']);
 
 export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCallbacks): () => void {
   const pointerLanes = new Map<number, LaneSide>();
+  const heldLeftKeys = new Set<string>();
+  const heldRightKeys = new Set<string>();
+
+  const hasActivePointerOn = (lane: LaneSide): boolean => {
+    for (const l of pointerLanes.values()) {
+      if (l === lane) return true;
+    }
+    return false;
+  };
+
+  const hasActiveHoldOn = (lane: LaneSide): boolean =>
+    hasActivePointerOn(lane) || (lane === 'left' ? heldLeftKeys.size > 0 : heldRightKeys.size > 0);
 
   const toLane = (clientX: number, clientY: number): LaneSide | null => {
     const rect = canvas.getBoundingClientRect();
@@ -50,7 +62,9 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
     const lane = pointerLanes.get(e.pointerId);
     if (!lane) return;
     pointerLanes.delete(e.pointerId);
-    cb.onLaneUp(lane, e.timeStamp);
+    if (!hasActiveHoldOn(lane)) {
+      cb.onLaneUp(lane, e.timeStamp);
+    }
   };
 
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -69,9 +83,11 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
     }
     if (LEFT_KEYS.has(e.code)) {
       e.preventDefault();
+      heldLeftKeys.add(e.code);
       cb.onLaneDown('left', e.timeStamp);
     } else if (RIGHT_KEYS.has(e.code)) {
       e.preventDefault();
+      heldRightKeys.add(e.code);
       cb.onLaneDown('right', e.timeStamp);
     } else if (BOTH_KEYS.has(e.code)) {
       e.preventDefault();
@@ -84,10 +100,23 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
 
   const onKeyUp = (e: KeyboardEvent): void => {
     if (LEFT_KEYS.has(e.code)) {
-      cb.onLaneUp('left', e.timeStamp);
+      heldLeftKeys.delete(e.code);
+      if (!hasActiveHoldOn('left')) cb.onLaneUp('left', e.timeStamp);
     } else if (RIGHT_KEYS.has(e.code)) {
-      cb.onLaneUp('right', e.timeStamp);
+      heldRightKeys.delete(e.code);
+      if (!hasActiveHoldOn('right')) cb.onLaneUp('right', e.timeStamp);
     }
+  };
+
+  const onBlur = (): void => {
+    const hadLeft = hasActiveHoldOn('left');
+    const hadRight = hasActiveHoldOn('right');
+    heldLeftKeys.clear();
+    heldRightKeys.clear();
+    pointerLanes.clear();
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (hadLeft) cb.onLaneUp('left', now);
+    if (hadRight) cb.onLaneUp('right', now);
   };
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -95,6 +124,7 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
   canvas.addEventListener('pointercancel', onPointerUp);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
 
   return () => {
     canvas.removeEventListener('pointerdown', onPointerDown);
@@ -102,5 +132,6 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
     canvas.removeEventListener('pointercancel', onPointerUp);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onBlur);
   };
 }

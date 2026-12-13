@@ -22,10 +22,23 @@ export interface PlayfieldRect {
   readonly h: number;
 }
 
-export function computePlayfieldRect(cssW: number, cssH: number): PlayfieldRect {
+export function computePlayfieldRect(
+  cssW: number,
+  cssH: number,
+  dprOverride?: number,
+): PlayfieldRect {
   const maxW = Math.min(cssW, Math.max(360, Math.round(cssH * 0.56)));
-  const x = Math.round((cssW - maxW) / 2);
-  return { x, y: 0, w: maxW, h: cssH };
+  const dpr = Math.max(
+    1,
+    dprOverride ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1),
+  );
+  // Snap playfield width to an exact integer device-pixel multiple of the 224px pixel buffer
+  // whenever doing so fills >= 82% of the target column (true on all 2x/3x phones & desktops).
+  const deviceScale = Math.floor((maxW * dpr) / 224);
+  const snappedW = deviceScale >= 1 ? (deviceScale * 224) / dpr : maxW;
+  const w = snappedW >= maxW * 0.82 ? snappedW : maxW;
+  const x = Math.round((cssW - w) / 2);
+  return { x, y: 0, w, h: cssH };
 }
 
 const SPAWN_Y = 0.21;
@@ -128,7 +141,7 @@ interface FeastState {
   stageIndex: number;
   lastStageTime: number;
   lastPerfMs: number;
-  lastHits: number;
+  lastEffectId: number;
   lastMorale: number;
   lastCombo: number;
   comboPop: number;
@@ -152,7 +165,7 @@ const feast: FeastState = {
   stageIndex: -1,
   lastStageTime: 0,
   lastPerfMs: 0,
-  lastHits: 0,
+  lastEffectId: 0,
   lastMorale: 100,
   lastCombo: 0,
   comboPop: 0,
@@ -255,12 +268,16 @@ function spawnHitSpectacle(
 
 function updateFeast(run: RhythmRunState, rw: number, rh: number): void {
   const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
-  if (feast.seed !== run.seed || feast.stageIndex !== run.stageIndex) {
+  if (
+    feast.seed !== run.seed ||
+    feast.stageIndex !== run.stageIndex ||
+    run.stageTime < feast.lastStageTime - 0.5
+  ) {
     feast.seed = run.seed;
     feast.stageIndex = run.stageIndex;
     feast.lastStageTime = run.stageTime;
     feast.lastPerfMs = nowMs;
-    feast.lastHits = run.perfects + run.goods;
+    feast.lastEffectId = run.effects.reduce((m, e) => Math.max(m, e.id), 0);
     feast.lastMorale = run.morale;
     feast.lastCombo = run.combo;
     feast.comboPop = 0;
@@ -298,19 +315,60 @@ function updateFeast(run: RhythmRunState, rw: number, rh: number): void {
   if (feast.skyLightningTimer > 0)
     feast.skyLightningTimer = Math.max(0, feast.skyLightningTimer - dt);
 
-  const hits = run.perfects + run.goods;
-  if (hits > feast.lastHits) {
-    feast.muzzleFlashTimer = 0.1;
-    const isBig = run.effects.some(
-      (e) => (e.kind === 'both_shockwave' || e.kind === 'overdrive_drop') && e.age < 0.08,
-    );
-    const isCyan = run.effects.some((e) => e.kind === 'parry_beam' && e.age < 0.08);
-    triggerShake(isBig ? 3.8 : run.drumPerfectFlash > 0.15 ? 2.1 : 1.1, isBig ? 0.18 : 0.1);
-    const sx = Math.round(laneToX(isBig ? 'both' : run.armyLane) * rw);
-    const sy = Math.round(STRIKE_LINE_Y * rh);
-    spawnHitSpectacle(sx, sy, run.armyLane === 'left' ? -1 : 1, isCyan, isBig, run.visualBeat);
+  // Spawn hit spectacles directly from newly emitted sim effects (exact lane, never misfired!)
+  let maxSeenId = feast.lastEffectId;
+  for (const fx of run.effects) {
+    if (fx.id <= feast.lastEffectId) continue;
+    if (fx.id > maxSeenId) maxSeenId = fx.id;
+    const ex = Math.round(fx.x * rw);
+    const ey = Math.round(fx.y * rh);
+    const dir: -1 | 1 = fx.x < 0.5 ? -1 : 1;
+    if (fx.kind === 'hit_burst') {
+      feast.muzzleFlashTimer = 0.1;
+      const isBig = fx.duration >= 0.32;
+      triggerShake(isBig ? 2.8 : run.drumPerfectFlash > 0.15 ? 2.0 : 1.1, isBig ? 0.14 : 0.1);
+      spawnHitSpectacle(ex, ey, dir, false, isBig, run.visualBeat);
+    } else if (fx.kind === 'parry_beam') {
+      feast.muzzleFlashTimer = 0.1;
+      triggerShake(2.4, 0.12);
+      spawnHitSpectacle(ex, ey, dir, true, false, run.visualBeat);
+    } else if (fx.kind === 'both_shockwave') {
+      feast.muzzleFlashTimer = 0.12;
+      triggerShake(3.8, 0.18);
+      spawnHitSpectacle(
+        Math.round(rw * 0.5),
+        Math.round(STRIKE_LINE_Y * rh),
+        1,
+        false,
+        true,
+        run.visualBeat,
+      );
+    } else if (fx.kind === 'cell_freed') {
+      feast.muzzleFlashTimer = 0.1;
+      triggerShake(2.2, 0.12);
+      feast.lights.push({
+        x: ex,
+        y: ey,
+        maxR: 40,
+        age: 0,
+        life: 0.26,
+        color: 'rgba(74, 222, 128, 0.36)',
+      });
+      if (feast.lights.length > 10) feast.lights.shift();
+    } else if (fx.kind === 'overdrive_drop' || fx.kind === 'finale_nuke') {
+      triggerShake(4.6, 0.22);
+      feast.lights.push({
+        x: ex,
+        y: ey,
+        maxR: 60,
+        age: 0,
+        life: 0.3,
+        color: 'rgba(250, 204, 21, 0.42)',
+      });
+      if (feast.lights.length > 10) feast.lights.shift();
+    }
   }
-  feast.lastHits = hits;
+  feast.lastEffectId = maxSeenId;
 
   if (run.combo > feast.lastCombo) {
     feast.comboPop = 1.0;
@@ -611,7 +669,7 @@ function drawApocalypticSky(
   const bandH = Math.max(4, Math.ceil(skyH / bands.length));
   for (let i = 0; i < bands.length; i++) {
     rctx.fillStyle = bands[i] ?? '#14080a';
-    rctx.fillRect(0, i * bandH, rw, bandH + 1);
+    rctx.fillRect(-8, i * bandH - 8, rw + 16, bandH + 9);
   }
 
   // Drifting pixelated storm clouds (slow parallax!)
@@ -856,7 +914,7 @@ export function renderRhythmFrame(
   ctx.fillStyle = '#07090c';
   ctx.fillRect(0, 0, cssW, cssH);
 
-  const pf = computePlayfieldRect(cssW, cssH);
+  const pf = computePlayfieldRect(cssW, cssH, dpr);
   const rw = 224;
   const rh = Math.max(300, Math.round((rw * pf.h) / Math.max(1, pf.w)));
   const rctx = ensureRetroBuffer(rw, rh);
@@ -894,14 +952,17 @@ export function renderRhythmFrame(
     const rightX = Math.round(laneToX('right') * rw);
     const pixelsPerBeat = (strikeY - spawnY) / APPROACH_BEATS;
 
-    // 1. 224x224 Seamless Scrolling Vertical Biome Road
+    // 1. 224x224 Seamless Scrolling Vertical Biome Road (8px horizontal edge bleed for shake)
     const biomeImg = art.rhythm.biomes[run.stageIndex] ?? art.rhythm.biomes[0];
     const scrollPxTotal = Math.floor(run.scrollDist * pixelsPerBeat);
     if (biomeImg) {
       const th = biomeImg.height;
+      const bw = biomeImg.width;
       const offY = ((scrollPxTotal % th) + th) % th;
       for (let ty = -th; ty < rh + th; ty += th) {
         rctx.drawImage(biomeImg, 0, ty + offY);
+        rctx.drawImage(biomeImg, 0, 0, 8, th, -8, ty + offY, 8, th);
+        rctx.drawImage(biomeImg, Math.max(0, bw - 8), 0, 8, th, rw, ty + offY, 8, th);
       }
       rctx.fillStyle =
         run.feverBeatsLeft > 0
@@ -911,7 +972,7 @@ export function renderRhythmFrame(
             : run.stageIndex === 1
               ? 'rgba(8, 12, 18, 0.26)'
               : 'rgba(10, 18, 10, 0.24)';
-      rctx.fillRect(0, 0, rw, rh);
+      rctx.fillRect(-8, -8, rw + 16, rh + 16);
     }
 
     // 1a. Persistent Scrolling Battle Scorch Craters left behind by every kill!
@@ -997,11 +1058,15 @@ export function renderRhythmFrame(
     const horizonY = Math.round(rh * 0.125);
     drawApocalypticSky(rctx, rw, horizonY + 8, run);
     const horizonImg = art.rhythm.horizons[run.stageIndex] ?? art.rhythm.horizons[0];
-    const gateClipY = horizonImg ? horizonY + horizonImg.height - 14 : spawnY;
+    const gateClipY = horizonImg ? horizonY + horizonImg.height : spawnY;
     if (horizonImg) {
+      const hw = horizonImg.width;
+      const hh = horizonImg.height;
       rctx.drawImage(horizonImg, 0, horizonY);
+      rctx.drawImage(horizonImg, 0, 0, 8, hh, -8, horizonY, 8, hh);
+      rctx.drawImage(horizonImg, Math.max(0, hw - 8), 0, 8, hh, rw, horizonY, 8, hh);
       rctx.fillStyle = 'rgba(4, 6, 9, 0.65)';
-      rctx.fillRect(0, horizonY + horizonImg.height, rw, 3);
+      rctx.fillRect(-8, horizonY + hh, rw + 16, 3);
       // Flickering dynamic pixel torchlight halos along bastion wall!
       const flicker = Math.sin(run.stageTime * 19) * 2 + Math.cos(run.stageTime * 31);
       const torchCol =
@@ -1012,6 +1077,25 @@ export function renderRhythmFrame(
             : 'rgba(251, 146, 60, 0.24)';
       for (const tx of [22, 78, 146, 202]) {
         pxFilledDisc(rctx, tx, horizonY + 26, 13 + flicker, 11 + flicker * 0.6, torchCol);
+      }
+      // Crisp pixel-art Bastion / Boss HP bar mounted directly beneath the fortress battlements!
+      const barW = 128;
+      const barX = Math.round((rw - barW) / 2);
+      const barY = horizonY + hh - 6;
+      const hpFrac = Math.max(0, Math.min(1, run.bossHp / Math.max(1, run.bossMaxHp)));
+      rctx.fillStyle = '#05070a';
+      rctx.fillRect(barX - 2, barY - 1, barW + 4, 8);
+      rctx.fillStyle = '#1e293b';
+      rctx.fillRect(barX, barY + 1, barW, 4);
+      if (run.bossHp <= 0) {
+        rctx.fillStyle = beatPulse > 0.35 ? '#fef08a' : '#facc15';
+        rctx.fillRect(barX, barY + 1, barW, 4);
+      } else {
+        const fillW = Math.max(2, Math.round(barW * hpFrac));
+        rctx.fillStyle = run.bossHitFlash > 0 ? '#fef9c3' : stage.hasBoss ? '#84cc16' : '#dc2626';
+        rctx.fillRect(barX, barY + 1, fillW, 4);
+        rctx.fillStyle = run.bossHitFlash > 0 ? '#ffffff' : stage.hasBoss ? '#bef264' : '#f87171';
+        rctx.fillRect(barX, barY + 1, fillW, 1);
       }
     }
 
@@ -1069,9 +1153,10 @@ export function renderRhythmFrame(
       )
       .sort((a, b) => a.beat - b.beat);
 
+    const clipTop = Math.max(0, gateClipY + shakeY);
     rctx.save();
     rctx.beginPath();
-    rctx.rect(0, gateClipY, rw, rh - gateClipY);
+    rctx.rect(0, clipTop, rw, rh - clipTop);
     rctx.clip();
     for (const n of visibleNotes) {
       drawHighwayNote(rctx, n, rw, rh, run, art, beatPulse);
@@ -1238,7 +1323,9 @@ export function renderRhythmFrame(
 
     if (run.playerHitFlash > 0) {
       const a = Math.min(0.68, run.playerHitFlash * 2.8);
-      pxFrameRect(rctx, 0, 0, rw, rh, `rgba(239, 68, 68, ${a.toFixed(2)})`, 4);
+      steady(() => {
+        pxFrameRect(rctx, 0, 0, rw, rh, `rgba(239, 68, 68, ${a.toFixed(2)})`, 4);
+      });
     }
 
     if (run.phase === 'calibrating' && calibrationBeat !== null) {
