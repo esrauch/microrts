@@ -22,10 +22,28 @@ export interface VfxArtSheets {
   readonly craters: HTMLImageElement | null;
 }
 
+export interface CrusadeUnitSheets {
+  readonly megaboss: HTMLImageElement | null;
+  readonly kommando: HTMLImageElement | null;
+  readonly scrapmek: HTMLImageElement | null;
+  readonly choppa: HTMLImageElement | null;
+  readonly shoota: HTMLImageElement | null;
+  readonly burna: HTMLImageElement | null;
+  readonly buggy: HTMLImageElement | null;
+  readonly grot_turret: HTMLImageElement | null;
+  readonly tin_trooper: HTMLImageElement | null;
+  readonly shield_warden: HTMLImageElement | null;
+  readonly siege_walker: HTMLImageElement | null;
+  readonly recon_drone: HTMLImageElement | null;
+  readonly void_brood: HTMLImageElement | null;
+  readonly void_maw: HTMLImageElement | null;
+}
+
 export interface CrusadeArtSprites {
   readonly orcCamp: HTMLImageElement | null;
   readonly orcOutpost: HTMLImageElement | null;
   readonly voidMaw: HTMLImageElement | null;
+  readonly sheets: CrusadeUnitSheets;
 }
 
 export interface PaintedArtBank {
@@ -57,6 +75,22 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     orcCamp: null,
     orcOutpost: null,
     voidMaw: null,
+    sheets: {
+      megaboss: null,
+      kommando: null,
+      scrapmek: null,
+      choppa: null,
+      shoota: null,
+      burna: null,
+      buggy: null,
+      grot_turret: null,
+      tin_trooper: null,
+      shield_warden: null,
+      siege_walker: null,
+      recon_drone: null,
+      void_brood: null,
+      void_maw: null,
+    },
   },
   vfx: {
     explosion: null,
@@ -90,6 +124,20 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     orcCamp,
     orcOutpost,
     voidMaw,
+    shMegaboss,
+    shKommando,
+    shScrapmek,
+    shChoppa,
+    shShoota,
+    shBurna,
+    shBuggy,
+    shGrotTurret,
+    shTrooper,
+    shWarden,
+    shWalker,
+    shDrone,
+    shVoidBrood,
+    shVoidMaw,
     hdSprites,
   ] = await Promise.all([
     tryLoadImage('./art/retro/terrain_steel_deck.png'),
@@ -110,6 +158,20 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/crusade/struct_orc_camp.png'),
     tryLoadImage('./art/crusade/struct_orc_outpost.png'),
     tryLoadImage('./art/crusade/boss_void_maw.png'),
+    tryLoadImage('./art/crusade/sprites/hero_megaboss.png'),
+    tryLoadImage('./art/crusade/sprites/hero_kommando.png'),
+    tryLoadImage('./art/crusade/sprites/hero_scrapmek.png'),
+    tryLoadImage('./art/crusade/sprites/orc_choppa.png'),
+    tryLoadImage('./art/crusade/sprites/orc_shoota.png'),
+    tryLoadImage('./art/crusade/sprites/orc_burna.png'),
+    tryLoadImage('./art/crusade/sprites/orc_buggy.png'),
+    tryLoadImage('./art/crusade/sprites/orc_grot_turret.png'),
+    tryLoadImage('./art/crusade/sprites/dir_trooper.png'),
+    tryLoadImage('./art/crusade/sprites/dir_warden.png'),
+    tryLoadImage('./art/crusade/sprites/dir_walker.png'),
+    tryLoadImage('./art/crusade/sprites/dir_drone.png'),
+    tryLoadImage('./art/crusade/sprites/void_brood.png'),
+    tryLoadImage('./art/crusade/sprites/boss_void_maw.png'),
     loadSprites('./sprites/hd').catch(() => null),
   ]);
 
@@ -130,6 +192,22 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       orcCamp,
       orcOutpost,
       voidMaw,
+      sheets: {
+        megaboss: shMegaboss,
+        kommando: shKommando,
+        scrapmek: shScrapmek,
+        choppa: shChoppa,
+        shoota: shShoota,
+        burna: shBurna,
+        buggy: shBuggy,
+        grot_turret: shGrotTurret,
+        tin_trooper: shTrooper,
+        shield_warden: shWarden,
+        siege_walker: shWalker,
+        recon_drone: shDrone,
+        void_brood: shVoidBrood,
+        void_maw: shVoidMaw,
+      },
     },
     vfx: {
       explosion: vfxExplosion,

@@ -706,6 +706,9 @@ export function makeEnemyUnit(
     bossCycle: 0,
     bossAttackTimer: 3.5,
     hitFlash: 0,
+    attackAnimTimer: 0,
+    walkAnimTimer: 0,
+    walkCycleDist: 0,
     label: s.label,
   };
 }

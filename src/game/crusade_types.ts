@@ -171,6 +171,12 @@ export interface CrusadeUnit {
   bossCycle: number;
   bossAttackTimer: number;
   hitFlash: number;
+  /** Remaining attack swing/muzzle animation timer (drives frame 3 of 4-frame unit sheets). */
+  attackAnimTimer: number;
+  /** Remaining active-walk timer (true while actually moving, drives frames 1 & 2). */
+  walkAnimTimer: number;
+  /** Cumulative distance walked (drives smooth walk-cycle frames 1 & 2). */
+  walkCycleDist: number;
   readonly label?: string | undefined;
 }
 

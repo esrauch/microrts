@@ -286,6 +286,34 @@ function drawVfxFlipbook(
   );
 }
 
+function resolveUnitSheet(
+  u: CrusadeUnit,
+  art: PaintedArtBank,
+): { readonly img: HTMLImageElement; readonly frames: number; readonly drawSize: number } | null {
+  const s = art.crusade.sheets;
+  if (u.kind === 'megaboss' && s.megaboss) return { img: s.megaboss, frames: 4, drawSize: 46 };
+  if (u.kind === 'kommando' && s.kommando) return { img: s.kommando, frames: 4, drawSize: 38 };
+  if (u.kind === 'scrapmek' && s.scrapmek) return { img: s.scrapmek, frames: 4, drawSize: 38 };
+  if (u.kind === 'choppa' && s.choppa) return { img: s.choppa, frames: 4, drawSize: 30 };
+  if (u.kind === 'shoota' && s.shoota) return { img: s.shoota, frames: 4, drawSize: 30 };
+  if (u.kind === 'burna' && s.burna) return { img: s.burna, frames: 4, drawSize: 30 };
+  if (u.kind === 'buggy' && s.buggy) return { img: s.buggy, frames: 4, drawSize: 44 };
+  if (u.kind === 'grot_turret' && s.grot_turret)
+    return { img: s.grot_turret, frames: 2, drawSize: 32 };
+  if (u.kind === 'tin_trooper' && s.tin_trooper)
+    return { img: s.tin_trooper, frames: 4, drawSize: 28 };
+  if (u.kind === 'shield_warden' && s.shield_warden)
+    return { img: s.shield_warden, frames: 4, drawSize: 34 };
+  if ((u.kind === 'siege_walker' || u.kind === 'hijacked_walker') && s.siege_walker)
+    return { img: s.siege_walker, frames: 4, drawSize: 52 };
+  if (u.kind === 'recon_drone' && s.recon_drone)
+    return { img: s.recon_drone, frames: 2, drawSize: 28 };
+  if (u.kind === 'void_brood' && s.void_brood)
+    return { img: s.void_brood, frames: 4, drawSize: 30 };
+  if (u.kind === 'void_maw' && s.void_maw) return { img: s.void_maw, frames: 4, drawSize: 84 };
+  return null;
+}
+
 function drawRetroUnit(
   ctx: CanvasRenderingContext2D,
   u: CrusadeUnit,
@@ -308,7 +336,86 @@ function drawRetroUnit(
     Math.max(4, Math.round(shadowR * 0.6)),
   );
 
-  // Baked heavy-metal Boss & Structure sprites!
+  // Use baked Vallejo/Brom SC1-era animated sprite sheet whenever loaded!
+  const sheet = resolveUnitSheet(u, art);
+  if (sheet) {
+    let frameIdx: number;
+    if (sheet.frames === 2) {
+      // 2-frame drone/turret: alternate idle/hover or firing frame!
+      frameIdx =
+        u.attackAnimTimer > 0 || (u.kind === 'recon_drone' && Math.floor(time * 4 + u.id) % 2 === 1)
+          ? 1
+          : 0;
+    } else {
+      // 4-frame unit strip: [0]=idle, [1]=walk1, [2]=walk2, [3]=attack!
+      if (u.attackAnimTimer > 0) {
+        frameIdx = 3;
+      } else if (u.walkAnimTimer > 0) {
+        frameIdx = 1 + (Math.floor(u.walkCycleDist * 2.8) % 2);
+      } else if (u.kind === 'buggy') {
+        frameIdx = Math.floor(time * 6 + u.id) % 2;
+      } else {
+        frameIdx = 0;
+      }
+    }
+
+    const fw = sheet.img.width / sheet.frames;
+    const fh = sheet.img.height;
+    const drawSz = sheet.drawSize;
+    const faceLeft = Math.cos(u.heading) < -0.15;
+
+    ctx.save();
+    if (u.cloaked) ctx.globalAlpha = 0.48;
+
+    // Ground tactical ring for Hero or Hijacked Walker!
+    if (u.isHero) {
+      ctx.strokeStyle = u.cloaked ? '#c084fc' : '#facc15';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y + 4, 15, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (u.kind === 'hijacked_walker') {
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y + 4, 19, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Blit crisp animated frame (bottom-center anchored on unit feet, mirrored when heading left!)
+    const footY =
+      y + Math.round(u.radius * RETRO_TILE_PX * 0.55) + (u.kind === 'recon_drone' ? -6 + bob : 0);
+    ctx.translate(x, footY);
+    if (faceLeft) ctx.scale(-1, 1);
+    if (u.hitFlash > 0) {
+      ctx.filter = 'brightness(2.2)';
+    }
+    ctx.drawImage(sheet.img, frameIdx * fw, 0, fw, fh, -drawSz / 2, -drawSz + 2, drawSz, drawSz);
+    ctx.filter = 'none';
+    ctx.restore();
+
+    if (u.stunTimer > 0) {
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(x - 5, footY - drawSz - 2, 3, 2);
+      ctx.fillRect(x + 2, footY - drawSz - 2, 3, 2);
+    }
+
+    const barColor = u.isHero
+      ? '#4ade80'
+      : u.team === 'player'
+        ? '#84cc16'
+        : u.kind === 'void_maw'
+          ? '#22c55e'
+          : u.kind === 'void_brood'
+            ? '#ec4899'
+            : '#ef4444';
+    const barW =
+      u.kind === 'void_maw' ? 52 : u.isHero ? 28 : Math.max(14, Math.round(drawSz * 0.52));
+    drawMiniBar(ctx, x, footY - drawSz - 3, barW, u.hp, u.maxHp, barColor, u.shield);
+    return;
+  }
+
+  // Fallback static boss / structure sprites when sheets are still loading
   if (u.kind === 'void_maw' && art.crusade.voidMaw) {
     const sz = 84;
     ctx.drawImage(art.crusade.voidMaw, x - sz / 2, y - sz * 0.58 + bob, sz, sz);

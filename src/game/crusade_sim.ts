@@ -155,6 +155,9 @@ function makeHeroUnit(
     bossCycle: 0,
     bossAttackTimer: 0,
     hitFlash: 0,
+    attackAnimTimer: 0,
+    walkAnimTimer: 0,
+    walkCycleDist: 0,
     label: spec.name.toUpperCase(),
   };
 }
@@ -203,6 +206,9 @@ function makeWarbandUnit(
     bossCycle: 0,
     bossAttackTimer: 0,
     hitFlash: 0,
+    attackAnimTimer: 0,
+    walkAnimTimer: 0,
+    walkCycleDist: 0,
   };
 }
 
@@ -241,6 +247,9 @@ function makeGrotTurret(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
     bossCycle: 0,
     bossAttackTimer: 0,
     hitFlash: 0,
+    attackAnimTimer: 0,
+    walkAnimTimer: 0,
+    walkCycleDist: 0,
     label: 'GROT TURRET',
   };
 }
@@ -693,6 +702,10 @@ export function castHeroAbility(
 
   let cd = spec.cooldown * (abMul > 1 ? 0.88 : 1);
   if (slot === 4) cd *= calldownMul;
+  hero.attackAnimTimer = 0.34;
+  if (d > 0.05) {
+    hero.heading = Math.atan2(dy, dx);
+  }
 
   const applyChainZap = (origin: Vec2): void => {
     if (!hasBlessing(run, 'chain_zap')) return;
@@ -1057,6 +1070,8 @@ function moveUnitToward(run: CrusadeRunState, u: CrusadeUnit, target: Vec2, dt: 
   const ny = u.pos.y + (dy / d) * step;
 
   // Slide cleanly around cliffs/chasms/walls
+  const oldX = u.pos.x;
+  const oldY = u.pos.y;
   if (isWalkable(run.map, Math.floor(nx), Math.floor(ny))) {
     u.pos.x = nx;
     u.pos.y = ny;
@@ -1065,11 +1080,17 @@ function moveUnitToward(run: CrusadeRunState, u: CrusadeUnit, target: Vec2, dt: 
   } else if (isWalkable(run.map, Math.floor(u.pos.x), Math.floor(ny))) {
     u.pos.y = ny;
   }
+  const moved = Math.hypot(u.pos.x - oldX, u.pos.y - oldY);
+  if (moved > 0.001) {
+    u.walkCycleDist += moved;
+    u.walkAnimTimer = 0.14;
+  }
 }
 
 function fireWeapon(run: CrusadeRunState, attacker: CrusadeUnit, target: CrusadeUnit): void {
   const dmg = Math.round(attacker.damage * (attacker.buffTimer > 0 ? 1.35 : 1));
   attacker.heading = Math.atan2(target.pos.y - attacker.pos.y, target.pos.x - attacker.pos.x);
+  attacker.attackAnimTimer = 0.28;
 
   if (attacker.range <= 2.2) {
     // Melee attack (direct hit!)
@@ -1135,6 +1156,8 @@ function stepVoidMawBoss(run: CrusadeRunState, boss: CrusadeUnit, dt: number): v
   const cycle = boss.bossCycle % 3;
   boss.bossCycle += 1;
   const angleToHero = Math.atan2(hero.pos.y - boss.pos.y, hero.pos.x - boss.pos.x);
+  boss.heading = angleToHero;
+  boss.attackAnimTimer = 0.55;
 
   if (cycle === 0) {
     // Telegraphed Acid Cone Spit
@@ -1222,6 +1245,8 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
   for (const u of run.units) {
     if (u.hp <= 0) continue;
     if (u.hitFlash > 0) u.hitFlash = Math.max(0, u.hitFlash - clampedDt);
+    if (u.attackAnimTimer > 0) u.attackAnimTimer = Math.max(0, u.attackAnimTimer - clampedDt);
+    if (u.walkAnimTimer > 0) u.walkAnimTimer = Math.max(0, u.walkAnimTimer - clampedDt);
     if (u.stunTimer > 0) u.stunTimer = Math.max(0, u.stunTimer - clampedDt);
     if (u.buffTimer > 0) u.buffTimer = Math.max(0, u.buffTimer - clampedDt);
     if (u.empDisabledTimer > 0) u.empDisabledTimer = Math.max(0, u.empDisabledTimer - clampedDt);
@@ -1360,6 +1385,8 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
             (c) => !c.freed && dist(u.pos, c.pos) <= Math.max(2.2, u.range),
           );
           if (nearCage && u.attackCooldown <= 0) {
+            u.heading = Math.atan2(nearCage.pos.y - u.pos.y, nearCage.pos.x - u.pos.x);
+            u.attackAnimTimer = 0.28;
             damageCage(run, nearCage, u.damage);
             u.attackCooldown = u.maxAttackCooldown;
           }
@@ -1401,6 +1428,8 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
           const cage = run.cages.find((c) => !c.freed && dist(u.pos, c.pos) <= u.range + 2.5);
           if (cage) {
             if (dist(u.pos, cage.pos) <= u.range + 0.8 && u.attackCooldown <= 0) {
+              u.heading = Math.atan2(cage.pos.y - u.pos.y, cage.pos.x - u.pos.x);
+              u.attackAnimTimer = 0.28;
               damageCage(run, cage, u.damage);
               u.attackCooldown = u.maxAttackCooldown;
             } else {
