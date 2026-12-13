@@ -6,6 +6,7 @@ import { createRng } from '../game/rng';
 import type {
   BoonFamily,
   BoonSpec,
+  ClassGearSpec,
   CommanderArchetypeSpec,
   CommanderTraitSpec,
   EncounterPhraseSpec,
@@ -59,6 +60,45 @@ export function getUnitClassSpec(id: UnitClassId): UnitClassSpec {
   if (!fallback) throw new Error('UNIT_CLASSES must not be empty');
   return fallback;
 }
+
+/**
+ * R6: Craftable Per-Class Gear (War-Scrap), following "Keeping timing king":
+ * reach, range bands, and on-hit effects FIRST; small tier-capped stats SECOND!
+ */
+export const CLASS_GEAR_SPECS: Readonly<Record<UnitClassId, ClassGearSpec>> = {
+  boyz: {
+    unitClass: 'boyz',
+    name: 'Long-Haft War-Spears',
+    rank1Desc: '+1 Spear reach (band 2→3) & +1 spear dmg/Orc',
+    rank2Desc: '+1 Spear reach & +2 spear dmg/Orc (Tier 1+)',
+    rank1Cost: 65,
+    rank2Cost: 130,
+  },
+  shield_boyz: {
+    unitClass: 'shield_boyz',
+    name: 'Spiked Iron Bucklers',
+    rank1Desc: 'Perfect Defend reflects 15% blocked dmg & +3 HP/Orc',
+    rank2Desc: 'Perfect Defend reflects 30% blocked dmg & +6 HP/Orc (Tier 1+)',
+    rank1Cost: 65,
+    rank2Cost: 130,
+  },
+  lootas: {
+    unitClass: 'lootas',
+    name: 'Twin-Linked Dakka',
+    rank1Desc: '+1 Volley reach (band 4→5) & +1 ranged dmg/Orc',
+    rank2Desc: '+1 Volley reach & +2 ranged dmg/Orc (Tier 1+)',
+    rank1Cost: 65,
+    rank2Cost: 130,
+  },
+  burnas: {
+    unitClass: 'burnas',
+    name: 'Pressurized Napalm',
+    rank1Desc: 'Fire bands burn +1 bar longer & +2 burna dmg/Orc',
+    rank2Desc: 'Fire bands burn +2 bars longer & +3 burna dmg/Orc (Tier 1+)',
+    rank1Cost: 65,
+    rank2Cost: 130,
+  },
+};
 
 // =============================================================================
 // 2. One-Run Commanders & Traits (Rogue Legacy-style draft)

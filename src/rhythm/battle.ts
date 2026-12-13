@@ -13,6 +13,7 @@ import type {
   BattleCell,
   BattleEnemy,
   BattleState,
+  ClassGearLevels,
   CommandId,
   EnemyKind,
   MiracleKind,
@@ -24,6 +25,13 @@ import type {
 
 export const VISIBLE_BANDS = 8;
 export const BASE_MORALE = 100;
+
+export const ZERO_CLASS_GEAR: ClassGearLevels = {
+  boyz: 0,
+  shield_boyz: 0,
+  lootas: 0,
+  burnas: 0,
+};
 
 export interface BattleModifiers {
   readonly cleaveAttack: number; // Cleaving Attack boon level (hits all in contact)
@@ -37,6 +45,8 @@ export interface BattleModifiers {
   readonly heavyMarch: boolean;
   /** R4: Miracle type chosen by leading boon family (quake / storm / blood_rain / thunder). */
   readonly miracleKind?: MiracleKind;
+  /** R6: Tier-capped crafted gear ranks per unit class (0..2). */
+  readonly classGear?: ClassGearLevels;
 }
 
 export const DEFAULT_BATTLE_MODS: BattleModifiers = {
@@ -92,11 +102,11 @@ function makeEnemy(
   };
 }
 
-export function makeWarbandUnit(id: number, unitClass: UnitClassId): WarbandUnit {
+export function makeWarbandUnit(id: number, unitClass: UnitClassId, gearRank = 0): WarbandUnit {
   const specs: Record<UnitClassId, { row: 0 | 1 | 2; range: number; maxHp: number }> = {
-    shield_boyz: { row: 0, range: 1, maxHp: 38 },
+    shield_boyz: { row: 0, range: 1, maxHp: 38 + gearRank * 3 },
     burnas: { row: 1, range: 1, maxHp: 26 },
-    boyz: { row: 1, range: 2, maxHp: 24 },
+    boyz: { row: 1, range: 2 + (gearRank >= 1 ? 1 : 0), maxHp: 24 },
     lootas: { row: 2, range: 4, maxHp: 20 },
   };
   const s = specs[unitClass];
@@ -115,12 +125,14 @@ export function makeWarbandUnit(id: number, unitClass: UnitClassId): WarbandUnit
 export function spawnUnitsFromSquad(
   squad: readonly UnitClassId[],
   nextIdRef: { nextId: number },
+  classGear: ClassGearLevels = ZERO_CLASS_GEAR,
 ): WarbandUnit[] {
   const units: WarbandUnit[] = [];
   // Spawn 2 individual Orcs per roster slot (6 units in formation for a 3-slot roster).
   for (const cls of squad) {
-    units.push(makeWarbandUnit(nextIdRef.nextId++, cls));
-    units.push(makeWarbandUnit(nextIdRef.nextId++, cls));
+    const g = classGear[cls] ?? 0;
+    units.push(makeWarbandUnit(nextIdRef.nextId++, cls, g));
+    units.push(makeWarbandUnit(nextIdRef.nextId++, cls, g));
   }
   units.sort((a, b) => a.row - b.row);
   return units;
@@ -146,6 +158,7 @@ export function createBattleState(
   maxMorale: number,
   nextIdRef: { nextId: number },
   carryUnits?: readonly WarbandUnit[],
+  classGear: ClassGearLevels = ZERO_CLASS_GEAR,
 ): BattleState {
   const enemies: BattleEnemy[] = [];
   const cells: BattleCell[] = [];
@@ -171,7 +184,7 @@ export function createBattleState(
   const units =
     carryUnits && carryUnits.length > 0
       ? carryUnits.map((u) => ({ ...u, hitFlash: 0 }))
-      : spawnUnitsFromSquad(squad, nextIdRef);
+      : spawnUnitsFromSquad(squad, nextIdRef, classGear);
   units.sort((a, b) => a.row - b.row);
 
   return {
@@ -253,14 +266,16 @@ export function getSquadStats(
     else if (u.unitClass === 'lootas') lootas += 1;
     else if (u.unitClass === 'burnas') burnas += 1;
   }
+  const gear = mods.classGear ?? ZERO_CLASS_GEAR;
   const perkMelee = mods.starterPerk === 'cleave_power' ? 5 : 0;
   const perkRanged = mods.starterPerk === 'volley_mek' ? 5 : 0;
+  const burnaGearDmg = gear.burnas >= 2 ? 3 : gear.burnas * 2;
   return {
     meleeDmg: 4 + shields * 4 + burnas * 5 + perkMelee,
-    spearDmg: boyz > 0 ? boyz * 5 : 0,
-    rangedDmg: lootas > 0 ? 2 + lootas * 5 + perkRanged : 0,
-    burnaDmg: burnas > 0 ? burnas * 6 : 0,
-    rangedMaxBand: lootas > 0 ? 4 : boyz > 0 ? 2 : 1,
+    spearDmg: boyz > 0 ? boyz * (5 + gear.boyz) : 0,
+    rangedDmg: lootas > 0 ? 2 + lootas * (5 + gear.lootas) + perkRanged : 0,
+    burnaDmg: burnas > 0 ? burnas * (6 + burnaGearDmg) : 0,
+    rangedMaxBand: lootas > 0 ? 4 : boyz > 0 ? 2 + (gear.boyz >= 1 ? 1 : 0) : 1,
     // Shields stepping forward block 88-100%; crouching without shields only blocks 65%!
     defendBlockFrac: shields > 0 ? Math.min(1, 0.86 + shields * 0.08) : 0.65,
     hasBurnas: burnas > 0,
@@ -723,6 +738,8 @@ export function resolveResponseBar(
   let comboTriggered: string | null = null;
 
   const squad = getSquadStats(battle, mods);
+  const gear = mods.classGear ?? ZERO_CLASS_GEAR;
+  const fireDuration = 2 + gear.burnas;
 
   /** Routes incoming enemy damage to front-most living units, then Flag-Bearer! */
   const applyDamageToFormation = (rawIncoming: number, isHeavyArea: boolean): number => {
@@ -798,7 +815,7 @@ export function resolveResponseBar(
           }
           battle.squad.push(c.grantsUnit);
           const nextUnitId = battle.units.reduce((mx, u) => Math.max(mx, u.id), 1000) + 1;
-          battle.units.push(makeWarbandUnit(nextUnitId, c.grantsUnit));
+          battle.units.push(makeWarbandUnit(nextUnitId, c.grantsUnit, gear[c.grantsUnit] ?? 0));
           battle.units.sort((a, b) => a.row - b.row);
           const heal = 12;
           battle.morale = Math.min(battle.maxMorale, battle.morale + heal);
@@ -839,7 +856,7 @@ export function resolveResponseBar(
       if (hasContactBlocker(battle)) break;
       if (battle.warbandPos < battle.stageGoalPos) {
         if (mods.scorchedMarch > 0 || squad.hasBurnas) {
-          battle.fireBands.push({ pos: battle.warbandPos, barsLeft: 2 });
+          battle.fireBands.push({ pos: battle.warbandPos, barsLeft: fireDuration });
         }
         battle.warbandPos += 1;
         warbandMoved += 1;
@@ -890,7 +907,7 @@ export function resolveResponseBar(
       if (hasContactBlocker(battle)) break;
       if (battle.warbandPos < battle.stageGoalPos) {
         if (mods.scorchedMarch > 0 || squad.hasBurnas) {
-          battle.fireBands.push({ pos: battle.warbandPos, barsLeft: 2 });
+          battle.fireBands.push({ pos: battle.warbandPos, barsLeft: fireDuration });
         }
         battle.warbandPos += 1;
         warbandMoved += 1;
@@ -916,8 +933,8 @@ export function resolveResponseBar(
         }
         // Fever Burnas engulf 2 bands ahead in flames!
         if (squad.burnaCount > 0) {
-          battle.fireBands.push({ pos: battle.warbandPos + 1, barsLeft: 2 });
-          if (fever) battle.fireBands.push({ pos: battle.warbandPos + 2, barsLeft: 2 });
+          battle.fireBands.push({ pos: battle.warbandPos + 1, barsLeft: fireDuration });
+          if (fever) battle.fireBands.push({ pos: battle.warbandPos + 2, barsLeft: fireDuration });
         }
         // Fever Shield Boyz bash-stagger front contact foe on Charged Assault!
         if (
@@ -931,9 +948,9 @@ export function resolveResponseBar(
         }
       }
 
-      // Class 2: Spear Boyz throw from range 1..2 (+storm) — IN FEVER THEY THROW TWICE!
+      // Class 2: Spear Boyz throw from range 1..2 (+1 with Long-Haft gear, +storm) — IN FEVER THEY THROW TWICE!
       if (squad.spearDmg > 0) {
-        const spearReach = 2 + stormBonusRange;
+        const spearReach = 2 + (gear.boyz >= 1 ? 1 : 0) + stormBonusRange;
         const spearTargets = livingEnemies(battle)
           .filter((e) => e.pos - battle.warbandPos >= 0 && e.pos - battle.warbandPos <= spearReach)
           .sort((a, b) => a.pos - b.pos);
@@ -979,7 +996,7 @@ export function resolveResponseBar(
       chargedAction = 'assault';
       comboTriggered = 'CHARGED VOLLEY!!';
     }
-    const maxBand = 4 + mods.longVolley + stormBonusRange;
+    const maxBand = 4 + mods.longVolley + (gear.lootas >= 1 ? 1 : 0) + stormBonusRange;
     const baseVolley =
       (12 +
         (mods.starterPerk === 'volley_mek' ? 6 : 0) +
@@ -1156,8 +1173,14 @@ export function resolveResponseBar(
             e.staggerBars = Math.max(e.staggerBars, 1);
             staggeredAttackers += 1;
           }
-          if (mods.spikedShields > 0 && blocked > 0) {
-            const refDmg = Math.round(blocked * (0.6 + mods.spikedShields * 0.4));
+          const shieldGearReflect =
+            allPerfect && squad.shieldCount > 0 && gear.shield_boyz > 0
+              ? 0.15 * gear.shield_boyz
+              : 0;
+          if ((mods.spikedShields > 0 || shieldGearReflect > 0) && blocked > 0) {
+            const refFrac =
+              (mods.spikedShields > 0 ? 0.6 + mods.spikedShields * 0.4 : 0) + shieldGearReflect;
+            const refDmg = Math.round(blocked * refFrac);
             hitEnemy(e, refDmg, { source: 'reflect' });
             damageReflected += refDmg;
           }
@@ -1197,8 +1220,14 @@ export function resolveResponseBar(
             e.staggerBars = Math.max(e.staggerBars, 1);
             staggeredAttackers += 1;
           }
-          if (mods.spikedShields > 0 && blocked > 0) {
-            const refDmg = Math.round(blocked * (0.6 + mods.spikedShields * 0.4));
+          const shieldGearReflect =
+            allPerfect && squad.shieldCount > 0 && gear.shield_boyz > 0
+              ? 0.15 * gear.shield_boyz
+              : 0;
+          if ((mods.spikedShields > 0 || shieldGearReflect > 0) && blocked > 0) {
+            const refFrac =
+              (mods.spikedShields > 0 ? 0.6 + mods.spikedShields * 0.4 : 0) + shieldGearReflect;
+            const refDmg = Math.round(blocked * refFrac);
             hitEnemy(e, refDmg, { source: 'reflect' });
             damageReflected += refDmg;
           }

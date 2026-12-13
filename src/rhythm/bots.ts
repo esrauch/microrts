@@ -269,6 +269,8 @@ export function simulateBotRun(
     readonly restrictedCommands?: readonly CommandId[];
     readonly squadOverride?: readonly [UnitClassId, UnitClassId, UnitClassId];
     readonly disableMiracle?: boolean;
+    /** R6: Equip crafted gear up to this rank on all classes (still capped by difficultyTier!). */
+    readonly gearRankOverride?: number;
   },
 ): BotRunSummary {
   const profile = BOT_PROFILES[profileName];
@@ -280,6 +282,16 @@ export function simulateBotRun(
   meta.highestDifficultyTier = tier;
   if (options?.squadOverride) {
     meta.selectedSquad = [...options.squadOverride];
+  }
+  if (options?.gearRankOverride && options.gearRankOverride > 0) {
+    const r = Math.min(2, Math.floor(options.gearRankOverride));
+    const items = Array.from({ length: r }, (_, i) => `gear_r${i + 1}`);
+    meta.gearLoadout = {
+      boyz: [...items],
+      shield_boyz: [...items],
+      lootas: [...items],
+      burnas: [...items],
+    };
   }
 
   const run: RhythmRunState = createRhythmRun(meta, seed);

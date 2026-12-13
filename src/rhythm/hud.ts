@@ -10,7 +10,13 @@
 import { livingUnits } from './battle';
 import { COMMAND_SPECS, isCommandMastered } from './chant';
 import { FAMILY_SYNERGIES, getUnitClassSpec } from './content';
-import { getCommanderArchetype, listWarCampUpgrades, type MetaUpgradeId } from './meta';
+import {
+  getActiveClassGearRank,
+  getCommanderArchetype,
+  getMaxGearRankForTier,
+  listWarCampUpgrades,
+  type MetaUpgradeId,
+} from './meta';
 import { boonLevel, familyCount, getCurrentStage, getFeverThreshold } from './sim';
 import type {
   BoonFamily,
@@ -633,7 +639,9 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         .map((slot) => {
           const cls: UnitClassId = meta.selectedSquad[slot];
           const spec = getUnitClassSpec(cls);
-          return `<button class="rh-squad-slot" data-squad-slot="${slot}">${spec.name}<span>${spec.role} · TAP</span></button>`;
+          const gRank = getActiveClassGearRank(meta, cls, meta.selectedDifficultyTier);
+          const gearTag = gRank > 0 ? ` · ⚙LV${gRank}` : '';
+          return `<button class="rh-squad-slot" data-squad-slot="${slot}">${spec.name}<span>${spec.role}${gearTag}</span></button>`;
         })
         .join('');
 
@@ -668,7 +676,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
             <span class="rh-pill">WAR-SCRAP: ⚙ ${meta.warScrap}</span>
             <span class="rh-pill">BEST: ${'★'.repeat(meta.bestStars)}${'☆'.repeat(3 - meta.bestStars)}</span>
           </div>
-          <div class="rh-sub">SQUAD ROSTER (tap slot to cycle unlocked classes):</div>
+          <div class="rh-sub">SQUAD ROSTER — 6 ORCS (2 per slot; tap to cycle; fallen Orcs return after run):</div>
           <div class="rh-squad-row">${squadHtml}</div>
           ${tierButtons}
           ${cards}
@@ -835,7 +843,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
             <div class="rh-portrait" style="background-image:url('./art/rhythm/portrait_ironjaw.png')"></div>
             <div>
               <h2>WAR-CAMP · ⚙ ${meta.warScrap} SCRAP</h2>
-              <div class="rh-sub">Unlock Roster Unit Classes, Commanders, Boons, and War-Camp perks.</div>
+              <div class="rh-sub">Craft Tier-Capped Class Gear (T${meta.selectedDifficultyTier} Cap: LV${getMaxGearRankForTier(meta.selectedDifficultyTier)}), unlock Roster Classes, Commanders &amp; Boons.</div>
             </div>
           </div>
           ${rows}

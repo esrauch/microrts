@@ -44,11 +44,13 @@ import {
   bankRunReward,
   getCommanderArchetype,
   getCommanderRerolls,
+  getEffectiveGearLevels,
   getSalvageRatio,
   getStartingStreak,
   getUnlockedBoons,
   rollCommanderChoices,
   saveMetaSave,
+  unlockRosterClass,
 } from './meta';
 import type {
   BeatJudge,
@@ -137,6 +139,7 @@ export function getBattleModifiers(run: RhythmRunState): BattleModifiers {
     starterPerk: run.commanderSpec.starterPerk,
     heavyMarch: Boolean(run.commander?.trait.heavyMarch),
     miracleKind: resolveMiracleKind(run),
+    classGear: run.classGear,
   };
 }
 
@@ -187,6 +190,7 @@ export function createRhythmRun(meta: MetaSaveState, seedOverride?: number): Rhy
   const choices = rollCommanderChoices(meta, seed ^ 0x51a7);
   const defaultSpec = getCommanderArchetype(choices[0]?.archetypeId ?? 'ironjaw');
   const nextIdRef = { nextId: 1 };
+  const classGear = getEffectiveGearLevels(meta, meta.selectedDifficultyTier);
   const battle = createBattleState(
     stages[0],
     meta.selectedSquad,
@@ -194,12 +198,15 @@ export function createRhythmRun(meta: MetaSaveState, seedOverride?: number): Rhy
     defaultSpec.startingMorale,
     defaultSpec.startingMorale,
     nextIdRef,
+    undefined,
+    classGear,
   );
 
   return {
     seed,
     phase: 'commander_draft',
     difficultyTier: meta.selectedDifficultyTier,
+    classGear,
     assistMode: meta.assistMode,
     assistUsed: meta.assistMode,
 
@@ -267,6 +274,10 @@ export function selectCommander(
   const spec = getCommanderArchetype(picked.archetypeId);
   run.commander = picked;
   run.commanderSpec = spec;
+  (run as { classGear: typeof run.classGear }).classGear = getEffectiveGearLevels(
+    meta,
+    run.difficultyTier,
+  );
 
   if (picked.trait.bonusBpm) {
     const adjusted = buildCampaignStages(run.seed, run.difficultyTier, picked.trait.bonusBpm);
@@ -318,6 +329,7 @@ function enterStage(
     prevBattle.maxMorale,
     nextIdRef,
     stageIdx === 0 ? undefined : prevBattle.units,
+    run.classGear,
   );
   run.nextId = nextIdRef.nextId;
 
@@ -757,6 +769,7 @@ export function stepRhythmRun(
     }
     if (events.freedCell) {
       run.rescuedCells += 1;
+      unlockRosterClass(meta, events.freedCell.grantsUnit);
       addScrap(run, 20);
       pushEffect(run, { kind: 'cell_freed', x: 0.5, band: 1, duration: 0.5 });
       const learned = COMMAND_SPECS[events.freedCell.teachesCommand];

@@ -4,9 +4,16 @@
  * Pure TypeScript with guarded localStorage access so Node tests run cleanly.
  */
 import { createRng } from '../game/rng';
-import { COMMANDER_ARCHETYPES, COMMANDER_TRAITS, UNIT_CLASSES, WAR_GOD_BOONS } from './content';
+import {
+  CLASS_GEAR_SPECS,
+  COMMANDER_ARCHETYPES,
+  COMMANDER_TRAITS,
+  UNIT_CLASSES,
+  WAR_GOD_BOONS,
+} from './content';
 import type {
   BoonSpec,
+  ClassGearLevels,
   CommanderArchetypeSpec,
   MetaSaveState,
   RolledCommander,
@@ -96,13 +103,25 @@ export function loadMetaSave(): MetaSaveState {
       0,
       Math.min(highestDifficultyTier, Math.floor(parsed.selectedDifficultyTier ?? 0)),
     );
+    const rawGear = parsed.gearLoadout as Partial<Record<UnitClassId, unknown>> | undefined;
+    const cleanGear = (cls: UnitClassId): string[] => {
+      const list = rawGear?.[cls];
+      if (!Array.isArray(list)) return [];
+      return list.filter((x): x is string => typeof x === 'string').slice(0, 2);
+    };
+    const gearLoadout: Record<UnitClassId, string[]> = {
+      boyz: cleanGear('boyz'),
+      shield_boyz: cleanGear('shield_boyz'),
+      lootas: cleanGear('lootas'),
+      burnas: cleanGear('burnas'),
+    };
     return {
       warScrap: Math.max(0, Math.floor(parsed.warScrap ?? 0)),
       unlockedCommanders,
       unlockedBoons,
       unlockedClasses,
       selectedSquad,
-      gearLoadout: base.gearLoadout,
+      gearLoadout,
       commanderRerollsLevel: Math.max(
         0,
         Math.min(2, Math.floor(parsed.commanderRerollsLevel ?? 0)),
@@ -138,6 +157,43 @@ export function cycleSquadSlot(meta: MetaSaveState, slotIndex: 0 | 1 | 2): void 
   const idx = pool.indexOf(cur);
   meta.selectedSquad[slotIndex] = pool[(idx + 1) % pool.length] ?? 'boyz';
   saveMetaSave(meta);
+}
+
+/** R6: Permanently unlocks a unit class in the Roster (from freeing cells or winning runs). */
+export function unlockRosterClass(meta: MetaSaveState, cls: UnitClassId): boolean {
+  if (meta.unlockedClasses.includes(cls)) return false;
+  meta.unlockedClasses.push(cls);
+  saveMetaSave(meta);
+  return true;
+}
+
+/** R6: Gear rank is capped per difficulty tier (Tier 0 = max Rank 1; Tier 1+ = max Rank 2). */
+export function getMaxGearRankForTier(difficultyTier: number): number {
+  return Math.min(2, Math.max(1, Math.floor(difficultyTier) + 1));
+}
+
+export function getOwnedClassGearRank(meta: MetaSaveState, cls: UnitClassId): number {
+  return Math.min(2, meta.gearLoadout[cls]?.length ?? 0);
+}
+
+export function getActiveClassGearRank(
+  meta: MetaSaveState,
+  cls: UnitClassId,
+  difficultyTier: number,
+): number {
+  return Math.min(getOwnedClassGearRank(meta, cls), getMaxGearRankForTier(difficultyTier));
+}
+
+export function getEffectiveGearLevels(
+  meta: MetaSaveState,
+  difficultyTier: number,
+): ClassGearLevels {
+  return {
+    boyz: getActiveClassGearRank(meta, 'boyz', difficultyTier),
+    shield_boyz: getActiveClassGearRank(meta, 'shield_boyz', difficultyTier),
+    lootas: getActiveClassGearRank(meta, 'lootas', difficultyTier),
+    burnas: getActiveClassGearRank(meta, 'burnas', difficultyTier),
+  };
 }
 
 export function getSalvageRatio(meta: MetaSaveState): number {
@@ -239,6 +295,10 @@ export function rollCommanderChoices(meta: MetaSaveState, seed: number): RolledC
 export type MetaUpgradeId =
   | 'unlock_scrap_mek'
   | 'unlock_class_burnas'
+  | 'craft_gear_boyz'
+  | 'craft_gear_shield_boyz'
+  | 'craft_gear_lootas'
+  | 'craft_gear_burnas'
   | 'upgrade_rerolls'
   | 'upgrade_starting_heat'
   | 'upgrade_salvage'
@@ -271,7 +331,32 @@ export function listWarCampUpgrades(meta: MetaSaveState): MetaUpgradeInfo[] {
     };
   });
 
+  const tierCap = getMaxGearRankForTier(meta.selectedDifficultyTier);
+  const gearUpgrades: MetaUpgradeInfo[] = VALID_CLASSES.filter((cls) =>
+    meta.unlockedClasses.includes(cls),
+  ).map((cls) => {
+    const spec = CLASS_GEAR_SPECS[cls];
+    const owned = getOwnedClassGearRank(meta, cls);
+    const active = Math.min(owned, tierCap);
+    const nextRank = owned + 1;
+    const maxed = owned >= 2;
+    const cost = owned === 0 ? spec.rank1Cost : spec.rank2Cost;
+    const desc = owned === 0 ? spec.rank1Desc : spec.rank2Desc;
+    const capNote = owned > active ? ` (T${meta.selectedDifficultyTier} CAP LV${active})` : '';
+    return {
+      id: `craft_gear_${cls}` as MetaUpgradeId,
+      name: `Gear (${UNIT_CLASSES.find((u) => u.id === cls)?.name ?? cls}): ${spec.name}`,
+      desc,
+      cost,
+      purchased: maxed,
+      levelText: maxed
+        ? `MAX LV2${capNote}`
+        : `LV ${owned}/2 → LV${nextRank} (${cost} SCRAP)${capNote}`,
+    };
+  });
+
   return [
+    ...gearUpgrades,
     {
       id: 'unlock_class_burnas',
       name: `Roster Class: ${burnasSpec?.name ?? 'Burna Sprayers'}`,
@@ -330,6 +415,14 @@ export function buyWarCampUpgrade(meta: MetaSaveState, id: MetaUpgradeId): boole
     if (!meta.unlockedCommanders.includes('scrap_mek')) meta.unlockedCommanders.push('scrap_mek');
   } else if (id === 'unlock_class_burnas') {
     if (!meta.unlockedClasses.includes('burnas')) meta.unlockedClasses.push('burnas');
+  } else if (id.startsWith('craft_gear_')) {
+    const cls = id.slice('craft_gear_'.length) as UnitClassId;
+    if (VALID_CLASSES.includes(cls)) {
+      const owned = getOwnedClassGearRank(meta, cls);
+      if (owned < 2) {
+        meta.gearLoadout[cls].push(`${cls}_gear_r${owned + 1}`);
+      }
+    }
   } else if (id === 'upgrade_rerolls') {
     meta.commanderRerollsLevel = Math.min(2, meta.commanderRerollsLevel + 1);
   } else if (id === 'upgrade_starting_heat') {
@@ -356,8 +449,11 @@ export function bankRunReward(
   if (stars > meta.bestStars) {
     meta.bestStars = stars;
   }
-  if (wonCampaign && difficultyTier >= meta.highestDifficultyTier) {
-    meta.highestDifficultyTier = Math.min(5, difficultyTier + 1);
+  if (wonCampaign) {
+    unlockRosterClass(meta, 'burnas');
+    if (difficultyTier >= meta.highestDifficultyTier) {
+      meta.highestDifficultyTier = Math.min(5, difficultyTier + 1);
+    }
   }
   saveMetaSave(meta);
 }

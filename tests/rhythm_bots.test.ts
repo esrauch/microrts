@@ -122,4 +122,38 @@ describe('M1/M3 — Patapon Command Bot Acceptance (50 seeds, Choice Gap Proof)'
     ).length;
     expect(ignBossLosses / SEEDS.length).toBeGreaterThanOrEqual(0.8);
   });
+
+  it('R6: squad choice shifts fixed-skill win rate >= 20 pts; Tier-0 capped gear raises human win rate <= 15 pts', () => {
+    const balancedWins =
+      SEEDS.filter(
+        (seed) =>
+          simulateBotRun(seed, 'human', { squadOverride: ['shield_boyz', 'boyz', 'lootas'] })
+            .phase === 'victory',
+      ).length / SEEDS.length;
+    const spearOnlyWins =
+      SEEDS.filter(
+        (seed) =>
+          simulateBotRun(seed, 'human', { squadOverride: ['boyz', 'boyz', 'boyz'] }).phase ===
+          'victory',
+      ).length / SEEDS.length;
+    // Squads genuinely matter (>= 20 percentage points difference on same seeds)
+    expect(balancedWins - spearOnlyWins).toBeGreaterThanOrEqual(0.2);
+
+    // Timing stays king: Tier-0 capped gear adds at most 15 percentage points to human bot!
+    const noGearWins =
+      SEEDS.filter(
+        (seed) => simulateBotRun(seed, 'human', { gearRankOverride: 0 }).phase === 'victory',
+      ).length / SEEDS.length;
+    const cappedGearWins =
+      SEEDS.filter(
+        (seed) => simulateBotRun(seed, 'human', { gearRankOverride: 1 }).phase === 'victory',
+      ).length / SEEDS.length;
+    const overCapGearWins =
+      SEEDS.filter(
+        (seed) => simulateBotRun(seed, 'human', { gearRankOverride: 2 }).phase === 'victory',
+      ).length / SEEDS.length;
+
+    expect(cappedGearWins - noGearWins).toBeLessThanOrEqual(0.15);
+    expect(overCapGearWins).toBe(cappedGearWins);
+  });
 });

@@ -40,6 +40,17 @@ export interface UnitClassSpec {
   readonly unlockCost: number;
 }
 
+export interface ClassGearSpec {
+  readonly unitClass: UnitClassId;
+  readonly name: string;
+  readonly rank1Desc: string;
+  readonly rank2Desc: string;
+  readonly rank1Cost: number;
+  readonly rank2Cost: number;
+}
+
+export type ClassGearLevels = Readonly<Record<UnitClassId, number>>;
+
 export type BoonFamily = 'brutality' | 'cunning' | 'rhythm';
 
 export type RhythmPhase =
@@ -425,7 +436,7 @@ export interface MetaSaveState {
   unlockedBoons: string[];
   unlockedClasses: UnitClassId[];
   selectedSquad: [UnitClassId, UnitClassId, UnitClassId];
-  /** Data-model stub for future Patapon-style gear crafting. */
+  /** R6: Per-class crafted gear IDs (capped per difficulty tier at run start). */
   gearLoadout: Record<UnitClassId, string[]>;
   commanderRerollsLevel: number;
   startingHeatLevel: number;
@@ -444,6 +455,8 @@ export interface RhythmRunState {
   readonly seed: number;
   phase: RhythmPhase;
   readonly difficultyTier: number;
+  /** R6: Active tier-capped gear ranks per unit class for this run. */
+  readonly classGear: ClassGearLevels;
   assistMode: boolean;
   assistUsed: boolean;
 

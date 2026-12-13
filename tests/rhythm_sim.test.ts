@@ -21,7 +21,14 @@ import {
   STARTER_COMMANDS,
 } from '../src/rhythm/chant';
 import { buildCampaignStages } from '../src/rhythm/content';
-import { buyWarCampUpgrade, createDefaultMeta, cycleSquadSlot } from '../src/rhythm/meta';
+import {
+  buyWarCampUpgrade,
+  createDefaultMeta,
+  cycleSquadSlot,
+  getActiveClassGearRank,
+  getEffectiveGearLevels,
+  getOwnedClassGearRank,
+} from '../src/rhythm/meta';
 import {
   cashOutAtLull,
   createRhythmRun,
@@ -568,5 +575,34 @@ describe('M1 — Enemy Call-Outs, Silence Calls, and 3-Call Big Finale', () => {
     const stages = buildCampaignStages(1, 0);
     expect(stages.length).toBe(3);
     expect(pressDrumInput(run2, 'dum', 4.0)).toBe('perfect');
+  });
+
+  it('R6: War-Camp crafts per-class gear capped per difficulty tier, and fallen units return on next run', () => {
+    const meta = createDefaultMeta();
+    meta.warScrap = 400;
+    // Craft Rank 1 and Rank 2 Long-Haft War-Spears for Spear Boyz!
+    expect(buyWarCampUpgrade(meta, 'craft_gear_boyz')).toBe(true);
+    expect(getOwnedClassGearRank(meta, 'boyz')).toBe(1);
+    expect(buyWarCampUpgrade(meta, 'craft_gear_boyz')).toBe(true);
+    expect(getOwnedClassGearRank(meta, 'boyz')).toBe(2);
+
+    // Tier-0 difficulty strictly caps active gear at Rank 1; Tier-1 allows Rank 2!
+    expect(getActiveClassGearRank(meta, 'boyz', 0)).toBe(1);
+    expect(getActiveClassGearRank(meta, 'boyz', 1)).toBe(2);
+    expect(getEffectiveGearLevels(meta, 0).boyz).toBe(1);
+    expect(getEffectiveGearLevels(meta, 1).boyz).toBe(2);
+
+    // Fallen units inside a run do NOT permanently vanish from the Roster on the next run!
+    const runA = createRhythmRun(meta, 9001);
+    selectCommander(runA, meta, 0);
+    expect(runA.battle.units.length).toBe(6);
+    if (runA.battle.units[0]) {
+      runA.battle.units[0].hp = 0;
+      runA.battle.units[0].alive = false;
+    }
+    const runB = createRhythmRun(meta, 9002);
+    selectCommander(runB, meta, 0);
+    expect(runB.battle.units.length).toBe(6);
+    expect(runB.battle.units.every((u) => u.alive && u.hp === u.maxHp)).toBe(true);
   });
 });
