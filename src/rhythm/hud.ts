@@ -1,7 +1,7 @@
 /**
  * Zero-Beat-Bar Arcade HUD & LEFT / BOTH / RIGHT Touch Deck for Battlefield-as-Note-Highway.
  *
- * - Slim 2-row top console (Stage + Song progress %, discrete Warband Hearts ♥, Scrap, Combo, Heat)
+ * - Slim 2-row top console (Stage + Song progress %, Warband Morale gauge, Scrap, Combo, Heat)
  * - ZERO separate Beat Bar — eyes stay 100% locked on the 2-lane battlefield Strike Line!
  * - Big responsive `◀ LEFT | BOTH | RIGHT ▶` arcade pads supporting multi-touch holds & chords.
  */
@@ -118,12 +118,19 @@ function ensureRhythmStyles(): void {
       box-shadow: inset 1px 1px 0 #475569, inset -1px -1px 0 #0b0f14;
       white-space: nowrap;
     }
-    .rh-hearts {
-      font-size: 13px; font-weight: 900; letter-spacing: 1px;
-      color: #ef4444; text-shadow: 1px 1px 0 #05070a;
-      white-space: nowrap;
+    .rh-morale {
+      position: relative; display: inline-block; width: 74px; height: 16px;
+      background: #1e293b; border: 2px solid #05070a;
+      box-shadow: inset 1px 1px 0 #0b0f14;
     }
-    .rh-hearts .lost { color: #334155; }
+    .rh-morale-fill { position: absolute; left: 0; top: 0; bottom: 0; background: #ef4444; }
+    .rh-morale-fill.ok { background: #22c55e; }
+    .rh-morale-fill.mid { background: #eab308; }
+    .rh-morale-lbl {
+      position: absolute; inset: 0; text-align: center;
+      font: 900 10px/16px ui-monospace, monospace; color: #f8fafc;
+      text-shadow: 1px 1px 0 #05070a;
+    }
     .rh-btn-sm {
       pointer-events: auto; cursor: pointer;
       font: 900 10px/1 ui-monospace, monospace;
@@ -324,7 +331,10 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           <div class="rh-top">
             <div class="rh-row">
               <span class="rh-pill" id="rh-stage">S1·108</span>
-              <span class="rh-hearts" id="rh-hearts">♥♥♥♥♥</span>
+              <span class="rh-morale" title="Warband Morale">
+                <span class="rh-morale-fill" id="rh-morale-fill"></span>
+                <span class="rh-morale-lbl" id="rh-morale-lbl">♥ 100</span>
+              </span>
               <span class="rh-pill" id="rh-scrap">⚙0</span>
               <span class="rh-pill" id="rh-combo">0×</span>
               <div class="rh-row" style="gap:3px">
@@ -375,7 +385,8 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   `;
 
   const stageEl = req<HTMLSpanElement>(root, '#rh-stage');
-  const heartsEl = req<HTMLSpanElement>(root, '#rh-hearts');
+  const moraleFillEl = req<HTMLSpanElement>(root, '#rh-morale-fill');
+  const moraleLblEl = req<HTMLSpanElement>(root, '#rh-morale-lbl');
   const scrapEl = req<HTMLSpanElement>(root, '#rh-scrap');
   const comboEl = req<HTMLSpanElement>(root, '#rh-combo');
   const heatFill = req<HTMLDivElement>(root, '#rh-heat-fill');
@@ -397,7 +408,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   const rightBtn = req<HTMLButtonElement>(root, '#rh-right');
   const modalEl = req<HTMLDivElement>(root, '#rh-modal');
 
-  let lastHeartsSig = '';
+  let lastMoraleSig = '';
   let lastModalSignature = '';
 
   assistBtn.addEventListener('click', () => cb.onToggleAssist());
@@ -468,7 +479,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
               <div class="rh-card-body">
                 <div class="rh-card-head">
                   <span>${c.name}</span>
-                  <span>${arch.rarity.toUpperCase()} · ${arch.startingHearts}♥</span>
+                  <span>${arch.rarity.toUpperCase()} · ♥${arch.startingMorale}</span>
                 </div>
                 <div class="rh-sub">${c.title} · ${arch.specialty}</div>
                 <div class="rh-up">+ ${c.trait.name}: ${c.trait.upside}</div>
@@ -550,7 +561,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         <div class="rh-panel">
           <h2>STAGE ${run.stageIndex + 1} CLEARED · WAR GOD BOON</h2>
           <div class="rh-row">
-            <span class="rh-pill">HEARTS ${run.hearts}/${run.maxHearts}♥</span>
+            <span class="rh-pill">MORALE ${Math.ceil(run.morale)}/${run.maxMorale}</span>
             <span class="rh-pill">ACCURACY ${accPct}%</span>
             ${micro ? `<span class="rh-pill" style="color:#4ade80">${micro}</span>` : ''}
           </div>
@@ -680,7 +691,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         <div class="rh-sub">
           Commander: <b>${run.commander?.name ?? 'Warboss'}</b> (${run.commander?.trait.name ?? ''})<br/>
           Accuracy: <b>${accPct}%</b> (${run.perfects}P / ${run.goods}G / ${run.misses}M) · Max Combo: <b>${run.maxCombo}×</b><br/>
-          Cells Freed: <b>${run.rescuedCells}</b> · Hearts Left: <b>${run.hearts}/${run.maxHearts}♥</b><br/>
+          Cells Freed: <b>${run.rescuedCells}</b> · Morale Left: <b>${Math.ceil(run.morale)}/${run.maxMorale}</b><br/>
           ${boonList ? `Boons: <b>${boonList}</b><br/>` : ''}
           War-Scrap Banked: <b style="color:#facc15">+⚙ ${run.bankedPayout}</b> (Total: ⚙ ${meta.warScrap})
         </div>
@@ -704,12 +715,14 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       setText(scrapEl, `⚙${run.scrapPot}`);
       setText(comboEl, `${run.combo}×`);
 
-      const heartsSig = `${run.hearts}/${run.maxHearts}`;
-      if (heartsSig !== lastHeartsSig) {
-        lastHeartsSig = heartsSig;
-        const filled = '♥'.repeat(Math.max(0, run.hearts));
-        const empty = '♥'.repeat(Math.max(0, run.maxHearts - run.hearts));
-        heartsEl.innerHTML = `${filled}<span class="lost">${empty}</span>`;
+      const moraleSig = `${Math.ceil(run.morale)}/${run.maxMorale}`;
+      if (moraleSig !== lastMoraleSig) {
+        lastMoraleSig = moraleSig;
+        const frac = Math.max(0, Math.min(1, run.morale / Math.max(1, run.maxMorale)));
+        moraleFillEl.style.width = `${(frac * 100).toFixed(1)}%`;
+        moraleFillEl.classList.toggle('ok', frac >= 0.6);
+        moraleFillEl.classList.toggle('mid', frac >= 0.3 && frac < 0.6);
+        setText(moraleLblEl, `♥ ${Math.ceil(run.morale)}`);
       }
 
       const threshold = getOverdriveThreshold(run);

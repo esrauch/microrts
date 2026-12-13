@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { WAR_GOD_BOONS } from '../src/rhythm/content';
 import { buyWarCampUpgrade, createDefaultMeta } from '../src/rhythm/meta';
 import {
+  CELL_HEAL,
   cashOutAtLull,
   createRhythmRun,
   getCurrentStage,
   getOverdriveThreshold,
+  MINE_MORALE,
+  MISS_MORALE,
   pickLullBoon,
   pressLaneInput,
   releaseLaneInput,
@@ -45,23 +48,25 @@ function makeNote(
 describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
   it('judges Left/Right Trooper notes, Plasma Parries, and Prison Cell rescues accurately', () => {
     const { meta, run } = startRun();
-    run.hearts = run.maxHearts - 1;
-    const beforeHearts = run.hearts;
+    run.morale = run.maxMorale - 30;
     run.notes = [
       makeNote({ id: 1, beat: 4.0, lane: 'left', kind: 'trooper' }),
       makeNote({ id: 2, beat: 5.0, lane: 'right', kind: 'plasma' }),
       makeNote({ id: 3, beat: 6.0, lane: 'left', kind: 'cell' }),
     ];
 
+    const beforeHit = run.morale;
     expect(pressLaneInput(run, meta, 'left', 4.0)).toBe('perfect');
     expect(run.combo).toBe(1);
+    expect(run.morale).toBeGreaterThan(beforeHit); // every hit refills a little
 
     expect(pressLaneInput(run, meta, 'right', 5.0)).toBe('perfect');
     expect(run.bossStaggerTimer).toBeGreaterThan(0);
 
+    const beforeCell = run.morale;
     expect(pressLaneInput(run, meta, 'left', 6.0)).toBe('perfect');
     expect(run.rescuedCells).toBe(1);
-    expect(run.hearts).toBe(beforeHearts + 1);
+    expect(run.morale).toBeGreaterThanOrEqual(beforeCell + CELL_HEAL);
   });
 
   it('supports BOTH crash slams via either the dedicated BOTH pad OR two-thumb L+R chord', () => {
@@ -93,9 +98,35 @@ describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
     expect(run.notes[0]?.holdProgress).toBeCloseTo(0.5, 1);
 
     const heatBefore = run.heat;
-    releaseLaneInput(run, 'left', 6.0);
+    releaseLaneInput(run, meta, 'left', 6.0);
     expect(run.notes[0]?.state).toBe('hit');
     expect(run.heat).toBeGreaterThan(heatBefore);
+  });
+
+  it('a hold released well before its end is dropped: a miss that costs Morale', () => {
+    const { meta, run } = startRun();
+    run.notes = [makeNote({ id: 21, beat: 4.0, lane: 'left', kind: 'hold', duration: 2 })];
+    pressLaneInput(run, meta, 'left', 4.0);
+    stepRhythmRun(run, meta, 0.016, 5.5); // 75% held
+    const before = run.morale;
+    releaseLaneInput(run, meta, 'left', 5.5);
+    expect(run.notes[0]?.state).toBe('missed');
+    expect(run.misses).toBe(1);
+    expect(run.combo).toBe(0);
+    expect(run.morale).toBeLessThan(before);
+  });
+
+  it('misses drain the Morale gauge and routing ends the run', () => {
+    const { meta, run } = startRun();
+    run.notes = [makeNote({ id: 25, beat: 4.0, lane: 'left', kind: 'trooper' })];
+    const before = run.morale;
+    stepRhythmRun(run, meta, 0.016, 4.6);
+    expect(run.morale).toBe(before - MISS_MORALE);
+
+    run.morale = 5;
+    run.notes = [makeNote({ id: 26, beat: 6.0, lane: 'right', kind: 'trooper' })];
+    stepRhythmRun(run, meta, 0.016, 6.6);
+    expect(run.phase).toBe('defeat');
   });
 
   it('dodges Red Mines when untouched, hurts on tap, and lets Hazard Smasher SMASH them on Perfect', () => {
@@ -107,14 +138,14 @@ describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
     ];
 
     // 1. Let Mine 30 pass untouched -> DODGED!
-    const hearts0 = run.hearts;
+    const morale0 = run.morale;
     stepRhythmRun(run, meta, 0.016, 4.4);
     expect(run.notes[0]?.state).toBe('dodged');
-    expect(run.hearts).toBe(hearts0);
+    expect(run.morale).toBe(morale0);
 
-    // 2. Tap Mine 31 without Hazard Smasher -> BOOM (-1 Heart!)
+    // 2. Tap Mine 31 without Hazard Smasher -> BOOM
     expect(pressLaneInput(run, meta, 'left', 6.0)).toBe('miss');
-    expect(run.hearts).toBe(hearts0 - 1);
+    expect(run.morale).toBe(morale0 - MINE_MORALE);
 
     // 3. Draft Hazard Smasher -> Perfect tap on Mine 32 SMASHES it!
     grantBoon(run, 'hazard_smasher', 1);
@@ -124,7 +155,7 @@ describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
     expect(run.heat).toBeGreaterThan(heatBefore + 10);
   });
 
-  it('Overdrive Rok-Drop blasts all approaching notes on screen and Fever upgrades Good to Perfect', () => {
+  it('Overdrive starts a Fever that doubles damage but plays no notes and keeps grades honest', () => {
     const { meta, run } = startRun();
     grantBoon(run, 'overclock_heat', 1);
     grantBoon(run, 'fever_surge', 1);
@@ -139,13 +170,16 @@ describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
     ];
 
     expect(triggerOverdrive(run)).toBe(true);
-    expect(run.notes[0]?.state).toBe('hit');
-    expect(run.notes[1]?.state).toBe('dodged');
-    expect(run.feverBeatsLeft).toBeGreaterThan(0);
+    expect(run.notes[0]?.state).toBe('active');
+    expect(run.notes[1]?.state).toBe('active');
+    expect(run.feverBeatsLeft).toBe(12); // 8 base + 4 from Waaagh! Fever
 
-    // During Fever, a late Good (~115ms) upgrades to Perfect!
+    // A late Good stays Good, but Fever doubles its boss damage.
     const lateBeats = 0.115 * (run.bpm / 60);
-    expect(pressLaneInput(run, meta, 'left', 9.0 + lateBeats)).toBe('perfect');
+    const bossBefore = run.bossHp;
+    run.bossStaggerTimer = 0;
+    expect(pressLaneInput(run, meta, 'left', 5.0 + lateBeats)).toBe('good');
+    expect(bossBefore - run.bossHp).toBe(4); // 2 for a Good, doubled
   });
 
   it('completes Stage 1 into Lull, supports Boon pick, Cash Out, rerolls, and War-Camp upgrades', () => {

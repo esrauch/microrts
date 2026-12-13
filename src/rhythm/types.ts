@@ -99,7 +99,7 @@ export interface CommanderTraitSpec {
   readonly downside: string;
   readonly heatGainMul?: number;
   readonly windowMul?: number;
-  readonly bonusHearts?: number;
+  readonly bonusMorale?: number;
   readonly scrapMul?: number;
   readonly softAudioCue?: boolean;
   readonly bonusBpm?: number;
@@ -113,7 +113,8 @@ export interface CommanderArchetypeSpec {
   readonly rarity: 'common' | 'rare' | 'epic';
   readonly startingFamily: BoonFamily;
   readonly starterPerk: 'cleave_power' | 'flank_switch' | 'hold_overcharge';
-  readonly startingHearts: number;
+  /** Size of the Warband Morale gauge at run start. */
+  readonly startingMorale: number;
   readonly heatGainMul: number;
   readonly unlockCost: number;
 }
@@ -211,9 +212,12 @@ export interface RhythmRunState {
 
   /** Live notes for the current stage song. */
   notes: LiveNote[];
-  /** Warband Hearts (discrete hits before Routed!). */
-  hearts: number;
-  maxHearts: number;
+  /**
+   * Warband Morale gauge: misses, dropped holds and mines drain it, hits slowly refill it,
+   * rescued cells restore a chunk. Routed at 0.
+   */
+  morale: number;
+  maxMorale: number;
   /** Stage Outpost / Stage 3 Boss visual HP (driven directly by your note hits & parries!). */
   bossHp: number;
   bossMaxHp: number;

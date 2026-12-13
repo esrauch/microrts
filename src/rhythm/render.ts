@@ -101,7 +101,7 @@ interface JuiceState {
   lastStageTime: number;
   lastPerfMs: number;
   lastHits: number;
-  lastHearts: number;
+  lastMorale: number;
   shakeAmp: number;
   shakeTimer: number;
   shakeDur: number;
@@ -118,7 +118,7 @@ const juice: JuiceState = {
   lastStageTime: 0,
   lastPerfMs: 0,
   lastHits: 0,
-  lastHearts: 5,
+  lastMorale: 100,
   shakeAmp: 0,
   shakeTimer: 0,
   shakeDur: 0.14,
@@ -173,7 +173,7 @@ function updateJuice(run: RhythmRunState, rw: number, rh: number): void {
     juice.lastStageTime = run.stageTime;
     juice.lastPerfMs = nowMs;
     juice.lastHits = run.perfects + run.goods;
-    juice.lastHearts = run.hearts;
+    juice.lastMorale = run.morale;
     juice.shakeAmp = 0;
     juice.shakeTimer = 0;
     juice.muzzleFlashTimer = 0;
@@ -202,7 +202,8 @@ function updateJuice(run: RhythmRunState, rw: number, rh: number): void {
   }
   juice.lastHits = hits;
 
-  if (run.hearts < juice.lastHearts) {
+  // Only real losses shake (the gauge also refills a little on every hit).
+  if (run.morale < juice.lastMorale - 1) {
     triggerShake(4.8, 0.22);
     spawnSparks(Math.round(rw * 0.5), Math.round(STRIKE_LINE_Y * rh), 16, [
       '#ef4444',
@@ -210,7 +211,7 @@ function updateJuice(run: RhythmRunState, rw: number, rh: number): void {
       '#facc15',
     ]);
   }
-  juice.lastHearts = run.hearts;
+  juice.lastMorale = run.morale;
 
   // Continuous sparks while holding a Bunker/Beam note!
   for (const n of run.notes) {
@@ -733,8 +734,11 @@ export function renderRhythmFrame(
     const drumBounce = Math.round(run.drumSwing * 3);
     const marchStep = Math.floor(beat) % 2;
 
-    // Flanking Orc Raiders (scales visibly with Hearts + Rescued Cells)
-    const raiderCount = Math.max(0, Math.min(2, run.hearts - 3 + run.rescuedCells));
+    // Flanking Orc Raiders (scales visibly with Morale + Rescued Cells)
+    const raiderCount = Math.max(
+      0,
+      Math.min(2, Math.floor((run.morale / Math.max(1, run.maxMorale)) * 3) - 1 + run.rescuedCells),
+    );
     for (let i = 0; i < raiderCount; i++) {
       const side = i === 0 ? -1 : 1;
       const rx = Math.max(24, Math.min(rw - 24, Math.round(rw * 0.5) + side * 48));

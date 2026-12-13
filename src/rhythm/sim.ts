@@ -40,6 +40,20 @@ export const CHORD_WINDOW_MS = 85;
 /** Beats of visible travel from top horizon down to the Warband Strike Line. */
 export const APPROACH_BEATS = 3.0;
 
+/** Warband Morale gauge: what each event costs or restores. */
+export const MISS_MORALE = 16;
+export const MINE_MORALE = 15;
+/** A hold released before its end (within the Good window counts as completed). */
+export const DROP_MORALE = 8;
+export const PERFECT_REFILL = 0.9;
+export const GOOD_REFILL = 0.45;
+export const CELL_HEAL = 20;
+/** A cell smashed at full Morale grows the gauge instead, up to this cap. */
+export const CELL_MAX_GROWTH = 10;
+export const MAX_MORALE_CAP = 160;
+/** Beats of Fever after Overdrive (Fever doubles damage, Heat and Morale refill). */
+export const FEVER_BEATS = 8;
+
 export interface SimEventCallbacks {
   onNoteHit?: (kind: NoteKind, lane: NoteLane, judge: BeatJudge, combo: number) => void;
   onHoldComplete?: (lane: NoteLane) => void;
@@ -162,7 +176,8 @@ function addScrap(run: RhythmRunState, base: number): void {
 
 function damageBoss(run: RhythmRunState, amount: number, staggerSec = 0): void {
   const staggerMul = run.bossStaggerTimer > 0 ? 1.5 : 1;
-  const dmg = Math.max(1, Math.round(amount * staggerMul));
+  const feverMul = run.feverBeatsLeft > 0 ? 2 : 1;
+  const dmg = Math.max(1, Math.round(amount * staggerMul * feverMul));
   run.bossHp = Math.max(0, run.bossHp - dmg);
   run.bossHitFlash = 0.14;
   if (staggerSec > 0) {
@@ -170,11 +185,16 @@ function damageBoss(run: RhythmRunState, amount: number, staggerSec = 0): void {
   }
 }
 
+function healMorale(run: RhythmRunState, amount: number): void {
+  run.morale = Math.min(run.maxMorale, run.morale + amount);
+}
+
 function applyWarbandDamage(
   run: RhythmRunState,
   meta: MetaSaveState,
   x: number,
   reasonLabel: string,
+  moraleLoss: number,
   cb?: SimEventCallbacks,
 ): void {
   if (run.phase !== 'playing') return;
@@ -186,7 +206,7 @@ function applyWarbandDamage(
     return;
   }
 
-  run.hearts = Math.max(0, run.hearts - 1);
+  run.morale = Math.max(0, run.morale - moraleLoss);
   run.combo = 0;
   run.chantStreak = 0;
   run.playerHitFlash = 0.28;
@@ -194,7 +214,7 @@ function applyWarbandDamage(
   run.heat = Math.max(0, run.heat - 10);
   pushJudge(run, reasonLabel, '#ef4444', x, 0.56);
 
-  if (run.hearts <= 0) {
+  if (run.morale <= 0) {
     run.starsEarned = 0;
     run.bankedPayout = Math.round(run.scrapPot * getSalvageRatio(meta));
     bankRunReward(meta, run.bankedPayout, false, 0, run.difficultyTier);
@@ -219,7 +239,7 @@ function registerSuccessfulHit(
   }
 
   let grade: 'perfect' | 'good' = rawGrade;
-  if (run.feverBeatsLeft > 0 || (switched && familyCount(run, 'cunning') >= 3)) {
+  if (switched && familyCount(run, 'cunning') >= 3) {
     grade = 'perfect';
   }
 
@@ -277,19 +297,14 @@ function registerSuccessfulHit(
 
   if (note.kind === 'cell') {
     run.rescuedCells += 1;
-    if (run.hearts < run.maxHearts) {
-      run.hearts += 1;
-    } else if (run.maxHearts < 7) {
-      run.maxHearts += 1;
-      run.hearts += 1;
+    if (run.morale >= run.maxMorale) {
+      run.maxMorale = Math.min(MAX_MORALE_CAP, run.maxMorale + CELL_MAX_GROWTH);
     }
+    healMorale(run, CELL_HEAL);
     heatGain += 18;
-    scrapGain += 14;
+    scrapGain += 14 + boonLevel(run, 'scrap_magnet') * 10;
     pushEffect(run, { kind: 'cell_freed', x: nx, y: 0.6, duration: 0.5 });
-    pushJudge(run, 'ORC FREED! +1♥', '#4ade80', nx, 0.52);
-    if (hasBoon(run, 'scrap_magnet')) {
-      clearNearbyNotes(run, 1.8, cb);
-    }
+    pushJudge(run, `ORC FREED! +${CELL_HEAL}`, '#4ade80', nx, 0.52);
   } else if (note.kind === 'plasma') {
     const pLvl = boonLevel(run, 'parry_surge');
     const mult = pLvl === 0 ? 1 : pLvl + 1;
@@ -298,8 +313,8 @@ function registerSuccessfulHit(
     damageBoss(run, bossDmg, 2.2);
     pushEffect(run, { kind: 'parry_beam', x: nx, y: 0.62, x2: 0.5, y2: 0.27, duration: 0.28 });
     pushJudge(run, perf ? 'PERFECT PARRY!' : 'PARRY!', '#7dd3fc', nx, 0.53);
-    if (pLvl >= 3 && run.perfects % 3 === 0 && run.hearts < run.maxHearts) {
-      run.hearts += 1;
+    if (pLvl >= 3 && perf && run.perfects % 3 === 0) {
+      healMorale(run, 8);
     }
   } else if (note.kind === 'both') {
     const duLvl = boonLevel(run, 'double_up');
@@ -339,7 +354,10 @@ function registerSuccessfulHit(
     );
   }
 
-  addHeat(run, heatGain);
+  // Every hit refills Morale a little; Fever doubles the refill and the Heat.
+  const fever = run.feverBeatsLeft > 0 ? 2 : 1;
+  healMorale(run, (perf ? PERFECT_REFILL : GOOD_REFILL) * fever);
+  addHeat(run, heatGain * fever);
   addScrap(run, scrapGain);
 
   // Warband Chant-Back every 12 hits (or 8 with Rhythm 3pc synergy!)
@@ -353,28 +371,13 @@ function registerSuccessfulHit(
     cb?.onChantBack?.();
     const vcLvl = boonLevel(run, 'vamp_chant');
     if (vcLvl > 0) {
-      if (run.hearts < run.maxHearts) run.hearts += 1;
+      healMorale(run, 12);
       if (vcLvl >= 2) damageBoss(run, (vcLvl - 1) * 4, 1.0);
     }
   }
 
   cb?.onNoteHit?.(note.kind, note.lane, grade, run.combo);
   return grade;
-}
-
-function clearNearbyNotes(run: RhythmRunState, beatsAhead: number, cb?: SimEventCallbacks): void {
-  for (const n of run.notes) {
-    if (n.state !== 'active') continue;
-    if (n.beat < run.stageBeat - 0.15 || n.beat > run.stageBeat + beatsAhead) continue;
-    if (n.kind === 'mine') {
-      n.state = 'dodged';
-      pushEffect(run, { kind: 'hit_burst', x: laneToX(n.lane), y: 0.48, duration: 0.28 });
-    } else {
-      n.state = 'hit';
-      n.grade = 'perfect';
-      registerSuccessfulHit(run, n, 'perfect', 0, cb);
-    }
-  }
 }
 
 // =============================================================================
@@ -407,8 +410,8 @@ export function createRhythmRun(meta: MetaSaveState, seedOverride?: number): Rhy
     bpm: stages[0].bpm,
 
     notes: [],
-    hearts: defaultSpec.startingHearts,
-    maxHearts: defaultSpec.startingHearts,
+    morale: defaultSpec.startingMorale,
+    maxMorale: defaultSpec.startingMorale,
     bossHp: 150,
     bossMaxHp: 150,
     bossStaggerTimer: 0,
@@ -484,9 +487,9 @@ export function selectCommander(
   const spec = getCommanderArchetype(picked.archetypeId);
   run.commander = picked;
   run.commanderSpec = spec;
-  const totalHearts = spec.startingHearts + (picked.trait.bonusHearts ?? 0);
-  run.maxHearts = totalHearts;
-  run.hearts = totalHearts;
+  const totalMorale = spec.startingMorale + (picked.trait.bonusMorale ?? 0);
+  run.maxMorale = totalMorale;
+  run.morale = totalMorale;
   run.heat = getStartingHeat(meta);
 
   if (picked.trait.bonusBpm) {
@@ -684,7 +687,7 @@ export function pressLaneInput(
     best.grade = 'miss';
     run.misses += 1;
     pushEffect(run, { kind: 'mine_boom', x: laneToX(best.lane), y: 0.62, duration: 0.4 });
-    applyWarbandDamage(run, meta, laneToX(best.lane), 'MINE BOOM! -1♥', cb);
+    applyWarbandDamage(run, meta, laneToX(best.lane), 'MINE BOOM!', MINE_MORALE, cb);
     cb?.onNoteMiss?.('mine');
     return 'miss';
   }
@@ -704,6 +707,7 @@ export function pressLaneInput(
 
 export function releaseLaneInput(
   run: RhythmRunState,
+  meta: MetaSaveState,
   lane: LaneSide,
   inputBeat?: number,
   cb?: SimEventCallbacks,
@@ -720,14 +724,28 @@ export function releaseLaneInput(
     if (n.state !== 'holding' || n.lane !== lane) continue;
     const endBeat = n.beat + n.duration;
     const remainingMs = (endBeat - beat) * msPerBeat;
-    if (remainingMs <= goodMs || n.holdProgress >= 0.72) {
+    if (remainingMs <= goodMs) {
       completeHoldNote(run, n, cb);
     } else {
-      // Released early -> ends cleanly without hurting Hearts if at least half held
-      n.state = 'hit';
-      pushJudge(run, 'EARLY RELEASE', '#94a3b8', laneToX(lane), 0.56);
+      dropHoldNote(run, meta, n, cb);
+      if (run.phase !== 'playing') return;
     }
   }
+}
+
+/** A hold let go before its end: the tail counts as a miss. */
+function dropHoldNote(
+  run: RhythmRunState,
+  meta: MetaSaveState,
+  note: LiveNote,
+  cb?: SimEventCallbacks,
+): void {
+  if (note.state !== 'holding') return;
+  note.state = 'missed';
+  note.grade = 'miss';
+  run.misses += 1;
+  applyWarbandDamage(run, meta, laneToX(note.lane), 'DROPPED!', DROP_MORALE, cb);
+  cb?.onNoteMiss?.(note.kind);
 }
 
 function completeHoldNote(run: RhythmRunState, note: LiveNote, cb?: SimEventCallbacks): void {
@@ -752,17 +770,12 @@ export function triggerOverdrive(run: RhythmRunState, cb?: SimEventCallbacks): b
   if (run.heat < getOverdriveThreshold(run)) return false;
 
   run.heat = 0;
-  const fvLvl = boonLevel(run, 'fever_surge');
-  if (fvLvl > 0) {
-    run.feverBeatsLeft = 4 + fvLvl * 4;
-  }
+  // Overdrive scores rather than plays for you: a Fever window where every hit counts double.
+  run.feverBeatsLeft = FEVER_BEATS + boonLevel(run, 'fever_surge') * 4;
   damageBoss(run, 18, 2.5);
   pushEffect(run, { kind: 'overdrive_drop', x: 0.5, y: 0.4, duration: 0.65 });
   pushJudge(run, 'OVERDRIVE ROK-DROP!!', '#f97316', 0.5, 0.44);
   cb?.onOverdrive?.();
-
-  // Blast every active approaching note currently on screen into Perfect explosions!
-  clearNearbyNotes(run, APPROACH_BEATS, cb);
   return true;
 }
 
@@ -865,8 +878,9 @@ export function stepRhythmRun(
       );
       if (held && run.stageBeat >= n.beat + n.duration - 0.12) {
         completeHoldNote(run, n, cb);
-      } else if (!held && n.holdProgress < 0.72) {
-        n.state = 'hit';
+      } else if (!held) {
+        dropHoldNote(run, meta, n, cb);
+        if (run.phase !== 'playing') return;
       }
       continue;
     }
@@ -884,7 +898,7 @@ export function stepRhythmRun(
         n.state = 'missed';
         n.grade = 'miss';
         run.misses += 1;
-        applyWarbandDamage(run, meta, laneToX(n.lane), 'MISS! -1♥', cb);
+        applyWarbandDamage(run, meta, laneToX(n.lane), 'MISS!', MISS_MORALE, cb);
         cb?.onNoteMiss?.(n.kind);
         if (run.phase !== 'playing') return;
       }
@@ -913,8 +927,9 @@ export function stepRhythmRun(
       pushEffect(run, { kind: 'finale_nuke', x: 0.5, y: 0.34, duration: 0.95 });
       cb?.onFinaleBoom?.();
       const totalAcc = getRunAccuracy(run);
+      const moraleFrac = run.morale / Math.max(1, run.maxMorale);
       const stars: 1 | 2 | 3 =
-        totalAcc >= 0.8 && run.hearts >= 3 ? 3 : totalAcc >= 0.62 && run.hearts >= 2 ? 2 : 1;
+        totalAcc >= 0.8 && moraleFrac >= 0.5 ? 3 : totalAcc >= 0.62 && moraleFrac >= 0.25 ? 2 : 1;
       run.starsEarned = stars;
       run.bankedPayout = run.scrapPot;
       bankRunReward(meta, run.bankedPayout, true, stars, run.difficultyTier);

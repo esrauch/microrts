@@ -1,7 +1,10 @@
 /**
  * Headless note-highway rhythm bots for Space Orc Rhythm Commander.
+ *
+ * Each bot decides once per note whether it plays it and with what timing error, then
+ * presses at that exact beat (the way the controller forwards event timestamps).
  */
-import { createRng } from '../game/rng';
+import { createRng, type Rng } from '../game/rng';
 import { createDefaultMeta } from './meta';
 import {
   createRhythmRun,
@@ -16,12 +19,29 @@ import {
 } from './sim';
 import type { RhythmPhase, RhythmRunState } from './types';
 
-export type BotProfileName = 'ideal' | 'human' | 'idle';
+export type BotProfileName = 'ideal' | 'human' | 'sloppy' | 'idle';
+
+interface BotProfile {
+  /** Chance of not playing a note at all (looked away, lost the pattern). */
+  readonly skip: number;
+  /** Standard deviation of timing error, in ms. */
+  readonly timingSdMs: number;
+  /** Fires Overdrive whenever it is armed. */
+  readonly useOverdrive: boolean;
+}
+
+export const BOT_PROFILES: Readonly<Record<BotProfileName, BotProfile>> = {
+  ideal: { skip: 0, timingSdMs: 5, useOverdrive: true },
+  human: { skip: 0.06, timingSdMs: 40, useOverdrive: true },
+  sloppy: { skip: 0.12, timingSdMs: 55, useOverdrive: true },
+  idle: { skip: 1, timingSdMs: 0, useOverdrive: false },
+};
 
 export interface BotRunSummary {
   readonly phase: RhythmPhase;
   readonly stageReached: number;
-  readonly hearts: number;
+  /** Morale left at the end, as a fraction of the gauge. */
+  readonly moraleFrac: number;
   readonly perfects: number;
   readonly goods: number;
   readonly misses: number;
@@ -30,11 +50,17 @@ export interface BotRunSummary {
   readonly stars: number;
 }
 
+function gaussian(rng: Rng): number {
+  const u = Math.max(1e-9, rng.next());
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng.next());
+}
+
 export function simulateHighwayBotRun(
   seed: number,
-  profile: BotProfileName,
+  profileName: BotProfileName,
   difficultyTier = 0,
 ): BotRunSummary {
+  const profile = BOT_PROFILES[profileName];
   const meta = createDefaultMeta();
   meta.selectedDifficultyTier = difficultyTier;
   meta.highestDifficultyTier = difficultyTier;
@@ -43,6 +69,8 @@ export function simulateHighwayBotRun(
   selectCommander(run, meta, 0);
 
   const rng = createRng(seed ^ 0x5c07);
+  /** Planned press beat per note id (null = skipped or already pressed), rolled once. */
+  const plan = new Map<number, number | null>();
   const dt = 1 / 60;
 
   // Bounded simulation: up to 18000 frames (300s @ 60Hz)
@@ -55,41 +83,40 @@ export function simulateHighwayBotRun(
     }
 
     stepRhythmRun(run, meta, dt);
-    if (run.phase !== 'playing' || profile === 'idle') continue;
+    if (run.phase !== 'playing' || profileName === 'idle') continue;
 
-    // Fire Overdrive when armed
-    if (run.heat >= getOverdriveThreshold(run)) {
+    if (profile.useOverdrive && run.heat >= getOverdriveThreshold(run)) {
       triggerOverdrive(run);
     }
 
-    // Release active holds cleanly on completion
     for (const n of run.notes) {
-      if (n.state === 'holding' && (n.lane === 'left' || n.lane === 'right')) {
-        if (run.stageBeat >= n.beat + n.duration - 0.04) {
-          releaseLaneInput(run, n.lane, run.stageBeat);
-        }
+      // Release holds at their end.
+      if (n.state === 'holding' && n.lane !== 'both' && run.stageBeat >= n.beat + n.duration) {
+        releaseLaneInput(run, meta, n.lane, n.beat + n.duration);
+        continue;
       }
-    }
-
-    // Tap approaching notes right on beat!
-    for (const n of run.notes) {
       if (n.state !== 'active') continue;
       if (n.kind === 'mine' && !hasBoon(run, 'hazard_smasher')) continue;
-      const deltaBeats = run.stageBeat - n.beat;
-      if (deltaBeats >= -0.04 && deltaBeats <= 0.04) {
-        if (profile === 'human' && rng.next() < 0.06) continue; // ~6% occasional human miss
-        const jitterSec =
-          profile === 'human' ? (rng.next() - 0.5) * 0.12 : (rng.next() - 0.5) * 0.02;
-        const inputBeat = n.beat + jitterSec * (run.bpm / 60);
-        pressLaneInput(run, meta, n.lane, inputBeat);
+
+      let at = plan.get(n.id);
+      if (at === undefined) {
+        at =
+          rng.next() < profile.skip
+            ? null
+            : n.beat + ((gaussian(rng) * profile.timingSdMs) / 1000) * (run.bpm / 60);
+        plan.set(n.id, at);
       }
+      if (at === null || run.stageBeat < at) continue;
+      plan.set(n.id, null);
+      pressLaneInput(run, meta, n.lane, at);
+      if (run.phase !== 'playing') break;
     }
   }
 
   return {
     phase: run.phase,
     stageReached: run.stageIndex + 1,
-    hearts: run.hearts,
+    moraleFrac: run.morale / Math.max(1, run.maxMorale),
     perfects: run.perfects,
     goods: run.goods,
     misses: run.misses,
