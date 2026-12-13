@@ -405,9 +405,11 @@ export function pressDrumInput(
     const res = recordCalloutHit(run.callout, run.chant, drum, beat, run.bpm, run.assistMode);
     if (res.judge === 'miss') {
       run.missDuckTimer = 0.35;
+      const ms = Math.round(Math.abs(res.signedErrorMs));
+      const timingLbl = res.signedErrorMs < 0 ? `EARLY (-${ms}ms)` : `LATE (+${ms}ms)`;
       pushJudge(
         run,
-        res.brokeSilence ? 'SPOTTED!!' : res.wrongDrum ? 'WRONG DRUM!' : 'OFF BEAT!',
+        res.brokeSilence ? 'SPOTTED!!' : res.wrongDrum ? 'WRONG DRUM!' : timingLbl,
         '#ef4444',
         0.5,
         0.52,

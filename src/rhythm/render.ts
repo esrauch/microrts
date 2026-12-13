@@ -36,8 +36,8 @@ export function computePlayfieldRect(
   return { x, y: 0, w, h: cssH };
 }
 
-const WARBAND_Y_NORM = 0.72;
-const BAND_TOP_NORM = 0.28;
+const WARBAND_Y_NORM = 0.65;
+const BAND_TOP_NORM = 0.23;
 
 function bandToY(bandDist: number, rh: number): number {
   const clamped = Math.max(-0.5, Math.min(VISIBLE_BANDS + 0.5, bandDist));
@@ -636,7 +636,7 @@ export function renderRhythmFrame(
     }
 
     // 1c. Apocalyptic Sky + Fortified Bastion Horizon
-    const horizonY = Math.round(rh * 0.14);
+    const horizonY = Math.round(rh * 0.11);
     drawApocalypticSky(rctx, rw, horizonY + 8, run);
     const horizonImg = art.rhythm.horizons[run.stageIndex] ?? art.rhythm.horizons[0];
     if (horizonImg) {
@@ -940,6 +940,17 @@ export function renderRhythmFrame(
           16 + Math.round((1 - flash) * 8),
           isRight ? '#7dd3fc' : '#fef08a',
           2,
+        );
+      } else if (run.phase === 'playing' && run.chant.barKind === 'call' && beatInBar < 3) {
+        // Spatial converging anticipation ring: shrinks cleanly onto the drum head as beatFrac -> 1!
+        const approachR = 14 + Math.round((1 - beatFrac) * 16);
+        pxCircle(
+          rctx,
+          dx,
+          drummerY - 12,
+          approachR,
+          beatFrac > 0.75 ? 'rgba(254, 240, 138, 0.7)' : 'rgba(250, 204, 21, 0.28)',
+          1,
         );
       }
       drawStripFrame(rctx, rArt.orcDrummer, 4, frame, dx, drummerY - drumBob);

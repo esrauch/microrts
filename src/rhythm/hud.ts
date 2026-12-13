@@ -167,52 +167,86 @@ function ensureRhythmStyles(): void {
       text-shadow: 1px 1px 0 #05070a, -1px 0 0 #05070a;
     }
 
-    /* 4-Pip Bar Clock with continuous beat sweep (never shakes!) */
+    /* Spatial 4-Beat Convergence Bar directly above the drums (never shakes!) */
     .rh-clock {
-      position: relative; overflow: hidden;
-      margin-top: 4px; padding: 4px 6px 8px;
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 5px 6px 6px;
+      display: flex; flex-direction: column; gap: 4px;
       background: #10151c; border: 2px solid #05070a;
       box-shadow: inset 1px 1px 0 #3f4b59, 0 2px 0 #05070a;
     }
-    .rh-clock.call { border-color: #facc15; background: #1f1a0a; }
-    .rh-clock.response { border-color: #22c55e; background: #0c1f14; }
+    .rh-clock.call { border-color: #facc15; background: #1c1709; }
+    .rh-clock.response { border-color: #22c55e; background: #0b1c12; }
     .rh-clock.callout { border-color: #38bdf8; background: #081e2e; }
     .rh-clock.silence { border-color: #ef4444; background: #260a0a; }
+    .rh-clock-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
     .rh-clock-lbl { font-size: 10px; font-weight: 900; letter-spacing: 0.04em; color: #fef08a; }
     .rh-clock.response .rh-clock-lbl { color: #86efac; }
     .rh-clock.callout .rh-clock-lbl { color: #7dd3fc; }
     .rh-clock.silence .rh-clock-lbl { color: #fca5a5; }
-    .rh-pips { display: flex; gap: 4px; align-items: center; }
-    .rh-pip {
-      width: 24px; height: 18px; display: flex; align-items: center; justify-content: center;
-      font-size: 9px; font-weight: 900;
-      background: #1b222c; color: #64748b; border: 2px solid #05070a;
-      transition: transform 60ms ease-out;
+    .rh-timing-wrap { display: flex; align-items: center; gap: 5px; }
+    .rh-timing-lbl {
+      font-size: 9px; font-weight: 900; color: #94a3b8;
+      min-width: 72px; text-align: right; letter-spacing: 0.02em;
     }
-    .rh-pip.active { background: #facc15; color: #05070a; transform: scale(1.1); }
+    .rh-timing-lbl.perfect { color: #fef08a; }
+    .rh-timing-lbl.good { color: #86efac; }
+    .rh-timing-lbl.miss { color: #f87171; }
+    .rh-timing-bar {
+      position: relative; width: 52px; height: 8px;
+      background: #07090c; border: 1px solid #334155;
+    }
+    .rh-timing-mid {
+      position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #e2e8f0;
+    }
+    .rh-timing-dot {
+      position: absolute; top: 1px; width: 4px; height: 4px;
+      margin-left: -2px; background: #94a3b8; left: 50%; opacity: 0;
+    }
+    .rh-timing-dot.show { opacity: 1; }
+    .rh-timing-dot.perfect { background: #facc15; }
+    .rh-timing-dot.good { background: #4ade80; }
+    .rh-timing-dot.miss { background: #ef4444; }
+    /* 4 evenly spaced beat nodes (centers at 12.5%, 37.5%, 62.5%, 87.5%) + moving playhead needle */
+    .rh-track {
+      position: relative; height: 24px;
+      background: #090d12; border: 1px solid #1e293b;
+      display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+    }
+    .rh-node-cell {
+      position: relative; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .rh-node-cell::after {
+      content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px;
+      background: rgba(255, 255, 255, 0.14); pointer-events: none;
+    }
+    .rh-pip {
+      position: relative; z-index: 2;
+      width: 26px; height: 18px; display: flex; align-items: center; justify-content: center;
+      font-size: 9.5px; font-weight: 900;
+      background: #1b222c; color: #94a3b8; border: 2px solid #05070a;
+      transition: transform 55ms ease-out;
+    }
+    .rh-pip.active { background: #facc15; color: #05070a; transform: scale(1.14); border-color: #fefce8; }
     .rh-pip.dum { background: #dc2626; color: #fef2f2; border-color: #fef08a; }
     .rh-pip.ka { background: #0284c7; color: #f0f9ff; border-color: #fef08a; }
     .rh-pip.rest {
-      width: 28px; background: #0d1117; color: #64748b;
-      border: 1px dashed #475569; font-size: 7.5px; letter-spacing: 0.02em;
+      width: 34px; background: #0d1117; color: #64748b;
+      border: 1px dashed #475569; font-size: 8px; letter-spacing: 0.02em;
     }
-    .rh-pip.rest.active { background: #334155; color: #f8fafc; border-color: #94a3b8; }
+    .rh-pip.rest.active { background: #334155; color: #f8fafc; border-color: #94a3b8; transform: scale(1.05); }
     .rh-clock.response .rh-pip.rest.active { background: #4ade80; color: #05070a; border-color: #05070a; }
-    .rh-sweep-track {
-      position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
-      background: #07090c;
+    .rh-needle {
+      position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px;
+      z-index: 3; pointer-events: none;
+      background: #fefce8; box-shadow: 0 0 6px #facc15;
+      left: 12.5%;
     }
-    .rh-sweep-fill {
-      height: 100%; width: 0%;
-      background: #facc15;
-    }
-    .rh-clock.response .rh-sweep-fill { background: #4ade80; }
-    .rh-clock.callout .rh-sweep-fill { background: #38bdf8; }
-    .rh-clock.silence .rh-sweep-fill { background: #ef4444; }
-    .rh-sweep-tick {
-      position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.32);
-    }
+    .rh-clock.response .rh-needle { background: #bbf7d0; box-shadow: 0 0 6px #22c55e; }
+    .rh-clock.callout .rh-needle { background: #e0f2fe; box-shadow: 0 0 6px #38bdf8; }
+    .rh-clock.silence .rh-needle { background: #fecaca; box-shadow: 0 0 6px #ef4444; }
 
     /* Call-Out Panel */
     .rh-callout-box {
@@ -438,22 +472,6 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
             </div>
           </div>
 
-          <div class="rh-clock" id="rh-clock">
-            <span class="rh-clock-lbl" id="rh-clock-lbl">COUNT-IN</span>
-            <div class="rh-pips">
-              <span class="rh-pip" id="rh-pip-0">1</span>
-              <span class="rh-pip" id="rh-pip-1">2</span>
-              <span class="rh-pip" id="rh-pip-2">3</span>
-              <span class="rh-pip rest" id="rh-pip-3">REST</span>
-            </div>
-            <div class="rh-sweep-track">
-              <div class="rh-sweep-fill" id="rh-sweep-fill"></div>
-              <span class="rh-sweep-tick" style="left:25%"></span>
-              <span class="rh-sweep-tick" style="left:50%"></span>
-              <span class="rh-sweep-tick" style="left:75%"></span>
-            </div>
-          </div>
-
           <div class="rh-callout-box rh-hidden" id="rh-callout-box">
             <span class="rh-callout-title" id="rh-callout-title">CALL-OUT!</span>
             <div class="rh-callout-icons" id="rh-callout-icons"></div>
@@ -468,6 +486,25 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         </div>
 
         <div class="rh-deck" id="rh-deck">
+          <div class="rh-clock" id="rh-clock">
+            <div class="rh-clock-head">
+              <span class="rh-clock-lbl" id="rh-clock-lbl">COUNT-IN</span>
+              <div class="rh-timing-wrap" title="Last tap timing offset (Early ◄ | ► Late)">
+                <span class="rh-timing-lbl" id="rh-timing-lbl">TAP ON LINE</span>
+                <div class="rh-timing-bar">
+                  <span class="rh-timing-mid"></span>
+                  <span class="rh-timing-dot" id="rh-timing-dot"></span>
+                </div>
+              </div>
+            </div>
+            <div class="rh-track">
+              <div class="rh-node-cell"><span class="rh-pip" id="rh-pip-0">1</span></div>
+              <div class="rh-node-cell"><span class="rh-pip" id="rh-pip-1">2</span></div>
+              <div class="rh-node-cell"><span class="rh-pip" id="rh-pip-2">3</span></div>
+              <div class="rh-node-cell"><span class="rh-pip rest" id="rh-pip-3">REST</span></div>
+              <div class="rh-needle" id="rh-needle"></div>
+            </div>
+          </div>
           <div class="rh-cmd-card" id="rh-cmd-card"></div>
           <div class="rh-pad-row">
             <button class="rh-pad dum" id="rh-dum">
@@ -495,7 +532,9 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   const progLbl = req<HTMLDivElement>(root, '#rh-prog-lbl');
   const clockEl = req<HTMLDivElement>(root, '#rh-clock');
   const clockLbl = req<HTMLSpanElement>(root, '#rh-clock-lbl');
-  const sweepFill = req<HTMLDivElement>(root, '#rh-sweep-fill');
+  const needleEl = req<HTMLDivElement>(root, '#rh-needle');
+  const timingLbl = req<HTMLSpanElement>(root, '#rh-timing-lbl');
+  const timingDot = req<HTMLSpanElement>(root, '#rh-timing-dot');
   const pipEls = [
     req<HTMLSpanElement>(root, '#rh-pip-0'),
     req<HTMLSpanElement>(root, '#rh-pip-1'),
@@ -908,10 +947,39 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         setText(clockLbl, order ? `WARBAND: ${COMMAND_SPECS[order].name}!` : 'WARBAND RESTS');
       }
 
+      // Exact center-aligned spatial playhead needle:
+      // barBeat 0.0 -> 12.5% (Node 1), 1.0 -> 37.5% (Node 2), 2.0 -> 62.5% (Node 3), 3.0 -> 87.5% (REST)
+      // barBeat 3.5..4.0 wraps smoothly from 0% -> 12.5% so Beat 1 visibly approaches before arrival!
       const visualBarBeat = ((run.visualBeat % 4) + 4) % 4;
-      sweepFill.style.width = `${Math.min(100, (visualBarBeat / 4) * 100).toFixed(1)}%`;
+      const wrappedBeat = visualBarBeat >= 3.5 ? visualBarBeat - 4 : visualBarBeat;
+      const needlePct = Math.max(0, Math.min(100, (wrappedBeat + 0.5) * 25));
+      needleEl.style.left = `${needlePct.toFixed(1)}%`;
+
+      // Live Timing Offset Readout (last tap within 1.4s: Early ◄ | ► Late)
+      const lastHit = run.chant.lastDrumHit;
+      if (lastHit && lastHit.age < 1.4) {
+        const ms = Math.round(lastHit.signedErrorMs);
+        const sign = ms > 0 ? '+' : '';
+        const tag =
+          lastHit.judge === 'perfect'
+            ? `PERF ${sign}${ms}ms`
+            : lastHit.judge === 'good'
+              ? `GOOD ${sign}${ms}ms`
+              : `${ms < 0 ? 'EARLY' : 'LATE'} ${sign}${ms}ms`;
+        setText(timingLbl, tag);
+        timingLbl.className = `rh-timing-lbl ${lastHit.judge}`;
+        const clamped = Math.max(-220, Math.min(220, lastHit.signedErrorMs));
+        timingDot.style.left = `${(50 + (clamped / 220) * 46).toFixed(1)}%`;
+        timingDot.className = `rh-timing-dot show ${lastHit.judge}`;
+      } else {
+        setText(timingLbl, 'TAP ON LINE');
+        timingLbl.className = 'rh-timing-lbl';
+        timingDot.className = 'rh-timing-dot';
+      }
 
       const activeBeatIdx = Math.min(3, Math.floor(run.chant.barBeat));
+      const nearBeat = Math.min(visualBarBeat % 1, 1 - (visualBarBeat % 1)) < 0.16;
+      const highlightIdx = Math.round(visualBarBeat) % 4;
       const slots =
         inCalloutAnswer && co
           ? co.slots
@@ -922,7 +990,10 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
         const el = pipEls[i];
         if (!el) continue;
         const slot = i < 3 ? slots[i] : null;
-        el.classList.toggle('active', i === activeBeatIdx && !slot);
+        el.classList.toggle(
+          'active',
+          !slot && (i === activeBeatIdx || (nearBeat && i === highlightIdx)),
+        );
         el.classList.toggle('dum', slot?.drum === 'dum');
         el.classList.toggle('ka', slot?.drum === 'ka');
         if (i < 3) {

@@ -149,32 +149,33 @@ export function recordCalloutHit(
   const signedErrorMs = (beat - targetBeat) * msPerBeat;
   const absMs = Math.abs(signedErrorMs);
   const slotIndex = targetBeat % 4;
-  const { perfectMs, goodMs } = getTimingWindows(assistMode, 1);
+  const { perfectMs, goodMs } = getTimingWindows(assistMode, 1, bpm);
 
   // Silence call: ANY drum hit breaks stealth silence immediately!
   if (c.kind === 'silence' || !c.pattern) {
     c.broken = true;
-    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    chant.lastDrumHit = { drum, judge: 'miss', signedErrorMs, age: 0 };
     return { judge: 'miss', signedErrorMs, slotIndex, wrongDrum: false, brokeSilence: true };
   }
 
   if (slotIndex === 3 || absMs > goodMs || c.slots[slotIndex] !== null) {
     c.broken = true;
-    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    recordOffsetSample(chant, signedErrorMs, goodMs);
+    chant.lastDrumHit = { drum, judge: 'miss', signedErrorMs, age: 0 };
     return { judge: 'miss', signedErrorMs, slotIndex, wrongDrum: false, brokeSilence: false };
   }
 
   const expected = c.pattern[slotIndex];
   if (drum !== expected) {
     c.broken = true;
-    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    chant.lastDrumHit = { drum, judge: 'miss', signedErrorMs, age: 0 };
     return { judge: 'miss', signedErrorMs, slotIndex, wrongDrum: true, brokeSilence: false };
   }
 
   const judge: 'perfect' | 'good' = absMs <= perfectMs ? 'perfect' : 'good';
   c.slots[slotIndex] = { drum, judge, signedErrorMs, beat };
   recordOffsetSample(chant, signedErrorMs, goodMs);
-  chant.lastDrumHit = { drum, judge, age: 0 };
+  chant.lastDrumHit = { drum, judge, signedErrorMs, age: 0 };
   return { judge, signedErrorMs, slotIndex, wrongDrum: false, brokeSilence: false };
 }
 

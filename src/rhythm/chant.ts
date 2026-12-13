@@ -25,9 +25,9 @@ import type {
 } from './types';
 
 export const PERFECT_WINDOW_MS = 78;
-export const GOOD_WINDOW_MS = 142;
-export const ASSIST_PERFECT_WINDOW_MS = 116;
-export const ASSIST_GOOD_WINDOW_MS = 185;
+export const GOOD_WINDOW_MS = 195;
+export const ASSIST_PERFECT_WINDOW_MS = 120;
+export const ASSIST_GOOD_WINDOW_MS = 225;
 export const BASE_FEVER_CLEAN_STREAK = 5;
 export const BASE_FEVER_PERFECT_STREAK = 3;
 export const CARD_MASTERY_FADE_USES = 3;
@@ -121,11 +121,14 @@ export function getResponseSyllables(
 export function getTimingWindows(
   assistMode: boolean,
   perfectMul = 1,
+  bpm = 120,
 ): { readonly perfectMs: number; readonly goodMs: number } {
+  const msPerBeat = (60 / Math.max(60, bpm)) * 1000;
+  const maxSafeGood = msPerBeat * 0.43;
   const basePerf = assistMode ? ASSIST_PERFECT_WINDOW_MS : PERFECT_WINDOW_MS;
-  const goodMs = assistMode ? ASSIST_GOOD_WINDOW_MS : GOOD_WINDOW_MS;
+  const goodMs = Math.min(maxSafeGood, assistMode ? ASSIST_GOOD_WINDOW_MS : GOOD_WINDOW_MS);
   return {
-    perfectMs: Math.max(30, Math.min(goodMs, basePerf * perfectMul)),
+    perfectMs: Math.max(35, Math.min(goodMs, basePerf * perfectMul)),
     goodMs,
   };
 }
@@ -193,10 +196,11 @@ export function matchPattern(pattern: DrumPattern): CommandSpec | null {
 }
 
 export function recordOffsetSample(chant: ChantState, signedErrorMs: number, goodMs: number): void {
-  if (Math.abs(signedErrorMs) > goodMs) return;
+  // Capture up to ±230ms (not only in-window hits) so systematic device latency is detected!
+  if (Math.abs(signedErrorMs) > Math.max(230, goodMs)) return;
   chant.offsetSamplesMs.push(signedErrorMs);
   if (chant.offsetSamplesMs.length > 24) chant.offsetSamplesMs.shift();
-  if (chant.offsetSamplesMs.length >= 12) {
+  if (chant.offsetSamplesMs.length >= 10) {
     const avg = chant.offsetSamplesMs.reduce((s, v) => s + v, 0) / chant.offsetSamplesMs.length;
     chant.suggestedOffsetDeltaMs = Math.abs(avg) >= 25 ? Math.round(avg / 5) * 5 : null;
   }
@@ -239,19 +243,19 @@ export function recordDrumHit(
   const slotIndex = targetBeat % 4;
   const targetKind = getBarKind(targetBar, chant.responseBarIndex);
 
-  const { perfectMs: basePerfMs, goodMs } = getTimingWindows(assistMode, 1);
+  const { perfectMs: basePerfMs, goodMs } = getTimingWindows(assistMode, 1, bpm);
 
   // Count-in bar (bar 0): players can tap freely to find the groove without breaking anything.
   if (targetKind === 'count_in') {
     const judge: BeatJudge = absMs <= basePerfMs ? 'perfect' : absMs <= goodMs ? 'good' : 'miss';
-    chant.lastDrumHit = { drum, judge, age: 0 };
+    chant.lastDrumHit = { drum, judge, signedErrorMs, age: 0 };
     return { judge, signedErrorMs, targetBar, slotIndex, brokeChain: false, reason: null };
   }
 
   // Drumming during a Response bar breaks the chain!
   if (targetKind === 'response') {
     dropFever(chant, 'DRUMMED OVER CHANT!');
-    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    chant.lastDrumHit = { drum, judge: 'miss', signedErrorMs, age: 0 };
     return {
       judge: 'miss',
       signedErrorMs,
@@ -270,12 +274,25 @@ export function recordDrumHit(
     chant.stallReason = null;
   }
 
+  // If this call bar is already broken, tell the player clearly instead of faking valid hits.
+  if (chant.brokenThisBar) {
+    chant.lastDrumHit = { drum, judge: 'miss', signedErrorMs, age: 0 };
+    return {
+      judge: 'miss',
+      signedErrorMs,
+      targetBar,
+      slotIndex,
+      brokeChain: true,
+      reason: 'WAIT NEXT BEAT 1',
+    };
+  }
+
   // Beat 4 (slotIndex === 3) is the mandatory HUP! rest.
   if (slotIndex === 3) {
     const reason =
       chant.slots[0] || chant.slots[1] || chant.slots[2] ? 'REST ON BEAT 4!' : 'START ON BEAT 1!';
     dropFever(chant, reason);
-    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    chant.lastDrumHit = { drum, judge: 'miss', signedErrorMs, age: 0 };
     return {
       judge: 'miss',
       signedErrorMs,
@@ -286,23 +303,28 @@ export function recordDrumHit(
     };
   }
 
+  // Always feed offset sampler even on near-misses so systematic device skew is detected!
+  recordOffsetSample(chant, signedErrorMs, goodMs);
+
   // Off-beat or duplicate hit on the same beat slot breaks the chant.
   if (absMs > goodMs) {
-    dropFever(chant, 'OFF BEAT!');
-    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    const msRounded = Math.round(absMs);
+    const reason = signedErrorMs < 0 ? `EARLY (-${msRounded}ms)` : `LATE (+${msRounded}ms)`;
+    dropFever(chant, reason);
+    chant.lastDrumHit = { drum, judge: 'miss', signedErrorMs, age: 0 };
     return {
       judge: 'miss',
       signedErrorMs,
       targetBar,
       slotIndex,
       brokeChain: true,
-      reason: 'OFF BEAT!',
+      reason,
     };
   }
 
   if (chant.slots[slotIndex] !== null) {
     dropFever(chant, 'DOUBLE HIT!');
-    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    chant.lastDrumHit = { drum, judge: 'miss', signedErrorMs, age: 0 };
     return {
       judge: 'miss',
       signedErrorMs,
@@ -322,13 +344,12 @@ export function recordDrumHit(
       chant.slots[1]?.drum === 'ka' &&
       drum === 'dum');
   const perfMs = looksLikeDefend
-    ? getTimingWindows(assistMode, defendPerfectMul).perfectMs
+    ? getTimingWindows(assistMode, defendPerfectMul, bpm).perfectMs
     : basePerfMs;
 
   const judge: 'perfect' | 'good' = absMs <= perfMs ? 'perfect' : 'good';
   chant.slots[slotIndex] = { drum, judge, signedErrorMs, beat };
-  recordOffsetSample(chant, signedErrorMs, goodMs);
-  chant.lastDrumHit = { drum, judge, age: 0 };
+  chant.lastDrumHit = { drum, judge, signedErrorMs, age: 0 };
 
   return { judge, signedErrorMs, targetBar, slotIndex, brokeChain: false, reason: null };
 }

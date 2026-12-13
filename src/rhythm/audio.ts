@@ -200,7 +200,9 @@ export class RhythmAudioEngine {
       ts &&
       ts.contextTime !== undefined &&
       ts.performanceTime !== undefined &&
-      ts.performanceTime > 0
+      ts.performanceTime > 0 &&
+      Math.abs(ts.contextTime - this.ctx.currentTime) <= 0.45 &&
+      Math.abs(ts.performanceTime - nowPerf) <= 450
     ) {
       return ts.contextTime + (safePerf - ts.performanceTime) / 1000;
     }

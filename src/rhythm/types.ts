@@ -92,8 +92,13 @@ export interface ChantState {
   /** Auto-recalibration rolling timing samples. */
   offsetSamplesMs: number[];
   suggestedOffsetDeltaMs: number | null;
-  /** Most recent drum strike for drummer visuals. */
-  lastDrumHit: { readonly drum: DrumId; readonly judge: BeatJudge; age: number } | null;
+  /** Most recent drum strike for drummer visuals and live timing readout. */
+  lastDrumHit: {
+    readonly drum: DrumId;
+    readonly judge: BeatJudge;
+    readonly signedErrorMs: number;
+    age: number;
+  } | null;
 }
 
 // =============================================================================
