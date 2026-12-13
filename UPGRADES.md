@@ -1,79 +1,103 @@
-# microrts: Reincarnation Quirks, War-God Blessings & Altar Meta
+# microrts: Tech Upgrades, Quirks, Blessings & Altar Meta
 
-Progression design for the **Space Orc Crusade** roguelite Hero-Warband RTS
-(aligned with [GAME.md](GAME.md) and [ART.md](ART.md)).
+Progression design for the **Space Orc Crusade** Territory & Socket-Base
+Roguelite RTS (aligned with [GAME.md](GAME.md) and [ART.md](ART.md)).
 
-Progression lives on **three clean layers**:
-1. **Per-Run Reincarnation Draft** — pick 1 of 3 freshly reincarnated Heroes
+Progression spans **four distinct layers** — tactical in-mission RTS tech plus
+three roguelite Crusade layers:
+1. **In-Mission Mek-Shop Tech Upgrades** — researched per mission with
+   **Scrap ⚙ + Waaagh! Fury 🔥** once you build a `T2` Mek-Shop.
+2. **Per-Run Reincarnation Draft** — pick 1 of 3 freshly reincarnated Heroes
    (Class + hilarious Upside/Downside Quirk).
-2. **In-Run War-God Blessings** — offered between Crusade missions (after
-   Mission 1 and Mission 2) to bend how your Hero and Warband fight.
-3. **Permanent Reincarnation Altar Meta** — spend banked **Glory** between runs
-   to unlock Hero classes, Warband unit types, Altar perks, and capped gear.
+3. **In-Run War-God Blessings** — offered at all **4 Intermissions** across the
+   5-Mission Crusade to bend how your base, economy, and squads play.
+4. **Permanent Reincarnation Altar Meta** — spend banked **Glory** between runs
+   to unlock Hero classes, T2/T3 army units, Altar perks, and tier-capped favor.
 
 ---
 
-## 1. Reincarnation Quirks (*Rogue Legacy*–Style Draft Traits)
+## 1. In-Mission Mek-Shop Tech Upgrades (`T2 / T3`)
+
+Researched directly from the **Base** dock (or by tapping your **Mek-Shop**
+pad) during any mission. Upgrades immediately power up every matching unit in
+your army for the rest of that mission:
+
+| Upgrade | Cost & Time | Tier | Effect |
+| :--- | :--- | :-: | :--- |
+| **Spiky Scrap-Armor** | `70⚙ + 25🔥` · `6s` | `T2` | `+25%` Max HP on all infantry & Mega-Nobz; attackers take `15%` melee thorn damage. |
+| **Moar Dakka Barrels** | `80⚙ + 30🔥` · `6s` | `T2` | `+22%` fire rate and `+1.2` range on Shootas, Burnas, Buggies, Battle-Wagons & Grot-Turrets. |
+| **Red-Hot Super-Fuel** | `90⚙ + 40🔥` · `7s` | `T3` | `+20%` move speed across all units & vehicles, and `+25%` faster Waaagh! Fury gain in combat. |
+
+---
+
+## 2. Reincarnation Quirks (*Rogue Legacy*–Style Draft Traits)
 
 Every time the Cosmic War-God reincarnates your soul, each of the 3 Hero
 candidates rolls a random **Quirk** (1 real tactical upside + 1 funny downside):
 
 | Quirk | Upside | Downside |
 | :--- | :--- | :--- |
-| **Red-Painted** | `+22%` Hero & Warband move speed ("RED WUNZ GO FASTA!") | `-15%` Hero Max HP (too excited to bolt armor on) |
-| **Big-Headed** | `+25%` Ability Power & faster cooldowns | `+20%` larger hitbox / easier to spot by turrets |
-| **Too Angry to Die** | `+35%` Hero Max HP & heavy health regen out of combat | `-15%` Scrap dropped from smashed foes (smashes it too hard) |
-| **Klepto-Boss** | `+30%` Scrap pickup value & cheaper Reinforcements | Start mission with `2` fewer starting Boyz |
-| **Loud-Mouth** | War-God Calldown recharges `30%` faster & bigger blast | Enemy patrols aggro from `+2` tiles further away |
-| **Lucky Grot Mascot** | `+20%` critical hit chance (`1.8×` dmg) for Hero & Boyz | Randomly yells taunts that pull nearby Directorate fire |
+| **Red-Painted** | `+22%` Hero & squad move speed ("RED WUNZ GO FASTA!") | `-15%` Hero Max HP (too excited to bolt chestplate on) |
+| **Big-Headed** | `+25%` Ability Power & faster cooldowns | Enemy detectors & patrols spot you from `+2` tiles further |
+| **Too Angry to Die** | `+30%` Hero Max HP & strong out-of-combat regen | `-15%` Scrap looted from smashed foes (smashes it too flat) |
+| **Klepto-Boss** | `+35%` Scrap from kills, crates & Scrap Nodes | Start each mission with `1` fewer starting Choppa Boy |
+| **Loud-Mouth** | `+30%` Waaagh! Fury gain & faster Calldown recharge | Constantly yells — Directorate AI dispatches patrols earlier |
+| **Lucky Grot Mascot** | `+20%` critical hit chance (`1.8×` dmg) for Hero & army | Base Pads cost `+10%` Scrap (grots keep nicking bolts) |
 
 ---
 
-## 2. In-Run War-God Blessings (Between Crusade Missions)
+## 3. In-Run War-God Blessings (Between Missions 1–4)
 
-After clearing Mission 1 or Mission 2, the Cosmic War-God booms from the sky and
-offers **3 Blessings** (plus a **Patch Up da Boyz** full heal option). Blessings
-visibly alter tactics rather than being invisible `+5%` stat ticks:
+After clearing Missions 1, 2, 3, or 4, the Cosmic War-God booms from the sky and
+offers **3 Blessings** (plus a **Patch Up & Stockpile** starting Scrap/army
+boost) before auto-saving your Crusade. Blessings visibly alter RTS tactics:
 
-- **Explosive Choppas**: Choppa Boyz and Hero melee attacks trigger small fiery
-  splash bursts on kill.
-- **Moar Dakka!**: Shoota Boyz and Scrap Buggies fire rapid 3-round bursts with
-  knockback.
-- **Purple Paint Bucket**: Your *entire Warband* gains 3s of clumsy cloak
-  whenever you issue a **Rally Flag** order.
-- **Spiky Scrap-Plates**: Warband units reflect `35%` of melee/close damage back
-  at attackers and gain `+25%` HP.
-- **Turbo-Grot Mechanics**: Captured Outposts slowly repair nearby Hero and
-  Warband units and drop bonus Scrap crates every 20s.
+- **Explosive Choppas**: Choppa Boyz, Mega-Nobz, and Hero melee kills trigger
+  fiery splash bursts.
+- **Moar Dakka!**: Shoota Boyz and Scrap Buggies gain rapid burst fire and
+  extended range.
+- **Purple Paint Bucket**: Your *entire selected squad* gains `3.5s` of clumsy
+  cloak whenever you plant a **Rally Flag**.
+- **Spiky Scrap-Plates**: Infantry & vehicles reflect `30%` of melee/close
+  damage back at attackers and start with `+25%` HP.
+- **Turbo-Grot Mechanics**: Captured Outposts and Scrap Nodes passively repair
+  nearby Orc units & pads and drop bonus Scrap crates every `18s`.
 - **Overcharged Rok-Drop**: War-God Calldowns leave a burning crater AND drop
-  `3` free furious Choppa Boyz right out of the meteor!
-- **Chain-Zap Scrap**: Ability hits arc green War-God lightning to up to 3
-  nearby Iron Directorate units, briefly stunning turrets.
-- **Double-Size Warband**: `+3` Warband Pop Cap and `20%` cheaper Scrap
-  Reinforcements.
+  `3` free furious Choppa Boyz straight out of the impact!
+- **Chain-Zap Scrap**: Hero ability hits arc green War-God lightning to up to 3
+  nearby enemies, briefly EMP-stunning Sensor Turrets and Walkers.
+- **Double-Size Waaagh!**: Every **Waaagh! Banner Totem** grants `+8` Pop Cap
+  (instead of `+6`) and unit train queues run `25%` faster.
+- **Loot-Happy Grots**: Capturing a Scrap Node or destroying an enemy building
+  immediately awards a `+20🔥` Waaagh! Fury burst!
 
 ---
 
-## 3. Permanent Reincarnation Altar Meta (Glory Currency)
+## 4. Permanent Reincarnation Altar Meta (Glory Currency)
 
-Whether you conquer all 3 Crusade missions (full Glory jackpot + Crusade Tier
-unlock) or splat gloriously mid-run (salvaged Glory + War-God roast), Glory
-persists in `localStorage` to spend at the **Reincarnation Altar**:
+Whether you conquer all **5 Crusade missions** (full Glory jackpot + next
+Crusade Tier unlock) or lose your HQ / splat on Mission 2 (salvaged Glory +
+War-God roast), Glory persists in `localStorage` at the **Reincarnation Altar**:
 
-### Class & Warband Unlocks
-- **Mega-Boss** (`Unlocked at start`) + **Choppa Boyz** & **Shoota Boyz**
-- **Purple Kommando** (`Unlocked at start` — stealth/hijack specialist!)
-- **Scrap-Mek** (`150 Glory` or first Crusade win)
-- **Burna Boyz** (`120 Glory` — close-range pyro flamers that melt Bunkers &
-  Space-Monster broods)
-- **Scrap Buggy** (`180 Glory` — fast fire-on-the-move spiked war-rig)
+### Class & Unit Tech Unlocks
+- **Mega-Boss** (`Unlocked at start`) + **Choppa Boyz**, **Shoota Boyz**, and
+  all 4 Base Pads (`Boyz Hut`, `Mek-Shop`, `Waaagh! Totem`, `Scrap-Turret`)
+- **Purple Kommando** (`Unlocked at start` — stealth/scouting/hijack hero!)
+- **Burna Boyz** (`100 Glory` — `T2` pyro swarm & bunker melters)
+- **Scrap-Mek** (`150 Glory` or first Crusade win — builder/repair/Tesla hero)
+- **Scrap Buggy** (`160 Glory` — `T2` fast fire-on-the-move raider)
+- **Mega-Nobz** (`220 Glory` — `T3` elite armored anti-walker shock-troops)
+- **Kustom Battle-Wagon** (`280 Glory` — `T3` spiked Orc lobba siege tank)
 
 ### Bounded Altar Perks (*Tactics Stay King*)
-- **Reincarnation Rerolls** (`Lv 0→2`): +1 Hero Draft reroll per run.
-- **Warband Pop Cap** (`Lv 0→2`): Raises max Warband size (`8 → 10 → 12`).
-- **Starting Scrap Stash** (`Lv 0→3`): Start each Crusade mission with bonus
-  Scrap (`+20 / +40 / +60⚙`) for an immediate reinforcement wave.
-- **Glory Salvage** (`Lv 0→3`): Keep more Glory on death (`40% → 55% → 70%`).
-- **War-God Favor (Tier-Capped Gear)**: Small tactical perks (extra Rally range,
-  longer Outpost aura, faster Calldown charge) capped per Crusade Tier so smart
-  micro and Warband positioning always decide victory.
+- **Reincarnation Rerolls** (`Lv 0→2`): `+1` Hero Draft reroll per run.
+- **Base Pop Cap Bonus** (`Lv 0→2`): Raises starting War-Camp Pop Cap
+  (`10 → 12 → 14`) before adding Waaagh! Totems.
+- **Starting Scrap Stash** (`Lv 0→3`): Begin each mission with bonus Scrap
+  (`+25 / +50 / +75⚙`) for a faster opening Base Pad or early scout squad.
+- **Glory Salvage** (`Lv 0→3`): Keep more Glory on failed Crusades
+  (`40% → 55% → 70%`).
+- **War-God Favor (Tier-Capped Gear)**: Small tactical perks (faster Hero
+  War-Camp rez, wider Outpost vision, faster Calldown cooldown) capped per
+  Crusade Tier so real RTS scouting, macro, counters, and micro always decide
+  victory.
