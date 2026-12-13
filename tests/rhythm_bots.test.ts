@@ -1,38 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { simulateHighwayBotRun, type BotProfileName } from '../src/rhythm/bots';
+import { simulateBotRun, type BotProfileName } from '../src/rhythm/bots';
 
 const SEEDS = Array.from({ length: 50 }, (_, i) => 100 + i);
 
-function wins(profile: BotProfileName): number {
-  return SEEDS.filter((seed) => simulateHighwayBotRun(seed, profile).phase === 'victory').length;
+function winRate(profile: BotProfileName): number {
+  const wins = SEEDS.filter((seed) => simulateBotRun(seed, profile).phase === 'victory').length;
+  return wins / SEEDS.length;
 }
 
-describe('Rhythm Commander — note-highway bot acceptance (50 seeds)', () => {
-  it('an idle player is routed in Stage 1 (cannot coast through the song)', () => {
+describe('M1/M3 — Patapon Command Bot Acceptance (50 seeds, Choice Gap Proof)', () => {
+  it('idle and masher bots are routed in Stage 1', () => {
     for (const seed of SEEDS.slice(0, 10)) {
-      const res = simulateHighwayBotRun(seed, 'idle');
-      expect(res.phase).toBe('defeat');
-      expect(res.stageReached).toBe(1);
+      const idle = simulateBotRun(seed, 'idle');
+      expect(idle.phase).toBe('defeat');
+      expect(idle.stageReached).toBe(1);
+
+      const masher = simulateBotRun(seed, 'masher');
+      expect(masher.phase).toBe('defeat');
+      expect(masher.stageReached).toBe(1);
     }
   });
 
-  it('an ideal player clears all 3 stages with 3★, high combo, and rescued Orc cells', () => {
-    for (const seed of SEEDS.slice(0, 10)) {
-      const res = simulateHighwayBotRun(seed, 'ideal', 0);
-      expect(res.phase).toBe('victory');
-      expect(res.stars).toBe(3);
-      expect(res.maxCombo).toBeGreaterThan(40);
-      expect(res.rescuedCells).toBeGreaterThanOrEqual(2);
-    }
+  it('one-chant spammer (always Attack) loses at least 80% of runs', () => {
+    const rate = winRate('one_chant_spammer');
+    expect(rate).toBeLessThanOrEqual(0.2);
   });
 
-  it('a decent human (6% misses, 40ms spread) almost always finishes the campaign', () => {
-    expect(wins('human') / SEEDS.length).toBeGreaterThanOrEqual(0.9);
+  it('proves the CHOICE GAP (>= 60 pts): tactician >= 95% vs random commander <= 20% at identical perfect timing', () => {
+    const tacticianRate = winRate('tactician');
+    const randomRate = winRate('random_commander');
+    expect(tacticianRate).toBeGreaterThanOrEqual(0.95);
+    expect(randomRate).toBeLessThanOrEqual(0.2);
+    expect(tacticianRate - randomRate).toBeGreaterThanOrEqual(0.6);
   });
 
-  it('a sloppy player (12% misses, 55ms spread) is genuinely at risk', () => {
-    const rate = wins('sloppy') / SEEDS.length;
-    expect(rate).toBeGreaterThanOrEqual(0.3);
-    expect(rate).toBeLessThanOrEqual(0.75);
+  it('a realistic human (40ms spread, 85% tactical, 5% fumble) wins 50–80% of runs', () => {
+    const humanRate = winRate('human');
+    expect(humanRate).toBeGreaterThanOrEqual(0.5);
+    expect(humanRate).toBeLessThanOrEqual(0.8);
   });
 });

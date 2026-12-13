@@ -1,0 +1,476 @@
+/**
+ * Pure Patapon-style Chant Engine for Space Orc Rhythm Commander.
+ * Zero DOM/Canvas/WebAudio imports.
+ *
+ * - 4/4 meter: Bar 0 is count-in; odd bars (1, 3, 5...) are CALL bars (player drums
+ *   3 hits on beats 1-2-3, rest on beat 4); even bars (2, 4, 6...) are RESPONSE bars
+ *   (warband performs and chants back while the player rests).
+ * - Early Beat 1 hits within the Good window before a call bar starts are attributed
+ *   to that upcoming call bar so slightly early entries never falsely break the chain.
+ */
+import type {
+  BarKind,
+  BeatJudge,
+  ChantHitSlot,
+  ChantState,
+  CommandId,
+  CommandSpec,
+  DrumId,
+  DrumPattern,
+} from './types';
+
+export const PERFECT_WINDOW_MS = 78;
+export const GOOD_WINDOW_MS = 142;
+export const ASSIST_PERFECT_WINDOW_MS = 116;
+export const ASSIST_GOOD_WINDOW_MS = 185;
+export const BASE_FEVER_CLEAN_STREAK = 5;
+export const BASE_FEVER_PERFECT_STREAK = 3;
+export const CARD_MASTERY_FADE_USES = 3;
+
+export const COMMAND_LIST: readonly CommandSpec[] = [
+  {
+    id: 'march',
+    name: 'MARCH',
+    pattern: ['dum', 'dum', 'dum'],
+    shortDesc: 'Advance 1 band (2 in Fever)',
+    chantText: 'DUM! DUM! DUM! HUP!',
+    starter: true,
+  },
+  {
+    id: 'attack',
+    name: 'ATTACK',
+    pattern: ['dum', 'dum', 'ka'],
+    shortDesc: 'Strike enemies in range',
+    chantText: 'DUM! DUM! KA! WAAAGH!',
+    starter: true,
+  },
+  {
+    id: 'defend',
+    name: 'DEFEND',
+    pattern: ['ka', 'ka', 'dum'],
+    shortDesc: 'Shields up: block enemy blows',
+    chantText: 'KA! KA! DUM! HOLD!',
+    starter: true,
+  },
+  {
+    id: 'volley',
+    name: 'VOLLEY',
+    pattern: ['dum', 'ka', 'dum'],
+    shortDesc: 'Ranged fire up to band 4',
+    chantText: 'DUM! KA! DUM! DAKKA!',
+    starter: false,
+  },
+  {
+    id: 'charge',
+    name: 'CHARGE',
+    pattern: ['dum', 'ka', 'ka'],
+    shortDesc: 'Rush & cleave hard (exposed)',
+    chantText: 'DUM! KA! KA! SMASH!',
+    starter: false,
+  },
+  {
+    id: 'retreat',
+    name: 'RETREAT',
+    pattern: ['ka', 'dum', 'dum'],
+    shortDesc: 'Fall back 1 band from swings',
+    chantText: 'KA! DUM! DUM! BACK!',
+    starter: false,
+  },
+  {
+    id: 'rally',
+    name: 'RALLY',
+    pattern: ['ka', 'dum', 'ka'],
+    shortDesc: 'Restore Morale & stoke Fever',
+    chantText: 'KA! DUM! KA! ROAR!',
+    starter: false,
+  },
+  {
+    id: 'war_call',
+    name: "WAR GOD'S CALL",
+    pattern: ['ka', 'ka', 'ka'],
+    shortDesc: 'Full Fever AoE War God strike',
+    chantText: 'KA! KA! KA! BOOM!!',
+    starter: false,
+    requiresFever: true,
+  },
+];
+
+export const COMMAND_SPECS: Readonly<Record<CommandId, CommandSpec>> = Object.fromEntries(
+  COMMAND_LIST.map((c) => [c.id, c]),
+) as Record<CommandId, CommandSpec>;
+
+export const STARTER_COMMANDS: readonly CommandId[] = ['march', 'attack', 'defend'];
+
+export function getBarKind(barIndex: number): BarKind {
+  if (barIndex <= 0) return 'count_in';
+  return barIndex % 2 === 1 ? 'call' : 'response';
+}
+
+export function getTimingWindows(
+  assistMode: boolean,
+  perfectMul = 1,
+): { readonly perfectMs: number; readonly goodMs: number } {
+  const basePerf = assistMode ? ASSIST_PERFECT_WINDOW_MS : PERFECT_WINDOW_MS;
+  const goodMs = assistMode ? ASSIST_GOOD_WINDOW_MS : GOOD_WINDOW_MS;
+  return {
+    perfectMs: Math.max(30, Math.min(goodMs, basePerf * perfectMul)),
+    goodMs,
+  };
+}
+
+export function createChantState(initialCleanStreak = 0): ChantState {
+  return {
+    barIndex: 0,
+    barKind: 'count_in',
+    barBeat: 0,
+    slots: [null, null, null],
+    slotsBarIndex: 1,
+    brokenThisBar: false,
+    stallReason: null,
+    lastRecognized: null,
+    commandHistory: [],
+    cleanStreak: initialCleanStreak,
+    perfectStreak: 0,
+    fever: false,
+    feverBars: 0,
+    masteryCounts: {},
+    offsetSamplesMs: [],
+    suggestedOffsetDeltaMs: null,
+    lastDrumHit: null,
+  };
+}
+
+export function resetChantForStage(chant: ChantState, initialCleanStreak = 0): void {
+  chant.barIndex = 0;
+  chant.barKind = 'count_in';
+  chant.barBeat = 0;
+  chant.slots = [null, null, null];
+  chant.slotsBarIndex = 1;
+  chant.brokenThisBar = false;
+  chant.stallReason = null;
+  chant.lastRecognized = null;
+  chant.commandHistory = [];
+  chant.cleanStreak = initialCleanStreak;
+  chant.perfectStreak = 0;
+  chant.fever = false;
+  chant.feverBars = 0;
+  chant.lastDrumHit = null;
+}
+
+export function syncChantClock(chant: ChantState, beat: number): void {
+  const safeBeat = Math.max(0, beat);
+  const barIndex = Math.floor(safeBeat / 4);
+  chant.barIndex = barIndex;
+  chant.barKind = getBarKind(barIndex);
+  chant.barBeat = safeBeat - barIndex * 4;
+}
+
+export function matchPattern(pattern: DrumPattern): CommandSpec | null {
+  for (const spec of COMMAND_LIST) {
+    if (
+      spec.pattern[0] === pattern[0] &&
+      spec.pattern[1] === pattern[1] &&
+      spec.pattern[2] === pattern[2]
+    ) {
+      return spec;
+    }
+  }
+  return null;
+}
+
+export function recordOffsetSample(chant: ChantState, signedErrorMs: number, goodMs: number): void {
+  if (Math.abs(signedErrorMs) > goodMs) return;
+  chant.offsetSamplesMs.push(signedErrorMs);
+  if (chant.offsetSamplesMs.length > 24) chant.offsetSamplesMs.shift();
+  if (chant.offsetSamplesMs.length >= 12) {
+    const avg = chant.offsetSamplesMs.reduce((s, v) => s + v, 0) / chant.offsetSamplesMs.length;
+    chant.suggestedOffsetDeltaMs = Math.abs(avg) >= 25 ? Math.round(avg / 5) * 5 : null;
+  }
+}
+
+export function dropFever(chant: ChantState, reason: string): void {
+  chant.brokenThisBar = true;
+  chant.stallReason = reason;
+  chant.fever = false;
+  chant.cleanStreak = 0;
+  chant.perfectStreak = 0;
+}
+
+export interface DrumHitResult {
+  readonly judge: BeatJudge;
+  readonly signedErrorMs: number;
+  readonly targetBar: number;
+  readonly slotIndex: number;
+  readonly brokeChain: boolean;
+  readonly reason: string | null;
+}
+
+/**
+ * Judges one drum strike against the 4/4 call/response cycle.
+ * Early hits within `goodMs` of Beat 1 of an upcoming Call bar attach cleanly to that bar!
+ */
+export function recordDrumHit(
+  chant: ChantState,
+  drum: DrumId,
+  beat: number,
+  bpm: number,
+  assistMode: boolean,
+  defendPerfectMul = 1,
+): DrumHitResult {
+  const msPerBeat = (60 / Math.max(60, bpm)) * 1000;
+  const targetBeat = Math.max(0, Math.round(beat));
+  const signedErrorMs = (beat - targetBeat) * msPerBeat;
+  const absMs = Math.abs(signedErrorMs);
+  const targetBar = Math.floor(targetBeat / 4);
+  const slotIndex = targetBeat % 4;
+  const targetKind = getBarKind(targetBar);
+
+  const { perfectMs: basePerfMs, goodMs } = getTimingWindows(assistMode, 1);
+
+  // Count-in bar (bar 0): players can tap freely to find the groove without breaking anything.
+  if (targetKind === 'count_in') {
+    const judge: BeatJudge = absMs <= basePerfMs ? 'perfect' : absMs <= goodMs ? 'good' : 'miss';
+    chant.lastDrumHit = { drum, judge, age: 0 };
+    return { judge, signedErrorMs, targetBar, slotIndex, brokeChain: false, reason: null };
+  }
+
+  // Drumming during a Response bar breaks the chain!
+  if (targetKind === 'response') {
+    dropFever(chant, 'DRUMMED OVER CHANT!');
+    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    return {
+      judge: 'miss',
+      signedErrorMs,
+      targetBar,
+      slotIndex,
+      brokeChain: true,
+      reason: 'DRUMMED OVER CHANT!',
+    };
+  }
+
+  // Call bar: clear slots if this hit targets a fresh call bar (including early Beat 1 hits).
+  if (chant.slotsBarIndex !== targetBar) {
+    chant.slots = [null, null, null];
+    chant.slotsBarIndex = targetBar;
+    chant.brokenThisBar = false;
+    chant.stallReason = null;
+  }
+
+  // Beat 4 (slotIndex === 3) is the mandatory HUP! rest.
+  if (slotIndex === 3) {
+    dropFever(chant, 'HIT ON REST BEAT!');
+    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    return {
+      judge: 'miss',
+      signedErrorMs,
+      targetBar,
+      slotIndex,
+      brokeChain: true,
+      reason: 'HIT ON REST BEAT!',
+    };
+  }
+
+  // Off-beat or duplicate hit on the same beat slot breaks the chant.
+  if (absMs > goodMs) {
+    dropFever(chant, 'OFF BEAT!');
+    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    return {
+      judge: 'miss',
+      signedErrorMs,
+      targetBar,
+      slotIndex,
+      brokeChain: true,
+      reason: 'OFF BEAT!',
+    };
+  }
+
+  if (chant.slots[slotIndex] !== null) {
+    dropFever(chant, 'DOUBLE HIT!');
+    chant.lastDrumHit = { drum, judge: 'miss', age: 0 };
+    return {
+      judge: 'miss',
+      signedErrorMs,
+      targetBar,
+      slotIndex,
+      brokeChain: true,
+      reason: 'DOUBLE HIT!',
+    };
+  }
+
+  // Apply Blood-Drunk narrower Defend Perfect window when drumming KA-KA-DUM.
+  const looksLikeDefend =
+    (slotIndex === 0 && drum === 'ka') ||
+    (slotIndex === 1 && chant.slots[0]?.drum === 'ka' && drum === 'ka') ||
+    (slotIndex === 2 &&
+      chant.slots[0]?.drum === 'ka' &&
+      chant.slots[1]?.drum === 'ka' &&
+      drum === 'dum');
+  const perfMs = looksLikeDefend
+    ? getTimingWindows(assistMode, defendPerfectMul).perfectMs
+    : basePerfMs;
+
+  const judge: 'perfect' | 'good' = absMs <= perfMs ? 'perfect' : 'good';
+  chant.slots[slotIndex] = { drum, judge, signedErrorMs, beat };
+  recordOffsetSample(chant, signedErrorMs, goodMs);
+  chant.lastDrumHit = { drum, judge, age: 0 };
+
+  return { judge, signedErrorMs, targetBar, slotIndex, brokeChain: false, reason: null };
+}
+
+export interface FinalizeCallOptions {
+  readonly knownCommands: readonly CommandId[];
+  readonly feverThreshold?: number;
+  readonly attackDoubleFever?: boolean;
+  readonly keepFeverOnAlternate?: boolean;
+}
+
+export interface FinalizeCallResult {
+  readonly ok: boolean;
+  readonly command: CommandId | null;
+  readonly potency: number;
+  readonly allPerfect: boolean;
+  readonly enteredFever: boolean;
+  readonly reason: string | null;
+}
+
+/**
+ * Evaluates the completed Call bar when entering the Response bar.
+ * Consumes `slots` for `callBarIndex` (leaving any already-buffered next-bar Beat 1 alone).
+ */
+export function finalizeCallBar(
+  chant: ChantState,
+  callBarIndex: number,
+  opts: FinalizeCallOptions,
+): FinalizeCallResult {
+  const hasBarSlots = chant.slotsBarIndex === callBarIndex;
+  const slots: [ChantHitSlot | null, ChantHitSlot | null, ChantHitSlot | null] = hasBarSlots
+    ? chant.slots
+    : [null, null, null];
+  const broken = hasBarSlots ? chant.brokenThisBar : false;
+  const priorReason = hasBarSlots ? chant.stallReason : null;
+
+  const fail = (reason: string): FinalizeCallResult => {
+    // Fumbling resets mastery of a close matching command so the command card resurfaces it!
+    const entered = slots.filter((s): s is ChantHitSlot => s !== null).map((s) => s.drum);
+    if (entered.length >= 2) {
+      for (const cmdId of opts.knownCommands) {
+        const pat = COMMAND_SPECS[cmdId].pattern;
+        let matches = 0;
+        for (let i = 0; i < Math.min(3, entered.length); i++) {
+          if (pat[i] === entered[i]) matches += 1;
+        }
+        if (matches >= 2) {
+          chant.masteryCounts[cmdId] = 0;
+        }
+      }
+    }
+    dropFever(chant, reason);
+    chant.lastRecognized = null;
+    if (hasBarSlots) {
+      chant.slots = [null, null, null];
+      chant.slotsBarIndex = callBarIndex + 2;
+      chant.brokenThisBar = false;
+    }
+    return {
+      ok: false,
+      command: null,
+      potency: 0,
+      allPerfect: false,
+      enteredFever: false,
+      reason,
+    };
+  };
+
+  if (broken) {
+    return fail(priorReason ?? 'BROKEN CHANT!');
+  }
+
+  const [s0, s1, s2] = slots;
+  if (!s0 || !s1 || !s2) {
+    return fail(!s0 && !s1 && !s2 ? 'NO ORDER GIVEN' : 'INCOMPLETE CHANT');
+  }
+
+  const pattern: DrumPattern = [s0.drum, s1.drum, s2.drum];
+  const matched = matchPattern(pattern);
+  if (!matched) {
+    return fail('UNKNOWN CHANT');
+  }
+
+  if (matched.requiresFever) {
+    if (!chant.fever) {
+      return fail('NEEDS FULL FEVER!');
+    }
+  } else if (!opts.knownCommands.includes(matched.id)) {
+    return fail(`${matched.name} NOT LEARNED`);
+  }
+
+  const hitScore = (s: ChantHitSlot): number => (s.judge === 'perfect' ? 1.0 : 0.7);
+  const avg = (hitScore(s0) + hitScore(s1) + hitScore(s2)) / 3;
+  const allPerfect = s0.judge === 'perfect' && s1.judge === 'perfect' && s2.judge === 'perfect';
+  const wasFever = chant.fever;
+
+  // Potency scales with timing quality and Fever (1.5×).
+  const potency = avg * (wasFever ? 1.5 : 1.0);
+
+  const streakGain = matched.id === 'attack' && opts.attackDoubleFever ? 2 : 1;
+  chant.cleanStreak += streakGain;
+  chant.perfectStreak = allPerfect ? chant.perfectStreak + 1 : 0;
+
+  const threshold = Math.max(2, opts.feverThreshold ?? BASE_FEVER_CLEAN_STREAK);
+  let enteredFever = false;
+  if (
+    !chant.fever &&
+    (chant.cleanStreak >= threshold || chant.perfectStreak >= BASE_FEVER_PERFECT_STREAK)
+  ) {
+    chant.fever = true;
+    enteredFever = true;
+  }
+  if (chant.fever) {
+    chant.feverBars += 1;
+  }
+
+  // Track mastery for the fading command card.
+  chant.masteryCounts[matched.id] = (chant.masteryCounts[matched.id] ?? 0) + 1;
+  chant.commandHistory.push(matched.id);
+  if (chant.commandHistory.length > 4) chant.commandHistory.shift();
+
+  // Drum Circle combo boon: alternating 3 distinct commands prevents Fever decay / grants bonus streak.
+  if (opts.keepFeverOnAlternate && chant.commandHistory.length >= 3) {
+    const last3 = chant.commandHistory.slice(-3);
+    if (new Set(last3).size === 3 && !chant.fever) {
+      chant.cleanStreak += 1;
+      if (chant.cleanStreak >= threshold) {
+        chant.fever = true;
+        enteredFever = true;
+      }
+    }
+  }
+
+  chant.stallReason = null;
+  chant.lastRecognized = {
+    command: matched.id,
+    potency,
+    allPerfect,
+    barIndex: callBarIndex,
+  };
+
+  if (hasBarSlots) {
+    chant.slots = [null, null, null];
+    chant.slotsBarIndex = callBarIndex + 2;
+    chant.brokenThisBar = false;
+  }
+
+  return {
+    ok: true,
+    command: matched.id,
+    potency,
+    allPerfect,
+    enteredFever,
+    reason: null,
+  };
+}
+
+/** True when a command card entry should fade out (3+ clean uses). */
+export function isCommandMastered(chant: ChantState, id: CommandId): boolean {
+  return (chant.masteryCounts[id] ?? 0) >= CARD_MASTERY_FADE_USES;
+}

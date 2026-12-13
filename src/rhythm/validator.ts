@@ -1,20 +1,22 @@
 /**
- * Chart & song validator for Space Orc Rhythm Commander (Battlefield-as-Note-Highway).
- * Verifies every generated 3-stage campaign across seeds and tiers:
- * - Every section exists in MUSIC_SECTIONS with consistent 16-step bar arrays
- * - Notes are sorted monotonically, start after beat >= 2, and end before `totalBeats`
- * - No two notes occupy the same lane at the same beat (and no note overlaps an active Hold on its lane!)
- * - Stage 3 has `hasBoss === true`
+ * Encounter & Stage Validator for Patapon-Style Space Orc Rhythm Commander.
+ * Runs as part of `npm run check`:
+ * - Every music section exists with matching 16th-step arrays
+ * - Encounters sit in monotonic column order, cells are reachable inside stageGoalPos
+ * - Call-outs never overlap and every enemy telegraph lands a full call bar ahead
+ * - Every stage is verified beatable with ONLY the starting three chants (`march`, `attack`, `defend`)!
  */
+import { simulateBotRun } from './bots';
+import { STARTER_COMMANDS } from './chant';
 import { buildCampaignStages, MUSIC_SECTIONS } from './content';
-import type { StageSongConfig } from './types';
+import type { StageConfig } from './types';
 
 export interface ValidationIssue {
   readonly scope: string;
   readonly message: string;
 }
 
-export function validateStageSong(stage: StageSongConfig): ValidationIssue[] {
+export function validateStageConfig(stage: StageConfig): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
   for (const ref of stage.sections) {
@@ -36,86 +38,67 @@ export function validateStageSong(stage: StageSongConfig): ValidationIssue[] {
     }
   }
 
-  if (stage.notes.length < 30) {
-    issues.push({ scope: stage.title, message: `Too few notes (${stage.notes.length})` });
+  if (stage.encounters.length < 3) {
+    issues.push({ scope: stage.title, message: `Too few encounters (${stage.encounters.length})` });
   }
 
-  let prevBeat = -1;
-  const activeHoldEnd: Record<'left' | 'right', number> = { left: -1, right: -1 };
-
-  for (const n of stage.notes) {
-    if (n.beat < prevBeat) {
-      issues.push({ scope: stage.title, message: `Unsorted note at beat ${n.beat}` });
-    }
-    if (n.beat < 0 || n.beat >= stage.totalBeats) {
+  let prevEnd = 0;
+  for (const enc of stage.encounters) {
+    if (enc.startPos < prevEnd) {
       issues.push({
         scope: stage.title,
-        message: `Note beat ${n.beat} outside 0..${stage.totalBeats}`,
+        message: `Overlapping encounter "${enc.phrase.id}" at band ${enc.startPos}`,
       });
     }
-    if (n.kind === 'hold' && (!n.duration || n.duration < 1)) {
-      issues.push({
-        scope: stage.title,
-        message: `Hold note at beat ${n.beat} needs duration >= 1`,
-      });
-    }
-    if (n.lane === 'left' || n.lane === 'both') {
-      if (n.beat < activeHoldEnd.left) {
-        issues.push({ scope: stage.title, message: `Note at beat ${n.beat} overlaps left hold` });
-      }
-    }
-    if (n.lane === 'right' || n.lane === 'both') {
-      if (n.beat < activeHoldEnd.right) {
-        issues.push({ scope: stage.title, message: `Note at beat ${n.beat} overlaps right hold` });
-      }
-    }
-    if (n.kind === 'hold' && n.duration) {
-      if (n.lane === 'left') activeHoldEnd.left = n.beat + n.duration;
-      if (n.lane === 'right') activeHoldEnd.right = n.beat + n.duration;
-    }
-    prevBeat = n.beat;
-  }
-
-  if (stage.stage === 3 && !stage.hasBoss) {
-    issues.push({ scope: stage.title, message: 'Stage 3 must enable the Plague Sovereign Boss' });
-  }
-
-  let prevQteEnd = -1;
-  for (const q of stage.qtes) {
-    if (q.startBeat < prevQteEnd) {
-      issues.push({
-        scope: stage.title,
-        message: `Overlapping QTE "${q.kind}" at beat ${q.startBeat}`,
-      });
-    }
-    if (q.endBeat <= q.startBeat || q.endBeat > stage.totalBeats) {
-      issues.push({
-        scope: stage.title,
-        message: `Invalid QTE range ${q.startBeat}..${q.endBeat} (${q.kind})`,
-      });
-    }
-    for (const n of stage.notes) {
-      const nEnd = n.beat + (n.duration ?? 0);
-      if (nEnd >= q.startBeat - 0.5 && n.beat <= q.endBeat + 0.5) {
+    if (enc.phrase.cell) {
+      const cellPos = enc.startPos + enc.phrase.cell.offset;
+      if (cellPos <= 0 || cellPos >= stage.stageGoalPos) {
         issues.push({
           scope: stage.title,
-          message: `Highway note at beat ${n.beat} collides with ${q.kind} QTE (${q.startBeat}..${q.endBeat})`,
+          message: `Cell "${enc.phrase.cell.label}" at band ${cellPos} is unreachable`,
         });
       }
     }
-    prevQteEnd = q.endBeat;
+    for (const e of enc.phrase.enemies) {
+      const ePos = enc.startPos + e.offset;
+      if (ePos <= 0 || ePos > stage.stageGoalPos) {
+        issues.push({
+          scope: stage.title,
+          message: `Enemy "${e.kind}" at band ${ePos} is outside column 1..${stage.stageGoalPos}`,
+        });
+      }
+    }
+    prevEnd = enc.endPos;
   }
 
-  if (stage.stage === 3 && !stage.qtes.some((q) => q.kind === 'finale')) {
-    issues.push({ scope: stage.title, message: 'Stage 3 must include a Big Finale QTE' });
+  if (stage.stage === 3 && !stage.hasChampion) {
+    issues.push({ scope: stage.title, message: 'Stage 3 must enable the Rival God Champion' });
   }
 
   return issues;
 }
 
-export function validateSeededCampaign(seed: number, difficultyTier = 0): ValidationIssue[] {
+export function validateSeededCampaign(
+  seed: number,
+  difficultyTier = 0,
+  verifyStarterBeatability = false,
+): ValidationIssue[] {
   const stages = buildCampaignStages(seed, difficultyTier, 0);
   const issues: ValidationIssue[] = [];
-  for (const s of stages) issues.push(...validateStageSong(s));
+  for (const s of stages) issues.push(...validateStageConfig(s));
+
+  if (verifyStarterBeatability) {
+    const starterOnly = simulateBotRun(seed, 'tactician', {
+      difficultyTier,
+      restrictedCommands: STARTER_COMMANDS,
+    });
+    if (starterOnly.phase !== 'victory') {
+      issues.push({
+        scope: `seed ${seed} T${difficultyTier}`,
+        message: `Campaign not beatable with starting three chants (ended ${starterOnly.phase} at stage ${starterOnly.stageReached})`,
+      });
+    }
+  }
+
   return issues;
 }

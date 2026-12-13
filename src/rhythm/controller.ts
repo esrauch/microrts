@@ -1,5 +1,7 @@
 /**
- * Top-level runtime controller for Space Orc Rhythm Commander (Battlefield-as-Note-Highway).
+ * Top-level runtime controller for Patapon-Style Space Orc Rhythm Commander.
+ * Keeps pause, audio stall, visibility handling, and calibration intact while wiring
+ * the two-drum input, chant-back audio, one-column renderer, and fading command HUD.
  */
 import type { PaintedArtBank } from '../render/art_bank';
 import { RhythmAudioEngine } from './audio';
@@ -7,6 +9,7 @@ import { createRhythmHud, type RhythmHudController } from './hud';
 import { attachRhythmInput } from './input';
 import {
   buyWarCampUpgrade,
+  cycleSquadSlot,
   getCommanderRerolls,
   loadMetaSave,
   saveMetaSave,
@@ -17,22 +20,13 @@ import {
   applySuggestedCalibration,
   cashOutAtLull,
   createRhythmRun,
-  getActiveQte,
   getCurrentStage,
-  hasBoon,
-  isInStealthSilence,
-  isPlasmaAwaitingParry,
   pickLullBoon,
-  pressLaneInput,
-  pressParryInput,
-  releaseLaneInput,
-  releaseLaneWhilePaused,
+  pressDrumInput,
   rerollCommanderDraft,
   selectCommander,
   setAssistMode,
   stepRhythmRun,
-  swipeChainPoint,
-  triggerOverdrive,
   type SimEventCallbacks,
 } from './sim';
 import type { MetaSaveState, RhythmPhase, RhythmRunState } from './types';
@@ -66,17 +60,22 @@ export function mountRhythmCommander(
   let stalledSec = 0;
   let calibrationSamples: number[] = [];
 
-  const getAudioSnapshot = () => ({
-    bpm: run.bpm,
-    stage: getCurrentStage(run),
-    isLull: run.phase === 'lull',
-    heat: run.heat,
-    rescuedCells: run.rescuedCells,
-    hasGunnerStem: hasBoon(run, 'gunner_stem'),
-    softCue: Boolean(run.commander?.trait.softAudioCue),
-    missDuck: run.missDuckTimer > 0,
-    inStealth: isInStealthSilence(run),
-  });
+  const getAudioSnapshot = () => {
+    const co = run.callout.active;
+    const inSilenceCall = Boolean(
+      co && !co.resolved && co.kind === 'silence' && run.chant.barIndex === co.answerBar,
+    );
+    return {
+      bpm: run.bpm,
+      stage: getCurrentStage(run),
+      isLull: run.phase === 'lull',
+      fever: run.chant.fever,
+      rescuedCells: run.rescuedCells,
+      softCue: Boolean(run.commander?.trait.softAudioCue),
+      missDuck: run.missDuckTimer > 0,
+      inSilenceCall,
+    };
+  };
 
   const syncAudioClockToStage = (): void => {
     if (run.phase === 'playing') {
@@ -91,17 +90,13 @@ export function mountRhythmCommander(
   };
 
   const simCallbacks: SimEventCallbacks = {
-    onNoteHit: (kind, lane, judge) => audio.playNoteHit(kind, lane, judge),
-    onHoldComplete: () => audio.playHoldComplete(),
-    onNoteMiss: () => audio.playNoteMiss(),
-    onTradeHit: () => audio.playTradeHit(),
-    onEmptyTap: (lane) => audio.playEmptyTap(lane),
-    onChantBack: () => audio.playChantBack(),
-    onOverdrive: () => audio.playOverdrive(),
-    onFinaleBoom: () => audio.playFinaleBoom(),
-    onQteStep: (kind, progress) => audio.playQteStep(kind, progress),
-    onQteSuccess: (kind) => audio.playQteSuccess(kind),
-    onQteFail: (kind) => audio.playQteFail(kind),
+    onDrumHit: (drum, judge, brokeChain) => audio.playDrumHit(drum, judge, brokeChain),
+    onChantRecognized: (cmd, _potency, enteredFever) => audio.playChantBack(cmd, enteredFever),
+    onStall: () => audio.playStallFill(),
+    onCalloutTelegraph: (pat, isSilence) => audio.playCalloutTelegraph(pat, isSilence),
+    onCalloutResult: (ok, isFinale) => audio.playCalloutResult(ok, isFinale),
+    onEnemyHit: () => audio.playEnemyHit(),
+    onCellFreed: () => audio.playCellFreed(),
     onPhaseChange: () => syncAudioClockToStage(),
   };
 
@@ -137,30 +132,9 @@ export function mountRhythmCommander(
   };
 
   const detachInput = attachRhythmInput(canvas, {
-    onLaneDown: (lane, t) => {
+    onDrum: (drum, t) => {
       if (!acceptGameplayInput()) return;
-      pressLaneInput(run, meta, lane, beatAt(t), simCallbacks);
-    },
-    onLaneUp: (lane, t) => {
-      if (audio.isClockStalled()) {
-        releaseLaneWhilePaused(run, lane);
-        return;
-      }
-      releaseLaneInput(run, meta, lane, beatAt(t), simCallbacks);
-    },
-    onParry: (lane, t) => {
-      if (!acceptGameplayInput()) return;
-      pressParryInput(run, meta, lane, beatAt(t), simCallbacks);
-    },
-    onChainSwipe: (nx, ny) => {
-      if (!acceptGameplayInput()) return;
-      swipeChainPoint(run, nx, ny, simCallbacks);
-    },
-    isPlasmaAwaiting: (lane, t) => isPlasmaAwaitingParry(run, lane, beatAt(t)),
-    isChainActive: () => getActiveQte(run)?.kind === 'chain',
-    onOverdrive: () => {
-      if (!acceptGameplayInput()) return;
-      triggerOverdrive(run, simCallbacks);
+      pressDrumInput(run, drum, beatAt(t), simCallbacks);
     },
     onCalibrationTap: handleCalibrationTap,
     isCalibrating: () => run.phase === 'calibrating',
@@ -170,25 +144,13 @@ export function mountRhythmCommander(
     getRun: () => run,
     getMeta: () => meta,
     getCalibrationSamples: () => calibrationSamples,
-    onLaneDown: (lane, t) => {
+    onDrum: (drum, t) => {
       if (!acceptGameplayInput()) return;
-      pressLaneInput(run, meta, lane, beatAt(t), simCallbacks);
+      pressDrumInput(run, drum, beatAt(t), simCallbacks);
     },
-    onLaneUp: (lane, t) => {
-      if (audio.isClockStalled()) {
-        releaseLaneWhilePaused(run, lane);
-        return;
-      }
-      releaseLaneInput(run, meta, lane, beatAt(t), simCallbacks);
-    },
-    onParry: (lane, t) => {
-      if (!acceptGameplayInput()) return;
-      pressParryInput(run, meta, lane, beatAt(t), simCallbacks);
-    },
-    isPlasmaAwaiting: (lane, t) => isPlasmaAwaitingParry(run, lane, beatAt(t)),
-    onOverdrive: () => {
-      if (!acceptGameplayInput()) return;
-      triggerOverdrive(run, simCallbacks);
+    onCycleSquadSlot: (slot) => {
+      cycleSquadSlot(meta, slot);
+      run.battle.squad = [...meta.selectedSquad];
     },
     onSelectCommander: (index) => {
       audio.unlock();
@@ -209,7 +171,7 @@ export function mountRhythmCommander(
     },
     onPickLullBoon: (index) => {
       audio.unlock();
-      pickLullBoon(run, index, simCallbacks);
+      pickLullBoon(run, meta, index, simCallbacks);
     },
     onCashOut: () => {
       cashOutAtLull(run, meta, simCallbacks);
@@ -316,8 +278,6 @@ export function mountRhythmCommander(
         : undefined;
       stepRhythmRun(run, meta, stalled ? 0 : dt, audioBeat, simCallbacks);
 
-      // Calibration taps measure against the raw click (calibrationMs = 0), so the
-      // visual calibration ring shifts ONLY by picture-lag (`visualOffsetMs`).
       const calBeat =
         run.phase === 'calibrating' ? audio.getCurrentBeat(-meta.visualOffsetMs) : null;
       renderRhythmFrame(ctx, cssW, cssH, dpr, run, art, calBeat);

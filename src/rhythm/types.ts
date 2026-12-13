@@ -1,61 +1,43 @@
 /**
- * Pure data types for Space Orc Rhythm Commander — Battlefield-as-Note-Highway
- * (Muse Dash × Taiko × Guitar Hero in a 2-lane vertical heavy-metal pixel battlefield).
- * Zero DOM/Canvas imports.
+ * Pure data types for Space Orc Rhythm Commander — Patapon-Style Drummed Commands.
+ * Zero DOM/Canvas/WebAudio imports so sim, validator, and bots run cleanly in Node.
  */
 
 export type BeatJudge = 'perfect' | 'good' | 'miss';
 
-export type LaneSide = 'left' | 'right';
+/** Two war-drums: low left drum (DUM) and high right drum (KA). */
+export type DrumId = 'dum' | 'ka';
 
-export type NoteLane = 'left' | 'right' | 'both';
+export type DrumPattern = readonly [DrumId, DrumId, DrumId];
 
-export type NoteKind =
-  | 'trooper' // Tap LEFT or RIGHT on impact -> cleave & explode Trooper!
-  | 'plasma' // FLICK UP / tap PARRY ([W/↑/S]) -> deflect cyan orb straight back into Boss!
-  | 'hold' // Press & HOLD LEFT or RIGHT through Armored Bunker / Siege Beam!
-  | 'both' // Tap LEFT+RIGHT together (or center PARRY/SLAM pad) -> Twin-Drummer golden shockwave!
-  | 'cell' // Bonus green Prison Cell -> smash for +20 Morale & extra harmony stem (no penalty if missed)
-  | 'mine'; // Red Spiked Mortar Mine -> DO NOT TAP! Dodge (or Perfect-smash with Hazard Smasher boon!)
+export type CommandId =
+  | 'march' // DUM DUM DUM — advance 1 band (2 in Fever); blocked by contact
+  | 'attack' // DUM DUM KA  — strike enemies in range (melee band 1; Lootas reach band 3)
+  | 'defend' // KA  KA  DUM — shields up: blocks/parries enemy attacks landing this bar
+  | 'charge' // DUM KA  KA  — rush forward & strike hard; leaves you exposed
+  | 'retreat' // KA  DUM DUM — fall back 1 band out of a wind-up's reach
+  | 'volley' // DUM KA  DUM — ranged barrage hitting up to band 4 (5 with Long Volley)
+  | 'rally' // KA  DUM KA  — restore Morale & reinforce Fever
+  | 'war_call'; // KA  KA  KA  — full Fever only: massive War God's Call AoE strike
 
-export type QteKind = 'mash' | 'chain' | 'stealth' | 'finale';
-
-export interface ChainNode {
-  readonly x: number;
-  readonly y: number;
-  readonly lane: LaneSide;
-  hit: boolean;
+export interface CommandSpec {
+  readonly id: CommandId;
+  readonly name: string;
+  readonly pattern: DrumPattern;
+  readonly shortDesc: string;
+  readonly chantText: string;
+  readonly starter: boolean;
+  readonly requiresFever?: boolean;
 }
 
-export interface FinaleStep {
-  readonly beat: number;
-  readonly verb: 'left' | 'right' | 'parry' | 'both';
-  readonly label: 'LOCK!' | 'ARM!' | 'PAINT!' | 'DETONATE!!';
-  state: 'active' | 'hit' | 'missed';
-}
+export type UnitClassId = 'boyz' | 'shield_boyz' | 'lootas' | 'burnas';
 
-export interface ChartQteSpec {
-  readonly kind: QteKind;
-  readonly startBeat: number;
-  readonly endBeat: number;
-  readonly label: string;
-  readonly targetHits?: number;
-  readonly chainNodes?: number;
-  readonly mirrored?: boolean;
-}
-
-export interface LiveQte {
-  readonly id: number;
-  readonly kind: QteKind;
-  readonly startBeat: number;
-  readonly endBeat: number;
-  readonly label: string;
-  state: 'upcoming' | 'active' | 'succeeded' | 'failed';
-  hits: number;
-  readonly targetHits: number;
-  readonly nodes: ChainNode[];
-  spotted: boolean;
-  readonly steps: FinaleStep[];
+export interface UnitClassSpec {
+  readonly id: UnitClassId;
+  readonly name: string;
+  readonly role: string;
+  readonly desc: string;
+  readonly unlockCost: number;
 }
 
 export type BoonFamily = 'brutality' | 'cunning' | 'rhythm';
@@ -65,48 +47,174 @@ export type RhythmPhase =
 
 export type MusicFeel = 'straight' | 'swing';
 
-/** A single transcribed note on the 2-lane battlefield highway. */
-export interface ChartNoteSpec {
-  /** Exact beat (fractional beats supported: e.g., 4.0, 4.5 for 8th-note gallops!). */
+// =============================================================================
+// Chant Engine State (4/4 alternating Call / Response bars)
+// =============================================================================
+
+export type BarKind = 'count_in' | 'call' | 'response';
+
+export interface ChantHitSlot {
+  readonly drum: DrumId;
+  readonly judge: 'perfect' | 'good';
+  readonly signedErrorMs: number;
   readonly beat: number;
-  readonly lane: NoteLane;
-  readonly kind: NoteKind;
-  /** Length in beats for `hold` notes (`0` for tap notes). */
-  readonly duration?: number;
 }
 
-/** Live runtime state of a chart note during play. */
-export interface LiveNote {
+export interface RecognizedChant {
+  readonly command: CommandId;
+  readonly potency: number;
+  readonly allPerfect: boolean;
+  readonly barIndex: number;
+}
+
+export interface ChantState {
+  barIndex: number;
+  barKind: BarKind;
+  /** 0..4 beat offset within the current bar. */
+  barBeat: number;
+  /** Three drum slots for beats 1, 2, 3 of the active call bar. */
+  slots: [ChantHitSlot | null, ChantHitSlot | null, ChantHitSlot | null];
+  /** Tracks which call bar owns `slots` (handles early Beat 1 hits before boundary). */
+  slotsBarIndex: number;
+  brokenThisBar: boolean;
+  stallReason: string | null;
+  lastRecognized: RecognizedChant | null;
+  /** Recent successfully executed commands (for combo capstones). */
+  commandHistory: CommandId[];
+  cleanStreak: number;
+  perfectStreak: number;
+  fever: boolean;
+  feverBars: number;
+  /** Clean uses per command — command card fades an entry after 3 clean uses, resets on fumble. */
+  masteryCounts: Partial<Record<CommandId, number>>;
+  /** Auto-recalibration rolling timing samples. */
+  offsetSamplesMs: number[];
+  suggestedOffsetDeltaMs: number | null;
+  /** Most recent drum strike for drummer visuals. */
+  lastDrumHit: { readonly drum: DrumId; readonly judge: BeatJudge; age: number } | null;
+}
+
+// =============================================================================
+// Battlefield Column, Enemies, Cells & Call-Outs
+// =============================================================================
+
+export type EnemyKind = 'trooper' | 'gunner' | 'brute' | 'barricade' | 'elite' | 'champion';
+
+export type EnemyIntent =
+  'idle' | 'advance' | 'shoot' | 'windup' | 'swing' | 'callout' | 'silence_callout' | 'staggered';
+
+export interface BattleEnemy {
   readonly id: number;
-  readonly beat: number;
-  readonly lane: NoteLane;
-  readonly kind: NoteKind;
-  readonly duration: number;
-  /** Lifecycle state: upcoming -> holding (for holds) -> hit | missed | dodged. */
-  state: 'active' | 'holding' | 'hit' | 'missed' | 'dodged';
-  grade: BeatJudge | null;
-  /** Progress (`0..1`) while holding a bunker/beam note. */
-  holdProgress: number;
+  readonly kind: EnemyKind;
+  readonly name: string;
+  /** Band coordinate along the column (`pos - warbandPos` = distance in bands). */
+  pos: number;
+  hp: number;
+  readonly maxHp: number;
+  readonly range: number;
+  readonly baseDamage: number;
+  intent: EnemyIntent;
+  intentDamage: number;
+  /** Internal cycle counter for alternating fire / wind-up / advance beats. */
+  cycle: number;
+  staggerBars: number;
+  hitFlash: number;
+  /** Call-out pattern assigned when `intent === 'callout'`. */
+  calloutPattern: DrumPattern | null;
+  /** Champion Finale trigger flag so the 3-call Finale launches once. */
+  finaleTriggered: boolean;
 }
 
-/**
- * A 4-bar musical section with full drums, driving bass, catchy lead melody, and harmony stem.
- * Songs stitch distinct sections (Intro -> Verse -> Cell Breach -> Chorus -> Breakdown -> Climax)
- * so every stage feels like a real arcade soundtrack rather than a 4-bar loop!
- */
+export interface BattleCell {
+  readonly id: number;
+  readonly pos: number;
+  hp: number;
+  readonly maxHp: number;
+  readonly teachesCommand: CommandId;
+  readonly grantsUnit: UnitClassId;
+  readonly label: string;
+  freed: boolean;
+}
+
+export interface FireBand {
+  readonly pos: number;
+  barsLeft: number;
+}
+
+export interface BattleState {
+  /** Integer column position of the warband front. */
+  warbandPos: number;
+  warbandVisualPos: number;
+  /** Reaching this band with all enemies defeated clears the stage. */
+  stageGoalPos: number;
+  morale: number;
+  maxMorale: number;
+  squad: UnitClassId[];
+  knownCommands: CommandId[];
+  enemies: BattleEnemy[];
+  cells: BattleCell[];
+  fireBands: FireBand[];
+  activeOrder: CommandId | null;
+  activeOrderPotency: number;
+  stalledThisBar: boolean;
+  defendingThisBar: boolean;
+  exposedThisBar: boolean;
+  /** True once the response bar's beat-3 resolution has fired for the current bar. */
+  resolvedResponseBar: number;
+  /** True once telegraphs for the current call bar have been prepared. */
+  preparedCallBar: number;
+  suddenDeath: boolean;
+  /** Stage stats for stars & telemetry. */
+  cleanChants: number;
+  perfectChants: number;
+  stalls: number;
+  calloutsWon: number;
+  calloutsFailed: number;
+  enemiesDefeated: number;
+}
+
+export type CalloutKind = 'pattern' | 'silence' | 'finale';
+
+export interface ActiveCallout {
+  readonly id: number;
+  readonly sourceEnemyId: number;
+  readonly kind: CalloutKind;
+  readonly label: string;
+  /** Pattern the player must echo on beats 1-2-3 (`null` for silence calls). */
+  readonly pattern: DrumPattern | null;
+  readonly telegraphBar: number;
+  readonly answerBar: number;
+  readonly damage: number;
+  /** Finale step tracker (`1..3` for 3-call Finale, `1/1` otherwise). */
+  readonly stepIndex: number;
+  readonly totalSteps: number;
+  slots: [ChantHitSlot | null, ChantHitSlot | null, ChantHitSlot | null];
+  broken: boolean;
+  resolved: boolean;
+  succeeded: boolean | null;
+}
+
+export interface CalloutState {
+  active: ActiveCallout | null;
+  finaleQueue: readonly DrumPattern[];
+  finaleSourceEnemyId: number | null;
+  finaleStep: number;
+  finaleTotalSteps: number;
+}
+
+// =============================================================================
+// Music Sections, Encounters & Stage Config
+// =============================================================================
+
 export interface MusicSectionSpec {
   readonly id: string;
   readonly bars: number;
   readonly feel: MusicFeel;
-  /** 16th-note arrays of length `bars * 16`. */
   readonly kick: readonly number[];
   readonly snare: readonly number[];
   readonly hat: readonly number[];
-  /** Bass MIDI notes (`0` = rest). */
   readonly bass: readonly number[];
-  /** Catchy main lead guitar/synth melody MIDI notes (`0` = rest). */
   readonly lead: readonly number[];
-  /** Harmony / brass power-chord layer unlocked by rescued Orc cells & high Heat (`0` = rest). */
   readonly harmony: readonly number[];
 }
 
@@ -117,20 +225,53 @@ export interface SongSectionRef {
   readonly label: string;
 }
 
-export interface StageSongConfig {
+export interface EncounterEnemySpec {
+  readonly kind: EnemyKind;
+  /** Offset in bands from the encounter's anchor position. */
+  readonly offset: number;
+  readonly hpMul?: number;
+}
+
+export interface EncounterCellSpec {
+  readonly offset: number;
+  readonly teachesCommand: CommandId;
+  readonly grantsUnit: UnitClassId;
+  readonly label: string;
+}
+
+export interface EncounterPhraseSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly sectionId: string;
+  /** Band span occupied by this encounter. */
+  readonly lengthBands: number;
+  readonly enemies: readonly EncounterEnemySpec[];
+  readonly cell?: EncounterCellSpec;
+  /** Optional silence searchlight call-out triggered on entering this encounter. */
+  readonly hasSilenceCall?: boolean;
+}
+
+export interface PlacedEncounter {
+  readonly phrase: EncounterPhraseSpec;
+  readonly startPos: number;
+  readonly endPos: number;
+}
+
+export interface StageConfig {
   readonly stage: 1 | 2 | 3;
   readonly title: string;
   readonly bpm: number;
-  readonly totalBeats: number;
-  readonly hasBoss: boolean;
+  /** Standard song length in beats; exceeding it triggers Sudden-Death Outro (1★ cap). */
+  readonly songBeats: number;
+  readonly hasChampion: boolean;
   readonly bossLabel: string;
   readonly sections: readonly SongSectionRef[];
-  readonly notes: readonly ChartNoteSpec[];
-  readonly qtes: readonly ChartQteSpec[];
+  readonly encounters: readonly PlacedEncounter[];
+  readonly stageGoalPos: number;
 }
 
 // =============================================================================
-// Commanders, Traits & Highway-Changing War God Boons
+// Commanders, Traits, Boons & Meta Save
 // =============================================================================
 
 export interface CommanderTraitSpec {
@@ -138,11 +279,18 @@ export interface CommanderTraitSpec {
   readonly name: string;
   readonly upside: string;
   readonly downside: string;
-  readonly heatGainMul?: number;
-  readonly windowMul?: number;
-  readonly bonusMorale?: number;
+  /** Attack builds Fever twice as fast (Blood-Drunk). */
+  readonly attackDoubleFever?: boolean;
+  /** Defend's Perfect window multiplier (Blood-Drunk: 0.72). */
+  readonly defendWindowMul?: number;
+  /** Bonus starting/max Morale fraction (Heavy-Footed: +0.3). */
+  readonly moraleMul?: number;
+  /** March capped at 1 band even in Fever (Heavy-Footed). */
+  readonly heavyMarch?: boolean;
   readonly scrapMul?: number;
   readonly softAudioCue?: boolean;
+  /** Fever starts 1 clean chant earlier (Red-Painted). */
+  readonly fastFever?: boolean;
   readonly bonusBpm?: number;
 }
 
@@ -153,10 +301,8 @@ export interface CommanderArchetypeSpec {
   readonly specialty: string;
   readonly rarity: 'common' | 'rare' | 'epic';
   readonly startingFamily: BoonFamily;
-  readonly starterPerk: 'cleave_power' | 'flank_switch' | 'hold_overcharge';
-  /** Size of the Warband Morale gauge at run start. */
+  readonly starterPerk: 'cleave_power' | 'flank_charge' | 'volley_mek';
   readonly startingMorale: number;
-  readonly heatGainMul: number;
   readonly unlockCost: number;
 }
 
@@ -173,14 +319,15 @@ export interface BoonSpec {
   readonly name: string;
   readonly family: BoonFamily;
   readonly desc: string;
-  readonly kind: 'army_stem' | 'beat_kit' | 'heat_finale';
+  readonly kind: 'effect' | 'combo';
+  readonly rarity: 'common' | 'rare';
   readonly levels: readonly string[];
   readonly maxLevel: number;
   readonly unlockCost: number;
 }
 
 // =============================================================================
-// Visual Feedback, Meta Save & Run State
+// Visual Feedback, Meta Save & Top-Level Run State
 // =============================================================================
 
 export interface FloatingJudge {
@@ -198,22 +345,17 @@ export interface RhythmEffect {
   readonly kind:
     | 'hit_burst'
     | 'parry_beam'
-    | 'both_shockwave'
-    | 'hold_sparks'
-    | 'mine_boom'
+    | 'shield_block'
+    | 'volley_salvo'
+    | 'charge_slash'
     | 'cell_freed'
-    | 'boss_tracer'
-    | 'overdrive_drop'
-    | 'finale_nuke'
-    | 'chant_back'
-    | 'chain_arc'
-    | 'clash_burst'
-    | 'stealth_ambush';
+    | 'war_call_nuke'
+    | 'enemy_hit'
+    | 'rally_wave';
+  /** Normalized X (0..1) and band offset from warband front. */
   readonly x: number;
-  readonly y: number;
-  readonly x2?: number;
-  readonly y2?: number;
-  readonly lane?: NoteLane;
+  readonly band: number;
+  readonly targetBand?: number;
   age: number;
   readonly duration: number;
 }
@@ -222,6 +364,10 @@ export interface MetaSaveState {
   warScrap: number;
   unlockedCommanders: string[];
   unlockedBoons: string[];
+  unlockedClasses: UnitClassId[];
+  selectedSquad: [UnitClassId, UnitClassId, UnitClassId];
+  /** Data-model stub for future Patapon-style gear crafting. */
+  gearLoadout: Record<UnitClassId, string[]>;
   commanderRerollsLevel: number;
   startingHeatLevel: number;
   salvageLevel: number;
@@ -247,77 +393,36 @@ export interface RhythmRunState {
   commander: RolledCommander | null;
   commanderSpec: CommanderArchetypeSpec;
 
-  readonly stages: readonly [StageSongConfig, StageSongConfig, StageSongConfig];
+  readonly stages: readonly [StageConfig, StageConfig, StageConfig];
   stageIndex: 0 | 1 | 2;
   stageBeat: number;
   visualBeat: number;
   stageTime: number;
   bpm: number;
 
-  /** Live notes for the current stage song. */
-  notes: LiveNote[];
-  /** Playfield Rhythm QTE set-pieces (Mash Clash, Zigzag Chain, Stealth Silence, Big Finale). */
-  qtes: LiveQte[];
-  /**
-   * Warband Morale gauge: misses, dropped holds and mines drain it, hits slowly refill it,
-   * rescued cells restore a chunk. Routed at 0.
-   */
-  morale: number;
-  maxMorale: number;
-  /** Stage Outpost / Stage 3 Boss visual HP (driven directly by your note hits & parries!). */
-  bossHp: number;
-  bossMaxHp: number;
-  bossStaggerTimer: number;
-  bossHitFlash: number;
+  chant: ChantState;
+  battle: BattleState;
+  callout: CalloutState;
 
-  /** Live input & animation state for both lanes. */
-  armyLane: LaneSide;
-  armyLaneVisual: number; // 0 = left, 1 = right
-  leftHeld: boolean;
-  rightHeld: boolean;
-  leftFlash: number; // 0..1 receptor glow decay
-  rightFlash: number;
-  parryFlash: number;
-  /** Recent press timestamps (in beats) to support two-thumb `BOTH` chord detection! */
-  lastLeftPressBeat: number;
-  lastRightPressBeat: number;
-  lastHitLane: LaneSide | null;
-
-  /** Rhythm flow, Fever/Heat & Audio ducking. */
-  scrollDist: number;
-  heat: number; // 0..100
-  feverBeatsLeft: number;
-  combo: number;
-  maxCombo: number;
-  perfects: number;
-  goods: number;
-  misses: number;
-  /** Consecutive hits without missing (every 12 -> Warband Chant-Back!). */
-  chantStreak: number;
+  /** Visual timers & audio ducking. */
   drumSwing: number;
-  drumPerfectFlash: number;
-  chantBackTimer: number;
+  leftDrumFlash: number;
+  rightDrumFlash: number;
   playerHitFlash: number;
-  /** Seconds to duck lead guitar slightly right after a miss (classic Guitar Hero feel!). */
   missDuckTimer: number;
   lastSectionLabel: string;
+  /** Tracks which silence encounter indices have fired. */
+  triggeredSilenceEncounters: number[];
 
-  /** Rescued cells & Boons. */
-  rescuedCells: number;
   boons: BoonSpec[];
   boonLevels: Record<string, number>;
   lullOffer: BoonSpec[];
-  microBoons: string[];
-  stageStartJudged: { perfects: number; goods: number; misses: number };
-  shieldSavesLeft: number;
   lullLoopBeat: number;
+  rescuedCells: number;
 
   scrapPot: number;
   bankedPayout: number;
   starsEarned: 0 | 1 | 2 | 3;
-
-  offsetSamplesMs: number[];
-  suggestedOffsetDeltaMs: number | null;
 
   judges: FloatingJudge[];
   effects: RhythmEffect[];

@@ -1,58 +1,50 @@
 /**
- * Headless note-highway rhythm bots for Space Orc Rhythm Commander.
+ * Tactical Decision Bots for Patapon-Style Space Orc Rhythm Commander.
  *
- * Each bot decides once per note whether it plays it and with what timing error, then
- * presses at that exact beat (the way the controller forwards event timestamps).
+ * The key M1 measurement is the CHOICE GAP: `tactician` vs `random_commander` at
+ * identical perfect timing — proving that WHAT you drum genuinely decides the battle!
  */
 import { createRng, type Rng } from '../game/rng';
+import { enemyDistance, hasContactBlocker, livingEnemies } from './battle';
+import { COMMAND_SPECS, getBarKind } from './chant';
 import { createDefaultMeta } from './meta';
 import {
   createRhythmRun,
-  getActiveQte,
-  getOverdriveThreshold,
-  hasBoon,
   pickLullBoon,
-  pressLaneInput,
-  pressParryInput,
-  releaseLaneInput,
+  pressDrumInput,
   selectCommander,
   stepRhythmRun,
-  swipeChainPoint,
-  triggerOverdrive,
 } from './sim';
-import type { RhythmPhase, RhythmRunState } from './types';
+import type { CommandId, DrumPattern, RhythmPhase, RhythmRunState } from './types';
 
-export type BotProfileName = 'ideal' | 'human' | 'sloppy' | 'idle';
+export type BotProfileName =
+  'tactician' | 'random_commander' | 'one_chant_spammer' | 'masher' | 'idle' | 'human';
 
 interface BotProfile {
-  /** Chance of not playing a note at all (looked away, lost the pattern). */
-  readonly skip: number;
-  /** Standard deviation of timing error, in ms. */
   readonly timingSdMs: number;
-  /** Chance of pressing Strike instead of Parry on a cyan Plasma Orb. */
-  readonly wrongParryVerb: number;
-  /** Mash hits per second during Drumroll / Boss Mash Clash QTEs. */
-  readonly mashHz: number;
-  /** Fires Overdrive whenever it is armed. */
-  readonly useOverdrive: boolean;
+  /** Probability of choosing the tactician's optimal command (1.0 = pure tactician). */
+  readonly tacticianProb: number;
+  /** Probability of fumbling a chant / call-out bar. */
+  readonly fumbleProb: number;
 }
 
 export const BOT_PROFILES: Readonly<Record<BotProfileName, BotProfile>> = {
-  ideal: { skip: 0, timingSdMs: 5, wrongParryVerb: 0, mashHz: 8.5, useOverdrive: true },
-  human: { skip: 0.06, timingSdMs: 40, wrongParryVerb: 0.04, mashHz: 6.2, useOverdrive: true },
-  sloppy: { skip: 0.12, timingSdMs: 55, wrongParryVerb: 0.12, mashHz: 4.4, useOverdrive: true },
-  idle: { skip: 1, timingSdMs: 0, wrongParryVerb: 0, mashHz: 0, useOverdrive: false },
+  tactician: { timingSdMs: 4, tacticianProb: 1.0, fumbleProb: 0 },
+  random_commander: { timingSdMs: 4, tacticianProb: 0, fumbleProb: 0 },
+  one_chant_spammer: { timingSdMs: 4, tacticianProb: 0, fumbleProb: 0 },
+  masher: { timingSdMs: 0, tacticianProb: 0, fumbleProb: 0 },
+  idle: { timingSdMs: 0, tacticianProb: 0, fumbleProb: 0 },
+  human: { timingSdMs: 40, tacticianProb: 0.85, fumbleProb: 0.05 },
 };
 
 export interface BotRunSummary {
   readonly phase: RhythmPhase;
   readonly stageReached: number;
-  /** Morale left at the end, as a fraction of the gauge. */
   readonly moraleFrac: number;
-  readonly perfects: number;
-  readonly goods: number;
-  readonly misses: number;
-  readonly maxCombo: number;
+  readonly cleanChants: number;
+  readonly stalls: number;
+  readonly calloutsWon: number;
+  readonly calloutsFailed: number;
   readonly rescuedCells: number;
   readonly stars: number;
 }
@@ -62,140 +54,237 @@ function gaussian(rng: Rng): number {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng.next());
 }
 
-export function simulateHighwayBotRun(
+/**
+ * Pure tactical command chooser — reads the live battlefield column and enemy telegraphs
+ * to pick the smartest legal chant. Also used by `validator.ts` restricted to the
+ * starting 3 chants (`['march', 'attack', 'defend']`) to verify every encounter!
+ */
+export function chooseTacticalCommand(
+  run: RhythmRunState,
+  allowedOverride?: readonly CommandId[],
+): CommandId {
+  const b = run.battle;
+  const known = allowedOverride ?? b.knownCommands;
+  const has = (c: CommandId): boolean => known.includes(c);
+  const alive = livingEnemies(b);
+
+  // Incoming telegraphed damage landing on this upcoming response bar!
+  let incomingSwing = 0;
+  let incomingTotal = 0;
+  for (const e of alive) {
+    const d = enemyDistance(b, e);
+    if (e.intent === 'swing' && d <= 1) {
+      incomingSwing += e.intentDamage;
+      incomingTotal += e.intentDamage;
+    } else if (e.intent === 'shoot' && d <= e.range) {
+      incomingTotal += e.intentDamage;
+    }
+  }
+
+  // 1. Full Fever + crowded/strong foes -> unleash War God's Call!
+  if (
+    !allowedOverride &&
+    run.chant.fever &&
+    alive.some((e) => enemyDistance(b, e) <= 6) &&
+    (alive.length >= 2 || alive.some((e) => e.hp >= 40))
+  ) {
+    return 'war_call';
+  }
+
+  // 2. Huge Brute/Champion swing, twin crossfire volley, or lethal blow -> DEFEND!
+  if (
+    has('defend') &&
+    (incomingSwing >= 30 || incomingTotal >= 34 || incomingTotal >= b.morale * 0.45)
+  ) {
+    return 'defend';
+  }
+
+  // 3. Low Morale with safe window -> Rally if known!
+  if (has('rally') && b.morale <= b.maxMorale * 0.55 && incomingTotal === 0) {
+    return 'rally';
+  }
+
+  // 4. Adjacent caged Orc cell -> Attack it to learn its chant & heal!
+  const adjCell = b.cells.find(
+    (c) => !c.freed && c.pos - b.warbandPos <= 1 && c.pos - b.warbandPos >= 0,
+  );
+  if (adjCell && has('attack')) {
+    return 'attack';
+  }
+
+  // 5. Contact blocker or enemy at band 1 -> Attack (or Charge if safe)!
+  if (hasContactBlocker(b)) {
+    if (
+      has('charge') &&
+      incomingTotal === 0 &&
+      !alive.some((e) => e.kind === 'barricade' && enemyDistance(b, e) <= 1)
+    ) {
+      return 'charge';
+    }
+    return 'attack';
+  }
+
+  // 6. Enemy within Volley range (2..4) -> Volley if known (especially against Gunners)!
+  const rangedFoe = alive.find((e) => {
+    const d = enemyDistance(b, e);
+    return d >= 2 && d <= 4;
+  });
+  if (rangedFoe && has('volley')) {
+    return 'volley';
+  }
+
+  // 7. Enemy at band 2–3 with Charge known & safe -> Charge straight in!
+  const chargeFoe = alive.find((e) => {
+    const d = enemyDistance(b, e);
+    return d >= 2 && d <= 3;
+  });
+  if (chargeFoe && has('charge') && incomingTotal === 0) {
+    return 'charge';
+  }
+
+  // 8. Enemy within Loota Attack range (band 2..3) -> Attack if squad has Lootas & no blockers!
+  const hasLootas = b.squad.includes('lootas');
+  if (hasLootas && alive.some((e) => enemyDistance(b, e) <= 3 && enemyDistance(b, e) >= 1)) {
+    return 'attack';
+  }
+
+  // 9. Otherwise advance toward enemies / stage exit!
+  return has('march') ? 'march' : 'attack';
+}
+
+export function simulateBotRun(
   seed: number,
   profileName: BotProfileName,
-  difficultyTier = 0,
+  options?: {
+    readonly difficultyTier?: number;
+    readonly maxStageIndex?: 0 | 1 | 2;
+    readonly restrictedCommands?: readonly CommandId[];
+  },
 ): BotRunSummary {
   const profile = BOT_PROFILES[profileName];
   const meta = createDefaultMeta();
-  meta.selectedDifficultyTier = difficultyTier;
-  meta.highestDifficultyTier = difficultyTier;
+  const tier = options?.difficultyTier ?? 0;
+  const maxStage = options?.maxStageIndex ?? 2;
+  meta.selectedDifficultyTier = tier;
+  meta.highestDifficultyTier = tier;
 
   const run: RhythmRunState = createRhythmRun(meta, seed);
   selectCommander(run, meta, 0);
 
   const rng = createRng(seed ^ 0x5c07);
-  /** Planned press beat per note id (null = skipped or already pressed), rolled once. */
-  const plan = new Map<number, { at: number | null; wrongVerb: boolean }>();
-  const qtePlan = new Map<number, number>();
-  const finaleStepPlan = new Map<string, number | null>();
-  let mashAccum = 0;
   const dt = 1 / 60;
+  let plannedBar = -1;
+  let barHits: { beat: number; drum: 'dum' | 'ka' }[] = [];
+  let mashNextBeat = 4.0;
 
-  // Bounded simulation: up to 18000 frames (300s @ 60Hz)
-  for (let frame = 0; frame < 18000; frame++) {
+  // Bounded simulation: up to 36000 frames (600s @ 60Hz)
+  for (let frame = 0; frame < 36000; frame++) {
     if (run.phase === 'victory' || run.phase === 'defeat') break;
 
     if (run.phase === 'lull') {
-      pickLullBoon(run, 0);
+      if (run.stageIndex >= maxStage) {
+        return {
+          phase: 'victory',
+          stageReached: run.stageIndex + 1,
+          moraleFrac: run.battle.morale / Math.max(1, run.battle.maxMorale),
+          cleanChants: run.battle.cleanChants,
+          stalls: run.battle.stalls,
+          calloutsWon: run.battle.calloutsWon,
+          calloutsFailed: run.battle.calloutsFailed,
+          rescuedCells: run.rescuedCells,
+          stars: 3,
+        };
+      }
+      pickLullBoon(run, meta, 0);
+      plannedBar = -1;
+      barHits = [];
+      mashNextBeat = 4.0;
       continue;
     }
 
     stepRhythmRun(run, meta, dt);
     if (run.phase !== 'playing' || profileName === 'idle') continue;
 
-    if (profile.useOverdrive && run.heat >= getOverdriveThreshold(run)) {
-      triggerOverdrive(run);
+    // Masher bot hits on every single beat (including response bars & rest beats!)
+    if (profileName === 'masher') {
+      if (run.stageBeat >= mashNextBeat) {
+        pressDrumInput(run, Math.floor(mashNextBeat) % 2 === 0 ? 'dum' : 'ka', mashNextBeat);
+        mashNextBeat += 1;
+      }
+      continue;
     }
 
-    // Play active Playfield Rhythm QTEs honestly!
-    const qte = getActiveQte(run);
-    if (qte) {
-      if (qte.kind === 'mash') {
-        mashAccum += dt * profile.mashHz;
-        while (mashAccum >= 1 && qte.state === 'active') {
-          mashAccum -= 1;
-          pressLaneInput(run, meta, qte.hits % 2 === 0 ? 'left' : 'right', run.stageBeat);
-        }
-      } else if (qte.kind === 'chain') {
-        let nextSwipeBeat = qtePlan.get(qte.id);
-        if (nextSwipeBeat === undefined) {
-          nextSwipeBeat = qte.startBeat + 0.55;
-          qtePlan.set(qte.id, nextSwipeBeat);
-        }
-        if (run.stageBeat >= nextSwipeBeat) {
-          const nextNode = qte.nodes.find((nd) => !nd.hit);
-          if (nextNode) {
-            const failSkip = rng.next() < profile.skip * 0.6;
-            if (!failSkip) swipeChainPoint(run, nextNode.x, nextNode.y);
-            qtePlan.set(qte.id, run.stageBeat + 0.65);
+    const curBar = run.chant.barIndex;
+    if (getBarKind(curBar) === 'call' && plannedBar !== curBar) {
+      plannedBar = curBar;
+      barHits = [];
+
+      const activeCo = run.callout.active;
+      const answeringCallout = Boolean(
+        activeCo && !activeCo.resolved && activeCo.answerBar === curBar,
+      );
+      const fumble = rng.next() < profile.fumbleProb;
+
+      if (answeringCallout && activeCo) {
+        if (activeCo.kind === 'silence') {
+          if (fumble) {
+            barHits.push({ beat: curBar * 4 + 1, drum: 'dum' });
+          }
+        } else if (activeCo.pattern) {
+          const pat: DrumPattern =
+            fumble || profileName === 'one_chant_spammer'
+              ? COMMAND_SPECS.attack.pattern
+              : profileName === 'random_commander'
+                ? rng.next() < 0.25
+                  ? activeCo.pattern
+                  : COMMAND_SPECS.march.pattern
+                : activeCo.pattern;
+          for (let i = 0; i < 3; i++) {
+            const errBeats = ((gaussian(rng) * profile.timingSdMs) / 1000) * (run.bpm / 60);
+            barHits.push({ beat: curBar * 4 + i + errBeats, drum: pat[i] ?? 'dum' });
           }
         }
-      } else if (qte.kind === 'stealth') {
-        let ambushBeat = qtePlan.get(qte.id);
-        if (ambushBeat === undefined) {
-          const earlySlip = rng.next() < profile.skip * 0.5;
-          ambushBeat = earlySlip
-            ? qte.startBeat + 1.2
-            : qte.endBeat + ((gaussian(rng) * profile.timingSdMs) / 1000) * (run.bpm / 60);
-          qtePlan.set(qte.id, ambushBeat);
-        }
-        if (ambushBeat >= 0 && run.stageBeat >= ambushBeat) {
-          qtePlan.set(qte.id, -1);
-          pressLaneInput(run, meta, 'both', ambushBeat);
-        }
-      } else if (qte.kind === 'finale') {
-        for (let si = 0; si < qte.steps.length; si++) {
-          const step = qte.steps[si];
-          if (!step || step.state !== 'active') continue;
-          const key = `${qte.id}:${si}`;
-          let at = finaleStepPlan.get(key);
-          if (at === undefined) {
-            at =
-              rng.next() < profile.skip
-                ? null
-                : step.beat + ((gaussian(rng) * profile.timingSdMs) / 1000) * (run.bpm / 60);
-            finaleStepPlan.set(key, at);
-          }
-          if (at === null || run.stageBeat < at) continue;
-          finaleStepPlan.set(key, null);
-          if (step.verb === 'parry') pressParryInput(run, meta, 'both', at);
-          else pressLaneInput(run, meta, step.verb, at);
-        }
-      }
-      if (run.phase !== 'playing') continue;
-    }
-
-    for (const n of run.notes) {
-      // Release holds at their end.
-      if (n.state === 'holding' && n.lane !== 'both' && run.stageBeat >= n.beat + n.duration) {
-        releaseLaneInput(run, meta, n.lane, n.beat + n.duration);
-        continue;
-      }
-      if (n.state !== 'active') continue;
-      if (n.kind === 'mine' && !hasBoon(run, 'hazard_smasher')) continue;
-
-      let entry = plan.get(n.id);
-      if (entry === undefined) {
-        const at =
-          rng.next() < profile.skip
-            ? null
-            : n.beat + ((gaussian(rng) * profile.timingSdMs) / 1000) * (run.bpm / 60);
-        const wrongVerb = n.kind === 'plasma' && rng.next() < profile.wrongParryVerb;
-        entry = { at, wrongVerb };
-        plan.set(n.id, entry);
-      }
-      if (entry.at === null || run.stageBeat < entry.at) continue;
-      const atBeat = entry.at;
-      entry.at = null;
-      if (n.kind === 'plasma' && !entry.wrongVerb) {
-        pressParryInput(run, meta, n.lane, atBeat);
       } else {
-        pressLaneInput(run, meta, n.lane, atBeat);
+        // Choose a command for this Call bar!
+        const known = options?.restrictedCommands ?? run.battle.knownCommands;
+        let cmd: CommandId;
+        const bestCmd = chooseTacticalCommand(run, options?.restrictedCommands);
+        if (profileName === 'one_chant_spammer') {
+          cmd = 'attack';
+        } else if (profileName === 'random_commander') {
+          cmd = known[rng.int(known.length)] ?? 'attack';
+        } else if (rng.next() < profile.tacticianProb) {
+          cmd = bestCmd;
+        } else {
+          const alts = known.filter((c) => c !== bestCmd);
+          cmd = alts[rng.int(alts.length)] ?? bestCmd;
+        }
+
+        const pat = COMMAND_SPECS[cmd].pattern;
+        const hitCount = fumble ? 2 : 3;
+        for (let i = 0; i < hitCount; i++) {
+          const errBeats = ((gaussian(rng) * profile.timingSdMs) / 1000) * (run.bpm / 60);
+          barHits.push({ beat: curBar * 4 + i + errBeats, drum: pat[i] ?? 'dum' });
+        }
       }
-      if (run.phase !== 'playing') break;
+      barHits.sort((a, b) => a.beat - b.beat);
+    }
+
+    // Fire scheduled drum hits as stageBeat reaches them
+    while (barHits.length > 0 && run.stageBeat >= (barHits[0]?.beat ?? Infinity)) {
+      const next = barHits.shift();
+      if (next) pressDrumInput(run, next.drum, next.beat);
     }
   }
 
   return {
     phase: run.phase,
     stageReached: run.stageIndex + 1,
-    moraleFrac: run.morale / Math.max(1, run.maxMorale),
-    perfects: run.perfects,
-    goods: run.goods,
-    misses: run.misses,
-    maxCombo: run.maxCombo,
+    moraleFrac: run.battle.morale / Math.max(1, run.battle.maxMorale),
+    cleanChants: run.battle.cleanChants,
+    stalls: run.battle.stalls,
+    calloutsWon: run.battle.calloutsWon,
+    calloutsFailed: run.battle.calloutsFailed,
     rescuedCells: run.rescuedCells,
     stars: run.starsEarned,
   };

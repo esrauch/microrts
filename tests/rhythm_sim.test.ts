@@ -1,336 +1,371 @@
 import { describe, expect, it } from 'vitest';
-import { WAR_GOD_BOONS } from '../src/rhythm/content';
-import { buyWarCampUpgrade, createDefaultMeta } from '../src/rhythm/meta';
 import {
-  CELL_HEAL,
+  createBattleState,
+  DEFAULT_BATTLE_MODS,
+  prepareEnemyTelegraphs,
+  resolveResponseBar,
+} from '../src/rhythm/battle';
+import {
+  createCalloutState,
+  finalizeCalloutBar,
+  isCalloutAnswerActive,
+  recordCalloutHit,
+  startCallout,
+  startFinaleChain,
+} from '../src/rhythm/callout';
+import {
+  createChantState,
+  finalizeCallBar,
+  isCommandMastered,
+  recordDrumHit,
+  STARTER_COMMANDS,
+} from '../src/rhythm/chant';
+import { buildCampaignStages } from '../src/rhythm/content';
+import { buyWarCampUpgrade, createDefaultMeta, cycleSquadSlot } from '../src/rhythm/meta';
+import {
   cashOutAtLull,
   createRhythmRun,
-  getActiveQte,
-  getCurrentStage,
-  getOverdriveThreshold,
-  MINE_MORALE,
-  MISS_MORALE,
   pickLullBoon,
-  pressLaneInput,
-  pressParryInput,
-  releaseLaneInput,
-  releaseLaneWhilePaused,
+  pressDrumInput,
   rerollCommanderDraft,
   selectCommander,
   stepRhythmRun,
-  swipeChainPoint,
-  TRADE_MORALE,
-  triggerOverdrive,
 } from '../src/rhythm/sim';
-import type { LiveNote, RhythmRunState } from '../src/rhythm/types';
+import type { DrumPattern, StageConfig } from '../src/rhythm/types';
 
-function startRun(seed = 101) {
-  const meta = createDefaultMeta();
-  const run = createRhythmRun(meta, seed);
-  selectCommander(run, meta, 0);
-  return { meta, run };
+function drumChant(
+  chant: ReturnType<typeof createChantState>,
+  barIndex: number,
+  pat: DrumPattern,
+  bpm = 100,
+  offsetBeats = 0,
+): void {
+  for (let i = 0; i < 3; i++) {
+    recordDrumHit(chant, pat[i] ?? 'dum', barIndex * 4 + i + offsetBeats, bpm, false);
+  }
 }
 
-function grantBoon(run: RhythmRunState, boonId: string, level = 1): void {
-  const spec = WAR_GOD_BOONS.find((b) => b.id === boonId);
-  if (!spec) throw new Error(`Unknown boon ${boonId}`);
-  if (!run.boons.some((b) => b.id === boonId)) run.boons.push(spec);
-  run.boonLevels[boonId] = level;
-}
+describe('M1 — Chant Engine (4/4 call/response, timing, Fever, mastery)', () => {
+  it('judges Perfect/Good/Miss, recognizes known chants, rejects unknown/unlearned chants, and scales potency', () => {
+    const chant = createChantState();
+    // Bar 1 (call bar, beats 4, 5, 6): DUM DUM KA -> ATTACK (all Perfect!)
+    drumChant(chant, 1, ['dum', 'dum', 'ka'], 120, 0);
+    const r1 = finalizeCallBar(chant, 1, { knownCommands: STARTER_COMMANDS });
+    expect(r1.ok).toBe(true);
+    expect(r1.command).toBe('attack');
+    expect(r1.allPerfect).toBe(true);
+    expect(r1.potency).toBeCloseTo(1.0, 2);
 
-function makeNote(
-  partial: Partial<LiveNote> & Pick<LiveNote, 'id' | 'beat' | 'lane' | 'kind'>,
-): LiveNote {
-  return {
-    duration: 0,
-    state: 'active',
-    grade: null,
-    holdProgress: 0,
-    ...partial,
-  };
-}
+    // Bar 3: Good timing (+105ms at 120 BPM = +0.21 beats) -> potency ~0.7
+    drumChant(chant, 3, ['dum', 'dum', 'dum'], 120, 0.21);
+    const r2 = finalizeCallBar(chant, 3, { knownCommands: STARTER_COMMANDS });
+    expect(r2.ok).toBe(true);
+    expect(r2.command).toBe('march');
+    expect(r2.allPerfect).toBe(false);
+    expect(r2.potency).toBeCloseTo(0.7, 2);
 
-describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
-  it('judges Left/Right Trooper notes, Plasma Parries, and Prison Cell rescues accurately', () => {
-    const { meta, run } = startRun();
-    run.morale = run.maxMorale - 30;
-    run.notes = [
-      makeNote({ id: 1, beat: 4.0, lane: 'left', kind: 'trooper' }),
-      makeNote({ id: 2, beat: 5.0, lane: 'right', kind: 'plasma' }),
-      makeNote({ id: 3, beat: 6.0, lane: 'left', kind: 'cell' }),
-    ];
-
-    const beforeHit = run.morale;
-    expect(pressLaneInput(run, meta, 'left', 4.0)).toBe('perfect');
-    expect(run.combo).toBe(1);
-    expect(run.morale).toBeGreaterThan(beforeHit); // every hit refills a little
-
-    expect(pressParryInput(run, meta, 'right', 5.0)).toBe('perfect');
-    expect(run.bossStaggerTimer).toBeGreaterThan(0);
-
-    const beforeCell = run.morale;
-    expect(pressLaneInput(run, meta, 'left', 6.0)).toBe('perfect');
-    expect(run.rescuedCells).toBe(1);
-    expect(run.morale).toBeGreaterThanOrEqual(beforeCell + CELL_HEAL);
+    // Bar 5: Unlearned chant (DUM KA DUM = VOLLEY) stalls and drops streak
+    drumChant(chant, 5, ['dum', 'ka', 'dum'], 120, 0);
+    const r3 = finalizeCallBar(chant, 5, { knownCommands: STARTER_COMMANDS });
+    expect(r3.ok).toBe(false);
+    expect(chant.cleanStreak).toBe(0);
   });
 
-  it('supports BOTH crash slams via either the dedicated BOTH pad OR two-thumb L+R chord', () => {
-    const { meta, run } = startRun();
-    run.notes = [
-      makeNote({ id: 10, beat: 4.0, lane: 'both', kind: 'both' }),
-      makeNote({ id: 11, beat: 8.0, lane: 'both', kind: 'both' }),
-    ];
+  it('enforces break rules: Beat 4 rest hit, off-beat miss, double-hit, and drumming in a Response bar', () => {
+    const chant = createChantState();
+    // Drumming on Beat 4 (beat 7 of bar 1) breaks the chain
+    drumChant(chant, 1, ['dum', 'dum', 'dum'], 120, 0);
+    const restHit = recordDrumHit(chant, 'ka', 7.0, 120, false);
+    expect(restHit.brokeChain).toBe(true);
+    expect(finalizeCallBar(chant, 1, { knownCommands: STARTER_COMMANDS }).ok).toBe(false);
 
-    // 1. Dedicated center BOTH pad
-    expect(pressLaneInput(run, meta, 'both', 4.0)).toBe('perfect');
-    expect(run.notes[0]?.state).toBe('hit');
+    // Drumming during a Response bar (bar 2, beat 9) drops Fever
+    chant.fever = true;
+    chant.cleanStreak = 5;
+    const respHit = recordDrumHit(chant, 'dum', 9.0, 120, false);
+    expect(respHit.brokeChain).toBe(true);
+    expect(chant.fever).toBe(false);
 
-    // 2. Two-thumb LEFT + RIGHT chord within CHORD_WINDOW_MS
-    pressLaneInput(run, meta, 'left', 7.98);
-    expect(pressLaneInput(run, meta, 'right', 8.02)).toBe('perfect');
-    expect(run.notes[1]?.state).toBe('hit');
+    // Off-beat miss (+200ms = 0.4 beats at 120 BPM) breaks bar 3
+    const offHit = recordDrumHit(chant, 'dum', 12.4, 120, false);
+    expect(offHit.brokeChain).toBe(true);
+    expect(finalizeCallBar(chant, 3, { knownCommands: STARTER_COMMANDS }).ok).toBe(false);
   });
 
-  it('tracks Hold Bunker notes from press through completion and awards bonus Heat', () => {
-    const { meta, run } = startRun();
-    grantBoon(run, 'chainsaw_hold', 1);
-    run.notes = [makeNote({ id: 20, beat: 4.0, lane: 'left', kind: 'hold', duration: 2 })];
+  it('triggers Fever after 3 all-Perfect chants (or 5 clean chants) and tracks command card mastery fade', () => {
+    const chant = createChantState();
+    for (let k = 0; k < 3; k++) {
+      const bar = 1 + k * 2;
+      drumChant(chant, bar, ['dum', 'dum', 'ka'], 100, 0);
+      const res = finalizeCallBar(chant, bar, { knownCommands: STARTER_COMMANDS });
+      expect(res.ok).toBe(true);
+    }
+    expect(chant.fever).toBe(true);
+    expect(isCommandMastered(chant, 'attack')).toBe(true);
 
-    expect(pressLaneInput(run, meta, 'left', 4.0)).toBe('perfect');
-    expect(run.notes[0]?.state).toBe('holding');
+    // In Fever, potency multiplies by 1.5× and War God's Call (KA KA KA) unlocks!
+    drumChant(chant, 7, ['ka', 'ka', 'ka'], 100, 0);
+    const warCall = finalizeCallBar(chant, 7, { knownCommands: STARTER_COMMANDS });
+    expect(warCall.ok).toBe(true);
+    expect(warCall.command).toBe('war_call');
+    expect(warCall.potency).toBeCloseTo(1.5, 2);
 
-    stepRhythmRun(run, meta, 0.016, 5.0);
-    expect(run.notes[0]?.holdProgress).toBeCloseTo(0.5, 1);
+    // Fumbling an attack chant resets its mastery so the command card returns!
+    recordDrumHit(chant, 'dum', 36.0, 100, false);
+    recordDrumHit(chant, 'dum', 37.0, 100, false);
+    // Missing 3rd hit
+    const stall = finalizeCallBar(chant, 9, { knownCommands: STARTER_COMMANDS });
+    expect(stall.ok).toBe(false);
+    expect(chant.fever).toBe(false);
+    expect(isCommandMastered(chant, 'attack')).toBe(false);
+  });
+});
 
-    const heatBefore = run.heat;
-    releaseLaneInput(run, meta, 'left', 6.0);
-    expect(run.notes[0]?.state).toBe('hit');
-    expect(run.heat).toBeGreaterThan(heatBefore);
+describe('M1 — Battle Column (contact, Defend vs Brute, Volley vs Gunner, Cell teaching)', () => {
+  function makeTestStage(
+    enemies: StageConfig['encounters'][0]['phrase']['enemies'],
+    cell?: StageConfig['encounters'][0]['phrase']['cell'],
+  ): StageConfig {
+    return {
+      stage: 1,
+      title: 'TEST',
+      bpm: 100,
+      songBeats: 100,
+      hasChampion: false,
+      bossLabel: 'TEST',
+      sections: [],
+      stageGoalPos: 12,
+      encounters: [
+        {
+          startPos: 0,
+          endPos: 8,
+          phrase: {
+            id: 'test',
+            label: 'TEST',
+            sectionId: 's1_intro',
+            lengthBands: 8,
+            enemies,
+            ...(cell ? { cell } : {}),
+          },
+        },
+      ],
+    };
+  }
+
+  it('blocks March at contact with a Barricade until destroyed by Attack', () => {
+    const stage = makeTestStage([{ kind: 'barricade', offset: 1 }]);
+    const b = createBattleState(stage, ['boyz', 'boyz', 'boyz'], STARTER_COMMANDS, 100, 100, {
+      nextId: 1,
+    });
+    const r1 = resolveResponseBar(b, 2, 'march', 1, true, false, ['march'], DEFAULT_BATTLE_MODS);
+    expect(r1.warbandMoved).toBe(0);
+    expect(b.warbandPos).toBe(0);
+
+    // Destroy barricade with Attacks, then March advances!
+    resolveResponseBar(b, 4, 'attack', 1, true, false, ['attack'], DEFAULT_BATTLE_MODS);
+    resolveResponseBar(b, 6, 'attack', 1, true, false, ['attack'], DEFAULT_BATTLE_MODS);
+    expect(b.enemies[0]?.hp).toBe(0);
+    const r4 = resolveResponseBar(b, 8, 'march', 1, true, false, ['march'], DEFAULT_BATTLE_MODS);
+    expect(r4.warbandMoved).toBe(1);
+    expect(b.warbandPos).toBe(1);
   });
 
-  it('a hold released well before its end is dropped: a miss that costs Morale', () => {
-    const { meta, run } = startRun();
-    run.notes = [makeNote({ id: 21, beat: 4.0, lane: 'left', kind: 'hold', duration: 2 })];
-    pressLaneInput(run, meta, 'left', 4.0);
-    stepRhythmRun(run, meta, 0.016, 5.5); // 75% held
-    const before = run.morale;
-    releaseLaneInput(run, meta, 'left', 5.5);
-    expect(run.notes[0]?.state).toBe('missed');
-    expect(run.misses).toBe(1);
-    expect(run.combo).toBe(0);
-    expect(run.morale).toBeLessThan(before);
+  it('Defend cancels a telegraphed Brute swing; stalling takes full Brute damage', () => {
+    const stage = makeTestStage([{ kind: 'brute', offset: 1 }]);
+    const b = createBattleState(
+      stage,
+      ['boyz', 'shield_boyz', 'boyz'],
+      STARTER_COMMANDS,
+      100,
+      100,
+      { nextId: 1 },
+    );
+    // Cycle 1: Brute winds up
+    prepareEnemyTelegraphs(b, 1, false, 1);
+    expect(b.enemies[0]?.intent).toBe('windup');
+    resolveResponseBar(b, 2, 'attack', 1, true, false, ['attack'], DEFAULT_BATTLE_MODS);
+
+    // Cycle 2: Brute swings hard -> Perfect Defend cancels 100% of the damage!
+    prepareEnemyTelegraphs(b, 3, false, 1);
+    expect(b.enemies[0]?.intent).toBe('swing');
+    const defRes = resolveResponseBar(
+      b,
+      4,
+      'defend',
+      1,
+      true,
+      false,
+      ['defend'],
+      DEFAULT_BATTLE_MODS,
+    );
+    expect(defRes.damageTaken).toBe(0);
+    expect(defRes.damageBlocked).toBeGreaterThanOrEqual(30);
+    expect(b.morale).toBe(100);
+
+    // Next wind-up -> swing while STALLED hurts Morale hard!
+    prepareEnemyTelegraphs(b, 5, false, 1);
+    resolveResponseBar(b, 6, null, 0, false, false, [], DEFAULT_BATTLE_MODS);
+    prepareEnemyTelegraphs(b, 7, false, 1);
+    const stallRes = resolveResponseBar(b, 8, null, 0, false, false, [], DEFAULT_BATTLE_MODS);
+    expect(stallRes.damageTaken).toBeGreaterThanOrEqual(30);
+    expect(b.morale).toBeLessThan(75);
   });
 
-  it('misses drain the Morale gauge and routing ends the run', () => {
-    const { meta, run } = startRun();
-    run.notes = [makeNote({ id: 25, beat: 4.0, lane: 'left', kind: 'trooper' })];
-    const before = run.morale;
-    stepRhythmRun(run, meta, 0.016, 4.6);
-    expect(run.morale).toBe(before - MISS_MORALE);
+  it('Volley hits a backline Gunner at band 4 that melee Attack cannot reach', () => {
+    const stage = makeTestStage([{ kind: 'gunner', offset: 4 }]);
+    const b = createBattleState(
+      stage,
+      ['boyz', 'boyz', 'shield_boyz'],
+      ['march', 'attack', 'defend', 'volley'],
+      100,
+      100,
+      { nextId: 1 },
+    );
+    const meleeRes = resolveResponseBar(
+      b,
+      2,
+      'attack',
+      1,
+      true,
+      false,
+      ['attack'],
+      DEFAULT_BATTLE_MODS,
+    );
+    expect(meleeRes.damageDealt).toBe(0);
 
-    run.morale = 5;
-    run.notes = [makeNote({ id: 26, beat: 6.0, lane: 'right', kind: 'trooper' })];
-    stepRhythmRun(run, meta, 0.016, 6.6);
-    expect(run.phase).toBe('defeat');
+    const volleyRes = resolveResponseBar(
+      b,
+      4,
+      'volley',
+      1,
+      true,
+      false,
+      ['volley'],
+      DEFAULT_BATTLE_MODS,
+    );
+    expect(volleyRes.damageDealt).toBeGreaterThan(10);
+    expect(b.enemies[0]?.hp).toBeLessThan(b.enemies[0]?.maxHp ?? 0);
   });
 
-  it('dodges Red Mines when untouched, hurts on tap, and lets Hazard Smasher SMASH them on Perfect', () => {
-    const { meta, run } = startRun();
-    run.notes = [
-      makeNote({ id: 30, beat: 4.0, lane: 'right', kind: 'mine' }),
-      makeNote({ id: 31, beat: 6.0, lane: 'left', kind: 'mine' }),
-      makeNote({ id: 32, beat: 8.0, lane: 'right', kind: 'mine' }),
-    ];
+  it('smashing a guarded Cell frees its Orc unit and teaches its chant', () => {
+    const stage = makeTestStage([], {
+      offset: 1,
+      teachesCommand: 'volley',
+      grantsUnit: 'lootas',
+      label: 'LOOTA CELL',
+    });
+    const b = createBattleState(stage, ['boyz', 'boyz', 'shield_boyz'], STARTER_COMMANDS, 80, 100, {
+      nextId: 1,
+    });
+    expect(b.knownCommands.includes('volley')).toBe(false);
+    const res = resolveResponseBar(b, 2, 'attack', 1, true, false, ['attack'], DEFAULT_BATTLE_MODS);
+    expect(res.freedCell?.teachesCommand).toBe('volley');
+    expect(b.knownCommands.includes('volley')).toBe(true);
+    expect(b.squad.includes('lootas')).toBe(true);
+    expect(b.morale).toBeGreaterThan(80);
+  });
+});
 
-    // 1. Let Mine 30 pass untouched -> DODGED!
-    const morale0 = run.morale;
-    stepRhythmRun(run, meta, 0.016, 4.4);
-    expect(run.notes[0]?.state).toBe('dodged');
-    expect(run.morale).toBe(morale0);
+describe('M1 — Enemy Call-Outs, Silence Calls, and 3-Call Big Finale', () => {
+  it('resolves pattern call-outs, Silence calls (0 hits passes, any hit fails), and the 3-call Finale', () => {
+    const chant = createChantState();
+    const co = createCalloutState();
 
-    // 2. Tap Mine 31 without Hazard Smasher -> BOOM
-    expect(pressLaneInput(run, meta, 'left', 6.0)).toBe('miss');
-    expect(run.morale).toBe(morale0 - MINE_MORALE);
+    // 1. Silence call: telegraph bar 2 -> answer bar 3 (beats 12..15)
+    startCallout(co, 1, {
+      sourceEnemyId: -1,
+      kind: 'silence',
+      label: 'SEARCHLIGHT!',
+      pattern: null,
+      telegraphBar: 2,
+      damage: 20,
+    });
+    expect(isCalloutAnswerActive(co, 12.0)).toBe(true);
+    const silentPass = finalizeCalloutBar(co);
+    expect(silentPass?.succeeded).toBe(true);
 
-    // 3. Draft Hazard Smasher -> Perfect tap on Mine 32 SMASHES it!
-    grantBoon(run, 'hazard_smasher', 1);
-    const heatBefore = run.heat;
-    expect(pressLaneInput(run, meta, 'right', 8.0)).toBe('perfect');
-    expect(run.notes[2]?.state).toBe('hit');
-    expect(run.heat).toBeGreaterThan(heatBefore + 10);
+    // Silence call with a tap -> FAILS!
+    startCallout(co, 2, {
+      sourceEnemyId: -1,
+      kind: 'silence',
+      label: 'SEARCHLIGHT!',
+      pattern: null,
+      telegraphBar: 4,
+      damage: 20,
+    });
+    const badHit = recordCalloutHit(co, chant, 'dum', 20.0, 100, false);
+    expect(badHit.brokeSilence).toBe(true);
+    expect(finalizeCalloutBar(co)?.succeeded).toBe(false);
+
+    // 2. 3-call Big Finale chain!
+    let cur = startFinaleChain(co, 10, 99, 6, 30);
+    for (let step = 1; step <= 3; step++) {
+      expect(cur.stepIndex).toBe(step);
+      expect(cur.pattern).not.toBeNull();
+      const pat = cur.pattern ?? ['dum', 'ka', 'dum'];
+      for (let i = 0; i < 3; i++) {
+        const hit = recordCalloutHit(co, chant, pat[i] ?? 'dum', cur.answerBar * 4 + i, 124, false);
+        expect(hit.judge).toBe('perfect');
+      }
+      const fin = finalizeCalloutBar(co);
+      expect(fin?.succeeded).toBe(true);
+      if (step < 3 && fin?.nextFinalePattern) {
+        cur = startCallout(co, 10 + step, {
+          sourceEnemyId: 99,
+          kind: 'finale',
+          label: `FINALE ${step + 1}/3`,
+          pattern: fin.nextFinalePattern,
+          telegraphBar: cur.answerBar + 1,
+          damage: 30,
+          stepIndex: step + 1,
+          totalSteps: 3,
+        });
+      } else {
+        expect(fin?.finaleCompleted).toBe(true);
+      }
+    }
   });
 
-  it('Overdrive starts a Fever that doubles damage but plays no notes and keeps grades honest', () => {
-    const { meta, run } = startRun();
-    grantBoon(run, 'overclock_heat', 1);
-    grantBoon(run, 'fever_surge', 1);
-    expect(getOverdriveThreshold(run)).toBe(60); // 75 from Overdrive Furnace - 15 from Rhythm 2pc synergy!
-
-    run.stageBeat = 4.0;
-    run.heat = 75;
-    run.notes = [
-      makeNote({ id: 40, beat: 5.0, lane: 'left', kind: 'trooper' }),
-      makeNote({ id: 41, beat: 6.0, lane: 'right', kind: 'mine' }),
-      makeNote({ id: 42, beat: 9.0, lane: 'left', kind: 'trooper' }),
-    ];
-
-    expect(triggerOverdrive(run)).toBe(true);
-    expect(run.notes[0]?.state).toBe('active');
-    expect(run.notes[1]?.state).toBe('active');
-    expect(run.feverBeatsLeft).toBe(12); // 8 base + 4 from Waaagh! Fever
-
-    // A late Good stays Good, but Fever doubles its boss damage.
-    const lateBeats = 0.115 * (run.bpm / 60);
-    const bossBefore = run.bossHp;
-    run.bossStaggerTimer = 0;
-    expect(pressLaneInput(run, meta, 'left', 5.0 + lateBeats)).toBe('good');
-    expect(bossBefore - run.bossHp).toBe(4); // 2 for a Good, doubled
-  });
-
-  it('completes Stage 1 into Lull, supports Boon pick, Cash Out, rerolls, and War-Camp upgrades', () => {
+  it('supports draft rerolls, squad picking, War-Camp class unlocks, lulls, and Cash Out', () => {
     const meta = createDefaultMeta();
     meta.warScrap = 300;
-    expect(buyWarCampUpgrade(meta, 'unlock_scrap_mek')).toBe(true);
+    expect(buyWarCampUpgrade(meta, 'unlock_class_burnas')).toBe(true);
+    expect(meta.unlockedClasses).toContain('burnas');
+    cycleSquadSlot(meta, 0);
 
-    const run = createRhythmRun(meta, 777);
+    const run = createRhythmRun(meta, 4242);
     expect(rerollCommanderDraft(run, meta)).toBe(true);
     selectCommander(run, meta, 0);
+    expect(run.phase).toBe('playing');
 
-    // Mark all notes hit and advance to end of Stage 1 song -> enters Lull!
-    for (const n of run.notes) n.state = 'hit';
-    stepRhythmRun(run, meta, 0.016, getCurrentStage(run).totalBeats + 0.1);
+    // Clear all Stage 1 enemies & advance to goal -> enters Lull with boons!
+    for (const e of run.battle.enemies) e.hp = 0;
+    run.battle.warbandPos = run.battle.stageGoalPos;
+    stepRhythmRun(run, meta, 0.016, 4.0);
     expect(run.phase).toBe('lull');
     expect(run.lullOffer.length).toBe(3);
 
-    // Cash Out banks 100% of scrapPot cleanly
-    const before = meta.warScrap;
+    const beforeScrap = meta.warScrap;
     const pot = run.scrapPot;
     cashOutAtLull(run, meta);
     expect(run.phase).toBe('victory');
-    expect(meta.warScrap).toBe(before + pot);
+    expect(meta.warScrap).toBe(beforeScrap + pot);
 
-    // Pick Boon advances into Stage 2!
-    const run2 = createRhythmRun(meta, 778);
+    // Picking a boon enters Stage 2!
+    const run2 = createRhythmRun(meta, 4243);
     selectCommander(run2, meta, 0);
-    for (const n of run2.notes) n.state = 'hit';
-    stepRhythmRun(run2, meta, 0.016, getCurrentStage(run2).totalBeats + 0.1);
-    pickLullBoon(run2, 0);
+    for (const e of run2.battle.enemies) e.hp = 0;
+    run2.battle.warbandPos = run2.battle.stageGoalPos;
+    stepRhythmRun(run2, meta, 0.016, 4.0);
+    expect(run2.phase).toBe('lull');
+    pickLullBoon(run2, meta, 0);
     expect(run2.phase).toBe('playing');
     expect(run2.stageIndex).toBe(1);
     expect(run2.boons.length).toBe(1);
-  });
 
-  it('Iron Groove shields protect accuracy (no miss recorded) and Boss Breach pays out +Scrap & 2× plunder', () => {
-    const { meta, run } = startRun(202);
-    run.shieldSavesLeft = 1;
-    run.notes = [makeNote({ id: 50, beat: 4.0, lane: 'left', kind: 'trooper' })];
-    const moraleBefore = run.morale;
-    stepRhythmRun(run, meta, 0.016, 4.6);
-    expect(run.shieldSavesLeft).toBe(0);
-    expect(run.misses).toBe(0);
-    expect(run.morale).toBe(moraleBefore);
-    expect(run.notes[0]?.state).toBe('dodged');
-
-    // Depleting bossHp triggers Breach jackpot + 2× scrap on subsequent hits
-    run.bossHp = 2;
-    run.morale = run.maxMorale - 20;
-    const scrapBefore = run.scrapPot;
-    run.notes = [
-      makeNote({ id: 51, beat: 6.0, lane: 'left', kind: 'trooper' }),
-      makeNote({ id: 52, beat: 7.0, lane: 'right', kind: 'trooper' }),
-    ];
-    expect(pressLaneInput(run, meta, 'left', 6.0)).toBe('perfect');
-    expect(run.bossHp).toBe(0);
-    expect(run.scrapPot).toBeGreaterThanOrEqual(scrapBefore + 30);
-    expect(run.morale).toBeGreaterThan(run.maxMorale - 20);
-    const scrapAfterBreach = run.scrapPot;
-    expect(pressLaneInput(run, meta, 'right', 7.0)).toBe('perfect');
-    expect(run.scrapPot - scrapAfterBreach).toBeGreaterThanOrEqual(4); // 2× base 2 scrap on Perfect!
-  });
-
-  it('mechanically separates Attack vs Parry (striking Plasma trades hits) and resolves all 4 QTE types', () => {
-    const { meta, run } = startRun(303);
-    run.notes = [makeNote({ id: 70, beat: 4.0, lane: 'left', kind: 'plasma' })];
-    const morale0 = run.morale;
-    // Striking a cyan Plasma Orb instead of Parrying trades hits for -TRADE_MORALE!
-    expect(pressLaneInput(run, meta, 'left', 4.0)).toBe('miss');
-    expect(run.morale).toBe(morale0 - TRADE_MORALE);
-    expect(run.bossStaggerTimer).toBe(0);
-
-    // 1. Zigzag Chain QTE (Stage 1 beat 24..28)
-    stepRhythmRun(run, meta, 0.016, 24.1);
-    const chain = getActiveQte(run);
-    expect(chain?.kind).toBe('chain');
-    if (chain) {
-      for (const nd of chain.nodes) {
-        expect(swipeChainPoint(run, nd.x, nd.y)).toBe(true);
-      }
-      expect(chain.state).toBe('succeeded');
-    }
-
-    // 2. Drumroll Mash Clash QTE (Stage 1 beat 52..56)
-    stepRhythmRun(run, meta, 0.016, 52.1);
-    const mash = getActiveQte(run);
-    expect(mash?.kind).toBe('mash');
-    if (mash) {
-      for (let i = 0; i < mash.targetHits; i++) {
-        pressLaneInput(run, meta, i % 2 === 0 ? 'left' : 'right', 52.2 + i * 0.1);
-      }
-      expect(mash.state).toBe('succeeded');
-    }
-
-    // 3. Stealth Silence QTE (Stage 2 beat 20..24): hands-off during sweep, Beat 4 Ambush!
-    for (const n of run.notes) n.state = 'hit';
-    stepRhythmRun(run, meta, 0.016, getCurrentStage(run).totalBeats + 0.1);
-    pickLullBoon(run, 0); // Enter Stage 2
-    for (const n of run.notes) n.state = 'hit';
-    stepRhythmRun(run, meta, 0.016, 20.2);
-    const stealth = getActiveQte(run);
-    expect(stealth?.kind).toBe('stealth');
-    const cellsBefore = run.rescuedCells;
-    stepRhythmRun(run, meta, 0.016, 23.95);
-    expect(pressLaneInput(run, meta, 'both', 24.0)).toBe('perfect');
-    expect(stealth?.state).toBe('succeeded');
-    expect(run.rescuedCells).toBe(cellsBefore + 1);
-
-    // 4. Multi-Beat Big Finale QTE (Stage 3 beat 52..64): LOCK -> ARM -> PAINT -> DETONATE!
-    for (const q of run.qtes) q.state = 'succeeded';
-    stepRhythmRun(run, meta, 0.016, getCurrentStage(run).totalBeats + 0.1);
-    pickLullBoon(run, 0); // Enter Stage 3
-    for (const n of run.notes) n.state = 'hit';
-    for (const q of run.qtes) if (q.kind !== 'finale') q.state = 'succeeded';
-    stepRhythmRun(run, meta, 0.016, 52.2);
-    const finale = getActiveQte(run);
-    expect(finale?.kind).toBe('finale');
-    if (finale) {
-      for (const s of finale.steps) {
-        stepRhythmRun(run, meta, 0.016, s.beat);
-        if (s.verb === 'parry') expect(pressParryInput(run, meta, 'both', s.beat)).toBe('perfect');
-        else expect(pressLaneInput(run, meta, s.verb, s.beat)).toBe('perfect');
-      }
-      expect(finale.state).toBe('succeeded');
-      expect(run.bossHp).toBe(0);
-    }
-  });
-
-  it('a lane released while paused is not left stuck held (no auto-holds, no one-thumb chords)', () => {
-    const { meta, run } = startRun();
-    run.notes = [
-      makeNote({ id: 50, beat: 4.0, lane: 'right', kind: 'hold', duration: 4 }),
-      makeNote({ id: 51, beat: 6.0, lane: 'both', kind: 'both' }),
-    ];
-    expect(pressLaneInput(run, meta, 'right', 4.0)).toBe('perfect');
-    const moraleBefore = run.morale;
-
-    // The thumb lifts while audio is stalled (tab hidden, interruption).
-    releaseLaneWhilePaused(run, 'right');
-    expect(run.rightHeld).toBe(false);
-    expect(run.notes[0]?.state).toBe('dodged'); // ended unjudged: neither hit nor miss
-    expect(run.misses).toBe(0);
-    expect(run.morale).toBe(moraleBefore);
-
-    // A lone LEFT press must not count as a LEFT+RIGHT chord on the BOTH note.
-    expect(pressLaneInput(run, meta, 'left', 6.0)).toBeNull();
-    expect(run.notes[1]?.state).toBe('active');
+    // Quick sanity check on drum input forwarding
+    const stages = buildCampaignStages(1, 0);
+    expect(stages.length).toBe(3);
+    expect(pressDrumInput(run2, 'dum', 4.0)).toBe('perfect');
   });
 });

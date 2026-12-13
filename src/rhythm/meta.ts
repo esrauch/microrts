@@ -1,12 +1,19 @@
 /**
- * Persistent War-Camp meta progression & weighted-RNG 1-run Commander Draft.
+ * Persistent War-Camp meta progression, Patapon-style Roster (3 classes unlocked,
+ * 4th unlockable, gear stub) & weighted-RNG 1-run Commander Draft.
  * Pure TypeScript with guarded localStorage access so Node tests run cleanly.
  */
 import { createRng } from '../game/rng';
-import { COMMANDER_ARCHETYPES, COMMANDER_TRAITS, WAR_GOD_BOONS } from './content';
-import type { BoonSpec, CommanderArchetypeSpec, MetaSaveState, RolledCommander } from './types';
+import { COMMANDER_ARCHETYPES, COMMANDER_TRAITS, UNIT_CLASSES, WAR_GOD_BOONS } from './content';
+import type {
+  BoonSpec,
+  CommanderArchetypeSpec,
+  MetaSaveState,
+  RolledCommander,
+  UnitClassId,
+} from './types';
 
-export const META_STORAGE_KEY = 'space_orc_rhythm_meta_v1';
+export const META_STORAGE_KEY = 'space_orc_rhythm_meta_v2';
 
 const WARLORD_NAMES = [
   'Gorgutz',
@@ -21,11 +28,16 @@ const WARLORD_NAMES = [
   'Klaw-Drak',
 ] as const;
 
+const VALID_CLASSES: readonly UnitClassId[] = ['boyz', 'shield_boyz', 'lootas', 'burnas'];
+
 export function createDefaultMeta(): MetaSaveState {
   return {
     warScrap: 0,
     unlockedCommanders: COMMANDER_ARCHETYPES.filter((c) => c.unlockCost === 0).map((c) => c.id),
     unlockedBoons: WAR_GOD_BOONS.filter((b) => b.unlockCost === 0).map((b) => b.id),
+    unlockedClasses: UNIT_CLASSES.filter((u) => u.unlockCost === 0).map((u) => u.id),
+    selectedSquad: ['boyz', 'shield_boyz', 'lootas'],
+    gearLoadout: { boyz: [], shield_boyz: [], lootas: [], burnas: [] },
     commanderRerollsLevel: 0,
     startingHeatLevel: 0,
     salvageLevel: 0,
@@ -53,6 +65,32 @@ export function loadMetaSave(): MetaSaveState {
     const unlockedBoons = Array.isArray(parsed.unlockedBoons)
       ? Array.from(new Set([...base.unlockedBoons, ...parsed.unlockedBoons]))
       : base.unlockedBoons;
+    const unlockedClasses: UnitClassId[] = Array.isArray(parsed.unlockedClasses)
+      ? Array.from(
+          new Set([
+            ...base.unlockedClasses,
+            ...parsed.unlockedClasses.filter((u): u is UnitClassId =>
+              VALID_CLASSES.includes(u as UnitClassId),
+            ),
+          ]),
+        )
+      : base.unlockedClasses;
+
+    const rawSquad = Array.isArray(parsed.selectedSquad)
+      ? parsed.selectedSquad
+      : base.selectedSquad;
+    const pickValid = (idx: number): UnitClassId => {
+      const candidate = rawSquad[idx] as UnitClassId | undefined;
+      return candidate && unlockedClasses.includes(candidate)
+        ? candidate
+        : (base.selectedSquad[idx] ?? 'boyz');
+    };
+    const selectedSquad: [UnitClassId, UnitClassId, UnitClassId] = [
+      pickValid(0),
+      pickValid(1),
+      pickValid(2),
+    ];
+
     const highestDifficultyTier = Math.max(0, Math.floor(parsed.highestDifficultyTier ?? 0));
     const selectedDifficultyTier = Math.max(
       0,
@@ -62,6 +100,9 @@ export function loadMetaSave(): MetaSaveState {
       warScrap: Math.max(0, Math.floor(parsed.warScrap ?? 0)),
       unlockedCommanders,
       unlockedBoons,
+      unlockedClasses,
+      selectedSquad,
+      gearLoadout: base.gearLoadout,
       commanderRerollsLevel: Math.max(
         0,
         Math.min(2, Math.floor(parsed.commanderRerollsLevel ?? 0)),
@@ -91,12 +132,20 @@ export function saveMetaSave(meta: MetaSaveState): void {
   }
 }
 
+export function cycleSquadSlot(meta: MetaSaveState, slotIndex: 0 | 1 | 2): void {
+  const pool = meta.unlockedClasses.length > 0 ? meta.unlockedClasses : (['boyz'] as UnitClassId[]);
+  const cur = meta.selectedSquad[slotIndex];
+  const idx = pool.indexOf(cur);
+  meta.selectedSquad[slotIndex] = pool[(idx + 1) % pool.length] ?? 'boyz';
+  saveMetaSave(meta);
+}
+
 export function getSalvageRatio(meta: MetaSaveState): number {
   return 0.25 + Math.min(3, Math.max(0, meta.salvageLevel)) * 0.05;
 }
 
-export function getStartingHeat(meta: MetaSaveState): number {
-  return Math.min(2, Math.max(0, meta.startingHeatLevel)) * 10;
+export function getStartingStreak(meta: MetaSaveState): number {
+  return Math.min(2, Math.max(0, meta.startingHeatLevel));
 }
 
 export function getCommanderRerolls(meta: MetaSaveState): number {
@@ -121,10 +170,6 @@ function rarityWeight(rarity: CommanderArchetypeSpec['rarity']): number {
   return 55;
 }
 
-/**
- * Rogue Legacy-style weighted-RNG draft: rolls 3 Commanders for a single run,
- * each paired with a mechanical upside/downside Trait.
- */
 export function rollCommanderChoices(meta: MetaSaveState, seed: number): RolledCommander[] {
   const rng = createRng(seed);
   const pool = COMMANDER_ARCHETYPES.filter((c) => meta.unlockedCommanders.includes(c.id));
@@ -136,12 +181,10 @@ export function rollCommanderChoices(meta: MetaSaveState, seed: number): RolledC
   const usedNames = new Set<string>();
   const usedPairs = new Set<string>();
   const choices: RolledCommander[] = [];
-
   const totalWeight = safePool.reduce((sum, c) => sum + rarityWeight(c.rarity), 0);
 
   for (let slot = 0; slot < 3; slot++) {
     let picked: CommanderArchetypeSpec = safePool[slot % safePool.length] ?? fallbackArch;
-    // Weighted pick (with gentle preference for distinct archetypes if >= 3 unlocked)
     for (let attempt = 0; attempt < 8; attempt++) {
       let roll = rng.next() * totalWeight;
       let candidate = safePool[0] ?? fallbackArch;
@@ -152,7 +195,6 @@ export function rollCommanderChoices(meta: MetaSaveState, seed: number): RolledC
           break;
         }
       }
-      // Prefer archetypes not yet offered while any remain.
       const offered = new Set(choices.map((c) => c.archetypeId));
       if (offered.has(candidate.id) && offered.size < safePool.length && attempt < 7) {
         continue;
@@ -194,9 +236,9 @@ export function rollCommanderChoices(meta: MetaSaveState, seed: number): RolledC
   return choices;
 }
 
-/** War-Camp purchases; `unlock_<boonId>` adds a locked boon to the lull pool. */
 export type MetaUpgradeId =
   | 'unlock_scrap_mek'
+  | 'unlock_class_burnas'
   | 'upgrade_rerolls'
   | 'upgrade_starting_heat'
   | 'upgrade_salvage'
@@ -214,12 +256,15 @@ export interface MetaUpgradeInfo {
 export function listWarCampUpgrades(meta: MetaSaveState): MetaUpgradeInfo[] {
   const mekArch = getCommanderArchetype('scrap_mek');
   const mekUnlocked = meta.unlockedCommanders.includes('scrap_mek');
+  const burnasSpec = UNIT_CLASSES.find((u) => u.id === 'burnas');
+  const burnasUnlocked = meta.unlockedClasses.includes('burnas');
+
   const boonUnlocks: MetaUpgradeInfo[] = WAR_GOD_BOONS.filter((b) => b.unlockCost > 0).map((b) => {
     const unlocked = meta.unlockedBoons.includes(b.id);
     return {
       id: `unlock_${b.id}`,
       name: `Boon: ${b.name} (${b.family})`,
-      desc: `${b.desc} ${b.levels.join(' / ')}`,
+      desc: b.desc,
       cost: b.unlockCost,
       purchased: unlocked,
       levelText: unlocked ? 'UNLOCKED' : `${b.unlockCost} SCRAP`,
@@ -227,6 +272,14 @@ export function listWarCampUpgrades(meta: MetaSaveState): MetaUpgradeInfo[] {
   });
 
   return [
+    {
+      id: 'unlock_class_burnas',
+      name: `Roster Class: ${burnasSpec?.name ?? 'Burna Sprayers'}`,
+      desc: burnasSpec?.desc ?? 'March leaves burning ground.',
+      cost: burnasSpec?.unlockCost ?? 110,
+      purchased: burnasUnlocked,
+      levelText: burnasUnlocked ? 'UNLOCKED' : `${burnasSpec?.unlockCost ?? 110} SCRAP`,
+    },
     {
       id: 'unlock_scrap_mek',
       name: `Commander: ${mekArch.name}`,
@@ -248,15 +301,15 @@ export function listWarCampUpgrades(meta: MetaSaveState): MetaUpgradeInfo[] {
     {
       id: 'upgrade_starting_heat',
       name: 'Warm War-Drums',
-      desc: '+10% starting Heat at Stage 1 (max +20%).',
+      desc: '+1 starting Fever chain at Stage 1 (max +2).',
       cost: 80 + meta.startingHeatLevel * 70,
       purchased: meta.startingHeatLevel >= 2,
-      levelText: meta.startingHeatLevel >= 2 ? 'MAX (+20%)' : `LV ${meta.startingHeatLevel}/2`,
+      levelText: meta.startingHeatLevel >= 2 ? 'MAX (+2)' : `LV ${meta.startingHeatLevel}/2`,
     },
     {
       id: 'upgrade_salvage',
       name: 'Scrap Salvage Crew',
-      desc: '+5% War-Scrap kept on wipe (25% → 40%).',
+      desc: '+5% War-Scrap kept on rout (25% → 40%).',
       cost: 60 + meta.salvageLevel * 55,
       purchased: meta.salvageLevel >= 3,
       levelText:
@@ -275,6 +328,8 @@ export function buyWarCampUpgrade(meta: MetaSaveState, id: MetaUpgradeId): boole
   meta.warScrap -= item.cost;
   if (id === 'unlock_scrap_mek') {
     if (!meta.unlockedCommanders.includes('scrap_mek')) meta.unlockedCommanders.push('scrap_mek');
+  } else if (id === 'unlock_class_burnas') {
+    if (!meta.unlockedClasses.includes('burnas')) meta.unlockedClasses.push('burnas');
   } else if (id === 'upgrade_rerolls') {
     meta.commanderRerollsLevel = Math.min(2, meta.commanderRerollsLevel + 1);
   } else if (id === 'upgrade_starting_heat') {

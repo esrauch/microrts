@@ -1,27 +1,67 @@
 /**
- * Catchy Multi-Section Heavy-Metal Songs & Transcribed 2-Lane Note Charts for
- * Space Orc Rhythm Commander (Battlefield-as-Note-Highway).
- *
- * Every chart note is directly transcribed to the song's kicks, snares, guitar gallops,
- * crash cymbals, and synth holds — zero monotonous 1-2-3-4 metronomes!
+ * Commanders, Unit Classes, Command-Rewriting War God Boons, Music Sections,
+ * and Handcrafted Encounter Phrases for Patapon-Style Rhythm Commander.
  */
 import { createRng } from '../game/rng';
 import type {
   BoonFamily,
   BoonSpec,
-  ChartNoteSpec,
-  ChartQteSpec,
   CommanderArchetypeSpec,
   CommanderTraitSpec,
+  EncounterPhraseSpec,
   MusicSectionSpec,
-  NoteKind,
-  NoteLane,
+  PlacedEncounter,
   SongSectionRef,
-  StageSongConfig,
+  StageConfig,
+  UnitClassId,
+  UnitClassSpec,
 } from './types';
 
 // =============================================================================
-// 1. Commanders & Traits
+// 1. Persistent Army Roster Classes (3 unlocked at start, 4th at War-Camp)
+// =============================================================================
+
+export const UNIT_CLASSES: readonly UnitClassSpec[] = [
+  {
+    id: 'boyz',
+    name: 'Slugga Boyz',
+    role: 'Melee Core',
+    desc: '+5 melee Attack & Charge damage in contact.',
+    unlockCost: 0,
+  },
+  {
+    id: 'shield_boyz',
+    name: 'Shield Boyz',
+    role: 'Bulwark',
+    desc: 'Defend blocks +12% more damage (100% with 2+ shields or Perfect).',
+    unlockCost: 0,
+  },
+  {
+    id: 'lootas',
+    name: 'Loota Gunners',
+    role: 'Ranged Fire',
+    desc: 'Attack reaches out to band 3; boosts Volley barrage power.',
+    unlockCost: 0,
+  },
+  {
+    id: 'burnas',
+    name: 'Burna Sprayers',
+    role: 'Pyro Vanguard',
+    desc: 'March leaves burning ground that scorches enemies in contact.',
+    unlockCost: 110,
+  },
+];
+
+export function getUnitClassSpec(id: UnitClassId): UnitClassSpec {
+  const found = UNIT_CLASSES.find((u) => u.id === id);
+  if (found) return found;
+  const fallback = UNIT_CLASSES[0];
+  if (!fallback) throw new Error('UNIT_CLASSES must not be empty');
+  return fallback;
+}
+
+// =============================================================================
+// 2. One-Run Commanders & Traits (Rogue Legacy-style draft)
 // =============================================================================
 
 export const COMMANDER_ARCHETYPES: readonly CommanderArchetypeSpec[] = [
@@ -29,36 +69,33 @@ export const COMMANDER_ARCHETYPES: readonly CommanderArchetypeSpec[] = [
     id: 'ironjaw',
     name: 'Ironjaw',
     title: 'Breach Warboss',
-    specialty: 'Perfect hits deal +25% Boss crush & a bigger Morale gauge',
+    specialty: 'Heavy Attack (+6 melee dmg) & sturdy Morale',
     rarity: 'common',
     startingFamily: 'brutality',
     starterPerk: 'cleave_power',
-    startingMorale: 120,
-    heatGainMul: 1.0,
+    startingMorale: 110,
     unlockCost: 0,
   },
   {
     id: 'sneak_boss',
     name: 'Grim-Stalker',
     title: 'Shadow Raider',
-    specialty: 'Alternating L↔R hits fire bonus Flank Crits (+Heat & Boss dmg)',
+    specialty: 'Charge strikes 1.65× harder & shreds flanked foes',
     rarity: 'rare',
     startingFamily: 'cunning',
-    starterPerk: 'flank_switch',
+    starterPerk: 'flank_charge',
     startingMorale: 100,
-    heatGainMul: 1.1,
     unlockCost: 0,
   },
   {
     id: 'scrap_mek',
     name: 'Voltgrip',
     title: 'Scrap-Tinker',
-    specialty: 'Hold Bunkers & BOTH Slams surge +40% Heat & shock Boss',
+    specialty: 'Volley & Loota fire deal +6 ranged damage',
     rarity: 'epic',
     startingFamily: 'rhythm',
-    starterPerk: 'hold_overcharge',
+    starterPerk: 'volley_mek',
     startingMorale: 100,
-    heatGainMul: 1.2,
     unlockCost: 120,
   },
 ];
@@ -67,168 +104,146 @@ export const COMMANDER_TRAITS: readonly CommanderTraitSpec[] = [
   {
     id: 'blood_drunk',
     name: 'Blood-Drunk',
-    upside: '+35% Heat gain on every hit',
-    downside: '-12% Perfect timing window',
-    heatGainMul: 1.35,
-    windowMul: 0.88,
+    upside: 'Attack builds Fever twice as fast',
+    downside: "Defend's Perfect window is narrower",
+    attackDoubleFever: true,
+    defendWindowMul: 0.72,
   },
   {
     id: 'heavy_footed',
-    name: 'Iron-Shod',
-    upside: '+20 Max Warband Morale',
-    downside: '+5 BPM faster track speed',
-    bonusMorale: 20,
-    bonusBpm: 5,
+    name: 'Heavy-Footed',
+    upside: '+30% Max Warband Morale',
+    downside: 'March covers 1 band even in Fever',
+    moraleMul: 1.3,
+    heavyMarch: true,
   },
   {
     id: 'tone_deaf',
-    name: 'Tin-Eared',
+    name: 'Tone-Deaf',
     upside: '+25% War-Scrap payout',
-    downside: 'Quieter hi-hat pulse (trust the riff!)',
+    downside: 'Softer audio beat cues (read the drummers)',
     scrapMul: 1.25,
     softAudioCue: true,
   },
   {
     id: 'red_painted',
     name: 'Red-Painted',
-    upside: '+20% Heat & +15% Scrap',
-    downside: '+7 BPM turbo tempo',
-    heatGainMul: 1.2,
-    scrapMul: 1.15,
-    bonusBpm: 7,
+    upside: 'Fever starts 1 chant sooner',
+    downside: '+8 BPM faster track from Stage 1',
+    fastFever: true,
+    bonusBpm: 8,
   },
 ];
 
 // =============================================================================
-// 2. 12 Highway-Changing War God Boons (3 families × 4)
+// 3. War God Boons (Common Effect Rewrites + Rare Combo Capstones)
 // =============================================================================
 
 function boon(
   id: string,
   name: string,
   family: BoonFamily,
-  kind: BoonSpec['kind'],
+  kind: 'effect' | 'combo',
   desc: string,
   levels: readonly [string, string, string],
   unlockCost = 0,
 ): BoonSpec {
-  return { id, name, family, kind, desc, levels, maxLevel: 3, unlockCost };
+  return {
+    id,
+    name,
+    family,
+    kind,
+    rarity: kind === 'combo' ? 'rare' : 'common',
+    desc,
+    levels,
+    maxLevel: kind === 'combo' ? 1 : 3,
+    unlockCost,
+  };
 }
 
 export const WAR_GOD_BOONS: readonly BoonSpec[] = [
-  // BRUTALITY
+  // Common Effect Boons (rewrite what commands do!)
   boon(
-    'hazard_smasher',
-    'Hazard Smasher',
+    'cleave_attack',
+    'Cleaving Attack',
     'brutality',
-    'beat_kit',
-    'Rewrites Red Mines: tap them on Perfect to SMASH them for massive Heat & Boss damage!',
-    ['+15 Heat, 3 Boss dmg', '+22 Heat, 5 Boss dmg', '+30 Heat, 7 Boss dmg'],
+    'effect',
+    'Attack cleaves every enemy in contact instead of only the front target.',
+    ['Hits all in contact', '+20% cleave dmg', '+40% cleave dmg'],
   ),
   boon(
-    'gunner_stem',
-    'Heavy Gunners',
+    'spiked_shields',
+    'Spiked Shields',
     'brutality',
-    'army_stem',
-    'Rotary Gunner joins (+ harmony stem); every 4th Perfect fires a heavy barrage into the Boss.',
-    ['3 bonus Boss dmg', '5 bonus Boss dmg', '7 bonus Boss dmg'],
+    'effect',
+    'Defend reflects blocked enemy blows straight back into the attacker.',
+    ['Reflects 100% blocked dmg', 'Reflects 140% blocked dmg', 'Reflects 180% blocked dmg'],
   ),
   boon(
-    'double_up',
-    'Twin-Drum Slam',
-    'brutality',
-    'beat_kit',
-    'BOTH-lane crash slams trigger a massive shockwave and stagger the Boss.',
-    ['+4 Boss dmg, +10 Heat', '+7 Boss dmg, +16 Heat', '+10 Boss dmg, +24 Heat'],
+    'scorched_march',
+    'Scorched March',
+    'cunning',
+    'effect',
+    'March leaves blazing fire on the column that scorches enemies for 2 bars.',
+    ['10 burn dmg/bar', '13 burn dmg/bar', '16 burn dmg/bar'],
   ),
   boon(
-    'chainsaw_hold',
-    'Chainsaw Breach',
-    'brutality',
-    'beat_kit',
-    'Holding Armored Bunkers deals 2×+ Boss damage and surges huge Heat on release.',
-    ['+15 Heat, 2× Hold dmg', '+25 Heat, 14 Hold dmg', '+35 Heat, 18 Hold dmg'],
+    'long_volley',
+    'Long Volley',
+    'cunning',
+    'effect',
+    'Volley reaches further down the column to snipe backline Gunners & Elites.',
+    ['Volley range +1 band', 'Volley range +2 bands', 'Volley range +3 bands'],
+  ),
+  boon(
+    'war_song',
+    'War-Song',
+    'rhythm',
+    'effect',
+    'Rally restores extra Morale and stokes the Fever chain faster.',
+    ['+6 Rally Morale', '+12 Rally Morale', '+18 Rally Morale'],
   ),
 
-  // CUNNING
+  // Rare Combo Capstones (reward tactical command sequences!)
   boon(
-    'flank_lightning',
-    'Flank Lightning',
-    'cunning',
-    'beat_kit',
-    'Alternating Left ↔ Right hits arcs chain-lightning into the Boss and builds bonus Heat.',
-    ['+1 Boss dmg, +3 Heat', '+2 Boss dmg, +5 Heat', '+3 Boss dmg, +8 Heat'],
+    'counter_strike',
+    'Counter-Strike',
+    'brutality',
+    'combo',
+    'COMBO: Defend then Attack in consecutive calls strikes TWICE!',
+    ['Defend → Attack strikes 2×', 'Defend → Attack strikes 2×', 'Defend → Attack strikes 2×'],
   ),
   boon(
-    'parry_surge',
-    'Plasma Reflector',
+    'momentum',
+    'Momentum',
     'cunning',
-    'beat_kit',
-    'Hitting cyan Plasma Orbs reflects supercharged beams that stagger the Boss.',
-    ['×2 Parry dmg', '×3 Parry dmg + +10 Heat', '×4 Parry + Perfect Parries heal 8 Morale'],
+    'combo',
+    'COMBO: Three Marches in a row turn your next Attack into a crushing Charge!',
+    ['3× March → Super Charge', '3× March → Super Charge', '3× March → Super Charge'],
   ),
   boon(
-    'sharp_eyes',
-    'Razor Groove',
-    'cunning',
-    'beat_kit',
-    'Expands your Perfect timing window across every note type.',
-    ['+18ms Perfect', '+30ms Perfect', '+45ms Perfect'],
-  ),
-  boon(
-    'scrap_magnet',
-    'Plunder Crew',
-    'cunning',
-    'army_stem',
-    'Every Perfect loots extra Scrap, and smashed Prison Cells pay out a bounty.',
-    ['+2 Scrap/Perfect, +10/cell', '+4 Scrap/Perfect, +20/cell', '+6 Scrap/Perfect, +30/cell'],
+    'drum_circle',
+    'Drum Circle',
+    'rhythm',
+    'combo',
+    'COMBO: Alternating 3 different commands builds bonus Fever streak.',
+    [
+      '3 distinct chants -> +1 Fever',
+      '3 distinct chants -> +1 Fever',
+      '3 distinct chants -> +1 Fever',
+    ],
     80,
-  ),
-
-  // RHYTHM
-  boon(
-    'overclock_heat',
-    'Overdrive Furnace',
-    'rhythm',
-    'heat_finale',
-    'Overdrive Rok-Drop arms sooner, so its Fever comes around more often.',
-    ['Arms at 75 Heat', 'Arms at 62 Heat', 'Arms at 50 Heat'],
-  ),
-  boon(
-    'iron_groove',
-    'Iron Groove',
-    'rhythm',
-    'beat_kit',
-    'Auto-shields your first misses each stage (protects Morale AND keeps your combo alive!).',
-    ['2 shields/stage', '4 shields/stage', '6 shields/stage'],
-  ),
-  boon(
-    'vamp_chant',
-    'Blood Chant-Back',
-    'rhythm',
-    'army_stem',
-    'Every Warband Chant-Back heals Morale and fires a green shockwave!',
-    ['Heals 12 Morale', 'Heals 12 Morale + 4 Boss dmg', 'Heals 12 Morale + 8 Boss dmg'],
-    90,
-  ),
-  boon(
-    'fever_surge',
-    'Waaagh! Fever',
-    'rhythm',
-    'heat_finale',
-    'Overdrive Fever lasts longer (Fever doubles hit damage, Heat and Morale refill).',
-    ['12 beats Fever', '16 beats Fever', '20 beats Fever'],
   ),
 ];
 
 export const FAMILY_SYNERGIES: Readonly<Record<BoonFamily, readonly [string, string]>> = {
-  brutality: ['2pc: +25% Boss damage on Perfects', '3pc: BOTH slams auto-clear nearby mines!'],
-  cunning: ['2pc: +20% War-Scrap loot', '3pc: Flank switches always count as Perfect!'],
-  rhythm: ['2pc: Overdrive costs -15 Heat', '3pc: Chant-Back triggers every 8 hits!'],
+  brutality: ['2pc: +15% Attack & Charge dmg', '3pc: Defend reflects +25% bonus shock'],
+  cunning: ['2pc: +20% War-Scrap loot', '3pc: Volley hits 3 targets'],
+  rhythm: ['2pc: Fever starts 1 chant sooner', '3pc: Call-out parries heal +8 Morale'],
 };
 
 // =============================================================================
-// 3. Catchy Multi-Section Heavy-Metal Soundtracks (Full Melodies, Zero Monotony!)
+// 4. Phrase-Locked 4/4 Heavy-Metal Music Sections (Preserved from Prototype)
 // =============================================================================
 
 function rep(pat: readonly number[], bars: number): number[] {
@@ -238,7 +253,6 @@ function rep(pat: readonly number[], bars: number): number[] {
 }
 
 export const MUSIC_SECTIONS: Readonly<Record<string, MusicSectionSpec>> = {
-  // ---------------- STAGE 1: SCORCHED TRENCH (D Minor, 108 BPM) ----------------
   s1_intro: {
     id: 's1_intro',
     bars: 4,
@@ -271,7 +285,6 @@ export const MUSIC_SECTIONS: Readonly<Record<string, MusicSectionSpec>> = {
       0, 38, 0, 36, 0, 34, 0, 34, 0, 34, 0, 38, 0, 36, 0, 36, 0, 40, 0, 38, 0, 33, 0, 36, 0, 38, 0,
       41, 0, 40, 0, 38, 0, 36, 0, 33, 0,
     ],
-    // Catchy Metal Slug / TMNT arcade guitar riff!
     lead: [
       62, 0, 0, 0, 65, 0, 64, 0, 62, 0, 60, 0, 62, 0, 0, 0, 62, 0, 65, 0, 67, 0, 65, 0, 64, 0, 62,
       0, 60, 0, 0, 0, 58, 0, 0, 0, 62, 0, 60, 0, 60, 0, 64, 0, 62, 0, 0, 0, 57, 0, 60, 0, 62, 0, 64,
@@ -299,7 +312,6 @@ export const MUSIC_SECTIONS: Readonly<Record<string, MusicSectionSpec>> = {
       0, 48, 0, 40, 0, 38, 0, 38, 0, 50, 0, 38, 0, 43, 0, 43, 0, 41, 0, 40, 0, 33, 0, 36, 0, 38, 0,
       40, 0, 41, 0, 43, 0, 45, 0, 43, 0,
     ],
-    // Soaring heroic chorus hook!
     lead: [
       69, 0, 67, 0, 65, 0, 62, 0, 65, 0, 67, 0, 69, 0, 0, 0, 70, 0, 69, 0, 67, 0, 65, 0, 67, 0, 64,
       0, 60, 0, 0, 0, 69, 0, 67, 0, 65, 0, 69, 0, 72, 0, 70, 0, 69, 0, 67, 0, 65, 0, 64, 0, 62, 0,
@@ -312,7 +324,6 @@ export const MUSIC_SECTIONS: Readonly<Record<string, MusicSectionSpec>> = {
     ],
   },
 
-  // ---------------- STAGE 2: IRON FOUNDRY (E Minor, 118 BPM) ----------------
   s2_industrial: {
     id: 's2_industrial',
     bars: 4,
@@ -367,7 +378,6 @@ export const MUSIC_SECTIONS: Readonly<Record<string, MusicSectionSpec>> = {
     ],
   },
 
-  // ---------------- STAGE 3: PLAGUE SOVEREIGN BOSS (C# Phrygian, 128 BPM) ----------------
   s3_boss_march: {
     id: 's3_boss_march',
     bars: 4,
@@ -383,7 +393,6 @@ export const MUSIC_SECTIONS: Readonly<Record<string, MusicSectionSpec>> = {
       0, 40, 0, 38, 0, 33, 0, 33, 0, 37, 0, 38, 0, 35, 0, 35, 0, 40, 0, 42, 0, 37, 0, 38, 0, 40, 0,
       42, 0, 44, 0, 42, 0, 40, 0, 38, 0,
     ],
-    // Menacing heavy-metal boss theme in C# Phrygian!
     lead: [
       61, 0, 62, 0, 64, 0, 61, 0, 66, 0, 64, 0, 62, 0, 61, 0, 61, 0, 62, 0, 64, 0, 68, 0, 66, 0, 64,
       0, 62, 0, 0, 0, 57, 0, 61, 0, 62, 0, 61, 0, 59, 0, 64, 0, 66, 0, 64, 0, 61, 0, 64, 0, 66, 0,
@@ -437,266 +446,200 @@ export const MUSIC_SECTIONS: Readonly<Record<string, MusicSectionSpec>> = {
 };
 
 // =============================================================================
-// 4. Handcrafted Catchy 4-Bar Chart Patterns (Transcribed to the Melodies!)
+// 5. Handcrafted Encounter Phrases (Stitched per Stage by Seeded RNG)
 // =============================================================================
 
-type PatternEntry = readonly [
-  beatOffset: number,
-  lane: NoteLane,
-  kind: NoteKind,
-  duration?: number,
-];
+export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = {
+  trench_outpost: {
+    id: 'trench_outpost',
+    label: 'TRENCH OUTPOST',
+    sectionId: 's1_intro',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'barricade', offset: 2 },
+      { kind: 'trooper', offset: 3 },
+    ],
+  },
+  barricade_pair: {
+    id: 'barricade_pair',
+    label: 'BARRICADE LINE',
+    sectionId: 's1_verse',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'barricade', offset: 2 },
+      { kind: 'trooper', offset: 3 },
+      { kind: 'trooper', offset: 4 },
+    ],
+  },
+  guarded_volley_cell: {
+    id: 'guarded_volley_cell',
+    label: 'LOOTA CELL BLOCK',
+    sectionId: 's1_verse',
+    lengthBands: 4,
+    enemies: [{ kind: 'trooper', offset: 2 }],
+    cell: {
+      offset: 3,
+      teachesCommand: 'volley',
+      grantsUnit: 'lootas',
+      label: 'LOOTA CELL (TEACHES VOLLEY)',
+    },
+  },
+  gunner_nest: {
+    id: 'gunner_nest',
+    label: 'GUNNER NEST',
+    sectionId: 's1_chorus',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'barricade', offset: 1 },
+      { kind: 'gunner', offset: 3 },
+      { kind: 'gunner', offset: 4 },
+    ],
+  },
+  brute_gate: {
+    id: 'brute_gate',
+    label: 'SIEGE BRUTE GATE',
+    sectionId: 's1_chorus',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'brute', offset: 2 },
+      { kind: 'trooper', offset: 3 },
+      { kind: 'gunner', offset: 4 },
+    ],
+  },
+  foundry_vanguard: {
+    id: 'foundry_vanguard',
+    label: 'FOUNDRY VANGUARD',
+    sectionId: 's2_industrial',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'brute', offset: 2 },
+      { kind: 'gunner', offset: 3 },
+      { kind: 'gunner', offset: 4 },
+    ],
+  },
+  charge_cell_raid: {
+    id: 'charge_cell_raid',
+    label: 'RAIDER CELL RAID',
+    sectionId: 's2_industrial',
+    lengthBands: 4,
+    enemies: [{ kind: 'barricade', offset: 2 }],
+    cell: {
+      offset: 3,
+      teachesCommand: 'charge',
+      grantsUnit: 'boyz',
+      label: 'RAIDER CELL (TEACHES CHARGE)',
+    },
+    hasSilenceCall: true,
+  },
+  retreat_cell_raid: {
+    id: 'retreat_cell_raid',
+    label: 'SHIELD CELL RAID',
+    sectionId: 's2_industrial',
+    lengthBands: 4,
+    enemies: [{ kind: 'trooper', offset: 2 }],
+    cell: {
+      offset: 3,
+      teachesCommand: 'retreat',
+      grantsUnit: 'shield_boyz',
+      label: 'SHIELD CELL (TEACHES RETREAT)',
+    },
+  },
+  elite_forge: {
+    id: 'elite_forge',
+    label: 'WAR-CALLER ELITE!',
+    sectionId: 's2_shred',
+    lengthBands: 5,
+    enemies: [
+      { kind: 'brute', offset: 2 },
+      { kind: 'elite', offset: 3 },
+      { kind: 'gunner', offset: 5 },
+    ],
+  },
+  altar_guard: {
+    id: 'altar_guard',
+    label: 'ALTAR VANGUARD',
+    sectionId: 's3_boss_march',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'brute', offset: 2 },
+      { kind: 'elite', offset: 3 },
+      { kind: 'gunner', offset: 4 },
+    ],
+  },
+  rally_cell_altar: {
+    id: 'rally_cell_altar',
+    label: 'SHAMAN CELL',
+    sectionId: 's3_boss_march',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'trooper', offset: 2 },
+      { kind: 'gunner', offset: 4 },
+    ],
+    cell: {
+      offset: 3,
+      teachesCommand: 'rally',
+      grantsUnit: 'shield_boyz',
+      label: 'SHAMAN CELL (TEACHES RALLY)',
+    },
+    hasSilenceCall: true,
+  },
+  champion_throne: {
+    id: 'champion_throne',
+    label: 'PLAGUE SOVEREIGN!',
+    sectionId: 's3_boss_climax',
+    lengthBands: 5,
+    enemies: [
+      { kind: 'brute', offset: 2 },
+      { kind: 'champion', offset: 3 },
+      { kind: 'gunner', offset: 4 },
+      { kind: 'gunner', offset: 5 },
+    ],
+  },
+};
 
-function emitPattern(
-  out: ChartNoteSpec[],
-  startBeat: number,
-  pattern: readonly PatternEntry[],
-  mirror: boolean,
-): void {
-  for (const [off, lane, kind, dur] of pattern) {
-    const mapped: NoteLane = !mirror || lane === 'both' ? lane : lane === 'left' ? 'right' : 'left';
-    out.push({
-      beat: startBeat + off,
-      lane: mapped,
-      kind,
-      ...(dur ? { duration: dur } : {}),
-    });
-  }
-}
-
-// Intro (4 bars = 16 beats): warm count-in on beat 4 -> catchy stomping march + first gallop!
-const PAT_S1_INTRO: readonly PatternEntry[] = [
-  [4, 'left', 'trooper'],
-  [6, 'right', 'trooper'],
-  [8, 'left', 'trooper'],
-  [9, 'right', 'trooper'],
-  [10, 'left', 'trooper'],
-  [11, 'right', 'plasma'],
-  [12, 'left', 'trooper'],
-  [13, 'left', 'trooper'],
-  [14, 'right', 'trooper'],
-  [15, 'both', 'both'],
-];
-
-// Stage 1 Verse: groovy alternating gallops (`1, 2, 2.5, 3`) + Plasma Parry!
-const PAT_S1_VERSE: readonly PatternEntry[] = [
-  [0, 'left', 'trooper'],
-  [1, 'right', 'trooper'],
-  [1.5, 'left', 'trooper'],
-  [2, 'right', 'trooper'],
-  [3, 'left', 'plasma'],
-  [4, 'right', 'trooper'],
-  [4.5, 'left', 'trooper'],
-  [5, 'right', 'trooper'],
-  [6, 'left', 'trooper'],
-  [7, 'right', 'plasma'],
-  [8, 'left', 'hold', 2],
-  [11, 'right', 'trooper'],
-  [12, 'left', 'trooper'],
-  [12.5, 'right', 'trooper'],
-  [13, 'left', 'trooper'],
-  [14, 'right', 'trooper'],
-  [15, 'both', 'both'],
-];
-
-// Cell Breach + Red Mine Weave (exciting contrast: smash green Cell, dodge red Mine!)
-const PAT_CELL_BREACH: readonly PatternEntry[] = [
-  [0, 'left', 'trooper'],
-  [1, 'right', 'mine'], // DO NOT TAP right!
-  [2, 'left', 'trooper'],
-  [3, 'right', 'cell'], // Smash green Prison Cell!
-  [4, 'left', 'plasma'],
-  [5, 'right', 'trooper'],
-  [5.5, 'left', 'trooper'],
-  [6, 'right', 'trooper'],
-  [7, 'left', 'mine'],
-  [8, 'right', 'hold', 2],
-  [11, 'left', 'plasma'],
-  [12, 'right', 'trooper'],
-  [13, 'left', 'trooper'],
-  [14, 'right', 'trooper'],
-  [15, 'both', 'both'],
-];
-
-// Stage 1 Chorus Drop: exhilarating arcade melody syncopation + Bunker Hold + Big Crash!
-const PAT_S1_CHORUS: readonly PatternEntry[] = [
-  [0, 'both', 'both'],
-  [1, 'left', 'trooper'],
-  [1.5, 'right', 'trooper'],
-  [2, 'left', 'trooper'],
-  [3, 'right', 'plasma'],
-  [4, 'left', 'trooper'],
-  [4.5, 'right', 'trooper'],
-  [5, 'left', 'trooper'],
-  [6, 'right', 'mine'],
-  [7, 'left', 'plasma'],
-  [8, 'right', 'trooper'],
-  [8.5, 'left', 'trooper'],
-  [9, 'right', 'trooper'],
-  [10, 'left', 'hold', 2],
-  [13, 'right', 'trooper'],
-  [13.5, 'left', 'trooper'],
-  [14, 'right', 'trooper'],
-  [15, 'both', 'both'],
-];
-
-// Stage 2 Industrial Riff: faster syncopated gallops, plasma parries & mine weaves!
-const PAT_S2_INDUSTRIAL: readonly PatternEntry[] = [
-  [0, 'left', 'trooper'],
-  [0.5, 'left', 'trooper'],
-  [1, 'right', 'trooper'],
-  [2, 'left', 'plasma'],
-  [3, 'right', 'trooper'],
-  [3.5, 'left', 'trooper'],
-  [4, 'right', 'trooper'],
-  [5, 'left', 'mine'],
-  [6, 'right', 'plasma'],
-  [7, 'left', 'trooper'],
-  [8, 'right', 'hold', 2],
-  [10.5, 'left', 'trooper'],
-  [11, 'left', 'trooper'],
-  [12, 'right', 'trooper'],
-  [12.5, 'left', 'trooper'],
-  [13, 'right', 'trooper'],
-  [14, 'left', 'plasma'],
-  [15, 'both', 'both'],
-];
-
-// Stage 2 Shred Chorus: high-energy double gallops + twin holds + big crash!
-const PAT_S2_SHRED: readonly PatternEntry[] = [
-  [0, 'both', 'both'],
-  [1, 'left', 'trooper'],
-  [1.5, 'right', 'trooper'],
-  [2, 'left', 'trooper'],
-  [2.5, 'right', 'trooper'],
-  [3, 'left', 'plasma'],
-  [4, 'right', 'hold', 2],
-  [6.5, 'left', 'trooper'],
-  [7, 'right', 'mine'],
-  [8, 'left', 'trooper'],
-  [8.5, 'right', 'trooper'],
-  [9, 'left', 'trooper'],
-  [10, 'right', 'plasma'],
-  [11, 'left', 'cell'],
-  [12, 'right', 'trooper'],
-  [12.5, 'left', 'trooper'],
-  [13, 'right', 'trooper'],
-  [13.5, 'left', 'trooper'],
-  [14, 'right', 'plasma'],
-  [15, 'both', 'both'],
-];
-
-// Stage 3 Boss Assault: heavy-metal Plague Sovereign volley + Plasma Parries + Sweeps!
-const PAT_S3_BOSS: readonly PatternEntry[] = [
-  [0, 'both', 'both'],
-  [1, 'left', 'plasma'],
-  [2, 'right', 'plasma'],
-  [2.5, 'left', 'trooper'],
-  [3, 'right', 'trooper'],
-  [4, 'left', 'hold', 2],
-  [6.5, 'right', 'trooper'],
-  [7, 'left', 'mine'],
-  [8, 'right', 'plasma'],
-  [8.5, 'left', 'trooper'],
-  [9, 'right', 'trooper'],
-  [10, 'left', 'plasma'],
-  [11, 'right', 'mine'],
-  [12, 'left', 'trooper'],
-  [12.5, 'right', 'trooper'],
-  [13, 'left', 'trooper'],
-  [13.5, 'right', 'trooper'],
-  [14, 'left', 'plasma'],
-  [15, 'both', 'both'],
-];
-
-// Stage 3 Climax Finale: thrilling drum-roll shred into the FINAL NUKE SLAM!
-const PAT_S3_FINALE: readonly PatternEntry[] = [
-  [0, 'both', 'both'],
-  [1, 'left', 'plasma'],
-  [1.5, 'right', 'trooper'],
-  [2, 'left', 'trooper'],
-  [2.5, 'right', 'plasma'],
-  [3, 'left', 'trooper'],
-  [4, 'right', 'hold', 2],
-  [6.5, 'left', 'plasma'],
-  [7, 'right', 'plasma'],
-  [8, 'left', 'trooper'],
-  [8.5, 'right', 'trooper'],
-  [9, 'left', 'trooper'],
-  [9.5, 'right', 'trooper'],
-  [10, 'both', 'both'],
-  [11, 'left', 'plasma'],
-  [12, 'left', 'trooper'],
-  [12.5, 'right', 'trooper'],
-  [13, 'left', 'trooper'],
-  [13.5, 'right', 'trooper'],
-  [14, 'both', 'both'],
-  [15, 'both', 'both'],
-];
-
-function buildStageSong(
+function buildStageFromPhrases(
   stage: 1 | 2 | 3,
   title: string,
   bpm: number,
-  hasBoss: boolean,
+  songBeats: number,
+  hasChampion: boolean,
   bossLabel: string,
-  sectionPlan: readonly {
-    sectionId: string;
-    label: string;
-    pattern: readonly PatternEntry[];
-    allowMirror?: boolean;
-  }[],
-  rawQtes: readonly ChartQteSpec[],
-  seed: number,
-): StageSongConfig {
-  const rng = createRng(seed);
+  phraseIds: readonly string[],
+): StageConfig {
+  const encounters: PlacedEncounter[] = [];
   const sections: SongSectionRef[] = [];
-  const rawNotes: ChartNoteSpec[] = [];
-  let cursor = 0;
+  let posCursor = 1;
+  let beatCursor = 0;
 
-  for (const s of sectionPlan) {
-    const spec = MUSIC_SECTIONS[s.sectionId];
-    const beats = (spec?.bars ?? 4) * 4;
+  for (const pid of phraseIds) {
+    const phrase = ENCOUNTER_PHRASES[pid];
+    if (!phrase) throw new Error(`Unknown encounter phrase ${pid}`);
+    const startPos = posCursor;
+    const endPos = posCursor + phrase.lengthBands;
+    encounters.push({ phrase, startPos, endPos });
+    posCursor = endPos;
+
+    const sec = MUSIC_SECTIONS[phrase.sectionId];
+    const beats = (sec?.bars ?? 4) * 4;
     sections.push({
-      sectionId: s.sectionId,
-      startBeat: cursor,
-      endBeat: cursor + beats,
-      label: s.label,
+      sectionId: phrase.sectionId,
+      startBeat: beatCursor,
+      endBeat: beatCursor + beats,
+      label: phrase.label,
     });
-    const mirror = Boolean(s.allowMirror) && rng.next() > 0.5;
-    emitPattern(rawNotes, cursor, s.pattern, mirror);
-    cursor += beats;
+    beatCursor += beats;
   }
-
-  const qtes: ChartQteSpec[] = rawQtes.map((q) => ({
-    ...q,
-    mirrored: q.kind === 'chain' ? rng.next() > 0.5 : Boolean(q.mirrored),
-  }));
-
-  // Carve clean breathing gaps around every QTE set-piece so highway notes never collide!
-  const notes = rawNotes
-    .filter((n) => {
-      const nStart = n.beat;
-      const nEnd = n.beat + (n.duration ?? 0);
-      for (const q of qtes) {
-        if (nEnd >= q.startBeat - 0.75 && nStart <= q.endBeat + 0.75) {
-          return false;
-        }
-      }
-      return true;
-    })
-    .sort((a, b) => a.beat - b.beat);
 
   return {
     stage,
     title,
     bpm,
-    totalBeats: cursor + 2, // 2-beat crash tail after final note
-    hasBoss,
+    songBeats: Math.max(songBeats, beatCursor),
+    hasChampion,
     bossLabel,
     sections,
-    notes,
-    qtes,
+    encounters,
+    stageGoalPos: posCursor + 1,
   };
 }
 
@@ -704,151 +647,41 @@ export function buildCampaignStages(
   seed: number,
   difficultyTier: number,
   bonusBpm = 0,
-): readonly [StageSongConfig, StageSongConfig, StageSongConfig] {
+): readonly [StageConfig, StageConfig, StageConfig] {
+  const rng = createRng(seed);
   const tierBpm = Math.min(20, Math.max(0, difficultyTier) * 5) + bonusBpm;
 
-  const s1 = buildStageSong(
+  const s1Mid =
+    rng.next() > 0.5 ? ['barricade_pair', 'gunner_nest'] : ['gunner_nest', 'barricade_pair'];
+  const s1 = buildStageFromPhrases(
     1,
-    'STAGE 1 · SCORCHED TRENCH',
-    108 + tierBpm,
+    'STAGE 1 · BREACH',
+    100 + tierBpm,
+    120,
     false,
     'TRENCH GATE BASTION',
-    [
-      { sectionId: 's1_intro', label: 'WAR-DRUMS ROLL OUT', pattern: PAT_S1_INTRO },
-      { sectionId: 's1_verse', label: 'TRENCH GALLOP', pattern: PAT_S1_VERSE, allowMirror: true },
-      {
-        sectionId: 's1_verse',
-        label: 'CELL BLOCK BREACH',
-        pattern: PAT_CELL_BREACH,
-        allowMirror: true,
-      },
-      {
-        sectionId: 's1_chorus',
-        label: 'BASTION ASSAULT!',
-        pattern: PAT_S1_CHORUS,
-        allowMirror: true,
-      },
-    ],
-    [
-      {
-        kind: 'chain',
-        startBeat: 24,
-        endBeat: 28,
-        label: 'ZIGZAG CHAIN SWIPE!',
-        chainNodes: 3,
-      },
-      {
-        kind: 'mash',
-        startBeat: 52,
-        endBeat: 56,
-        label: 'IRON RAM CLASH! MASH!',
-        targetHits: 8,
-      },
-    ],
-    seed ^ 0x101,
+    ['trench_outpost', 'guarded_volley_cell', ...s1Mid, 'brute_gate'],
   );
 
-  const s2 = buildStageSong(
+  const s2Cell = rng.next() > 0.5 ? 'charge_cell_raid' : 'retreat_cell_raid';
+  const s2 = buildStageFromPhrases(
     2,
-    'STAGE 2 · IRON FOUNDRY',
-    118 + tierBpm,
+    'STAGE 2 · ESCALATION',
+    112 + tierBpm,
+    144,
     false,
     'IRON CITADEL FORGE',
-    [
-      {
-        sectionId: 's2_industrial',
-        label: 'FOUNDRY MARCH',
-        pattern: PAT_S2_INDUSTRIAL,
-        allowMirror: true,
-      },
-      {
-        sectionId: 's2_industrial',
-        label: 'SLAG CAGE RAID',
-        pattern: PAT_CELL_BREACH,
-        allowMirror: true,
-      },
-      { sectionId: 's2_shred', label: 'MOLTEN SHRED!', pattern: PAT_S2_SHRED, allowMirror: true },
-      {
-        sectionId: 's2_shred',
-        label: 'FORGE BREAKTHROUGH!',
-        pattern: PAT_S1_CHORUS,
-        allowMirror: true,
-      },
-    ],
-    [
-      {
-        kind: 'stealth',
-        startBeat: 20,
-        endBeat: 24,
-        label: 'SEARCHLIGHT SWEEP! HOLD FIRE!',
-      },
-      {
-        kind: 'chain',
-        startBeat: 40,
-        endBeat: 44,
-        label: 'FOUNDRY CHAIN SWIPE!',
-        chainNodes: 4,
-      },
-      {
-        kind: 'mash',
-        startBeat: 56,
-        endBeat: 60,
-        label: 'DREADNOUGHT CLASH! MASH!',
-        targetHits: 10,
-      },
-    ],
-    seed ^ 0x202,
+    ['foundry_vanguard', s2Cell, 'gunner_nest', 'elite_forge'],
   );
 
-  const s3 = buildStageSong(
+  const s3 = buildStageFromPhrases(
     3,
-    'STAGE 3 · PLAGUE SOVEREIGN',
-    128 + tierBpm,
+    'STAGE 3 · RIVAL GOD CHAMPION',
+    124 + tierBpm,
+    168,
     true,
     'PLAGUE SOVEREIGN',
-    [
-      {
-        sectionId: 's3_boss_march',
-        label: 'BOSS: PLAGUE SOVEREIGN!',
-        pattern: PAT_S3_BOSS,
-        allowMirror: true,
-      },
-      {
-        sectionId: 's3_boss_march',
-        label: 'ALTAR CELL RESCUE',
-        pattern: PAT_CELL_BREACH,
-        allowMirror: true,
-      },
-      {
-        sectionId: 's3_boss_climax',
-        label: 'SOVEREIGN OVERDRIVE!',
-        pattern: PAT_S3_BOSS,
-        allowMirror: true,
-      },
-      { sectionId: 's3_boss_climax', label: 'WAR GOD FINALE!!', pattern: PAT_S3_FINALE },
-    ],
-    [
-      {
-        kind: 'stealth',
-        startBeat: 20,
-        endBeat: 24,
-        label: 'ALTAR SEARCHLIGHT! STAY SILENT!',
-      },
-      {
-        kind: 'mash',
-        startBeat: 40,
-        endBeat: 44,
-        label: 'SOVEREIGN CLAW CLASH! MASH!',
-        targetHits: 11,
-      },
-      {
-        kind: 'finale',
-        startBeat: 52,
-        endBeat: 64,
-        label: 'BIG FINALE: LOCK → ARM → PAINT → DETONATE!',
-      },
-    ],
-    seed ^ 0x303,
+    ['altar_guard', 'rally_cell_altar', 'champion_throne'],
   );
 
   return [s1, s2, s3];
