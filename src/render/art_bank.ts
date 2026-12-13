@@ -64,6 +64,8 @@ export interface CrusadeArtSprites {
   readonly dirCitadel: HTMLImageElement | null;
   readonly voidNest: HTMLImageElement | null;
   readonly voidMaw: HTMLImageElement | null;
+  readonly vfxProjectiles: HTMLImageElement | null;
+  readonly vfxRings: HTMLImageElement | null;
   readonly pads: CrusadePadSprites;
   readonly biomes: CrusadeBiomeTextures;
   readonly sheets: CrusadeUnitSheets;
@@ -103,6 +105,8 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     dirCitadel: null,
     voidNest: null,
     voidMaw: null,
+    vfxProjectiles: null,
+    vfxRings: null,
     pads: {
       empty: null,
       boyz_hut: null,
@@ -171,6 +175,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     dirCitadel,
     voidNest,
     voidMaw,
+    vfxProjectiles,
+    vfxRings,
     padEmpty,
     padBoyzHut,
     padMekShop,
@@ -220,6 +226,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/crusade/struct_dir_citadel.png'),
     tryLoadImage('./art/crusade/struct_void_nest.png'),
     tryLoadImage('./art/crusade/boss_void_maw.png'),
+    tryLoadImage('./art/crusade/vfx_projectiles.png'),
+    tryLoadImage('./art/crusade/vfx_rings.png'),
     tryLoadImage('./art/crusade/pad_empty.png'),
     tryLoadImage('./art/crusade/pad_boyz_hut.png'),
     tryLoadImage('./art/crusade/pad_mek_shop.png'),
@@ -269,6 +277,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       dirCitadel,
       voidNest,
       voidMaw,
+      vfxProjectiles,
+      vfxRings,
       pads: {
         empty: padEmpty,
         boyz_hut: padBoyzHut,

@@ -1870,9 +1870,11 @@ function fireWeapon(run: CrusadeRunState, attacker: CrusadeUnit, target: Crusade
     pushVfx(run, {
       kind: 'scorch',
       pos: target.pos,
-      radius: attacker.kind === 'meganob' ? 1.0 : 0.7,
+      radius: attacker.kind === 'meganob' || attacker.isHero ? 1.15 : 0.85,
+      dir: attacker.heading,
+      team: attacker.team,
       color: attacker.team === 'player' ? '#facc15' : '#ef4444',
-      duration: 0.22,
+      duration: 0.24,
     });
     emitAudio(run, 'choppa');
     return;
@@ -2599,6 +2601,15 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
         }
         if (p.splash > 0) {
           pushVfx(run, { kind: 'explosion', pos: p.targetPos, radius: p.splash, duration: 0.35 });
+        } else {
+          pushVfx(run, {
+            kind: 'scorch',
+            pos: p.targetPos,
+            radius: 0.65,
+            team: p.team,
+            color: p.color,
+            duration: 0.2,
+          });
         }
       }
       run.projectiles.splice(i, 1);

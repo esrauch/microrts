@@ -22,24 +22,24 @@ BAYER4 = (
     (15, 7, 13, 5),
 )
 
-# (artifact_prefix, output_name, frame_count, frame_px, preserve_purple)
-SPRITE_SPECS: list[tuple[str, str, int, int, bool]] = [
-    ("sheet_hero_megaboss", "hero_megaboss", 4, 46, False),
-    ("sheet_hero_kommando", "hero_kommando", 4, 38, True),
-    ("sheet_hero_scrapmek", "hero_scrapmek", 4, 38, False),
-    ("sheet_orc_choppa", "orc_choppa", 4, 30, False),
-    ("sheet_orc_shoota", "orc_shoota", 4, 30, False),
-    ("sheet_orc_burna", "orc_burna", 4, 30, False),
-    ("sheet_orc_buggy", "orc_buggy", 4, 44, False),
-    ("sheet_orc_meganob", "orc_meganob", 4, 38, False),
-    ("sheet_orc_battlewagon", "orc_battlewagon", 4, 56, False),
-    ("sheet_orc_grot_turret", "orc_grot_turret", 2, 32, False),
-    ("sheet_dir_trooper", "dir_trooper", 4, 28, False),
-    ("sheet_dir_warden", "dir_warden", 4, 34, False),
-    ("sheet_dir_walker", "dir_walker", 4, 52, False),
-    ("sheet_dir_drone", "dir_drone", 2, 28, False),
-    ("sheet_void_brood", "void_brood", 4, 30, False),
-    ("sheet_boss_void_maw", "boss_void_maw", 4, 84, False),
+# (artifact_prefix, output_name, frame_count, frame_px, preserve_purple, center_pivot)
+SPRITE_SPECS: list[tuple[str, str, int, int, bool, bool]] = [
+    ("sheet_hero_megaboss", "hero_megaboss", 4, 46, False, False),
+    ("sheet_hero_kommando", "hero_kommando", 4, 38, True, False),
+    ("sheet_hero_scrapmek", "hero_scrapmek", 4, 38, False, False),
+    ("sheet_orc_choppa", "orc_choppa", 4, 30, False, False),
+    ("sheet_orc_shoota", "orc_shoota", 4, 30, False, False),
+    ("sheet_orc_burna", "orc_burna", 4, 30, False, False),
+    ("sheet_orc_buggy_topdown", "orc_buggy", 4, 44, False, True),
+    ("sheet_orc_meganob", "orc_meganob", 4, 38, False, False),
+    ("sheet_orc_battlewagon_topdown", "orc_battlewagon", 4, 56, False, True),
+    ("sheet_orc_grot_turret", "orc_grot_turret", 2, 32, False, False),
+    ("sheet_dir_trooper", "dir_trooper", 4, 28, False, False),
+    ("sheet_dir_warden", "dir_warden", 4, 34, False, False),
+    ("sheet_dir_walker", "dir_walker", 4, 52, False, False),
+    ("sheet_dir_drone", "dir_drone", 2, 28, False, False),
+    ("sheet_void_brood", "void_brood", 4, 30, False, False),
+    ("sheet_boss_void_maw", "boss_void_maw", 4, 84, False, False),
 ]
 
 
@@ -249,7 +249,14 @@ def quantize_bayer_outline(im: Image.Image, levels: int = 13) -> Image.Image:
     return out
 
 
-def bake_sheet(prefix: str, out_name: str, count: int, frame_px: int, preserve_purple: bool) -> None:
+def bake_sheet(
+    prefix: str,
+    out_name: str,
+    count: int,
+    frame_px: int,
+    preserve_purple: bool,
+    center_pivot: bool = False,
+) -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     src_path = latest_artifact(prefix)
     cleaned = remove_magenta_bg(Image.open(src_path), preserve_purple=preserve_purple)
@@ -275,9 +282,9 @@ def bake_sheet(prefix: str, out_name: str, count: int, frame_px: int, preserve_p
         rs = Image.merge("RGBA", (r2, g2, b2, a))
 
         cell = Image.new("RGBA", (frame_px, frame_px), (0, 0, 0, 0))
-        # Bottom-center aligned so feet plant cleanly on a common ground plane!
         px_x = (frame_px - nw) // 2
-        px_y = max(2, frame_px - 2 - nh)
+        # Top-down vehicles center on both axes so 16-dir rotation never wobbles!
+        px_y = (frame_px - nh) // 2 if center_pivot else max(2, frame_px - 2 - nh)
         cell.paste(rs, (px_x, px_y))
         baked_cell = quantize_bayer_outline(cell, levels=13)
         sheet.paste(baked_cell, (idx * frame_px, 0))
@@ -288,8 +295,8 @@ def bake_sheet(prefix: str, out_name: str, count: int, frame_px: int, preserve_p
 
 
 def main() -> None:
-    for prefix, out_name, count, frame_px, preserve_purple in SPRITE_SPECS:
-        bake_sheet(prefix, out_name, count, frame_px, preserve_purple)
+    for prefix, out_name, count, frame_px, preserve_purple, center_pivot in SPRITE_SPECS:
+        bake_sheet(prefix, out_name, count, frame_px, preserve_purple, center_pivot)
 
 
 if __name__ == "__main__":

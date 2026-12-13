@@ -330,10 +330,51 @@ function drawVfxFlipbook(
   );
 }
 
+function drawGridSpriteRotated(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | null,
+  cols: number,
+  rows: number,
+  idx: number,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  angle: number,
+  alpha = 1,
+): void {
+  if (!img) return;
+  const total = cols * rows;
+  const ci = Math.max(0, Math.min(total - 1, Math.floor(idx)));
+  const fw = img.width / cols;
+  const fh = img.height / rows;
+  ctx.save();
+  if (alpha < 0.99) ctx.globalAlpha = Math.max(0, alpha);
+  ctx.translate(Math.round(cx), Math.round(cy));
+  if (Math.abs(angle) > 0.001) ctx.rotate(angle);
+  ctx.drawImage(
+    img,
+    (ci % cols) * fw,
+    Math.floor(ci / cols) * fh,
+    fw,
+    fh,
+    Math.round(-w * 0.5),
+    Math.round(-h * 0.5),
+    Math.round(w),
+    Math.round(h),
+  );
+  ctx.restore();
+}
+
 function resolveUnitSheet(
   u: CrusadeUnit,
   art: PaintedArtBank,
-): { readonly img: HTMLImageElement; readonly frames: number; readonly drawSize: number } | null {
+): {
+  readonly img: HTMLImageElement;
+  readonly frames: number;
+  readonly drawSize: number;
+  readonly topDownRotate?: boolean;
+} | null {
   const s = art.crusade.sheets;
   if (u.kind === 'megaboss' && s.megaboss) return { img: s.megaboss, frames: 4, drawSize: 46 };
   if (u.kind === 'kommando' && s.kommando) return { img: s.kommando, frames: 4, drawSize: 38 };
@@ -341,10 +382,11 @@ function resolveUnitSheet(
   if (u.kind === 'choppa' && s.choppa) return { img: s.choppa, frames: 4, drawSize: 30 };
   if (u.kind === 'shoota' && s.shoota) return { img: s.shoota, frames: 4, drawSize: 30 };
   if (u.kind === 'burna' && s.burna) return { img: s.burna, frames: 4, drawSize: 30 };
-  if (u.kind === 'buggy' && s.buggy) return { img: s.buggy, frames: 4, drawSize: 44 };
+  if (u.kind === 'buggy' && s.buggy)
+    return { img: s.buggy, frames: 4, drawSize: 42, topDownRotate: true };
   if (u.kind === 'meganob' && s.meganob) return { img: s.meganob, frames: 4, drawSize: 38 };
   if (u.kind === 'battlewagon' && s.battlewagon)
-    return { img: s.battlewagon, frames: 4, drawSize: 56 };
+    return { img: s.battlewagon, frames: 4, drawSize: 54, topDownRotate: true };
   if (u.kind === 'grot_turret' && s.grot_turret)
     return { img: s.grot_turret, frames: 2, drawSize: 32 };
   if (u.kind === 'tin_trooper' && s.tin_trooper)
@@ -540,17 +582,27 @@ function drawRetroUnit(
 
     const footY =
       y + Math.round(u.radius * RETRO_TILE_PX * 0.55) + (u.kind === 'recon_drone' ? -6 + bob : 0);
-    ctx.translate(x, footY);
-    if (faceLeft) ctx.scale(-1, 1);
-    if (u.hitFlash > 0) ctx.filter = 'brightness(2.2)';
-    ctx.drawImage(sheet.img, frameIdx * fw, 0, fw, fh, -drawSz / 2, -drawSz + 2, drawSz, drawSz);
+    if (sheet.topDownRotate) {
+      // Steep top-down vehicles pivot at center and snap to crisp 16-direction SC1 angles!
+      const quantAngle = Math.round(u.heading / (Math.PI / 8)) * (Math.PI / 8);
+      ctx.translate(x, y);
+      ctx.rotate(quantAngle);
+      if (u.hitFlash > 0) ctx.filter = 'brightness(2.2)';
+      ctx.drawImage(sheet.img, frameIdx * fw, 0, fw, fh, -drawSz / 2, -drawSz / 2, drawSz, drawSz);
+    } else {
+      ctx.translate(x, footY);
+      if (faceLeft) ctx.scale(-1, 1);
+      if (u.hitFlash > 0) ctx.filter = 'brightness(2.2)';
+      ctx.drawImage(sheet.img, frameIdx * fw, 0, fw, fh, -drawSz / 2, -drawSz + 2, drawSz, drawSz);
+    }
     ctx.filter = 'none';
     ctx.restore();
 
+    const barY = sheet.topDownRotate ? y - drawSz * 0.5 - 4 : footY - drawSz - 3;
     if (u.stunTimer > 0) {
       ctx.fillStyle = '#fef08a';
-      ctx.fillRect(x - 5, footY - drawSz - 2, 3, 2);
-      ctx.fillRect(x + 2, footY - drawSz - 2, 3, 2);
+      ctx.fillRect(x - 5, barY - 2, 3, 2);
+      ctx.fillRect(x + 2, barY - 2, 3, 2);
     }
 
     const barColor = u.isHero
@@ -564,7 +616,7 @@ function drawRetroUnit(
             : '#ef4444';
     const barW =
       u.kind === 'void_maw' ? 54 : u.isHero ? 28 : Math.max(14, Math.round(drawSz * 0.52));
-    drawMiniBar(ctx, x, footY - drawSz - 3, barW, u.hp, u.maxHp, barColor, u.shield);
+    drawMiniBar(ctx, x, barY, barW, u.hp, u.maxHp, barColor, u.shield);
     return;
   }
 
@@ -877,39 +929,122 @@ export function renderCrusadeFrame(
     drawRetroUnit(rctx, u, wx(u.pos.x), wy(u.pos.y), run.totalTime, selectedSet.has(u.id), art);
   }
 
-  // 11. Projectiles
+  // 11. Sprite-Based Projectiles, Flamethrower Jets & Muzzle Flashes
+  const projSheet = art.crusade.vfxProjectiles;
+  const ringSheet = art.crusade.vfxRings;
   for (const p of run.projectiles) {
     if (p.team === 'enemy' && !isWorldVisible(run, p.pos)) continue;
-    const px = Math.round(wx(p.pos.x));
-    const py = Math.round(wy(p.pos.y));
-    if (p.kind === 'snipe') {
-      rctx.strokeStyle = '#d8b4fe';
-      rctx.lineWidth = 2;
-      rctx.beginPath();
-      rctx.moveTo(wx(p.from.x), wy(p.from.y));
-      rctx.lineTo(wx(p.targetPos.x), wy(p.targetPos.y));
-      rctx.stroke();
-    } else if (p.kind === 'lobba') {
-      rctx.fillStyle = '#090b10';
-      rctx.fillRect(px - 4, py - 4, 8, 8);
-      rctx.fillStyle = '#f97316';
-      rctx.fillRect(px - 3, py - 3, 6, 6);
-      rctx.fillStyle = '#fef08a';
-      rctx.fillRect(px - 1, py - 1, 2, 2);
+    const fx = wx(p.from.x);
+    const fy = wy(p.from.y);
+    const px = wx(p.pos.x);
+    const py = wy(p.pos.y);
+    const tx = wx(p.targetPos.x);
+    const ty = wy(p.targetPos.y);
+    const ang = Math.atan2(ty - fy, tx - fx);
+
+    // Muzzle flash sprite right at firing origin during initial frames!
+    if (p.age < 0.13 && art.vfx.muzzleHit) {
+      const mIdx = p.kind === 'zap' ? 1 : p.kind === 'snipe' ? 3 : 0;
+      drawGridSpriteRotated(
+        rctx,
+        art.vfx.muzzleHit,
+        2,
+        2,
+        mIdx,
+        fx + Math.cos(ang) * 9,
+        fy + Math.sin(ang) * 9,
+        18,
+        18,
+        ang,
+        1 - p.age / 0.13,
+      );
+    }
+
+    if (p.kind === 'flame') {
+      // Roaring 4-frame flamethrower jet flipbook stretched along fire direction!
+      const jetLen = Math.max(22, Math.min(72, Math.hypot(px - fx, py - fy) + 18));
+      const mx = fx + Math.cos(ang) * (jetLen * 0.55);
+      const my = fy + Math.sin(ang) * (jetLen * 0.55);
+      const frame = Math.floor(p.age * 16) % 4;
+      drawGridSpriteRotated(rctx, art.vfx.flamethrower, 2, 2, frame, mx, my, jetLen, 22, ang, 0.96);
+    } else if (p.kind === 'snipe') {
+      // Razor-sharp Kommando purple sniper beam sprite!
+      const beamLen = Math.max(24, Math.hypot(tx - fx, ty - fy));
+      const mx = (fx + tx) * 0.5;
+      const my = (fy + ty) * 0.5;
+      const fade = Math.max(0, 1 - p.age / Math.max(0.01, p.maxAge));
+      if (projSheet) {
+        drawGridSpriteRotated(rctx, projSheet, 4, 2, 4, mx, my, beamLen, 14, ang, fade);
+      }
+      if (art.vfx.muzzleHit) {
+        drawGridSpriteRotated(rctx, art.vfx.muzzleHit, 2, 2, 3, tx, ty, 22, 22, ang, fade);
+      }
+    } else if (projSheet) {
+      // Crisp rotated pixel-art projectile sprite!
+      let cellIdx = 0; // Orc Dakka golden tracer
+      let pw = 20;
+      let ph = 14;
+      if (p.kind === 'lobba' || p.kind === 'shell') {
+        cellIdx = 2;
+        pw = p.kind === 'lobba' ? 28 : 24;
+        ph = p.kind === 'lobba' ? 20 : 18;
+        // Trailing smoke puff behind rockets/lobbas!
+        if (art.vfx.smoke) {
+          drawGridSpriteRotated(
+            rctx,
+            art.vfx.smoke,
+            2,
+            2,
+            Math.floor(p.age * 12) % 4,
+            px - Math.cos(ang) * 10,
+            py - Math.sin(ang) * 10,
+            14,
+            14,
+            0,
+            0.65,
+          );
+        }
+      } else if (p.kind === 'zap') {
+        cellIdx = 3;
+        pw = 24;
+        ph = 14;
+      } else if (p.kind === 'acid') {
+        cellIdx = 5;
+        pw = 22;
+        ph = 16;
+      } else if (p.team === 'enemy') {
+        cellIdx = 1; // Directorate imperial crimson plasma bolt
+        pw = 20;
+        ph = 13;
+      }
+      drawGridSpriteRotated(rctx, projSheet, 4, 2, cellIdx, px, py, pw, ph, ang, 1);
     } else {
       rctx.fillStyle = p.color;
-      rctx.fillRect(px - 2, py - 2, 5, 5);
-      rctx.fillStyle = '#ffffff';
-      rctx.fillRect(px - 1, py - 1, 2, 2);
+      rctx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 5, 5);
     }
   }
 
-  // 12. Pixelated Combat VFX
+  // 12. 100% Sprite-Based Pixel Combat VFX (Slashes, Explosions, Lightning, Shockwaves, Sparks!)
   for (const v of run.vfx) {
     const frac = Math.min(1, v.age / Math.max(0.01, v.duration));
     const vx = Math.round(wx(v.pos.x));
     const vy = Math.round(wy(v.pos.y));
     if (v.kind === 'meteor') {
+      if (art.vfx.craters && frac > 0.25) {
+        drawGridSpriteRotated(
+          rctx,
+          art.vfx.craters,
+          2,
+          2,
+          1,
+          vx,
+          vy,
+          (v.radius ?? 4) * RETRO_TILE_PX * 1.1,
+          (v.radius ?? 4) * RETRO_TILE_PX * 0.9,
+          0,
+          (1 - frac) * 0.9,
+        );
+      }
       drawVfxFlipbook(
         rctx,
         art.vfx.nuke,
@@ -918,9 +1053,24 @@ export function renderCrusadeFrame(
         frac * 8,
         vx,
         vy,
-        (v.radius ?? 4) * RETRO_TILE_PX * 1.4,
+        (v.radius ?? 4) * RETRO_TILE_PX * 1.45,
       );
     } else if (v.kind === 'explosion') {
+      if (art.vfx.craters && frac > 0.35) {
+        drawGridSpriteRotated(
+          rctx,
+          art.vfx.craters,
+          2,
+          2,
+          0,
+          vx,
+          vy,
+          Math.max(20, (v.radius ?? 1.5) * RETRO_TILE_PX * 1.2),
+          Math.max(16, (v.radius ?? 1.5) * RETRO_TILE_PX),
+          0,
+          (1 - frac) * 0.75,
+        );
+      }
       drawVfxFlipbook(
         rctx,
         art.vfx.explosion,
@@ -929,33 +1079,78 @@ export function renderCrusadeFrame(
         frac * 8,
         vx,
         vy,
-        Math.max(24, (v.radius ?? 1.5) * RETRO_TILE_PX * 1.6),
+        Math.max(26, (v.radius ?? 1.5) * RETRO_TILE_PX * 1.65),
       );
+    } else if (v.kind === 'scorch') {
+      // Melee Choppa/Warden Slash Arc sprite OR ballistic hit-spark sprite!
+      const fade = 1 - frac * 0.85;
+      if (v.dir !== undefined && projSheet) {
+        const slashIdx = v.team === 'enemy' ? 7 : 6;
+        const sz = Math.max(20, (v.radius ?? 0.9) * RETRO_TILE_PX * (0.85 + frac * 0.35));
+        drawGridSpriteRotated(rctx, projSheet, 4, 2, slashIdx, vx, vy, sz, sz, v.dir, fade);
+      }
+      if (art.vfx.muzzleHit) {
+        const sparkSz = Math.max(14, (v.radius ?? 0.7) * RETRO_TILE_PX * (0.7 + frac * 0.5));
+        drawGridSpriteRotated(
+          rctx,
+          art.vfx.muzzleHit,
+          2,
+          2,
+          2,
+          vx,
+          vy,
+          sparkSz,
+          sparkSz,
+          frac * 2,
+          fade,
+        );
+      }
     } else if (v.kind === 'lightning' && v.targetPos) {
-      rctx.strokeStyle = '#38bdf8';
-      rctx.lineWidth = 2;
-      rctx.beginPath();
-      rctx.moveTo(vx, vy);
-      rctx.lineTo((vx + wx(v.targetPos.x)) * 0.5 + 4, (vy + wy(v.targetPos.y)) * 0.5 - 4);
-      rctx.lineTo(wx(v.targetPos.x), wy(v.targetPos.y));
-      rctx.stroke();
+      const tx = wx(v.targetPos.x);
+      const ty = wy(v.targetPos.y);
+      const len = Math.max(20, Math.hypot(tx - vx, ty - vy));
+      const ang = Math.atan2(ty - vy, tx - vx);
+      if (projSheet) {
+        drawGridSpriteRotated(
+          rctx,
+          projSheet,
+          4,
+          2,
+          3,
+          (vx + tx) * 0.5,
+          (vy + ty) * 0.5,
+          len,
+          18,
+          ang,
+          1 - frac * 0.7,
+        );
+      }
+      if (art.vfx.muzzleHit) {
+        drawGridSpriteRotated(rctx, art.vfx.muzzleHit, 2, 2, 1, tx, ty, 20, 20, ang, 1 - frac);
+      }
     } else if (
       v.kind === 'emp' ||
       v.kind === 'waaagh' ||
       v.kind === 'heal' ||
       v.kind === 'drop_pod'
     ) {
-      rctx.strokeStyle = v.color ?? '#facc15';
-      rctx.lineWidth = 2;
-      rctx.beginPath();
-      rctx.arc(
-        vx,
-        vy,
-        Math.max(6, (v.radius ?? 2) * RETRO_TILE_PX * (0.3 + frac * 0.8)),
-        0,
-        Math.PI * 2,
-      );
-      rctx.stroke();
+      const ringIdx = v.kind === 'waaagh' ? 0 : v.kind === 'emp' ? 1 : v.kind === 'heal' ? 2 : 3;
+      const sz = Math.max(24, (v.radius ?? 2.2) * RETRO_TILE_PX * (0.65 + frac * 1.35));
+      if (ringSheet) {
+        drawGridSpriteRotated(
+          rctx,
+          ringSheet,
+          2,
+          2,
+          ringIdx,
+          vx,
+          vy,
+          sz,
+          sz,
+          frac * 0.6,
+          Math.max(0, 1 - frac * 0.9),
+        );
+      }
     }
   }
 

@@ -189,6 +189,66 @@ def bake_sprite(src_path: str, dst_name: str, target_px: int) -> None:
     print(f"  baked {out_path} ({target_px}x{target_px})")
 
 
+def bake_vfx_black_grid(
+    src_path: str,
+    dst_name: str,
+    cols: int,
+    rows: int,
+    cell_px: int,
+) -> None:
+    """Slice a black-backed retro VFX grid, luminosity-key black to transparent,
+    tight-center each effect, and Bayer-dither into a crisp pixel VFX sheet."""
+    os.makedirs(OUT_DIR, exist_ok=True)
+    raw = Image.open(src_path).convert("RGB")
+    rw, rh = raw.size
+    cw = rw / cols
+    ch = rh / rows
+    sheet = Image.new("RGBA", (cols * cell_px, rows * cell_px), (0, 0, 0, 0))
+
+    for row in range(rows):
+        for col in range(cols):
+            sub = raw.crop(
+                (int(round(col * cw)), int(round(row * ch)), int(round((col + 1) * cw)), int(round((row + 1) * ch)))
+            )
+            sw, sh = sub.size
+            rgba = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+            spx = sub.load()
+            dpx = rgba.load()
+            for y in range(sh):
+                for x in range(sw):
+                    r, g, b = spx[x, y]
+                    lum = max(r, g, b)
+                    if lum < 24:
+                        continue
+                    # Crisp retro fire/energy alpha ramp (boosts RGB to remove dark black fringe)
+                    a = min(255, int(round((lum - 20) * 1.45)))
+                    if a < 45:
+                        continue
+                    boost = 255.0 / max(1, lum)
+                    # Blend original color with un-premultiplied luminance so glow edges stay vivid
+                    br = clamp_byte(r * (0.65 + 0.35 * min(1.8, boost)))
+                    bg = clamp_byte(g * (0.65 + 0.35 * min(1.8, boost)))
+                    bb = clamp_byte(b * (0.65 + 0.35 * min(1.8, boost)))
+                    dpx[x, y] = (br, bg, bb, 255 if a > 125 else a)
+            bb = rgba.getbbox()
+            if bb:
+                rgba = rgba.crop(bb)
+            inner = cell_px - 2
+            scale = min(inner / max(1, rgba.width), inner / max(1, rgba.height))
+            nw = max(6, int(round(rgba.width * scale)))
+            nh = max(6, int(round(rgba.height * scale)))
+            rs = rgba.resize((nw, nh), Image.LANCZOS)
+            cell = Image.new("RGBA", (cell_px, cell_px), (0, 0, 0, 0))
+            cell.paste(rs, ((cell_px - nw) // 2, (cell_px - nh) // 2))
+            # Crisp retro Bayer quantization without dark border around bright fire
+            baked = quantize_bayer(cell, levels=13, hard_alpha=False, outline=False)
+            sheet.paste(baked, (col * cell_px, row * cell_px))
+
+    out_path = os.path.join(OUT_DIR, dst_name)
+    sheet.save(out_path, optimize=True)
+    print(f"  baked {out_path} ({cols * cell_px}x{rows * cell_px}, {cols}x{rows} @ {cell_px}px)")
+
+
 def bake_biome_tile(src_path: str, dst_name: str, size: int = 128) -> None:
     out_dir = os.path.join(OUT_DIR, "biomes")
     os.makedirs(out_dir, exist_ok=True)
@@ -233,6 +293,10 @@ def main() -> None:
     bake_biome_tile(latest_artifact("raw_biome_volcanic"), "biome_volcanic_ground.png", 128)
     bake_biome_tile(latest_artifact("raw_biome_foundry"), "biome_foundry_deck.png", 128)
     bake_biome_tile(latest_artifact("raw_biome_void_crater"), "biome_void_crater.png", 128)
+
+    # Retro Pixel Attack, Projectile, Slash & Shockwave Ring VFX Sheets
+    bake_vfx_black_grid(latest_artifact("raw_vfx_projectiles"), "vfx_projectiles.png", 4, 2, 32)
+    bake_vfx_black_grid(latest_artifact("raw_vfx_rings"), "vfx_rings.png", 2, 2, 64)
 
 
 if __name__ == "__main__":

@@ -362,6 +362,8 @@ export interface CrusadeVfxEvent {
   readonly pos: Vec2;
   readonly targetPos?: Vec2 | undefined;
   readonly radius?: number | undefined;
+  readonly dir?: number | undefined;
+  readonly team?: 'player' | 'enemy' | undefined;
   readonly text?: string | undefined;
   readonly color?: string | undefined;
   age: number;
