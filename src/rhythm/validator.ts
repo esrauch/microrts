@@ -80,6 +80,36 @@ export function validateStageSong(stage: StageSongConfig): ValidationIssue[] {
     issues.push({ scope: stage.title, message: 'Stage 3 must enable the Plague Sovereign Boss' });
   }
 
+  let prevQteEnd = -1;
+  for (const q of stage.qtes) {
+    if (q.startBeat < prevQteEnd) {
+      issues.push({
+        scope: stage.title,
+        message: `Overlapping QTE "${q.kind}" at beat ${q.startBeat}`,
+      });
+    }
+    if (q.endBeat <= q.startBeat || q.endBeat > stage.totalBeats) {
+      issues.push({
+        scope: stage.title,
+        message: `Invalid QTE range ${q.startBeat}..${q.endBeat} (${q.kind})`,
+      });
+    }
+    for (const n of stage.notes) {
+      const nEnd = n.beat + (n.duration ?? 0);
+      if (nEnd >= q.startBeat - 0.5 && n.beat <= q.endBeat + 0.5) {
+        issues.push({
+          scope: stage.title,
+          message: `Highway note at beat ${n.beat} collides with ${q.kind} QTE (${q.startBeat}..${q.endBeat})`,
+        });
+      }
+    }
+    prevQteEnd = q.endBeat;
+  }
+
+  if (stage.stage === 3 && !stage.qtes.some((q) => q.kind === 'finale')) {
+    issues.push({ scope: stage.title, message: 'Stage 3 must include a Big Finale QTE' });
+  }
+
   return issues;
 }
 

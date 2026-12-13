@@ -8,7 +8,14 @@
  *   crash cymbal on BOTH slams, resonant cell chime, and Guitar-Hero-style brief lead duck on miss!).
  */
 import { MUSIC_SECTIONS } from './content';
-import type { BeatJudge, MusicSectionSpec, NoteKind, NoteLane, StageSongConfig } from './types';
+import type {
+  BeatJudge,
+  MusicSectionSpec,
+  NoteKind,
+  NoteLane,
+  QteKind,
+  StageSongConfig,
+} from './types';
 
 function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -23,6 +30,7 @@ export interface RhythmAudioSnapshot {
   readonly hasGunnerStem: boolean;
   readonly softCue: boolean;
   readonly missDuck: boolean;
+  readonly inStealth?: boolean;
 }
 
 export class RhythmAudioEngine {
@@ -274,38 +282,42 @@ export class RhythmAudioEngine {
 
     const cueVol = snap.softCue ? 0.55 : 1.0;
     const lullVol = snap.isLull ? 0.55 : 1.0;
+    const stealth = Boolean(snap.inStealth);
 
-    // 1. Drums
+    // 1. Drums (hushed heartbeat kick during Stealth Silence!)
     const kick = sec.kick[step] ?? 0;
-    if (kick > 0) this.scheduleKick(t, 0.8 * kick * lullVol);
+    if (kick > 0) this.scheduleKick(t, 0.8 * kick * lullVol * (stealth ? 0.55 : 1));
 
     const snare = sec.snare[step] ?? 0;
-    if (snare > 0) this.scheduleSnare(t, 0.58 * snare * lullVol);
+    if (snare > 0 && !stealth) this.scheduleSnare(t, 0.58 * snare * lullVol);
 
     const hat = sec.hat[step] ?? 0;
-    if (hat > 0) this.scheduleHiHat(t, 0.15 * hat * cueVol * lullVol);
+    if (hat > 0) this.scheduleHiHat(t, 0.15 * hat * cueVol * lullVol * (stealth ? 0.45 : 1));
 
     // 2. Driving Bass
     const bassMidi = sec.bass[step] ?? 0;
     if (bassMidi > 0) {
-      this.scheduleBass(t, bassMidi, secPerStep * 1.8, 0.3 * lullVol);
+      this.scheduleBass(t, bassMidi, secPerStep * 1.8, 0.3 * lullVol * (stealth ? 0.65 : 1));
     }
 
-    // 3. Catchy Lead Guitar / Arcade Synth (ducks briefly on Miss -> Guitar Hero feel!)
+    // 3. Catchy Lead Guitar / Arcade Synth (ducks on Miss, drops completely during Stealth Silence!)
     const leadMidi = sec.lead[step] ?? 0;
-    if (leadMidi > 0 && !snap.isLull) {
+    if (leadMidi > 0 && !snap.isLull && !stealth) {
       const duckMul = snap.missDuck ? 0.42 : 1.0;
       this.scheduleLeadGuitar(t, leadMidi, secPerStep * 1.9, 0.2 * duckMul);
     }
 
     // 4. Harmony / Brass Layer unlocked by Rescued Cells, Heavy Gunners, & High Heat!
     const harmMidi = sec.harmony[step] ?? 0;
-    const harmVol = snap.isLull
-      ? 0
-      : Math.min(
-          0.18,
-          snap.rescuedCells * 0.05 + (snap.hasGunnerStem ? 0.07 : 0) + (snap.heat >= 60 ? 0.05 : 0),
-        );
+    const harmVol =
+      snap.isLull || stealth
+        ? 0
+        : Math.min(
+            0.18,
+            snap.rescuedCells * 0.05 +
+              (snap.hasGunnerStem ? 0.07 : 0) +
+              (snap.heat >= 60 ? 0.05 : 0),
+          );
     if (harmMidi > 0 && harmVol > 0) {
       this.scheduleBrass(t, harmMidi, secPerStep * 2.0, harmVol * (snap.missDuck ? 0.5 : 1));
     }
@@ -577,5 +589,90 @@ export class RhythmAudioEngine {
     this.scheduleSnare(t + 0.03, 0.95);
     this.scheduleLeadGuitar(t, 50, 0.72, 0.32);
     this.scheduleLeadGuitar(t + 0.09, 62, 0.72, 0.3);
+  }
+
+  /** Crunchy dull clash when Striking a Plasma Orb instead of Parrying it. */
+  public playTradeHit(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(240, t);
+    osc.frequency.exponentialRampToValueAtTime(88, t + 0.14);
+    g.gain.setValueAtTime(0.26, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.16);
+    this.scheduleSnare(t, 0.35);
+  }
+
+  public playQteStep(kind: QteKind, progress: number): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const p = Math.max(0, Math.min(1, progress));
+    if (kind === 'mash') {
+      const freq = 240 + p * 340;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.55, t + 0.065);
+      g.gain.setValueAtTime(0.32, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.08);
+      this.scheduleSnare(t, 0.42);
+    } else if (kind === 'chain') {
+      const midi = 62 + Math.round(p * 12);
+      this.scheduleBrass(t, midi, 0.14, 0.24);
+      this.scheduleHiHat(t, 0.35);
+    } else if (kind === 'finale') {
+      const midi = 50 + Math.round(p * 12);
+      this.scheduleKick(t, 0.9);
+      this.scheduleLeadGuitar(t, midi, 0.28, 0.26);
+      this.scheduleBrass(t + 0.03, midi + 7, 0.24, 0.22);
+    }
+  }
+
+  public playQteSuccess(kind: QteKind): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (kind === 'stealth') {
+      this.scheduleKick(t, 0.9);
+      [62, 69, 74, 81].forEach((m, i) => this.scheduleBrass(t + i * 0.035, m, 0.2, 0.22));
+      return;
+    }
+    this.scheduleKick(t, 1.0);
+    this.scheduleSnare(t + 0.02, 0.92);
+    this.scheduleLeadGuitar(t, 57, 0.35, 0.26);
+    this.scheduleLeadGuitar(t + 0.06, 62, 0.38, 0.26);
+  }
+
+  public playQteFail(kind: QteKind): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (kind === 'stealth') {
+      // Two-tone searchlight klaxon alarm!
+      for (let i = 0; i < 2; i++) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(520, t + i * 0.11);
+        osc.frequency.linearRampToValueAtTime(340, t + i * 0.11 + 0.09);
+        g.gain.setValueAtTime(0.24, t + i * 0.11);
+        g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.11 + 0.1);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(t + i * 0.11);
+        osc.stop(t + i * 0.11 + 0.11);
+      }
+      return;
+    }
+    this.playNoteMiss();
   }
 }

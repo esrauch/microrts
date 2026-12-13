@@ -12,8 +12,16 @@
  * 7. Chunky TMNT / Metal Slug Arcade Pop-In Combo Counter & Two-Tone Hit Callouts.
  */
 import type { PaintedArtBank } from '../render/art_bank';
-import { APPROACH_BEATS, getCurrentStage, getOverdriveThreshold, hasBoon, laneToX } from './sim';
-import type { LiveNote, RhythmRunState } from './types';
+import {
+  APPROACH_BEATS,
+  getActiveQte,
+  getCurrentStage,
+  getOverdriveThreshold,
+  hasBoon,
+  isInStealthSilence,
+  laneToX,
+} from './sim';
+import type { LiveNote, LiveQte, RhythmRunState } from './types';
 
 export interface PlayfieldRect {
   readonly x: number;
@@ -366,6 +374,14 @@ function updateFeast(run: RhythmRunState, rw: number, rh: number): void {
         color: 'rgba(250, 204, 21, 0.42)',
       });
       if (feast.lights.length > 10) feast.lights.shift();
+    } else if (fx.kind === 'clash_burst') {
+      feast.muzzleFlashTimer = 0.09;
+      triggerShake(2.2, 0.09);
+      spawnHitSpectacle(ex, ey, dir, false, false, run.visualBeat);
+    } else if (fx.kind === 'stealth_ambush') {
+      feast.muzzleFlashTimer = 0.14;
+      triggerShake(3.6, 0.18);
+      spawnHitSpectacle(ex, ey, 1, false, true, run.visualBeat);
     }
   }
   feast.lastEffectId = maxSeenId;
@@ -848,15 +864,21 @@ function drawHighwayNote(
   }
 
   if (n.kind === 'plasma') {
-    pxFilledDisc(rctx, cx, hy, 18, 12, 'rgba(56, 189, 248, 0.24)');
-    pxLine(rctx, cx, hy - 20, cx, hy, '#0284c7', 6);
-    pxLine(rctx, cx, hy - 16, cx, hy, '#7dd3fc', 2);
-    pxCircle(rctx, cx, hy, 11 + Math.round(beatPulse * 2), '#05070a', 2);
-    pxCircle(rctx, cx, hy, 9, '#38bdf8', 3);
+    pxFilledDisc(rctx, cx, hy, 18, 12, 'rgba(56, 189, 248, 0.28)');
+    pxLine(rctx, cx, hy - 22, cx, hy, '#0284c7', 6);
+    pxLine(rctx, cx, hy - 18, cx, hy, '#7dd3fc', 2);
+    pxCircle(rctx, cx, hy, 12 + Math.round(beatPulse * 2), '#05070a', 2);
+    pxCircle(rctx, cx, hy, 10, '#38bdf8', 3);
     rctx.fillStyle = '#e0f2fe';
     rctx.fillRect(cx - 5, hy - 5, 10, 10);
     rctx.fillStyle = '#ffffff';
     rctx.fillRect(cx - 3, hy - 3, 6, 6);
+    // Bold upward FLICK-UP / PARRY chevron directly above the orb!
+    const ay = hy - 18 - Math.round(beatPulse * 3);
+    pxLine(rctx, cx - 6, ay + 5, cx, ay - 1, '#05070a', 4);
+    pxLine(rctx, cx + 6, ay + 5, cx, ay - 1, '#05070a', 4);
+    pxLine(rctx, cx - 5, ay + 4, cx, ay, '#e0f2fe', 2);
+    pxLine(rctx, cx + 5, ay + 4, cx, ay, '#e0f2fe', 2);
     return;
   }
 
@@ -897,6 +919,165 @@ function drawHighwayNote(
   pxCircle(rctx, cx, hy, 12, '#facc15', 2);
   pxShadow(rctx, cx, hy + 1, 12, 4);
   drawStripFrame(rctx, rArt.rivalTrooper, 2, Math.floor(run.visualBeat * 2) % 2, cx, hy + 4);
+}
+
+function drawVisibleQtes(
+  rctx: CanvasRenderingContext2D,
+  rw: number,
+  rh: number,
+  run: RhythmRunState,
+  art: PaintedArtBank,
+  beatPulse: number,
+  horizonY: number,
+): void {
+  const rArt = art.rhythm;
+  const strikeY = Math.round(STRIKE_LINE_Y * rh);
+
+  for (const q of run.qtes) {
+    if (q.state === 'succeeded' || q.state === 'failed') continue;
+    if (run.visualBeat < q.startBeat - 2.6 || run.visualBeat > q.endBeat + 0.6) continue;
+    const isLive = q.state === 'active';
+
+    if (q.kind === 'mash') {
+      const approach = Math.max(0, Math.min(1, (run.visualBeat - (q.startBeat - 2.4)) / 2.4));
+      const ramY = isLive
+        ? strikeY - 4 - Math.round((q.hits / Math.max(1, q.targetHits)) * 14)
+        : Math.round(rh * (0.28 + approach * (STRIKE_LINE_Y - 0.28)));
+      const cx = Math.round(rw * 0.5);
+      const frac = Math.min(1, q.hits / Math.max(1, q.targetHits));
+      pxFilledDisc(rctx, cx, ramY - 12, 46, 20, 'rgba(249, 115, 22, 0.28)');
+      pxShadow(rctx, cx, ramY + 4, 38, 8);
+      // Heavy Iron Dreadnought / Ram body
+      drawStripFrame(rctx, rArt.rivalBunker, 2, isLive ? 1 : 0, cx - 20, ramY + 6, beatPulse > 0.5);
+      drawStripFrame(rctx, rArt.rivalBunker, 2, isLive ? 1 : 0, cx + 20, ramY + 6, beatPulse > 0.5);
+      rctx.fillStyle = '#05070a';
+      rctx.fillRect(cx - 46, ramY - 42, 92, 10);
+      rctx.fillStyle = '#1e293b';
+      rctx.fillRect(cx - 44, ramY - 40, 88, 6);
+      rctx.fillStyle = frac >= 0.75 ? '#fef08a' : '#f97316';
+      rctx.fillRect(cx - 44, ramY - 40, Math.round(88 * frac), 6);
+      continue;
+    }
+
+    if (q.kind === 'chain') {
+      // Draw crackling cyan-gold zigzag guide paths connecting nodes!
+      for (let i = 0; i < q.nodes.length - 1; i++) {
+        const a = q.nodes[i];
+        const b = q.nodes[i + 1];
+        if (!a || !b) continue;
+        const ax = Math.round(a.x * rw);
+        const ay = Math.round(a.y * rh);
+        const bx = Math.round(b.x * rw);
+        const by = Math.round(b.y * rh);
+        if (a.hit && b.hit) {
+          pxLightning(rctx, ax, ay, bx, by, '#0284c7', '#e0f2fe', 5, 5);
+        } else {
+          pxLine(rctx, ax, ay, bx, by, '#05070a', 4);
+          pxLine(rctx, ax, ay, bx, by, '#38bdf8', 2);
+        }
+      }
+      const nextIdx = q.nodes.findIndex((n) => !n.hit);
+      const timeFrac = Math.max(
+        0,
+        Math.min(1, (q.endBeat - run.visualBeat) / Math.max(0.5, q.endBeat - q.startBeat)),
+      );
+      for (let i = 0; i < q.nodes.length; i++) {
+        const node = q.nodes[i];
+        if (!node) continue;
+        const nx = Math.round(node.x * rw);
+        const ny = Math.round(node.y * rh);
+        if (node.hit) {
+          pxFilledDisc(rctx, nx, ny, 16, 12, 'rgba(56, 189, 248, 0.35)');
+          pxCircle(rctx, nx, ny, 12, '#e0f2fe', 2);
+        } else {
+          const isNext = i === nextIdx;
+          if (isNext && isLive) {
+            pxCircle(rctx, nx, ny, 14 + Math.round(timeFrac * 18), '#fef08a', 2);
+          }
+          pxFilledDisc(
+            rctx,
+            nx,
+            ny,
+            15,
+            11,
+            isNext ? 'rgba(250, 204, 21, 0.34)' : 'rgba(56, 189, 248, 0.22)',
+          );
+          pxCircle(rctx, nx, ny, 13, '#05070a', 2);
+          pxCircle(rctx, nx, ny, 11, isNext ? '#fef08a' : '#38bdf8', 2);
+          drawStripFrame(
+            rctx,
+            rArt.rivalTrooper,
+            2,
+            Math.floor(run.visualBeat * 2) % 2,
+            nx,
+            ny + 8,
+          );
+        }
+      }
+      continue;
+    }
+
+    if (q.kind === 'stealth') {
+      const sweepT = Math.max(
+        0,
+        Math.min(1, (run.visualBeat - q.startBeat) / Math.max(1, q.endBeat - q.startBeat - 0.5)),
+      );
+      const towerX = Math.round(rw * 0.5);
+      const towerY = horizonY + 52;
+      drawStripFrame(rctx, rArt.rivalSearchlight, 2, q.spotted ? 1 : 0, towerX, towerY);
+
+      const silence = isInStealthSilence(run);
+      if (isLive && (silence || q.spotted)) {
+        const coneX = Math.round(rw * (0.2 + 0.6 * (0.5 + 0.5 * Math.sin(sweepT * Math.PI * 2))));
+        rctx.save();
+        rctx.fillStyle = q.spotted ? 'rgba(239, 68, 68, 0.32)' : 'rgba(250, 204, 21, 0.22)';
+        rctx.beginPath();
+        rctx.moveTo(towerX, towerY - 14);
+        rctx.lineTo(coneX - 38, strikeY + 24);
+        rctx.lineTo(coneX + 38, strikeY + 24);
+        rctx.closePath();
+        rctx.fill();
+        rctx.restore();
+      }
+      // Glowing green Prison Cell Lock waiting at Strike Line for Beat 4 Ambush!
+      const cellX = Math.round(rw * 0.5);
+      const distBeats = Math.max(0, q.endBeat - run.visualBeat);
+      pxFilledDisc(rctx, cellX, strikeY - 12, 26, 16, 'rgba(74, 222, 128, 0.25)');
+      if (isLive && !q.spotted) {
+        pxCircle(rctx, cellX, strikeY - 10, 16 + Math.round(distBeats * 14), '#4ade80', 2);
+      }
+      drawStripFrame(rctx, rArt.orcCell, 2, 0, cellX, strikeY + 6);
+      continue;
+    }
+
+    if (q.kind === 'finale') {
+      const cx = Math.round(rw * 0.5);
+      const cy = Math.round(rh * 0.44);
+      const doneSteps = q.steps.filter((s) => s.state === 'hit').length;
+      const activeStep = q.steps.find((s) => s.state === 'active');
+      const rCol = activeStep?.verb === 'parry' ? '#38bdf8' : '#facc15';
+      pxFilledDisc(
+        rctx,
+        cx,
+        cy,
+        24 + doneSteps * 10,
+        18 + doneSteps * 6,
+        activeStep?.verb === 'parry' ? 'rgba(56, 189, 248, 0.22)' : 'rgba(249, 115, 22, 0.24)',
+      );
+      pxCircle(rctx, cx, cy, 24 + doneSteps * 6, '#05070a', 2);
+      pxCircle(rctx, cx, cy, 22 + doneSteps * 6, rCol, 2);
+      pxLine(rctx, cx - 34, cy, cx + 34, cy, rCol, 1);
+      pxLine(rctx, cx, cy - 34, cx, cy + 34, rCol, 1);
+      if (activeStep) {
+        const until = Math.max(0, activeStep.beat - run.visualBeat);
+        if (until <= 3.0) {
+          const ringR = Math.round(14 + (until / 3.0) * 38);
+          pxCircle(rctx, cx, cy, ringR + 2, '#05070a', 2);
+          pxCircle(rctx, cx, cy, ringR, '#fefce8', 2);
+        }
+      }
+    }
+  }
 }
 
 export function renderRhythmFrame(
@@ -1143,6 +1324,16 @@ export function renderRhythmFrame(
       pxCircle(rctx, rx, strikeY, rRad, lit ? '#ffffff' : '#facc15', lit ? 3 : 2);
     }
 
+    // Cyan Parry Deflector Shield Arc right across the Strike Line on Parry flick/press!
+    if (run.parryFlash > 0.12) {
+      const pAlpha = Math.min(0.85, run.parryFlash);
+      rctx.save();
+      rctx.globalAlpha = pAlpha;
+      pxLine(rctx, leftX - 18, strikeY - 12, rightX + 18, strikeY - 12, '#0284c7', 5);
+      pxLine(rctx, leftX - 14, strikeY - 13, rightX + 14, strikeY - 13, '#e0f2fe', 2);
+      rctx.restore();
+    }
+
     // 4. SCROLLING BATTLEFIELD NOTES (clipped cleanly to bastion gate lip so enemies emerge from the fortress!)
     const visibleNotes = run.notes
       .filter(
@@ -1162,6 +1353,9 @@ export function renderRhythmFrame(
       drawHighwayNote(rctx, n, rw, rh, run, art, beatPulse);
     }
     rctx.restore();
+
+    // 4b. Playfield Rhythm QTEs (unshaken timing rings & prompts!)
+    drawVisibleQtes(rctx, rw, rh, run, art, beatPulse, horizonY);
 
     rctx.translate(shakeX, shakeY);
 
@@ -1318,6 +1512,15 @@ export function renderRhythmFrame(
         }
       } else if (fx.kind === 'chant_back') {
         pxCircle(rctx, rw * 0.5, strikeY, 18 + frac * 72, '#4ade80', 2);
+      } else if (fx.kind === 'chain_arc' && fx.x2 !== undefined && fx.y2 !== undefined) {
+        const tx = Math.round(fx.x2 * rw);
+        const ty = Math.round(fx.y2 * rh);
+        pxLightning(rctx, ex, ey, tx, ty, '#0284c7', '#fefce8', 6, 6);
+      } else if (fx.kind === 'clash_burst') {
+        drawVfxFrame(rctx, art.vfx.muzzleHit, 2, 2, 2, ex, ey, 44, 1 - frac);
+      } else if (fx.kind === 'stealth_ambush') {
+        pxCircle(rctx, rw * 0.5, strikeY, 20 + frac * 78, '#4ade80', 3);
+        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 84, 1 - frac * 0.18);
       }
     }
 
@@ -1363,8 +1566,62 @@ export function renderRhythmFrame(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // Bold Arcade Pop-In Combo Counter floating right on the upper-center battlefield!
-  if (run.phase === 'playing' && run.combo >= 3) {
+  // Bold Arcade Pop-In Combo Counter OR Active QTE Prompt floating on the battlefield!
+  const liveQte: LiveQte | null = run.phase === 'playing' ? getActiveQte(run) : null;
+  if (liveQte) {
+    const cx = Math.round(pf.x + pf.w * 0.5);
+    const cy = Math.round(pf.y + pf.h * 0.34);
+    let qTitle = liveQte.label;
+    let qSub = '';
+    let qCol = '#fef08a';
+    if (liveQte.kind === 'mash') {
+      qTitle = `MASH L↔R! ${liveQte.hits}/${liveQte.targetHits}`;
+      qSub = 'SHATTER THE RAM!';
+      qCol = '#f97316';
+    } else if (liveQte.kind === 'chain') {
+      const done = liveQte.nodes.filter((n) => n.hit).length;
+      qTitle = `ZIGZAG CHAIN! ${done}/${liveQte.nodes.length}`;
+      qSub = 'SWIPE NODES OR TAP L↔R!';
+      qCol = '#38bdf8';
+    } else if (liveQte.kind === 'stealth') {
+      const silent = isInStealthSilence(run);
+      qTitle = liveQte.spotted
+        ? 'SPOTTED!!'
+        : silent
+          ? 'HANDS OFF · STAY HIDDEN!'
+          : 'BEAT 4: SLAM CELL NOW!!';
+      qSub = silent ? 'WAIT FOR THE SEARCHLIGHT TO PASS' : 'TAP ANY PAD FOR AMBUSH!';
+      qCol = liveQte.spotted ? '#ef4444' : silent ? '#facc15' : '#4ade80';
+    } else if (liveQte.kind === 'finale') {
+      const step = liveQte.steps.find((s) => s.state === 'active');
+      if (step) {
+        qTitle = step.label;
+        qSub =
+          step.verb === 'parry'
+            ? 'FLICK UP OR TAP ⬆ PARRY!'
+            : step.verb === 'both'
+              ? 'SLAM CENTER / BOTH!'
+              : `TAP ${step.verb.toUpperCase()} ON THE RING!`;
+        qCol = step.verb === 'parry' ? '#38bdf8' : '#fef08a';
+      }
+    }
+    ctx.save();
+    ctx.font = '900 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#05070a';
+    ctx.fillText(qTitle, cx + 2, cy + 2);
+    ctx.fillText(qTitle, cx - 2, cy);
+    ctx.fillText(qTitle, cx + 2, cy);
+    ctx.fillStyle = qCol;
+    ctx.fillText(qTitle, cx, cy);
+    if (qSub) {
+      ctx.font = '900 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = '#05070a';
+      ctx.fillText(qSub, cx + 2, cy + 20);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(qSub, cx, cy + 18);
+    }
+    ctx.restore();
+  } else if (run.phase === 'playing' && run.combo >= 3) {
     const scale = 1 + feast.comboPop * 0.28;
     const cx = Math.round(pf.x + pf.w * 0.5);
     const cy = Math.round(pf.y + pf.h * 0.28);

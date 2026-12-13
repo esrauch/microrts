@@ -10,6 +10,7 @@ import type {
   BoonFamily,
   BoonSpec,
   ChartNoteSpec,
+  ChartQteSpec,
   CommanderArchetypeSpec,
   CommanderTraitSpec,
   MusicSectionSpec,
@@ -645,11 +646,12 @@ function buildStageSong(
     pattern: readonly PatternEntry[];
     allowMirror?: boolean;
   }[],
+  rawQtes: readonly ChartQteSpec[],
   seed: number,
 ): StageSongConfig {
   const rng = createRng(seed);
   const sections: SongSectionRef[] = [];
-  const notes: ChartNoteSpec[] = [];
+  const rawNotes: ChartNoteSpec[] = [];
   let cursor = 0;
 
   for (const s of sectionPlan) {
@@ -662,11 +664,29 @@ function buildStageSong(
       label: s.label,
     });
     const mirror = Boolean(s.allowMirror) && rng.next() > 0.5;
-    emitPattern(notes, cursor, s.pattern, mirror);
+    emitPattern(rawNotes, cursor, s.pattern, mirror);
     cursor += beats;
   }
 
-  notes.sort((a, b) => a.beat - b.beat);
+  const qtes: ChartQteSpec[] = rawQtes.map((q) => ({
+    ...q,
+    mirrored: q.kind === 'chain' ? rng.next() > 0.5 : Boolean(q.mirrored),
+  }));
+
+  // Carve clean breathing gaps around every QTE set-piece so highway notes never collide!
+  const notes = rawNotes
+    .filter((n) => {
+      const nStart = n.beat;
+      const nEnd = n.beat + (n.duration ?? 0);
+      for (const q of qtes) {
+        if (nEnd >= q.startBeat - 0.75 && nStart <= q.endBeat + 0.75) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .sort((a, b) => a.beat - b.beat);
+
   return {
     stage,
     title,
@@ -676,6 +696,7 @@ function buildStageSong(
     bossLabel,
     sections,
     notes,
+    qtes,
   };
 }
 
@@ -708,6 +729,22 @@ export function buildCampaignStages(
         allowMirror: true,
       },
     ],
+    [
+      {
+        kind: 'chain',
+        startBeat: 24,
+        endBeat: 28,
+        label: 'ZIGZAG CHAIN SWIPE!',
+        chainNodes: 3,
+      },
+      {
+        kind: 'mash',
+        startBeat: 52,
+        endBeat: 56,
+        label: 'IRON RAM CLASH! MASH!',
+        targetHits: 8,
+      },
+    ],
     seed ^ 0x101,
   );
 
@@ -738,6 +775,28 @@ export function buildCampaignStages(
         allowMirror: true,
       },
     ],
+    [
+      {
+        kind: 'stealth',
+        startBeat: 20,
+        endBeat: 24,
+        label: 'SEARCHLIGHT SWEEP! HOLD FIRE!',
+      },
+      {
+        kind: 'chain',
+        startBeat: 40,
+        endBeat: 44,
+        label: 'FOUNDRY CHAIN SWIPE!',
+        chainNodes: 4,
+      },
+      {
+        kind: 'mash',
+        startBeat: 56,
+        endBeat: 60,
+        label: 'DREADNOUGHT CLASH! MASH!',
+        targetHits: 10,
+      },
+    ],
     seed ^ 0x202,
   );
 
@@ -766,7 +825,28 @@ export function buildCampaignStages(
         pattern: PAT_S3_BOSS,
         allowMirror: true,
       },
-      { sectionId: 's3_boss_climax', label: 'FINAL WAR-DRUM CLIMAX!!', pattern: PAT_S3_FINALE },
+      { sectionId: 's3_boss_climax', label: 'WAR GOD FINALE!!', pattern: PAT_S3_FINALE },
+    ],
+    [
+      {
+        kind: 'stealth',
+        startBeat: 20,
+        endBeat: 24,
+        label: 'ALTAR SEARCHLIGHT! STAY SILENT!',
+      },
+      {
+        kind: 'mash',
+        startBeat: 40,
+        endBeat: 44,
+        label: 'SOVEREIGN CLAW CLASH! MASH!',
+        targetHits: 11,
+      },
+      {
+        kind: 'finale',
+        startBeat: 52,
+        endBeat: 64,
+        label: 'BIG FINALE: LOCK → ARM → PAINT → DETONATE!',
+      },
     ],
     seed ^ 0x303,
   );

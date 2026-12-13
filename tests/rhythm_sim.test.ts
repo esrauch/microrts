@@ -5,16 +5,20 @@ import {
   CELL_HEAL,
   cashOutAtLull,
   createRhythmRun,
+  getActiveQte,
   getCurrentStage,
   getOverdriveThreshold,
   MINE_MORALE,
   MISS_MORALE,
   pickLullBoon,
   pressLaneInput,
+  pressParryInput,
   releaseLaneInput,
   rerollCommanderDraft,
   selectCommander,
   stepRhythmRun,
+  swipeChainPoint,
+  TRADE_MORALE,
   triggerOverdrive,
 } from '../src/rhythm/sim';
 import type { LiveNote, RhythmRunState } from '../src/rhythm/types';
@@ -60,7 +64,7 @@ describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
     expect(run.combo).toBe(1);
     expect(run.morale).toBeGreaterThan(beforeHit); // every hit refills a little
 
-    expect(pressLaneInput(run, meta, 'right', 5.0)).toBe('perfect');
+    expect(pressParryInput(run, meta, 'right', 5.0)).toBe('perfect');
     expect(run.bossStaggerTimer).toBeGreaterThan(0);
 
     const beforeCell = run.morale;
@@ -241,5 +245,70 @@ describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
     const scrapAfterBreach = run.scrapPot;
     expect(pressLaneInput(run, meta, 'right', 7.0)).toBe('perfect');
     expect(run.scrapPot - scrapAfterBreach).toBeGreaterThanOrEqual(4); // 2× base 2 scrap on Perfect!
+  });
+
+  it('mechanically separates Attack vs Parry (striking Plasma trades hits) and resolves all 4 QTE types', () => {
+    const { meta, run } = startRun(303);
+    run.notes = [makeNote({ id: 70, beat: 4.0, lane: 'left', kind: 'plasma' })];
+    const morale0 = run.morale;
+    // Striking a cyan Plasma Orb instead of Parrying trades hits for -TRADE_MORALE!
+    expect(pressLaneInput(run, meta, 'left', 4.0)).toBe('miss');
+    expect(run.morale).toBe(morale0 - TRADE_MORALE);
+    expect(run.bossStaggerTimer).toBe(0);
+
+    // 1. Zigzag Chain QTE (Stage 1 beat 24..28)
+    stepRhythmRun(run, meta, 0.016, 24.1);
+    const chain = getActiveQte(run);
+    expect(chain?.kind).toBe('chain');
+    if (chain) {
+      for (const nd of chain.nodes) {
+        expect(swipeChainPoint(run, nd.x, nd.y)).toBe(true);
+      }
+      expect(chain.state).toBe('succeeded');
+    }
+
+    // 2. Drumroll Mash Clash QTE (Stage 1 beat 52..56)
+    stepRhythmRun(run, meta, 0.016, 52.1);
+    const mash = getActiveQte(run);
+    expect(mash?.kind).toBe('mash');
+    if (mash) {
+      for (let i = 0; i < mash.targetHits; i++) {
+        pressLaneInput(run, meta, i % 2 === 0 ? 'left' : 'right', 52.2 + i * 0.1);
+      }
+      expect(mash.state).toBe('succeeded');
+    }
+
+    // 3. Stealth Silence QTE (Stage 2 beat 20..24): hands-off during sweep, Beat 4 Ambush!
+    for (const n of run.notes) n.state = 'hit';
+    stepRhythmRun(run, meta, 0.016, getCurrentStage(run).totalBeats + 0.1);
+    pickLullBoon(run, 0); // Enter Stage 2
+    for (const n of run.notes) n.state = 'hit';
+    stepRhythmRun(run, meta, 0.016, 20.2);
+    const stealth = getActiveQte(run);
+    expect(stealth?.kind).toBe('stealth');
+    const cellsBefore = run.rescuedCells;
+    stepRhythmRun(run, meta, 0.016, 23.95);
+    expect(pressLaneInput(run, meta, 'both', 24.0)).toBe('perfect');
+    expect(stealth?.state).toBe('succeeded');
+    expect(run.rescuedCells).toBe(cellsBefore + 1);
+
+    // 4. Multi-Beat Big Finale QTE (Stage 3 beat 52..64): LOCK -> ARM -> PAINT -> DETONATE!
+    for (const q of run.qtes) q.state = 'succeeded';
+    stepRhythmRun(run, meta, 0.016, getCurrentStage(run).totalBeats + 0.1);
+    pickLullBoon(run, 0); // Enter Stage 3
+    for (const n of run.notes) n.state = 'hit';
+    for (const q of run.qtes) if (q.kind !== 'finale') q.state = 'succeeded';
+    stepRhythmRun(run, meta, 0.016, 52.2);
+    const finale = getActiveQte(run);
+    expect(finale?.kind).toBe('finale');
+    if (finale) {
+      for (const s of finale.steps) {
+        stepRhythmRun(run, meta, 0.016, s.beat);
+        if (s.verb === 'parry') expect(pressParryInput(run, meta, 'both', s.beat)).toBe('perfect');
+        else expect(pressLaneInput(run, meta, s.verb, s.beat)).toBe('perfect');
+      }
+      expect(finale.state).toBe('succeeded');
+      expect(run.bossHp).toBe(0);
+    }
   });
 });

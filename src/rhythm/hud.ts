@@ -10,9 +10,11 @@ import { getCommanderArchetype, listWarCampUpgrades, type MetaUpgradeId } from '
 import {
   boonLevel,
   familyCount,
+  getActiveQte,
   getCurrentStage,
   getOverdriveThreshold,
   getStageAccuracy,
+  isInStealthSilence,
 } from './sim';
 import type { BoonFamily, LaneSide, MetaSaveState, NoteLane, RhythmRunState } from './types';
 
@@ -49,6 +51,8 @@ export interface RhythmHudCallbacks {
   getCalibrationSamples(): readonly number[];
   onLaneDown(lane: NoteLane, timeStamp: number): void;
   onLaneUp(lane: LaneSide, timeStamp: number): void;
+  onParry(lane: NoteLane, timeStamp: number): void;
+  isPlasmaAwaiting(lane: LaneSide, timeStamp: number): boolean;
   onOverdrive(): void;
   onSelectCommander(index: number): void;
   onRerollCommanders(): void;
@@ -213,9 +217,9 @@ function ensureRhythmStyles(): void {
     }
     .rh-overdrive.ready:active { transform: translateY(2px); }
 
-    .rh-pad-row { display: grid; grid-template-columns: 1.25fr 0.72fr 1.25fr; gap: 5px; }
+    .rh-pad-row { display: grid; grid-template-columns: 1.18fr 0.88fr 1.18fr; gap: 5px; }
     .rh-pad {
-      height: 76px; cursor: pointer; touch-action: manipulation;
+      height: 76px; cursor: pointer; touch-action: none;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
       font-family: ui-monospace, monospace; user-select: none; -webkit-user-select: none;
       border: 2px solid #05070a;
@@ -227,18 +231,32 @@ function ensureRhythmStyles(): void {
     }
     .rh-pad.left { background: linear-gradient(180deg, #a62020 0%, #6e1212 100%); color: #fef2f2; }
     .rh-pad.left.held { background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%); }
-    .rh-pad.both { background: linear-gradient(180deg, #475569 0%, #1e293b 100%); color: #e2e8f0; }
+    .rh-pad.both { background: linear-gradient(180deg, #334155 0%, #1e293b 100%); color: #e2e8f0; }
+    .rh-pad.both.parry-hot {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%); color: #05070a;
+      box-shadow: inset 2px 2px 0 #e0f2fe, inset -2px -2px 0 #075985, 0 4px 0 #05070a, 0 0 10px rgba(56, 189, 248, 0.65);
+    }
     .rh-pad.both.hot {
       background: linear-gradient(180deg, #eab308 0%, #a16207 100%); color: #07090c;
       box-shadow: inset 2px 2px 0 #fef9c3, inset -2px -2px 0 #713f12, 0 4px 0 #05070a, 0 0 8px rgba(250, 204, 21, 0.5);
     }
+    .rh-pad.both.stealth-wait {
+      background: linear-gradient(180deg, #450a0a 0%, #1c0707 100%); color: #fca5a5;
+      box-shadow: inset 2px 2px 0 #ef4444, inset -2px -2px 0 #05070a, 0 4px 0 #05070a;
+    }
+    .rh-pad.both.ambush-hot {
+      background: linear-gradient(180deg, #22c55e 0%, #15803d 100%); color: #05070a;
+      box-shadow: inset 2px 2px 0 #bbf7d0, inset -2px -2px 0 #052e16, 0 4px 0 #05070a, 0 0 10px rgba(74, 222, 128, 0.65);
+    }
     .rh-pad.right { background: linear-gradient(180deg, #0e6494 0%, #083854 100%); color: #f0f9ff; }
     .rh-pad.right.held { background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%); }
     .rh-pad-title {
-      font-size: 15px; font-weight: 900; letter-spacing: 0.04em;
+      font-size: 14px; font-weight: 900; letter-spacing: 0.04em;
       text-shadow: 2px 2px 0 #05070a;
     }
-    .rh-pad.both.hot .rh-pad-title { text-shadow: none; }
+    .rh-pad.both.hot .rh-pad-title,
+    .rh-pad.both.parry-hot .rh-pad-title,
+    .rh-pad.both.ambush-hot .rh-pad-title { text-shadow: none; }
     .rh-pad-sub { font-size: 8px; font-weight: 900; letter-spacing: 0.03em; opacity: 0.9; }
 
     /* Retro Pixel Modals */
@@ -396,15 +414,15 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           <div class="rh-pad-row">
             <button class="rh-pad left" id="rh-left">
               <span class="rh-pad-title">◀ LEFT</span>
-              <span class="rh-pad-sub">TAP / HOLD [A / J]</span>
+              <span class="rh-pad-sub">STRIKE / ↑ PARRY [A]</span>
             </button>
             <button class="rh-pad both" id="rh-both">
-              <span class="rh-pad-title">BOTH</span>
-              <span class="rh-pad-sub">SLAM [S]</span>
+              <span class="rh-pad-title" id="rh-both-title">⬆ PARRY</span>
+              <span class="rh-pad-sub" id="rh-both-sub">PARRY / SLAM [W/S]</span>
             </button>
             <button class="rh-pad right" id="rh-right">
               <span class="rh-pad-title">RIGHT ▶</span>
-              <span class="rh-pad-sub">TAP / HOLD [D / K]</span>
+              <span class="rh-pad-sub">STRIKE / ↑ PARRY [D]</span>
             </button>
           </div>
         </div>
@@ -434,6 +452,8 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   const overdriveBtn = req<HTMLButtonElement>(root, '#rh-overdrive');
   const leftBtn = req<HTMLButtonElement>(root, '#rh-left');
   const bothBtn = req<HTMLButtonElement>(root, '#rh-both');
+  const bothTitleEl = req<HTMLSpanElement>(root, '#rh-both-title');
+  const bothSubEl = req<HTMLSpanElement>(root, '#rh-both-sub');
   const rightBtn = req<HTMLButtonElement>(root, '#rh-right');
   const modalEl = req<HTMLDivElement>(root, '#rh-modal');
 
@@ -448,16 +468,45 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
   overdriveBtn.addEventListener('click', () => cb.onOverdrive());
 
   const bindLanePad = (btn: HTMLButtonElement, lane: LaneSide): void => {
-    const activePointers = new Set<number>();
+    const activePointers = new Map<
+      number,
+      { startY: number; downTime: number; deferredPlasma: boolean; parried: boolean }
+    >();
+    const hasHoldPointer = (): boolean => {
+      for (const p of activePointers.values()) {
+        if (!p.deferredPlasma) return true;
+      }
+      return false;
+    };
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      activePointers.add(e.pointerId);
       btn.setPointerCapture?.(e.pointerId);
-      cb.onLaneDown(lane, e.timeStamp);
+      const deferredPlasma = cb.isPlasmaAwaiting(lane, e.timeStamp);
+      activePointers.set(e.pointerId, {
+        startY: e.clientY,
+        downTime: e.timeStamp,
+        deferredPlasma,
+        parried: false,
+      });
+      if (!deferredPlasma) cb.onLaneDown(lane, e.timeStamp);
+    });
+    btn.addEventListener('pointermove', (e) => {
+      const st = activePointers.get(e.pointerId);
+      if (!st || st.parried) return;
+      if (st.startY - e.clientY >= 22) {
+        st.parried = true;
+        cb.onParry(lane, Math.min(e.timeStamp, st.downTime + 45));
+      }
     });
     const up = (e: PointerEvent): void => {
-      if (!activePointers.delete(e.pointerId)) return;
-      if (activePointers.size === 0) cb.onLaneUp(lane, e.timeStamp);
+      const st = activePointers.get(e.pointerId);
+      if (!st) return;
+      activePointers.delete(e.pointerId);
+      if (st.deferredPlasma && !st.parried) {
+        cb.onLaneDown(lane, st.downTime);
+        return;
+      }
+      if (!st.deferredPlasma && !hasHoldPointer()) cb.onLaneUp(lane, e.timeStamp);
     };
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
@@ -467,7 +516,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
 
   bothBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    cb.onLaneDown('both', e.timeStamp);
+    cb.onParry('both', e.timeStamp);
   });
 
   const renderModal = (run: RhythmRunState, meta: MetaSaveState): void => {
@@ -530,7 +579,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
           <div class="rh-splash-wrap">
             <img class="rh-splash" src="./art/rhythm/splash_warband.png" alt="Space Orc Warband" />
           </div>
-          <div class="rh-sub">Smash Troopers &amp; Plasma at the Strike Line with <b>LEFT</b>, <b>RIGHT</b>, or <b>BOTH</b> — <b>HOLD</b> Bunkers, free green Cells, dodge red <b>×</b> Mines!</div>
+          <div class="rh-sub">Tap <b>LEFT/RIGHT</b> to cleave Troopers, <b>FLICK UP</b> or tap <b>⬆ PARRY</b> to deflect cyan Plasma, <b>HOLD</b> Bunkers, answer <b>QTE Clashes</b>, and dodge red <b>×</b> Mines!</div>
           <div class="rh-row">
             <span class="rh-pill">WAR-SCRAP: ⚙ ${meta.warScrap}</span>
             <span class="rh-pill">BEST: ${'★'.repeat(meta.bestStars)}${'☆'.repeat(3 - meta.bestStars)}</span>
@@ -798,15 +847,74 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       leftBtn.classList.toggle('held', run.leftHeld || run.leftFlash > 0.25);
       rightBtn.classList.toggle('held', run.rightHeld || run.rightFlash > 0.25);
 
-      // Highlight center BOTH pad when a BOTH crash slam is within 1.2 beats!
-      const bothApproaching = run.notes.some(
-        (n) =>
-          n.state === 'active' &&
-          n.lane === 'both' &&
-          n.beat >= run.visualBeat - 0.15 &&
-          n.beat <= run.visualBeat + 1.25,
+      const activeQte = getActiveQte(run);
+      const stealthWait = isInStealthSilence(run);
+      const ambushReady = Boolean(
+        activeQte && activeQte.kind === 'stealth' && !activeQte.spotted && !stealthWait,
       );
-      bothBtn.classList.toggle('hot', bothApproaching);
+      const plasmaApproaching =
+        !activeQte &&
+        run.notes.some(
+          (n) =>
+            n.state === 'active' &&
+            n.kind === 'plasma' &&
+            n.beat >= run.visualBeat - 0.15 &&
+            n.beat <= run.visualBeat + 1.35,
+        );
+      const bothApproaching =
+        (!activeQte &&
+          run.notes.some(
+            (n) =>
+              n.state === 'active' &&
+              n.lane === 'both' &&
+              n.beat >= run.visualBeat - 0.15 &&
+              n.beat <= run.visualBeat + 1.25,
+          )) ||
+        Boolean(activeQte && activeQte.kind === 'mash');
+      const finaleStep =
+        activeQte?.kind === 'finale'
+          ? activeQte.steps.find((s) => s.state === 'active')
+          : undefined;
+
+      bothBtn.classList.toggle('stealth-wait', stealthWait);
+      bothBtn.classList.toggle('ambush-hot', ambushReady);
+      bothBtn.classList.toggle(
+        'parry-hot',
+        !stealthWait && !ambushReady && (plasmaApproaching || finaleStep?.verb === 'parry'),
+      );
+      bothBtn.classList.toggle(
+        'hot',
+        !stealthWait &&
+          !ambushReady &&
+          !plasmaApproaching &&
+          (bothApproaching || finaleStep?.verb === 'both'),
+      );
+
+      if (stealthWait) {
+        setText(bothTitleEl, 'HOLD FIRE');
+        setText(bothSubEl, 'WAIT FOR BEAT 4!');
+      } else if (ambushReady) {
+        setText(bothTitleEl, 'AMBUSH!');
+        setText(bothSubEl, 'SLAM CELL NOW!');
+      } else if (activeQte?.kind === 'mash') {
+        setText(bothTitleEl, `MASH ${activeQte.hits}/${activeQte.targetHits}`);
+        setText(bothSubEl, 'L ↔ R OR CENTER!');
+      } else if (activeQte?.kind === 'chain') {
+        setText(bothTitleEl, 'ZIGZAG!');
+        setText(bothSubEl, 'SWIPE OR L↔R!');
+      } else if (finaleStep) {
+        setText(bothTitleEl, finaleStep.label);
+        setText(bothSubEl, `USE ${finaleStep.verb.toUpperCase()}!`);
+      } else if (plasmaApproaching) {
+        setText(bothTitleEl, '⬆ PARRY!');
+        setText(bothSubEl, 'FLICK UP / TAP [W]');
+      } else if (bothApproaching) {
+        setText(bothTitleEl, '💥 SLAM!');
+        setText(bothSubEl, 'BOTH / CENTER [S]');
+      } else {
+        setText(bothTitleEl, '⬆ PARRY');
+        setText(bothSubEl, 'PARRY / SLAM [W/S]');
+      }
 
       overdriveBtn.classList.toggle('ready', ready);
       setText(

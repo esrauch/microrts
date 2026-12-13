@@ -17,15 +17,20 @@ import {
   applySuggestedCalibration,
   cashOutAtLull,
   createRhythmRun,
+  getActiveQte,
   getCurrentStage,
   hasBoon,
+  isInStealthSilence,
+  isPlasmaAwaitingParry,
   pickLullBoon,
   pressLaneInput,
+  pressParryInput,
   releaseLaneInput,
   rerollCommanderDraft,
   selectCommander,
   setAssistMode,
   stepRhythmRun,
+  swipeChainPoint,
   triggerOverdrive,
   type SimEventCallbacks,
 } from './sim';
@@ -69,6 +74,7 @@ export function mountRhythmCommander(
     hasGunnerStem: hasBoon(run, 'gunner_stem'),
     softCue: Boolean(run.commander?.trait.softAudioCue),
     missDuck: run.missDuckTimer > 0,
+    inStealth: isInStealthSilence(run),
   });
 
   const syncAudioClockToStage = (): void => {
@@ -87,10 +93,14 @@ export function mountRhythmCommander(
     onNoteHit: (kind, lane, judge) => audio.playNoteHit(kind, lane, judge),
     onHoldComplete: () => audio.playHoldComplete(),
     onNoteMiss: () => audio.playNoteMiss(),
+    onTradeHit: () => audio.playTradeHit(),
     onEmptyTap: (lane) => audio.playEmptyTap(lane),
     onChantBack: () => audio.playChantBack(),
     onOverdrive: () => audio.playOverdrive(),
     onFinaleBoom: () => audio.playFinaleBoom(),
+    onQteStep: (kind, progress) => audio.playQteStep(kind, progress),
+    onQteSuccess: (kind) => audio.playQteSuccess(kind),
+    onQteFail: (kind) => audio.playQteFail(kind),
     onPhaseChange: () => syncAudioClockToStage(),
   };
 
@@ -134,6 +144,16 @@ export function mountRhythmCommander(
       if (audio.isClockStalled()) return;
       releaseLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
+    onParry: (lane, t) => {
+      if (!acceptGameplayInput()) return;
+      pressParryInput(run, meta, lane, beatAt(t), simCallbacks);
+    },
+    onChainSwipe: (nx, ny) => {
+      if (!acceptGameplayInput()) return;
+      swipeChainPoint(run, nx, ny, simCallbacks);
+    },
+    isPlasmaAwaiting: (lane, t) => isPlasmaAwaitingParry(run, lane, beatAt(t)),
+    isChainActive: () => getActiveQte(run)?.kind === 'chain',
     onOverdrive: () => {
       if (!acceptGameplayInput()) return;
       triggerOverdrive(run, simCallbacks);
@@ -154,6 +174,11 @@ export function mountRhythmCommander(
       if (audio.isClockStalled()) return;
       releaseLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
+    onParry: (lane, t) => {
+      if (!acceptGameplayInput()) return;
+      pressParryInput(run, meta, lane, beatAt(t), simCallbacks);
+    },
+    isPlasmaAwaiting: (lane, t) => isPlasmaAwaitingParry(run, lane, beatAt(t)),
     onOverdrive: () => {
       if (!acceptGameplayInput()) return;
       triggerOverdrive(run, simCallbacks);

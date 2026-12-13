@@ -1,8 +1,8 @@
 /**
  * Ultra-responsive Multi-Touch Canvas & Keyboard Input for Battlefield-as-Note-Highway:
- * - Touch LEFT half of playfield (or [A / F / J / ←]) -> LEFT lane press & hold
- * - Touch RIGHT half of playfield (or [D / K / L / →]) -> RIGHT lane press & hold
- * - Press LEFT + RIGHT together (or [S / W / ↑]) -> BOTH crash slam
+ * - Touch LEFT / RIGHT half of playfield (or [A / F / J / ←] / [D / K / L / →]) -> STRIKE / HOLD
+ * - Flick UP on playfield (or [W / ↑ / S] or center PARRY/SLAM pad) -> PARRY cyan Plasma / SLAM
+ * - Drag across glowing nodes during Zigzag Chain QTE -> SCRAP-LIGHTNING CHAIN!
  * - [Space] -> OVERDRIVE ROK-DROP
  */
 import { computePlayfieldRect } from './render';
@@ -11,6 +11,10 @@ import type { LaneSide, NoteLane } from './types';
 export interface RhythmInputCallbacks {
   onLaneDown(lane: NoteLane, timeStamp: number): void;
   onLaneUp(lane: LaneSide, timeStamp: number): void;
+  onParry(lane: NoteLane, timeStamp: number): void;
+  onChainSwipe(nx: number, ny: number): void;
+  isPlasmaAwaiting(lane: LaneSide, timeStamp: number): boolean;
+  isChainActive(): boolean;
   onOverdrive(): void;
   onCalibrationTap(timeStamp: number): void;
   isCalibrating(): boolean;
@@ -18,16 +22,26 @@ export interface RhythmInputCallbacks {
 
 const LEFT_KEYS = new Set(['KeyA', 'KeyF', 'KeyJ', 'KeyZ', 'ArrowLeft']);
 const RIGHT_KEYS = new Set(['KeyD', 'KeyK', 'KeyL', 'KeyX', 'ArrowRight']);
-const BOTH_KEYS = new Set(['KeyS', 'KeyW', 'ArrowUp']);
+const PARRY_KEYS = new Set(['KeyW', 'ArrowUp', 'KeyS']);
+const SWIPE_UP_PX = 22;
+
+interface PointerState {
+  readonly lane: LaneSide;
+  readonly startY: number;
+  readonly downTime: number;
+  readonly deferredPlasma: boolean;
+  parried: boolean;
+  chainMode: boolean;
+}
 
 export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCallbacks): () => void {
-  const pointerLanes = new Map<number, LaneSide>();
+  const pointers = new Map<number, PointerState>();
   const heldLeftKeys = new Set<string>();
   const heldRightKeys = new Set<string>();
 
   const hasActivePointerOn = (lane: LaneSide): boolean => {
-    for (const l of pointerLanes.values()) {
-      if (l === lane) return true;
+    for (const p of pointers.values()) {
+      if (p.lane === lane && !p.deferredPlasma && !p.chainMode) return true;
     }
     return false;
   };
@@ -35,14 +49,18 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
   const hasActiveHoldOn = (lane: LaneSide): boolean =>
     hasActivePointerOn(lane) || (lane === 'left' ? heldLeftKeys.size > 0 : heldRightKeys.size > 0);
 
-  const toLane = (clientX: number, clientY: number): LaneSide | null => {
+  const toNorm = (
+    clientX: number,
+    clientY: number,
+  ): { nx: number; ny: number; lane: LaneSide } | null => {
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     const pf = computePlayfieldRect(rect.width, rect.height);
     if (x < pf.x || x > pf.x + pf.w || y < pf.y || y > pf.y + pf.h) return null;
     const nx = (x - pf.x) / Math.max(1, pf.w);
-    return nx < 0.5 ? 'left' : 'right';
+    const ny = (y - pf.y) / Math.max(1, pf.h);
+    return { nx, ny, lane: nx < 0.5 ? 'left' : 'right' };
   };
 
   const onPointerDown = (e: PointerEvent): void => {
@@ -51,19 +69,63 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
       cb.onCalibrationTap(e.timeStamp);
       return;
     }
-    const lane = toLane(e.clientX, e.clientY);
-    if (!lane) return;
-    pointerLanes.set(e.pointerId, lane);
+    const pos = toNorm(e.clientX, e.clientY);
+    if (!pos) return;
     canvas.setPointerCapture?.(e.pointerId);
-    cb.onLaneDown(lane, e.timeStamp);
+
+    if (cb.isChainActive()) {
+      pointers.set(e.pointerId, {
+        lane: pos.lane,
+        startY: e.clientY,
+        downTime: e.timeStamp,
+        deferredPlasma: false,
+        parried: false,
+        chainMode: true,
+      });
+      cb.onChainSwipe(pos.nx, pos.ny);
+      return;
+    }
+
+    const deferredPlasma = cb.isPlasmaAwaiting(pos.lane, e.timeStamp);
+    pointers.set(e.pointerId, {
+      lane: pos.lane,
+      startY: e.clientY,
+      downTime: e.timeStamp,
+      deferredPlasma,
+      parried: false,
+      chainMode: false,
+    });
+    if (!deferredPlasma) {
+      cb.onLaneDown(pos.lane, e.timeStamp);
+    }
+  };
+
+  const onPointerMove = (e: PointerEvent): void => {
+    const st = pointers.get(e.pointerId);
+    if (!st) return;
+    if (st.chainMode || cb.isChainActive()) {
+      const pos = toNorm(e.clientX, e.clientY);
+      if (pos) cb.onChainSwipe(pos.nx, pos.ny);
+      return;
+    }
+    if (!st.parried && st.startY - e.clientY >= SWIPE_UP_PX) {
+      st.parried = true;
+      cb.onParry(st.lane, Math.min(e.timeStamp, st.downTime + 45));
+    }
   };
 
   const onPointerUp = (e: PointerEvent): void => {
-    const lane = pointerLanes.get(e.pointerId);
-    if (!lane) return;
-    pointerLanes.delete(e.pointerId);
-    if (!hasActiveHoldOn(lane)) {
-      cb.onLaneUp(lane, e.timeStamp);
+    const st = pointers.get(e.pointerId);
+    if (!st) return;
+    pointers.delete(e.pointerId);
+    if (st.chainMode) return;
+    if (st.deferredPlasma && !st.parried) {
+      // Tapped directly on a cyan Plasma Orb without flicking UP -> wrong-verb Strike Trade!
+      cb.onLaneDown(st.lane, st.downTime);
+      return;
+    }
+    if (!st.deferredPlasma && !hasActiveHoldOn(st.lane)) {
+      cb.onLaneUp(st.lane, e.timeStamp);
     }
   };
 
@@ -74,7 +136,8 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
         e.code === 'Space' ||
         e.code === 'Enter' ||
         LEFT_KEYS.has(e.code) ||
-        RIGHT_KEYS.has(e.code)
+        RIGHT_KEYS.has(e.code) ||
+        PARRY_KEYS.has(e.code)
       ) {
         e.preventDefault();
         cb.onCalibrationTap(e.timeStamp);
@@ -89,9 +152,9 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
       e.preventDefault();
       heldRightKeys.add(e.code);
       cb.onLaneDown('right', e.timeStamp);
-    } else if (BOTH_KEYS.has(e.code)) {
+    } else if (PARRY_KEYS.has(e.code)) {
       e.preventDefault();
-      cb.onLaneDown('both', e.timeStamp);
+      cb.onParry('both', e.timeStamp);
     } else if (e.code === 'Space') {
       e.preventDefault();
       cb.onOverdrive();
@@ -113,13 +176,14 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
     const hadRight = hasActiveHoldOn('right');
     heldLeftKeys.clear();
     heldRightKeys.clear();
-    pointerLanes.clear();
+    pointers.clear();
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
     if (hadLeft) cb.onLaneUp('left', now);
     if (hadRight) cb.onLaneUp('right', now);
   };
 
   canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   window.addEventListener('keydown', onKeyDown);
@@ -128,6 +192,7 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
 
   return () => {
     canvas.removeEventListener('pointerdown', onPointerDown);
+    canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
     window.removeEventListener('keydown', onKeyDown);

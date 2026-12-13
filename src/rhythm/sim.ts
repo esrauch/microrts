@@ -21,11 +21,16 @@ import type {
   BeatJudge,
   BoonFamily,
   BoonSpec,
+  ChainNode,
+  ChartQteSpec,
+  FinaleStep,
   LaneSide,
   LiveNote,
+  LiveQte,
   MetaSaveState,
   NoteKind,
   NoteLane,
+  QteKind,
   RhythmEffect,
   RhythmPhase,
   RhythmRunState,
@@ -45,6 +50,10 @@ export const MISS_MORALE = 16;
 export const MINE_MORALE = 15;
 /** A hold released before its end (within the Good window counts as completed). */
 export const DROP_MORALE = 8;
+/** Striking (instead of Parrying) an incoming cyan Plasma Orb trades hits. */
+export const TRADE_MORALE = 11;
+/** Failing a Playfield Rhythm QTE (Mash overrun, broken Chain, Stealth spotted). */
+export const QTE_FAIL_MORALE = 15;
 export const PERFECT_REFILL = 0.9;
 export const GOOD_REFILL = 0.45;
 export const CELL_HEAL = 20;
@@ -58,10 +67,14 @@ export interface SimEventCallbacks {
   onNoteHit?: (kind: NoteKind, lane: NoteLane, judge: BeatJudge, combo: number) => void;
   onHoldComplete?: (lane: NoteLane) => void;
   onNoteMiss?: (kind: NoteKind) => void;
+  onTradeHit?: (lane: NoteLane) => void;
   onEmptyTap?: (lane: NoteLane) => void;
   onChantBack?: () => void;
   onOverdrive?: () => void;
   onFinaleBoom?: () => void;
+  onQteStep?: (kind: QteKind, progress: number) => void;
+  onQteSuccess?: (kind: QteKind) => void;
+  onQteFail?: (kind: QteKind) => void;
   onPhaseChange?: (phase: RhythmPhase) => void;
 }
 
@@ -111,6 +124,50 @@ export function laneToX(lane: NoteLane): number {
   if (lane === 'left') return 0.31;
   if (lane === 'right') return 0.69;
   return 0.5;
+}
+
+export function getActiveQte(run: RhythmRunState): LiveQte | null {
+  for (const q of run.qtes) {
+    if (q.state === 'active') return q;
+  }
+  return null;
+}
+
+export function isInStealthSilence(run: RhythmRunState): boolean {
+  const q = getActiveQte(run);
+  return Boolean(q && q.kind === 'stealth' && !q.spotted && run.stageBeat < q.endBeat - 0.55);
+}
+
+/** True when the closest active note on `lane` within the Good window is a cyan Plasma Orb. */
+export function isPlasmaAwaitingParry(
+  run: RhythmRunState,
+  lane: LaneSide,
+  inputBeat?: number,
+): boolean {
+  if (run.phase !== 'playing') return false;
+  const activeQte = getActiveQte(run);
+  if (activeQte) {
+    if (activeQte.kind === 'finale') {
+      const step = activeQte.steps.find((s) => s.state === 'active');
+      return step?.verb === 'parry';
+    }
+    return false;
+  }
+  const beat = inputBeat ?? run.stageBeat;
+  const msPerBeat = secPerBeat(run) * 1000;
+  const goodMs = getGoodWindowMs(run);
+  let best: LiveNote | null = null;
+  let bestAbs = Infinity;
+  for (const n of run.notes) {
+    if (n.state !== 'active') continue;
+    if (n.lane !== lane && n.lane !== 'both') continue;
+    const absMs = Math.abs((beat - n.beat) * msPerBeat);
+    if (absMs <= goodMs && absMs < bestAbs) {
+      best = n;
+      bestAbs = absMs;
+    }
+  }
+  return best?.kind === 'plasma';
 }
 
 // =============================================================================
@@ -431,6 +488,7 @@ export function createRhythmRun(meta: MetaSaveState, seedOverride?: number): Rhy
     bpm: stages[0].bpm,
 
     notes: [],
+    qtes: [],
     morale: defaultSpec.startingMorale,
     maxMorale: defaultSpec.startingMorale,
     bossHp: 150,
@@ -444,6 +502,7 @@ export function createRhythmRun(meta: MetaSaveState, seedOverride?: number): Rhy
     rightHeld: false,
     leftFlash: 0,
     rightFlash: 0,
+    parryFlash: 0,
     lastLeftPressBeat: -99,
     lastRightPressBeat: -99,
     lastHitLane: null,
@@ -533,6 +592,7 @@ function enterStage(run: RhythmRunState, stageIdx: 0 | 1 | 2, cb?: SimEventCallb
   run.rightHeld = false;
   run.leftFlash = 0;
   run.rightFlash = 0;
+  run.parryFlash = 0;
   run.lastLeftPressBeat = -99;
   run.lastRightPressBeat = -99;
   run.lastHitLane = null;
@@ -559,12 +619,55 @@ function enterStage(run: RhythmRunState, stageIdx: 0 | 1 | 2, cb?: SimEventCallb
     holdProgress: 0,
   }));
 
+  run.qtes = stage.qtes.map((spec) => instantiateLiveQte(run, spec));
+
   const hitNotes = run.notes.filter((n) => n.kind !== 'mine').length;
   run.bossMaxHp = Math.max(120, Math.round(hitNotes * 3.4));
   run.bossHp = run.bossMaxHp;
   run.phase = 'playing';
   setBanner(run, `${stage.title} · ${stage.bpm} BPM`, 'info', 2.2);
   cb?.onPhaseChange?.('playing');
+}
+
+function instantiateLiveQte(run: RhythmRunState, spec: ChartQteSpec): LiveQte {
+  const nodes: ChainNode[] = [];
+  if (spec.kind === 'chain') {
+    const count = Math.max(3, Math.min(4, spec.chainNodes ?? 3));
+    const startLeft = !spec.mirrored;
+    for (let i = 0; i < count; i++) {
+      const isLeft = i % 2 === 0 ? startLeft : !startLeft;
+      const t = count <= 1 ? 0.5 : i / (count - 1);
+      nodes.push({
+        x: isLeft ? 0.3 : 0.7,
+        y: 0.34 + t * 0.22,
+        lane: isLeft ? 'left' : 'right',
+        hit: false,
+      });
+    }
+  }
+  const steps: FinaleStep[] =
+    spec.kind === 'finale'
+      ? [
+          { beat: spec.startBeat + 2, verb: 'left', label: 'LOCK!', state: 'active' },
+          { beat: spec.startBeat + 5, verb: 'right', label: 'ARM!', state: 'active' },
+          { beat: spec.startBeat + 8, verb: 'parry', label: 'PAINT!', state: 'active' },
+          { beat: spec.startBeat + 11, verb: 'both', label: 'DETONATE!!', state: 'active' },
+        ]
+      : [];
+  const assistEase = run.assistMode ? 2 : 0;
+  return {
+    id: run.nextId++,
+    kind: spec.kind,
+    startBeat: spec.startBeat,
+    endBeat: spec.endBeat,
+    label: spec.label,
+    state: 'upcoming',
+    hits: 0,
+    targetHits: Math.max(4, (spec.targetHits ?? 8) - assistEase),
+    nodes,
+    spotted: false,
+    steps,
+  };
 }
 
 function rollLullOffer(run: RhythmRunState, meta: MetaSaveState): BoonSpec[] {
@@ -629,8 +732,305 @@ export function applySuggestedCalibration(run: RhythmRunState, meta: MetaSaveSta
 }
 
 // =============================================================================
-// Highway Input Actions: LEFT / RIGHT / BOTH Press & Release + OVERDRIVE
+// Playfield Rhythm QTE Resolution (Mash Clash, Zigzag Chain, Stealth, Big Finale)
 // =============================================================================
+
+function completeChainQte(run: RhythmRunState, q: LiveQte, cb?: SimEventCallbacks): void {
+  if (q.state !== 'active') return;
+  q.state = 'succeeded';
+  run.perfects += 1;
+  run.combo += q.nodes.length;
+  if (run.combo > run.maxCombo) run.maxCombo = run.combo;
+  run.drumSwing = 1;
+  run.drumPerfectFlash = 0.4;
+  damageBoss(run, 18, 2.0);
+  addHeat(run, 20);
+  addScrap(run, 22);
+  healMorale(run, 4);
+  pushEffect(run, { kind: 'both_shockwave', x: 0.5, y: 0.46, duration: 0.42 });
+  pushJudge(run, 'CHAIN WIPE!!', '#38bdf8', 0.5, 0.44);
+  cb?.onQteSuccess?.('chain');
+}
+
+function advanceChainNode(
+  run: RhythmRunState,
+  q: LiveQte,
+  nodeIndex: number,
+  cb?: SimEventCallbacks,
+): void {
+  const node = q.nodes[nodeIndex];
+  if (!node || node.hit) return;
+  const prev = q.nodes.find((n, idx) => idx < nodeIndex && n.hit);
+  node.hit = true;
+  run.armyLane = node.lane;
+  run.drumSwing = 0.85;
+  if (prev) {
+    pushEffect(run, {
+      kind: 'chain_arc',
+      x: prev.x,
+      y: prev.y,
+      x2: node.x,
+      y2: node.y,
+      duration: 0.45,
+    });
+  }
+  pushEffect(run, { kind: 'hit_burst', x: node.x, y: node.y, duration: 0.25 });
+  const doneCount = q.nodes.filter((n) => n.hit).length;
+  cb?.onQteStep?.('chain', doneCount / Math.max(1, q.nodes.length));
+  if (doneCount >= q.nodes.length) {
+    completeChainQte(run, q, cb);
+  }
+}
+
+function triggerStealthSpotted(
+  run: RhythmRunState,
+  meta: MetaSaveState,
+  q: LiveQte,
+  cb?: SimEventCallbacks,
+): void {
+  if (q.spotted || q.state !== 'active') return;
+  q.spotted = true;
+  q.state = 'failed';
+  const hurt = applyWarbandDamage(run, meta, 0.5, 'SPOTTED!!', QTE_FAIL_MORALE, cb);
+  if (hurt) run.misses += 1;
+  setBanner(run, 'SEARCHLIGHT ALARM! COVER BLOWN!', 'warn', 1.8);
+  cb?.onQteFail?.('stealth');
+}
+
+function triggerStealthAmbush(run: RhythmRunState, q: LiveQte, cb?: SimEventCallbacks): void {
+  if (q.state !== 'active' || q.spotted) return;
+  q.state = 'succeeded';
+  run.perfects += 1;
+  run.combo += 2;
+  if (run.combo > run.maxCombo) run.maxCombo = run.combo;
+  run.rescuedCells += 1;
+  if (run.morale >= run.maxMorale) {
+    run.maxMorale = Math.min(MAX_MORALE_CAP, run.maxMorale + CELL_MAX_GROWTH);
+  }
+  healMorale(run, CELL_HEAL);
+  damageBoss(run, 18, 2.2);
+  addHeat(run, 20);
+  addScrap(run, 25);
+  pushEffect(run, { kind: 'stealth_ambush', x: 0.5, y: 0.56, duration: 0.55 });
+  pushJudge(run, 'AMBUSH BREACH!! +20', '#4ade80', 0.5, 0.46);
+  setBanner(run, 'SILENT AMBUSH! ORC ALLY FREED!', 'good', 2.0);
+  cb?.onQteSuccess?.('stealth');
+}
+
+function handleActiveQteInput(
+  run: RhythmRunState,
+  meta: MetaSaveState,
+  q: LiveQte,
+  verb: 'left' | 'right' | 'both' | 'parry',
+  beat: number,
+  cb?: SimEventCallbacks,
+): BeatJudge | null {
+  const msPerBeat = secPerBeat(run) * 1000;
+  const goodMs = getGoodWindowMs(run);
+  const perfMs = getPerfectWindowMs(run);
+
+  if (q.kind === 'mash') {
+    q.hits += 1;
+    run.drumSwing = 1;
+    const hitX = verb === 'left' ? 0.34 : verb === 'right' ? 0.66 : 0.5;
+    pushEffect(run, { kind: 'clash_burst', x: hitX, y: 0.56, duration: 0.22 });
+    cb?.onQteStep?.('mash', Math.min(1, q.hits / Math.max(1, q.targetHits)));
+    if (q.hits >= q.targetHits) {
+      q.state = 'succeeded';
+      run.perfects += 1;
+      run.combo += 3;
+      if (run.combo > run.maxCombo) run.maxCombo = run.combo;
+      damageBoss(run, 24, 2.4);
+      addHeat(run, 22);
+      addScrap(run, 25);
+      healMorale(run, 6);
+      pushEffect(run, { kind: 'overdrive_drop', x: 0.5, y: 0.5, duration: 0.55 });
+      pushJudge(run, 'CLASH SHATTERED!!', '#fef08a', 0.5, 0.45);
+      cb?.onQteSuccess?.('mash');
+      return 'perfect';
+    }
+    return 'good';
+  }
+
+  if (q.kind === 'chain') {
+    const nextIdx = q.nodes.findIndex((n) => !n.hit);
+    if (nextIdx >= 0) {
+      const nextNode = q.nodes[nextIdx];
+      if (nextNode && (verb === 'both' || verb === 'parry' || nextNode.lane === verb)) {
+        advanceChainNode(run, q, nextIdx, cb);
+        return 'perfect';
+      }
+    }
+    cb?.onEmptyTap?.(verb === 'parry' ? 'both' : verb);
+    return null;
+  }
+
+  if (q.kind === 'stealth') {
+    const ambushWindowMs = goodMs * 1.45;
+    const distMs = Math.abs((beat - q.endBeat) * msPerBeat);
+    if (distMs <= ambushWindowMs) {
+      triggerStealthAmbush(run, q, cb);
+      return 'perfect';
+    }
+    // Tapped during the hands-off searchlight sweep!
+    if (beat >= q.startBeat && beat < q.endBeat) {
+      triggerStealthSpotted(run, meta, q, cb);
+      return 'miss';
+    }
+    return null;
+  }
+
+  if (q.kind === 'finale') {
+    const stepWindowMs = goodMs * 1.4;
+    let bestStep: FinaleStep | null = null;
+    let bestAbs = Infinity;
+    for (const s of q.steps) {
+      if (s.state !== 'active') continue;
+      const absMs = Math.abs((beat - s.beat) * msPerBeat);
+      if (absMs <= stepWindowMs && absMs < bestAbs) {
+        bestStep = s;
+        bestAbs = absMs;
+      }
+    }
+    if (!bestStep) {
+      cb?.onEmptyTap?.(verb === 'parry' ? 'both' : verb);
+      return null;
+    }
+    const verbMatch =
+      bestStep.verb === verb ||
+      (bestStep.verb === 'parry' && verb === 'both') ||
+      (bestStep.verb === 'both' && verb === 'parry');
+    if (!verbMatch) {
+      pushJudge(run, `USE ${bestStep.verb.toUpperCase()}!`, '#f97316', 0.5, 0.48);
+      cb?.onTradeHit?.(verb === 'parry' ? 'both' : verb);
+      return null;
+    }
+    bestStep.state = 'hit';
+    const grade: 'perfect' | 'good' = bestAbs <= perfMs * 1.25 ? 'perfect' : 'good';
+    if (grade === 'perfect') run.perfects += 1;
+    else run.goods += 1;
+    run.combo += 1;
+    if (run.combo > run.maxCombo) run.maxCombo = run.combo;
+    run.drumSwing = 1;
+    run.drumPerfectFlash = 0.45;
+    const stepIdx = q.steps.indexOf(bestStep);
+    damageBoss(run, bestStep.label === 'DETONATE!!' ? 40 : 12, 2.0);
+    addHeat(run, 15);
+    addScrap(run, bestStep.label === 'DETONATE!!' ? 50 : 12);
+    healMorale(run, 2);
+    if (bestStep.label === 'DETONATE!!') {
+      q.state = 'succeeded';
+      run.bossHp = 0;
+      pushEffect(run, { kind: 'finale_nuke', x: 0.5, y: 0.34, duration: 1.0 });
+      pushJudge(run, 'WAR GOD NUKE!!', '#fef08a', 0.5, 0.42);
+      cb?.onFinaleBoom?.();
+      cb?.onQteSuccess?.('finale');
+    } else if (bestStep.verb === 'parry') {
+      pushEffect(run, { kind: 'parry_beam', x: 0.5, y: 0.62, x2: 0.5, y2: 0.27, duration: 0.38 });
+      pushJudge(run, `${bestStep.label} REFLECTED!`, '#7dd3fc', 0.5, 0.45);
+      cb?.onQteStep?.('finale', (stepIdx + 1) / q.steps.length);
+    } else {
+      pushEffect(run, {
+        kind: 'hit_burst',
+        x: bestStep.verb === 'left' ? 0.31 : 0.69,
+        y: 0.58,
+        duration: 0.35,
+      });
+      pushJudge(run, `${bestStep.label} READY!`, '#facc15', 0.5, 0.45);
+      cb?.onQteStep?.('finale', (stepIdx + 1) / q.steps.length);
+    }
+    return grade;
+  }
+
+  return null;
+}
+
+/** Called on touch/mouse drag across the playfield during an active Zigzag Chain QTE. */
+export function swipeChainPoint(
+  run: RhythmRunState,
+  nx: number,
+  ny: number,
+  cb?: SimEventCallbacks,
+): boolean {
+  if (run.phase !== 'playing') return false;
+  const q = getActiveQte(run);
+  if (!q || q.kind !== 'chain') return false;
+  const nextIdx = q.nodes.findIndex((n) => !n.hit);
+  if (nextIdx < 0) return false;
+  const target = q.nodes[nextIdx];
+  if (!target) return false;
+  const dist = Math.hypot(nx - target.x, ny - target.y);
+  if (dist <= 0.19) {
+    advanceChainNode(run, q, nextIdx, cb);
+    return true;
+  }
+  return false;
+}
+
+// =============================================================================
+// Highway Input Actions: STRIKE (LEFT/RIGHT), PARRY (↑ / Center), BOTH & OVERDRIVE
+// =============================================================================
+
+export function pressParryInput(
+  run: RhythmRunState,
+  meta: MetaSaveState,
+  laneHint: NoteLane = 'both',
+  inputBeat?: number,
+  cb?: SimEventCallbacks,
+): BeatJudge | null {
+  if (run.phase !== 'playing') return null;
+  const beat = inputBeat ?? run.stageBeat;
+  const msPerBeat = secPerBeat(run) * 1000;
+  const perfMs = getPerfectWindowMs(run);
+  const goodMs = getGoodWindowMs(run);
+
+  run.parryFlash = 1;
+  if (laneHint === 'left') {
+    run.leftFlash = 1;
+    run.armyLane = 'left';
+  } else if (laneHint === 'right') {
+    run.rightFlash = 1;
+    run.armyLane = 'right';
+  } else {
+    run.leftFlash = 1;
+    run.rightFlash = 1;
+  }
+
+  const activeQte = getActiveQte(run);
+  if (activeQte) {
+    return handleActiveQteInput(run, meta, activeQte, 'parry', beat, cb);
+  }
+
+  // Find closest active cyan Plasma Orb (or golden BOTH bar if center PARRY/SLAM pad was tapped!)
+  let best: LiveNote | null = null;
+  let bestAbsMs = Infinity;
+  let bestSignedMs = 0;
+
+  for (const n of run.notes) {
+    if (n.state !== 'active') continue;
+    const isPlasmaMatch = n.kind === 'plasma' && (laneHint === 'both' || n.lane === laneHint);
+    const isBothMatch = n.kind === 'both' && laneHint === 'both';
+    if (!isPlasmaMatch && !isBothMatch) continue;
+    const signedMs = (beat - n.beat) * msPerBeat;
+    const absMs = Math.abs(signedMs);
+    if (absMs <= goodMs && absMs < bestAbsMs) {
+      best = n;
+      bestAbsMs = absMs;
+      bestSignedMs = signedMs;
+    }
+  }
+
+  if (!best) {
+    run.drumSwing = Math.max(run.drumSwing, 0.55);
+    cb?.onEmptyTap?.('both');
+    return null;
+  }
+
+  const rawGrade: 'perfect' | 'good' = bestAbsMs <= perfMs ? 'perfect' : 'good';
+  best.state = 'hit';
+  best.grade = rawGrade;
+  return registerSuccessfulHit(run, best, rawGrade, bestSignedMs, cb);
+}
 
 export function pressLaneInput(
   run: RhythmRunState,
@@ -640,6 +1040,10 @@ export function pressLaneInput(
   cb?: SimEventCallbacks,
 ): BeatJudge | null {
   if (run.phase !== 'playing') return null;
+  if (lane === 'both') {
+    return pressParryInput(run, meta, 'both', inputBeat, cb);
+  }
+
   const beat = inputBeat ?? run.stageBeat;
   const msPerBeat = secPerBeat(run) * 1000;
   const perfMs = getPerfectWindowMs(run);
@@ -651,21 +1055,23 @@ export function pressLaneInput(
     run.leftFlash = 1;
     run.lastLeftPressBeat = beat;
     run.armyLane = 'left';
-  } else if (lane === 'right') {
+  } else {
     run.rightHeld = true;
     run.rightFlash = 1;
     run.lastRightPressBeat = beat;
     run.armyLane = 'right';
-  } else {
-    run.leftFlash = 1;
-    run.rightFlash = 1;
-    run.lastLeftPressBeat = beat;
-    run.lastRightPressBeat = beat;
+  }
+
+  const activeQte = getActiveQte(run);
+  if (activeQte) {
+    const chordQte =
+      (lane === 'left' && Math.abs(beat - run.lastRightPressBeat) * msPerBeat <= CHORD_WINDOW_MS) ||
+      (lane === 'right' && Math.abs(beat - run.lastLeftPressBeat) * msPerBeat <= CHORD_WINDOW_MS);
+    return handleActiveQteInput(run, meta, activeQte, chordQte ? 'both' : lane, beat, cb);
   }
 
   // Check if two thumbs pressed LEFT + RIGHT within CHORD_WINDOW_MS -> qualifies as a `both` chord!
   const chordReady =
-    lane === 'both' ||
     (lane === 'left' &&
       (run.rightHeld || Math.abs(beat - run.lastRightPressBeat) * msPerBeat <= CHORD_WINDOW_MS)) ||
     (lane === 'right' &&
@@ -693,6 +1099,22 @@ export function pressLaneInput(
     // Clean empty-lane cleave (never punishes tapping an empty road!)
     run.drumSwing = Math.max(run.drumSwing, 0.55);
     cb?.onEmptyTap?.(lane);
+    return null;
+  }
+
+  // Wrong-verb TRADE on cyan Plasma Orb: striking instead of flicking UP / Parrying trades hits!
+  if (best.kind === 'plasma') {
+    damageBoss(run, 1, 0);
+    pushEffect(run, { kind: 'hit_burst', x: laneToX(best.lane), y: 0.62, duration: 0.25 });
+    const hurt = applyWarbandDamage(run, meta, laneToX(best.lane), 'PARRY IT! ↑', TRADE_MORALE, cb);
+    if (hurt) {
+      best.state = 'missed';
+      best.grade = 'miss';
+      run.misses += 1;
+      cb?.onTradeHit?.(lane);
+      return 'miss';
+    }
+    best.state = 'dodged';
     return null;
   }
 
@@ -859,6 +1281,7 @@ export function stepRhythmRun(
   run.armyLaneVisual += (targetLaneVal - run.armyLaneVisual) * Math.min(1, safeDt * 22);
   run.leftFlash = Math.max(0, run.leftFlash - safeDt * 6.5);
   run.rightFlash = Math.max(0, run.rightFlash - safeDt * 6.5);
+  run.parryFlash = Math.max(0, run.parryFlash - safeDt * 6.5);
   run.drumSwing = Math.max(0, run.drumSwing - safeDt * 4.5);
   run.drumPerfectFlash = Math.max(0, run.drumPerfectFlash - safeDt * 3.2);
   run.chantBackTimer = Math.max(0, run.chantBackTimer - safeDt);
@@ -933,6 +1356,52 @@ export function stepRhythmRun(
         } else {
           n.state = 'dodged';
         }
+        if (run.phase !== 'playing') return;
+      }
+    }
+  }
+
+  // Update Playfield Rhythm QTEs (Mash Clash, Zigzag Chain, Stealth Silence, Big Finale)
+  for (const q of run.qtes) {
+    if (q.state === 'upcoming' && run.stageBeat >= q.startBeat) {
+      q.state = 'active';
+      setBanner(run, q.label, q.kind === 'stealth' || q.kind === 'finale' ? 'warn' : 'info', 2.2);
+    }
+    if (q.state !== 'active') continue;
+
+    if (q.kind === 'finale') {
+      for (const s of q.steps) {
+        if (s.state === 'active' && run.stageBeat > s.beat + missGraceBeats * 1.4) {
+          s.state = 'missed';
+          const hurt = applyWarbandDamage(run, meta, 0.5, `${s.label} MISSED`, 10, cb);
+          if (hurt) run.misses += 1;
+          cb?.onQteFail?.('finale');
+          if (run.phase !== 'playing') return;
+        }
+      }
+      if (run.stageBeat >= q.endBeat + missGraceBeats) {
+        const hits = q.steps.filter((s) => s.state === 'hit').length;
+        q.state = hits >= 2 ? 'succeeded' : 'failed';
+      }
+      continue;
+    }
+
+    if (run.stageBeat > q.endBeat + missGraceBeats * 1.2) {
+      if (q.kind === 'stealth') {
+        if (!q.spotted) {
+          q.state = 'succeeded';
+          addHeat(run, 10);
+          pushJudge(run, 'SLIPPED PAST!', '#4ade80', 0.5, 0.5);
+          cb?.onQteSuccess?.('stealth');
+        } else {
+          q.state = 'failed';
+        }
+      } else {
+        q.state = 'failed';
+        const failLabel = q.kind === 'mash' ? 'OVERRUN!' : 'CHAIN BROKEN!';
+        const hurt = applyWarbandDamage(run, meta, 0.5, failLabel, QTE_FAIL_MORALE, cb);
+        if (hurt) run.misses += 1;
+        cb?.onQteFail?.(q.kind);
         if (run.phase !== 'playing') return;
       }
     }

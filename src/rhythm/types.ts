@@ -12,11 +12,51 @@ export type NoteLane = 'left' | 'right' | 'both';
 
 export type NoteKind =
   | 'trooper' // Tap LEFT or RIGHT on impact -> cleave & explode Trooper!
-  | 'plasma' // Tap LEFT or RIGHT on impact -> PARRY cyan orb straight back into Boss/Bastion!
+  | 'plasma' // FLICK UP / tap PARRY ([W/↑/S]) -> deflect cyan orb straight back into Boss!
   | 'hold' // Press & HOLD LEFT or RIGHT through Armored Bunker / Siege Beam!
-  | 'both' // Tap LEFT+RIGHT together (or center BOTH pad) -> Twin-Drummer golden shockwave!
-  | 'cell' // Bonus green Prison Cell -> smash for +1 Heart & extra harmony stem (no penalty if missed)
+  | 'both' // Tap LEFT+RIGHT together (or center PARRY/SLAM pad) -> Twin-Drummer golden shockwave!
+  | 'cell' // Bonus green Prison Cell -> smash for +20 Morale & extra harmony stem (no penalty if missed)
   | 'mine'; // Red Spiked Mortar Mine -> DO NOT TAP! Dodge (or Perfect-smash with Hazard Smasher boon!)
+
+export type QteKind = 'mash' | 'chain' | 'stealth' | 'finale';
+
+export interface ChainNode {
+  readonly x: number;
+  readonly y: number;
+  readonly lane: LaneSide;
+  hit: boolean;
+}
+
+export interface FinaleStep {
+  readonly beat: number;
+  readonly verb: 'left' | 'right' | 'parry' | 'both';
+  readonly label: 'LOCK!' | 'ARM!' | 'PAINT!' | 'DETONATE!!';
+  state: 'active' | 'hit' | 'missed';
+}
+
+export interface ChartQteSpec {
+  readonly kind: QteKind;
+  readonly startBeat: number;
+  readonly endBeat: number;
+  readonly label: string;
+  readonly targetHits?: number;
+  readonly chainNodes?: number;
+  readonly mirrored?: boolean;
+}
+
+export interface LiveQte {
+  readonly id: number;
+  readonly kind: QteKind;
+  readonly startBeat: number;
+  readonly endBeat: number;
+  readonly label: string;
+  state: 'upcoming' | 'active' | 'succeeded' | 'failed';
+  hits: number;
+  readonly targetHits: number;
+  readonly nodes: ChainNode[];
+  spotted: boolean;
+  readonly steps: FinaleStep[];
+}
 
 export type BoonFamily = 'brutality' | 'cunning' | 'rhythm';
 
@@ -86,6 +126,7 @@ export interface StageSongConfig {
   readonly bossLabel: string;
   readonly sections: readonly SongSectionRef[];
   readonly notes: readonly ChartNoteSpec[];
+  readonly qtes: readonly ChartQteSpec[];
 }
 
 // =============================================================================
@@ -164,7 +205,10 @@ export interface RhythmEffect {
     | 'boss_tracer'
     | 'overdrive_drop'
     | 'finale_nuke'
-    | 'chant_back';
+    | 'chant_back'
+    | 'chain_arc'
+    | 'clash_burst'
+    | 'stealth_ambush';
   readonly x: number;
   readonly y: number;
   readonly x2?: number;
@@ -212,6 +256,8 @@ export interface RhythmRunState {
 
   /** Live notes for the current stage song. */
   notes: LiveNote[];
+  /** Playfield Rhythm QTE set-pieces (Mash Clash, Zigzag Chain, Stealth Silence, Big Finale). */
+  qtes: LiveQte[];
   /**
    * Warband Morale gauge: misses, dropped holds and mines drain it, hits slowly refill it,
    * rescued cells restore a chunk. Routed at 0.
@@ -231,6 +277,7 @@ export interface RhythmRunState {
   rightHeld: boolean;
   leftFlash: number; // 0..1 receptor glow decay
   rightFlash: number;
+  parryFlash: number;
   /** Recent press timestamps (in beats) to support two-thumb `BOTH` chord detection! */
   lastLeftPressBeat: number;
   lastRightPressBeat: number;
