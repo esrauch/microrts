@@ -878,7 +878,14 @@ export function renderRhythmFrame(
     rctx.save();
     rctx.fillStyle = '#120f0d';
     rctx.fillRect(0, 0, rw, rh);
+    // Screen shake moves the scenery, warband and effects only. Everything the player
+    // times against (beat grid, strike line, notes) is drawn unshaken: see `steady()`.
     rctx.translate(shakeX, shakeY);
+    const steady = (draw: () => void): void => {
+      rctx.translate(-shakeX, -shakeY);
+      draw();
+      rctx.translate(shakeX, shakeY);
+    };
 
     const wallW = 10;
     const strikeY = Math.round(STRIKE_LINE_Y * rh);
@@ -963,18 +970,20 @@ export function renderRhythmFrame(
     }
 
     // 1d. Musical Measure & Beat Grid Lines scrolling at EXACT Note Highway speed!
-    const firstBeatLine = Math.floor(run.visualBeat);
-    for (let b = firstBeatLine; b <= firstBeatLine + Math.ceil(APPROACH_BEATS) + 1; b++) {
-      const ly = Math.round(noteBeatToY(b, run.visualBeat) * rh);
-      if (ly < spawnY || ly > strikeY + 10) continue;
-      const isBar = ((b % 4) + 4) % 4 === 0;
-      rctx.fillStyle = isBar
-        ? blazing
-          ? 'rgba(254, 240, 138, 0.5)'
-          : 'rgba(250, 204, 21, 0.38)'
-        : 'rgba(255, 255, 255, 0.12)';
-      rctx.fillRect(wallW + 6, ly, rw - wallW * 2 - 12, isBar ? 2 : 1);
-    }
+    steady(() => {
+      const firstBeatLine = Math.floor(run.visualBeat);
+      for (let b = firstBeatLine; b <= firstBeatLine + Math.ceil(APPROACH_BEATS) + 1; b++) {
+        const ly = Math.round(noteBeatToY(b, run.visualBeat) * rh);
+        if (ly < spawnY || ly > strikeY + 10) continue;
+        const isBar = ((b % 4) + 4) % 4 === 0;
+        rctx.fillStyle = isBar
+          ? blazing
+            ? 'rgba(254, 240, 138, 0.5)'
+            : 'rgba(250, 204, 21, 0.38)'
+          : 'rgba(255, 255, 255, 0.12)';
+        rctx.fillRect(wallW + 6, ly, rw - wallW * 2 - 12, isBar ? 2 : 1);
+      }
+    });
 
     // 1e. Subtle Trench Edge Chiaroscuro Vignette (gives Frazetta spotlight focus to center lanes!)
     rctx.fillStyle = 'rgba(4, 6, 10, 0.36)';
@@ -1024,6 +1033,9 @@ export function renderRhythmFrame(
       drawStripFrame(rctx, rArt.rivalBoss, 3, bFrame, rw * 0.5, bossY + bob, run.bossHitFlash > 0);
     }
 
+    // 3–4: the strike line, receptors and notes are timing references: never shaken.
+    rctx.translate(-shakeX, -shakeY);
+
     // 3. GLOWING IRON STRIKE LINE & LEFT / RIGHT TARGET RECEPTOR PLATES!
     rctx.fillStyle = '#05070a';
     rctx.fillRect(wallW + 2, strikeY - 4, rw - wallW * 2 - 4, 8);
@@ -1065,6 +1077,8 @@ export function renderRhythmFrame(
       drawHighwayNote(rctx, n, rw, rh, run, art, beatPulse);
     }
     rctx.restore();
+
+    rctx.translate(shakeX, shakeY);
 
     // 5. SPACE ORC WARBAND ANCHORED RIGHT BEHIND THE STRIKE LINE!
     const warbossX = Math.round(rw * (0.31 + run.armyLaneVisual * 0.38));

@@ -256,14 +256,16 @@ function ensureRhythmStyles(): void {
       padding: 10px; box-sizing: border-box;
       display: flex; flex-direction: column; gap: 8px;
     }
+    /* Splash art is 256x144: shown at exactly 1 CSS px per art px (2 or 3 device px on
+       phones) so pixelated scaling never mixes 2- and 3-pixel-wide art pixels. */
     .rh-splash-wrap {
-      position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
+      position: relative; width: 256px; height: 144px; margin: 0 auto; overflow: hidden;
       border: 2px solid #05070a;
       box-shadow: inset 0 0 0 1px #ca8a04, 0 3px 0 #05070a;
       background: #090c10; flex-shrink: 0;
     }
     .rh-splash {
-      width: 100%; height: 100%; display: block; object-fit: cover;
+      width: 256px; height: 144px; display: block;
       image-rendering: pixelated; image-rendering: crisp-edges;
     }
     .rh-splash-overlay {
@@ -283,10 +285,11 @@ function ensureRhythmStyles(): void {
       color: #facc15; text-shadow: 2px 2px 0 #05070a;
     }
     .rh-sub { font-size: 11px; color: #cbd5e1; line-height: 1.38; }
+    /* Portraits are 64x64 art: drawn 1:1 (never downscaled, which drops pixel rows). */
     .rh-portrait {
-      width: 56px; height: 56px; flex-shrink: 0;
+      width: 64px; height: 64px; box-sizing: content-box; flex-shrink: 0;
       background-color: #0b0f14; background-repeat: no-repeat;
-      background-position: center; background-size: cover;
+      background-position: center; background-size: 64px 64px;
       image-rendering: pixelated; image-rendering: crisp-edges;
       border: 2px solid #05070a;
       box-shadow: inset 1px 1px 0 #ca8a04, inset -1px -1px 0 #07090c, 0 2px 0 #05070a;
@@ -707,7 +710,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
     const boonList = run.boons.map((b) => `${b.name} LV${boonLevel(run, b.id)}`).join(', ');
 
     const endPortrait = won
-      ? portraitForArchetype(run.commander?.archetypeId ?? 'iron_boss')
+      ? portraitForArchetype(run.commander?.archetypeId ?? 'ironjaw')
       : './art/rhythm/portrait_sovereign.png';
     const endSplash = won ? './art/rhythm/splash_victory.png' : './art/rhythm/splash_warband.png';
     const endHeading = `${cashedOutEarly ? 'RAID CASHED OUT!' : won ? 'CAMPAIGN VICTORY!' : 'WARBAND ROUTED'} · ${starsStr}`;
