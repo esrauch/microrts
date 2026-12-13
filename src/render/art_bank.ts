@@ -22,11 +22,18 @@ export interface VfxArtSheets {
   readonly craters: HTMLImageElement | null;
 }
 
+export interface CrusadeArtSprites {
+  readonly orcCamp: HTMLImageElement | null;
+  readonly orcOutpost: HTMLImageElement | null;
+  readonly voidMaw: HTMLImageElement | null;
+}
+
 export interface PaintedArtBank {
   readonly terrainSteel: HTMLImageElement | null;
   readonly terrainAsh: HTMLImageElement | null;
   readonly terrainLava: HTMLImageElement | null;
   readonly structures: Readonly<Record<string, HTMLImageElement>>;
+  readonly crusade: CrusadeArtSprites;
   readonly vfx: VfxArtSheets;
   readonly hdSprites: SpriteBank | null;
   readonly version: number;
@@ -46,6 +53,11 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
   terrainAsh: null,
   terrainLava: null,
   structures: {},
+  crusade: {
+    orcCamp: null,
+    orcOutpost: null,
+    voidMaw: null,
+  },
   vfx: {
     explosion: null,
     nuke: null,
@@ -75,6 +87,9 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     vfxMuzzleHit,
     vfxSmoke,
     vfxCraters,
+    orcCamp,
+    orcOutpost,
+    voidMaw,
     hdSprites,
   ] = await Promise.all([
     tryLoadImage('./art/retro/terrain_steel_deck.png'),
@@ -92,6 +107,9 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/retro/vfx/vfx_muzzle_and_hit.png'),
     tryLoadImage('./art/retro/vfx/vfx_smoke_plume.png'),
     tryLoadImage('./art/retro/vfx/vfx_crater_decal.png'),
+    tryLoadImage('./art/crusade/struct_orc_camp.png'),
+    tryLoadImage('./art/crusade/struct_orc_outpost.png'),
+    tryLoadImage('./art/crusade/boss_void_maw.png'),
     loadSprites('./sprites/hd').catch(() => null),
   ]);
 
@@ -108,6 +126,11 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     terrainAsh,
     terrainLava,
     structures,
+    crusade: {
+      orcCamp,
+      orcOutpost,
+      voidMaw,
+    },
     vfx: {
       explosion: vfxExplosion,
       nuke: vfxNuke,
