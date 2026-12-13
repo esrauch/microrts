@@ -300,7 +300,7 @@ function ensureRhythmStyles(): void {
       border: 2px solid #05070a;
       box-shadow: inset 1px 1px 0 #394656;
       padding: 4px 5px;
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px;
     }
     .rh-cmd-item {
       display: flex; flex-direction: column; align-items: center; gap: 2px;

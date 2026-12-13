@@ -1023,15 +1023,18 @@ export function renderRhythmFrame(
       rows[u.row].push(u);
     }
     const rowYOff: readonly [number, number, number] = [
-      isDefending ? -24 : -16,
-      isDefending ? -2 : -4,
-      isDefending ? 10 : 8,
+      isDefending ? -28 : -18,
+      isDefending ? -6 : -4,
+      isDefending ? 10 : 10,
     ];
+    // V-formation stagger so Shield front, Spear/Burna flanks, and Loota backline never overlap HP bars!
+    const rowPairSpread: readonly [number, number, number] = [38, 80, 118];
 
     for (let r = 0; r < 3; r++) {
       const list = rows[r];
       if (!list || list.length === 0) continue;
-      const spread = list.length <= 2 ? 42 : 30;
+      const spread =
+        list.length <= 2 ? (rowPairSpread[r] ?? 44) : Math.min(34, Math.floor(136 / list.length));
       const startX = rw * 0.5 - ((list.length - 1) * spread) / 2;
       for (let i = 0; i < list.length; i++) {
         const u = list[i];
