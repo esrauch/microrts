@@ -9,6 +9,7 @@ import {
   BASE_MORALE,
   createBattleState,
   findEncounterAtPos,
+  getIncomingThreat,
   isStageCleared,
   isWarbandDefeated,
   livingEnemies,
@@ -646,7 +647,8 @@ export function stepRhythmRun(
       allowNewCallout &&
       encInfo &&
       encInfo.encounter.phrase.hasSilenceCall &&
-      !run.triggeredSilenceEncounters.includes(encInfo.index)
+      !run.triggeredSilenceEncounters.includes(encInfo.index) &&
+      !getIncomingThreat(run.battle).hasHeavySwing
     ) {
       run.triggeredSilenceEncounters.push(encInfo.index);
       startCallout(run.callout, run.nextId++, {
@@ -712,7 +714,15 @@ export function stepRhythmRun(
     if (events.comboTriggered) {
       pushJudge(run, events.comboTriggered, '#facc15', 0.5, 0.36);
     }
-    if (events.dodgedSwing > 0) {
+    if (events.shieldShattered) {
+      pushJudge(run, 'SHIELD SHATTERED!', '#facc15', 0.5, 0.42);
+    }
+    if (events.bossSummonedCount > 0) {
+      setBanner(run, 'SOVEREIGN SUMMONS THRALLS! VOLLEY!', 'warn', 2.0);
+    }
+    if (events.dodgedBlast > 0) {
+      pushJudge(run, `DODGED BLAST ${events.dodgedBlast}!`, '#4ade80', 0.5, 0.48);
+    } else if (events.dodgedSwing > 0) {
       pushJudge(run, `DODGED SWING ${events.dodgedSwing}!`, '#4ade80', 0.5, 0.48);
     }
     if (events.damageBlocked > 0) {

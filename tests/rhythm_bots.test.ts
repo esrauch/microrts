@@ -105,4 +105,21 @@ describe('M1/M3 — Patapon Command Bot Acceptance (50 seeds, Choice Gap Proof)'
     ).length;
     expect(noMiracleWins / 30).toBeGreaterThanOrEqual(0.9);
   });
+
+  it('R5: tactician answers Champion boss attacks >= 95% accurately with 0 telegraph conflicts; ignore_telegraphs loses >= 80%', () => {
+    const tacRuns = SEEDS.map((seed) => simulateBotRun(seed, 'tactician'));
+    const bossTot = tacRuns.reduce((s, r) => s + r.bossAttacksTotal, 0);
+    const bossOk = tacRuns.reduce((s, r) => s + r.bossAttacksCorrect, 0);
+    const conflicts = tacRuns.reduce((s, r) => s + r.telegraphConflicts, 0);
+    expect(bossTot).toBeGreaterThan(0);
+    expect(bossOk / bossTot).toBeGreaterThanOrEqual(0.95);
+    expect(conflicts).toBe(0);
+
+    // Direct Stage 3 Champion fight: ignore_telegraphs loses >= 80% of seeds!
+    const ignBossLosses = SEEDS.filter(
+      (seed) =>
+        simulateBotRun(seed, 'ignore_telegraphs', { startStageIndex: 2 }).phase === 'defeat',
+    ).length;
+    expect(ignBossLosses / SEEDS.length).toBeGreaterThanOrEqual(0.8);
+  });
 });

@@ -51,33 +51,44 @@ export const DEFAULT_BATTLE_MODS: BattleModifiers = {
   heavyMarch: false,
 };
 
-function makeEnemy(id: number, kind: EnemyKind, pos: number, hpMul = 1): BattleEnemy {
+function makeEnemy(
+  id: number,
+  kind: EnemyKind,
+  pos: number,
+  hpMul = 1,
+  isSummoned = false,
+): BattleEnemy {
   const specs: Record<EnemyKind, { name: string; hp: number; range: number; damage: number }> = {
     trooper: { name: 'Rival Trooper', hp: 30, range: 2, damage: 25 },
     gunner: { name: 'Rival Gunner', hp: 28, range: 4, damage: 27 },
     brute: { name: 'Siege Brute', hp: 60, range: 1, damage: 56 },
+    shield_bearer: { name: 'Iron Shield-Bearer', hp: 36, range: 1, damage: 24 },
+    mortar: { name: 'Siege Mortar', hp: 28, range: 5, damage: 44 },
     barricade: { name: 'Iron Barricade', hp: 36, range: 0, damage: 0 },
-    elite: { name: 'War-Caller Elite', hp: 70, range: 3, damage: 30 },
-    champion: { name: 'Plague Sovereign', hp: 175, range: 3, damage: 60 },
+    elite: { name: 'War-Caller Elite', hp: 68, range: 3, damage: 30 },
+    champion: { name: 'Plague Sovereign', hp: 175, range: 4, damage: 64 },
   };
   const s = specs[kind];
   const maxHp = Math.max(10, Math.round(s.hp * hpMul));
   return {
     id,
     kind,
-    name: s.name,
+    name: isSummoned ? 'Plague Thrall' : s.name,
     pos,
     hp: maxHp,
     maxHp,
     range: s.range,
-    baseDamage: s.damage,
+    baseDamage: isSummoned ? 18 : s.damage,
     intent: 'idle',
     intentDamage: 0,
-    cycle: 0,
+    pendingAttack: null,
+    cycle: isSummoned ? 1 : 0,
+    bossPatternStep: 0,
     staggerBars: 0,
     hitFlash: 0,
     calloutPattern: null,
     finaleTriggered: false,
+    isSummoned,
   };
 }
 
@@ -281,26 +292,40 @@ export function prepareEnemyTelegraphs(
   battle.preparedCallBar = callBarIndex;
 
   let calloutReq: PreparedCalloutRequest | null = null;
-  const sorted = livingEnemies(battle).sort((a, b) => a.pos - b.pos);
+  // R5 Item 20: Track heavy answer requirements scheduled for THIS bar so incompatible heavy
+  // telegraphs NEVER land on the same bar (e.g., Defend-only Sweep vs Retreat-only Slam/Mortar,
+  // or any heavy strike colliding with a Call-Out).
+  let hasDefendOnlyHeavy = false;
+  let hasRetreatOnlyHeavy = false;
+  let hasDefendOrRetreatHeavy = false;
+  let hasCalloutHeavy = false;
+
+  // Sort Champion & Elites first so boss signature patterns get scheduling priority over adds.
+  const prio = (k: EnemyKind): number =>
+    k === 'champion' ? 0 : k === 'elite' ? 1 : k === 'mortar' ? 2 : k === 'brute' ? 3 : 4;
+  const sorted = livingEnemies(battle).sort((a, b) => prio(a.kind) - prio(b.kind) || a.pos - b.pos);
 
   for (const e of sorted) {
     const dist = e.pos - battle.warbandPos;
     e.calloutPattern = null;
 
     // Enemies far ahead stay idle until within engagement visibility (band <= 7),
-    // except troopers/brutes within 8 bands march forward so idle players get routed!
+    // except troopers/brutes/shield-bearers/elites/champions within 8 bands advance so idle players get routed!
     if (dist > VISIBLE_BANDS) {
       if (
         e.kind === 'trooper' ||
         e.kind === 'brute' ||
+        e.kind === 'shield_bearer' ||
         e.kind === 'elite' ||
         e.kind === 'champion'
       ) {
         e.intent = 'advance';
         e.intentDamage = 0;
+        e.pendingAttack = null;
       } else {
         e.intent = 'idle';
         e.intentDamage = 0;
+        e.pendingAttack = null;
       }
       continue;
     }
@@ -308,16 +333,19 @@ export function prepareEnemyTelegraphs(
     if (e.staggerBars > 0) {
       e.intent = 'staggered';
       e.intentDamage = 0;
+      e.pendingAttack = null;
       continue;
     }
 
     if (e.kind === 'barricade') {
       e.intent = 'idle';
       e.intentDamage = 0;
+      e.pendingAttack = null;
       continue;
     }
 
     if (e.kind === 'trooper') {
+      e.pendingAttack = null;
       if (dist > e.range) {
         e.intent = e.cycle % 2 === 0 ? 'advance' : 'idle';
         e.intentDamage = 0;
@@ -331,7 +359,24 @@ export function prepareEnemyTelegraphs(
       continue;
     }
 
+    if (e.kind === 'shield_bearer') {
+      // R5: Advances to band 1, blocks frontal Attacks (needs Volley or Charged Assault), bashes every other bar.
+      e.pendingAttack = null;
+      if (dist > 1) {
+        e.intent = 'advance';
+        e.intentDamage = 0;
+      } else if (e.cycle % 2 === 0) {
+        e.intent = 'shoot';
+        e.intentDamage = e.baseDamage;
+      } else {
+        e.intent = 'idle';
+        e.intentDamage = 0;
+      }
+      continue;
+    }
+
     if (e.kind === 'gunner') {
+      e.pendingAttack = null;
       // Holds position (never retreats indefinitely) and fires every other bar in range 4!
       if (dist <= e.range && e.cycle % 2 === 0) {
         e.intent = 'shoot';
@@ -343,31 +388,81 @@ export function prepareEnemyTelegraphs(
       continue;
     }
 
+    if (e.kind === 'mortar') {
+      // R5: 2-bar telegraphed blast (windup -> mortar_blast) that ONLY Retreat avoids!
+      if (dist > e.range) {
+        e.intent = 'idle';
+        e.intentDamage = 0;
+        e.pendingAttack = null;
+      } else if (e.intent === 'windup' && e.pendingAttack === 'mortar_blast') {
+        if (hasDefendOnlyHeavy || hasCalloutHeavy) {
+          // Deconflict: hold in wind-up 1 bar so Blast doesn't collide with Sweep or Call-Out!
+          e.intent = 'windup';
+          e.pendingAttack = 'mortar_blast';
+          e.intentDamage = 0;
+        } else {
+          e.intent = 'mortar_blast';
+          e.intentDamage = e.baseDamage;
+          e.pendingAttack = null;
+          hasRetreatOnlyHeavy = true;
+        }
+      } else if (e.cycle % 4 === 1) {
+        e.intent = 'windup';
+        e.pendingAttack = 'mortar_blast';
+        e.intentDamage = 0;
+      } else {
+        e.intent = 'idle';
+        e.intentDamage = 0;
+        e.pendingAttack = null;
+      }
+      continue;
+    }
+
     if (e.kind === 'brute') {
       if (dist > 1) {
         e.intent = 'advance';
         e.intentDamage = 0;
-      } else if (e.intent === 'windup') {
-        // Was winding up last cycle -> SWINGS HARD this bar!
-        e.intent = 'swing';
-        e.intentDamage = e.baseDamage;
+        e.pendingAttack = null;
+      } else if (e.intent === 'windup' && e.pendingAttack === 'swing') {
+        if (hasCalloutHeavy) {
+          // Hold in wind-up so heavy swing doesn't collide with a Call-Out!
+          e.intent = 'windup';
+          e.pendingAttack = 'swing';
+          e.intentDamage = 0;
+        } else {
+          // Brute swing is answered by either Defend OR Retreat, so it's compatible with both!
+          e.intent = 'swing';
+          e.intentDamage = e.baseDamage;
+          e.pendingAttack = null;
+          hasDefendOrRetreatHeavy = true;
+        }
       } else {
         e.intent = 'windup';
+        e.pendingAttack = 'swing';
         e.intentDamage = 0;
       }
       continue;
     }
 
     if (e.kind === 'elite') {
+      e.pendingAttack = null;
       if (dist > e.range) {
         e.intent = 'advance';
         e.intentDamage = 0;
-      } else if (allowCallout && !calloutReq && e.cycle % 3 === 1) {
+      } else if (
+        allowCallout &&
+        !calloutReq &&
+        !hasDefendOnlyHeavy &&
+        !hasRetreatOnlyHeavy &&
+        !hasDefendOrRetreatHeavy &&
+        e.cycle % 3 === 1
+      ) {
         const pat = pickCalloutPattern(seed + e.id * 17 + callBarIndex);
         e.intent = 'callout';
         e.intentDamage = 46;
         e.calloutPattern = pat;
         calloutReq = { enemy: e, pattern: pat, damage: 46, isFinale: false };
+        hasCalloutHeavy = true;
       } else if (e.cycle % 2 === 0) {
         e.intent = 'shoot';
         e.intentDamage = e.baseDamage;
@@ -379,31 +474,80 @@ export function prepareEnemyTelegraphs(
     }
 
     if (e.kind === 'champion') {
+      // R5: Plague Sovereign cycles 4 named signature attacks with unmistakable wind-ups:
+      // 0: PLAGUE SWEEP (windup -> boss_sweep -> Defend!)
+      // 1: WAR CALL-OUT (callout -> Echo!)
+      // 2: CRUSHING SLAM (windup -> boss_slam -> Retreat!)
+      // 3: SUMMON ADDS (boss_summon -> spawns 2 Thralls -> Volley!)
+      // Plus at <= 38% HP: 3-call Finale Call-Out chain!
       if (dist > e.range) {
         e.intent = 'advance';
         e.intentDamage = 0;
-      } else if (allowCallout && !calloutReq && !e.finaleTriggered && e.hp <= e.maxHp * 0.38) {
+        e.pendingAttack = null;
+        continue;
+      }
+
+      // Finish an in-progress wind-up first!
+      if (e.intent === 'windup' && e.pendingAttack === 'boss_sweep') {
+        e.intent = 'boss_sweep';
+        e.intentDamage = e.baseDamage;
+        e.pendingAttack = null;
+        e.bossPatternStep = (e.bossPatternStep + 1) % 4;
+        hasDefendOnlyHeavy = true;
+        continue;
+      }
+      if (e.intent === 'windup' && e.pendingAttack === 'boss_slam') {
+        e.intent = 'boss_slam';
+        e.intentDamage = e.baseDamage + 4;
+        e.pendingAttack = null;
+        e.bossPatternStep = (e.bossPatternStep + 1) % 4;
+        hasRetreatOnlyHeavy = true;
+        continue;
+      }
+
+      // Trigger 3-call Finale once at <= 38% HP!
+      if (allowCallout && !calloutReq && !e.finaleTriggered && e.hp <= e.maxHp * 0.38) {
         e.finaleTriggered = true;
         const pat = pickCalloutPattern(seed + callBarIndex);
         e.intent = 'callout';
         e.intentDamage = 52;
         e.calloutPattern = pat;
+        e.pendingAttack = null;
         calloutReq = { enemy: e, pattern: pat, damage: 52, isFinale: true };
-      } else if (allowCallout && !calloutReq && e.cycle % 3 === 2) {
-        const pat = pickCalloutPattern(seed + e.id * 31 + callBarIndex);
-        e.intent = 'callout';
-        e.intentDamage = 48;
-        e.calloutPattern = pat;
-        calloutReq = { enemy: e, pattern: pat, damage: 48, isFinale: false };
-      } else if (e.intent === 'windup') {
-        e.intent = 'swing';
-        e.intentDamage = e.baseDamage;
-      } else if (e.cycle % 2 === 0) {
+        hasCalloutHeavy = true;
+        continue;
+      }
+
+      const step = e.bossPatternStep % 4;
+      if (step === 0) {
         e.intent = 'windup';
+        e.pendingAttack = 'boss_sweep';
+        e.intentDamage = 0;
+      } else if (step === 1) {
+        if (allowCallout && !calloutReq) {
+          const pat = pickCalloutPattern(seed + e.id * 31 + callBarIndex);
+          e.intent = 'callout';
+          e.intentDamage = 52;
+          e.calloutPattern = pat;
+          e.pendingAttack = null;
+          calloutReq = { enemy: e, pattern: pat, damage: 52, isFinale: false };
+          hasCalloutHeavy = true;
+          e.bossPatternStep = 2;
+        } else {
+          // Callout unavailable this bar -> move straight to Slam wind-up!
+          e.intent = 'windup';
+          e.pendingAttack = 'boss_slam';
+          e.intentDamage = 0;
+        }
+      } else if (step === 2) {
+        e.intent = 'windup';
+        e.pendingAttack = 'boss_slam';
         e.intentDamage = 0;
       } else {
-        e.intent = 'shoot';
-        e.intentDamage = 30;
+        e.intent = 'boss_summon';
+        e.intentDamage = 0;
+        e.pendingAttack = null;
+        e.bossPatternStep = 0;
       }
     }
   }
@@ -411,22 +555,68 @@ export function prepareEnemyTelegraphs(
   return calloutReq;
 }
 
+/**
+ * R5 Item 20 helper: verifies no two heavy telegraphs with conflicting answers land on the same bar.
+ * Returns a human-readable conflict description, or `null` if clean.
+ */
+export function findConflictingHeavyTelegraphs(battle: BattleState): string | null {
+  let defendOnly = false;
+  let retreatOnly = false;
+  let defendOrRetreat = false;
+  let callout = false;
+
+  for (const e of livingEnemies(battle)) {
+    const dist = e.pos - battle.warbandPos;
+    if (dist > VISIBLE_BANDS) continue;
+    if (e.intent === 'boss_sweep') defendOnly = true;
+    else if (e.intent === 'boss_slam' || e.intent === 'mortar_blast') retreatOnly = true;
+    else if (e.intent === 'swing' && dist <= 1) defendOrRetreat = true;
+    else if (e.intent === 'callout' || e.intent === 'silence_callout') callout = true;
+  }
+
+  if (defendOnly && retreatOnly) {
+    return 'Conflicting heavy telegraphs: Defend-only Sweep and Retreat-only Slam/Mortar on same bar';
+  }
+  if (callout && (defendOnly || retreatOnly || defendOrRetreat)) {
+    return 'Conflicting heavy telegraphs: Call-Out colliding with heavy strike on same bar';
+  }
+  return null;
+}
+
 export interface IncomingThreat {
   readonly totalDamage: number;
   readonly swingDamage: number;
+  readonly sweepDamage: number;
+  readonly slamDamage: number;
+  readonly blastDamage: number;
   readonly hasHeavySwing: boolean;
   readonly hasWindup: boolean;
+  /** True when a Defend-specific heavy (boss_sweep) lands next bar. */
+  readonly needsDefend: boolean;
+  /** True when a Retreat-only heavy (mortar_blast or boss_slam) lands next bar. */
+  readonly needsRetreat: boolean;
+  /** True when summoned Champion adds are alive on the field (Volley target). */
+  readonly hasSummonedAdds: boolean;
 }
 
-/** R2: Single source of truth for total telegraphed damage landing next bar. */
+/** R2/R5: Single source of truth for total telegraphed damage & required answer next bar. */
 export function getIncomingThreat(battle: BattleState): IncomingThreat {
   let totalDamage = 0;
   let swingDamage = 0;
+  let sweepDamage = 0;
+  let slamDamage = 0;
+  let blastDamage = 0;
   let hasHeavySwing = false;
   let hasWindup = false;
+  let needsDefend = false;
+  let needsRetreat = false;
+  let hasSummonedAdds = false;
   const suddenMul = battle.suddenDeath ? 1.3 : 1;
   for (const e of livingEnemies(battle)) {
     const dist = e.pos - battle.warbandPos;
+    if (e.isSummoned && dist <= VISIBLE_BANDS) {
+      hasSummonedAdds = true;
+    }
     if (e.intent === 'windup' && dist <= Math.max(1, e.range)) {
       hasWindup = true;
     } else if (e.intent === 'swing' && dist <= 1 && e.intentDamage > 0) {
@@ -434,11 +624,40 @@ export function getIncomingThreat(battle: BattleState): IncomingThreat {
       totalDamage += dmg;
       swingDamage += dmg;
       hasHeavySwing = true;
+    } else if (e.intent === 'boss_sweep' && dist <= 4 && e.intentDamage > 0) {
+      const dmg = Math.round(e.intentDamage * suddenMul);
+      totalDamage += dmg;
+      sweepDamage += dmg;
+      hasHeavySwing = true;
+      needsDefend = true;
+    } else if (e.intent === 'boss_slam' && dist <= 4 && e.intentDamage > 0) {
+      const dmg = Math.round(e.intentDamage * suddenMul);
+      totalDamage += dmg;
+      slamDamage += dmg;
+      hasHeavySwing = true;
+      needsRetreat = true;
+    } else if (e.intent === 'mortar_blast' && dist <= e.range && e.intentDamage > 0) {
+      const dmg = Math.round(e.intentDamage * suddenMul);
+      totalDamage += dmg;
+      blastDamage += dmg;
+      hasHeavySwing = true;
+      needsRetreat = true;
     } else if (e.intent === 'shoot' && dist <= e.range && e.intentDamage > 0) {
       totalDamage += Math.round(e.intentDamage * suddenMul);
     }
   }
-  return { totalDamage, swingDamage, hasHeavySwing, hasWindup };
+  return {
+    totalDamage,
+    swingDamage,
+    sweepDamage,
+    slamDamage,
+    blastDamage,
+    hasHeavySwing,
+    hasWindup,
+    needsDefend,
+    needsRetreat,
+    hasSummonedAdds,
+  };
 }
 
 export interface ResolveBarEvents {
@@ -449,6 +668,9 @@ export interface ResolveBarEvents {
   readonly damageReflected: number;
   readonly blockedSwing: number;
   readonly dodgedSwing: number;
+  readonly dodgedBlast: number;
+  readonly shieldShattered: boolean;
+  readonly bossSummonedCount: number;
   readonly staggeredAttackers: number;
   readonly miracleTriggered: MiracleKind | null;
   readonly chargedAction: 'assault' | 'parry' | null;
@@ -488,6 +710,9 @@ export function resolveResponseBar(
   let damageReflected = 0;
   let blockedSwing = 0;
   let dodgedSwing = 0;
+  let dodgedBlast = 0;
+  let shieldShattered = false;
+  let bossSummonedCount = 0;
   let staggeredAttackers = 0;
   let miracleTriggered: MiracleKind | null = null;
   let chargedAction: 'assault' | 'parry' | null = null;
@@ -529,10 +754,27 @@ export function resolveResponseBar(
     return effective;
   };
 
-  const hitEnemy = (e: BattleEnemy, raw: number): void => {
+  const hitEnemy = (
+    e: BattleEnemy,
+    raw: number,
+    opts?: {
+      readonly source?: 'frontal' | 'volley' | 'fire' | 'reflect';
+      readonly charged?: boolean;
+    },
+  ): void => {
     if (e.hp <= 0 || raw <= 0) return;
+    let effectiveRaw = raw;
+    // R5: Iron Shield-Bearer blocks 75% of normal frontal Attack — answered by Volley or Charged Assault!
+    if (e.kind === 'shield_bearer' && e.staggerBars <= 0) {
+      if (opts?.charged) {
+        e.staggerBars = Math.max(e.staggerBars, 1);
+        shieldShattered = true;
+      } else if (opts?.source === 'frontal') {
+        effectiveRaw = Math.max(2, Math.round(raw * 0.35));
+      }
+    }
     const staggerMul = e.staggerBars > 0 ? 1.5 : 1;
-    const dmg = Math.max(1, Math.round(raw * staggerMul));
+    const dmg = Math.max(1, Math.round(effectiveRaw * staggerMul));
     e.hp = Math.max(0, e.hp - dmg);
     e.hitFlash = 0.22;
     damageDealt += dmg;
@@ -665,11 +907,12 @@ export function resolveResponseBar(
         .sort((a, b) => a.pos - b.pos);
       if (inContact.length > 0 && squad.meleeDmg > 0) {
         const meleeDmg = squad.meleeDmg * potency * chargeMul;
+        const hitOpts = { source: 'frontal' as const, charged: isChargedAssault };
         if (mods.cleaveAttack > 0 || squad.burnaCount > 0 || isChargedAssault) {
-          for (const e of inContact) hitEnemy(e, meleeDmg);
+          for (const e of inContact) hitEnemy(e, meleeDmg, hitOpts);
         } else {
           const front = inContact[0];
-          if (front) hitEnemy(front, meleeDmg);
+          if (front) hitEnemy(front, meleeDmg, hitOpts);
         }
         // Fever Burnas engulf 2 bands ahead in flames!
         if (squad.burnaCount > 0) {
@@ -698,7 +941,9 @@ export function resolveResponseBar(
         const perThrowDmg = (fever ? squad.spearDmg * 0.65 : squad.spearDmg) * potency * chargeMul;
         for (let t = 0; t < throws; t++) {
           const target = spearTargets[Math.min(t, spearTargets.length - 1)];
-          if (target && target.hp > 0) hitEnemy(target, perThrowDmg);
+          if (target && target.hp > 0) {
+            hitEnemy(target, perThrowDmg, { source: 'frontal', charged: isChargedAssault });
+          }
         }
       }
 
@@ -713,7 +958,9 @@ export function resolveResponseBar(
           (fever ? squad.rangedDmg * 0.65 : squad.rangedDmg) * potency * chargeMul;
         for (let bIdx = 0; bIdx < bursts; bIdx++) {
           const target = rangedTargets[bIdx] ?? rangedTargets[0];
-          if (target && target.hp > 0) hitEnemy(target, perBurstDmg);
+          if (target && target.hp > 0) {
+            hitEnemy(target, perBurstDmg, { source: 'frontal', charged: isChargedAssault });
+          }
         }
       }
 
@@ -744,9 +991,16 @@ export function resolveResponseBar(
       .filter((e) => e.pos - battle.warbandPos >= 1 && e.pos - battle.warbandPos <= maxBand)
       .sort((a, b) => a.pos - b.pos);
     // In Fever, Loota Volley sprays 3 targets instead of 2!
+    // Volley arcs OVER shields & prioritizes summoned Champion adds + Shield-bearers!
     const maxTargets = fever ? 3 : 2;
-    for (const t of targets.slice(0, maxTargets)) {
-      hitEnemy(t, baseVolley);
+    const volleyTargets = [...targets].sort(
+      (a, b) =>
+        (b.isSummoned ? 1 : 0) - (a.isSummoned ? 1 : 0) ||
+        (b.kind === 'shield_bearer' ? 1 : 0) - (a.kind === 'shield_bearer' ? 1 : 0) ||
+        a.pos - b.pos,
+    );
+    for (const t of volleyTargets.slice(0, maxTargets)) {
+      hitEnemy(t, baseVolley, { source: 'volley', charged: isChargedVolley });
     }
     tryDamageCells(Math.round(baseVolley * 0.7), maxBand);
   } else if (command === 'rally') {
@@ -833,6 +1087,7 @@ export function resolveResponseBar(
 
   // 2. Resolve Living Enemy Telegraphed Actions
   const stormRangedPenalty = battle.activeMiracle?.kind === 'storm' ? 0.7 : 1;
+  const newlySummoned: BattleEnemy[] = [];
   for (const e of livingEnemies(battle)) {
     if (e.staggerBars > 0) {
       e.staggerBars -= 1;
@@ -845,8 +1100,73 @@ export function resolveResponseBar(
       if (dist > 1) {
         e.pos -= 1;
       }
+    } else if (!skipEnemyAttacks && e.intent === 'boss_summon') {
+      // R5 Champion Summon: spawns up to 2 Plague Thralls around the Sovereign (answered by Volley!).
+      const existingAdds = livingEnemies(battle).filter((x) => x.kind !== 'champion').length;
+      const slots = Math.max(0, 3 - existingAdds);
+      const count = Math.min(2, slots);
+      let nextEid = battle.enemies.reduce((mx, x) => Math.max(mx, x.id), 5000) + 1;
+      for (let s = 0; s < count; s++) {
+        const spawnPos = Math.min(
+          battle.stageGoalPos,
+          Math.max(battle.warbandPos + 1, e.pos + (s === 0 ? -1 : 1)),
+        );
+        newlySummoned.push(makeEnemy(nextEid++, 'trooper', spawnPos, 0.7, true));
+        bossSummonedCount += 1;
+      }
+    } else if (!skipEnemyAttacks && (e.intent === 'mortar_blast' || e.intent === 'boss_slam')) {
+      // R5 Retreat-only heavy attacks: Retreat dodges 100%; Defend only partially mitigates overhead/quake blast!
+      const incoming = Math.round(e.intentDamage * (battle.suddenDeath ? 1.3 : 1));
+      if (incoming > 0) {
+        if (command === 'retreat') {
+          dodgedBlast += incoming;
+          dodgedSwing += incoming;
+        } else if (command === 'defend') {
+          const baseBlock = e.intent === 'mortar_blast' ? 0.55 : 0.45;
+          const blocked = Math.round(incoming * (isChargedParry ? baseBlock + 0.15 : baseBlock));
+          const net = Math.max(1, incoming - blocked);
+          damageBlocked += blocked;
+          damageTaken += applyDamageToFormation(net, true);
+        } else {
+          damageTaken += applyDamageToFormation(incoming, true);
+        }
+      }
+    } else if (!skipEnemyAttacks && e.intent === 'boss_sweep') {
+      // R5 Champion Sweep: wide cleave (bands 0..4) — Retreat does NOT dodge; Defend blocks cleanly & staggers!
+      const incoming = Math.round(e.intentDamage * (battle.suddenDeath ? 1.3 : 1));
+      if (dist <= 4 && incoming > 0) {
+        if (command === 'defend') {
+          const perfectBlock = isChargedParry || squad.shieldCount > 0 ? 1.0 : 0.9;
+          const blockFrac =
+            isChargedParry || allPerfect
+              ? perfectBlock
+              : squad.defendBlockFrac * Math.min(1, potency + 0.15);
+          const blocked = Math.round(incoming * Math.min(1, blockFrac));
+          const net = Math.max(0, incoming - blocked);
+          damageBlocked += blocked;
+          blockedSwing += blocked;
+          if (net > 0) {
+            damageTaken += applyDamageToFormation(net, true);
+          }
+          if (isChargedParry) {
+            e.staggerBars = Math.max(e.staggerBars, 2);
+            staggeredAttackers += 1;
+            hitEnemy(e, Math.round(blocked * 0.45), { source: 'reflect' });
+          } else if (allPerfect) {
+            e.staggerBars = Math.max(e.staggerBars, 1);
+            staggeredAttackers += 1;
+          }
+          if (mods.spikedShields > 0 && blocked > 0) {
+            const refDmg = Math.round(blocked * (0.6 + mods.spikedShields * 0.4));
+            hitEnemy(e, refDmg, { source: 'reflect' });
+            damageReflected += refDmg;
+          }
+        } else {
+          damageTaken += applyDamageToFormation(incoming, true);
+        }
+      }
     } else if (!skipEnemyAttacks && (e.intent === 'shoot' || e.intent === 'swing')) {
-      // Swings require contact (Retreat cleanly dodges a Brute/Champion swing!)
+      // Swings require contact (Retreat cleanly dodges a Brute swing!)
       const inRange = e.intent === 'swing' ? dist <= 1 : dist <= e.range;
       if (e.intent === 'swing' && !inRange && command === 'retreat' && e.intentDamage > 0) {
         dodgedSwing += Math.round(e.intentDamage * (battle.suddenDeath ? 1.3 : 1));
@@ -872,14 +1192,14 @@ export function resolveResponseBar(
           if (isChargedParry) {
             e.staggerBars = Math.max(e.staggerBars, 2);
             staggeredAttackers += 1;
-            hitEnemy(e, Math.round(blocked * 0.45));
+            hitEnemy(e, Math.round(blocked * 0.45), { source: 'reflect' });
           } else if (allPerfect) {
             e.staggerBars = Math.max(e.staggerBars, 1);
             staggeredAttackers += 1;
           }
           if (mods.spikedShields > 0 && blocked > 0) {
             const refDmg = Math.round(blocked * (0.6 + mods.spikedShields * 0.4));
-            hitEnemy(e, refDmg);
+            hitEnemy(e, refDmg, { source: 'reflect' });
             damageReflected += refDmg;
           }
         } else {
@@ -888,6 +1208,9 @@ export function resolveResponseBar(
       }
     }
     e.cycle += 1;
+  }
+  if (newlySummoned.length > 0) {
+    battle.enemies.push(...newlySummoned);
   }
 
   return {
@@ -898,6 +1221,9 @@ export function resolveResponseBar(
     damageReflected,
     blockedSwing,
     dodgedSwing,
+    dodgedBlast,
+    shieldShattered,
+    bossSummonedCount,
     staggeredAttackers,
     miracleTriggered,
     chargedAction,

@@ -7,17 +7,21 @@
  * - Every stage is verified beatable with ONLY the starting three chants (`march`, `attack`, `defend`)!
  */
 import { simulateBotRun } from './bots';
-import { STARTER_COMMANDS } from './chant';
+import { INITIAL_KNOWN_COMMANDS, STARTER_COMMANDS } from './chant';
 import { buildCampaignStages, MUSIC_SECTIONS } from './content';
-import type { StageConfig } from './types';
+import type { CommandId, StageConfig } from './types';
 
 export interface ValidationIssue {
   readonly scope: string;
   readonly message: string;
 }
 
-export function validateStageConfig(stage: StageConfig): ValidationIssue[] {
+export function validateStageConfig(
+  stage: StageConfig,
+  knownBeforeStage?: ReadonlySet<CommandId>,
+): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  const available = new Set<CommandId>(knownBeforeStage ?? INITIAL_KNOWN_COMMANDS);
 
   for (const ref of stage.sections) {
     const sec = MUSIC_SECTIONS[ref.sectionId];
@@ -67,6 +71,33 @@ export function validateStageConfig(stage: StageConfig): ValidationIssue[] {
           message: `Enemy "${e.kind}" at band ${ePos} is outside column 1..${stage.stageGoalPos}`,
         });
       }
+      // R5 Item 20: Verify every enemy signature pattern has a valid answer among chants
+      // the player can have unlocked by this point in the campaign!
+      if (e.kind === 'shield_bearer' && !available.has('volley') && !available.has('charge')) {
+        issues.push({
+          scope: stage.title,
+          message: `Shield-Bearer in "${enc.phrase.id}" requires Volley or Charge to be learnable beforehand`,
+        });
+      }
+      if (e.kind === 'mortar' && !available.has('retreat')) {
+        issues.push({
+          scope: stage.title,
+          message: `Mortar in "${enc.phrase.id}" requires Retreat to be learnable beforehand`,
+        });
+      }
+      if (
+        e.kind === 'champion' &&
+        (!available.has('defend') || !available.has('retreat') || !available.has('volley'))
+      ) {
+        issues.push({
+          scope: stage.title,
+          message: `Champion in "${enc.phrase.id}" requires Defend, Retreat, and Volley to be learnable beforehand`,
+        });
+      }
+    }
+    // Cell freed in this encounter unlocks its chant for all subsequent encounters & stages!
+    if (enc.phrase.cell) {
+      available.add(enc.phrase.cell.teachesCommand);
     }
     prevEnd = enc.endPos;
   }
@@ -85,9 +116,23 @@ export function validateSeededCampaign(
 ): ValidationIssue[] {
   const stages = buildCampaignStages(seed, difficultyTier, 0);
   const issues: ValidationIssue[] = [];
-  for (const s of stages) issues.push(...validateStageConfig(s));
+  const available = new Set<CommandId>(INITIAL_KNOWN_COMMANDS);
+  for (const s of stages) {
+    issues.push(...validateStageConfig(s, available));
+    for (const enc of s.encounters) {
+      if (enc.phrase.cell) available.add(enc.phrase.cell.teachesCommand);
+    }
+  }
 
   if (verifyStarterBeatability) {
+    const tacFull = simulateBotRun(seed, 'tactician', { difficultyTier });
+    if (tacFull.telegraphConflicts > 0) {
+      issues.push({
+        scope: `seed ${seed} T${difficultyTier}`,
+        message: `Detected ${tacFull.telegraphConflicts} bar(s) with conflicting heavy telegraphs`,
+      });
+    }
+
     const starterOnly = simulateBotRun(seed, 'tactician', {
       difficultyTier,
       restrictedCommands: STARTER_COMMANDS,

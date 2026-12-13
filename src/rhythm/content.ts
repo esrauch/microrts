@@ -471,6 +471,17 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
       { kind: 'trooper', offset: 4 },
     ],
   },
+  shield_phalanx: {
+    id: 'shield_phalanx',
+    label: 'IRON SHIELD WALL',
+    sectionId: 's1_verse',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'shield_bearer', offset: 2 },
+      { kind: 'trooper', offset: 3 },
+      { kind: 'gunner', offset: 4 },
+    ],
+  },
   guarded_volley_cell: {
     id: 'guarded_volley_cell',
     label: 'LOOTA CELL BLOCK',
@@ -499,22 +510,21 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
     id: 'brute_gate',
     label: 'SIEGE BRUTE GATE',
     sectionId: 's1_chorus',
-    lengthBands: 4,
+    lengthBands: 3,
     enemies: [
       { kind: 'brute', offset: 2 },
-      { kind: 'trooper', offset: 3 },
-      { kind: 'gunner', offset: 4 },
+      { kind: 'trooper', offset: 2 },
+      { kind: 'gunner', offset: 3 },
     ],
   },
   foundry_vanguard: {
     id: 'foundry_vanguard',
     label: 'FOUNDRY VANGUARD',
     sectionId: 's2_industrial',
-    lengthBands: 4,
+    lengthBands: 3,
     enemies: [
-      { kind: 'brute', offset: 2 },
+      { kind: 'shield_bearer', offset: 2 },
       { kind: 'gunner', offset: 3 },
-      { kind: 'gunner', offset: 4 },
     ],
   },
   charge_cell_raid: {
@@ -543,27 +553,38 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
       grantsUnit: 'shield_boyz',
       label: 'SHIELD CELL (TEACHES RETREAT)',
     },
+    hasSilenceCall: true,
+  },
+  mortar_battery: {
+    id: 'mortar_battery',
+    label: 'SIEGE MORTAR BATTERY',
+    sectionId: 's2_industrial',
+    lengthBands: 4,
+    enemies: [
+      { kind: 'shield_bearer', offset: 2 },
+      { kind: 'mortar', offset: 4 },
+    ],
   },
   elite_forge: {
     id: 'elite_forge',
-    label: 'WAR-CALLER ELITE!',
+    label: 'WAR-CALLER & MORTAR!',
     sectionId: 's2_shred',
-    lengthBands: 5,
+    lengthBands: 4,
     enemies: [
       { kind: 'brute', offset: 2 },
       { kind: 'elite', offset: 3 },
-      { kind: 'gunner', offset: 5 },
+      { kind: 'mortar', offset: 4 },
     ],
   },
   altar_guard: {
     id: 'altar_guard',
     label: 'ALTAR VANGUARD',
     sectionId: 's3_boss_march',
-    lengthBands: 4,
+    lengthBands: 3,
     enemies: [
-      { kind: 'brute', offset: 2 },
-      { kind: 'elite', offset: 3 },
-      { kind: 'gunner', offset: 4 },
+      { kind: 'shield_bearer', offset: 1 },
+      { kind: 'elite', offset: 2 },
+      { kind: 'mortar', offset: 3 },
     ],
   },
   rally_cell_altar: {
@@ -573,7 +594,7 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
     lengthBands: 3,
     enemies: [
       { kind: 'trooper', offset: 2 },
-      { kind: 'gunner', offset: 4 },
+      { kind: 'gunner', offset: 3 },
     ],
     cell: {
       offset: 3,
@@ -587,12 +608,10 @@ export const ENCOUNTER_PHRASES: Readonly<Record<string, EncounterPhraseSpec>> = 
     id: 'champion_throne',
     label: 'PLAGUE SOVEREIGN!',
     sectionId: 's3_boss_climax',
-    lengthBands: 5,
+    lengthBands: 4,
     enemies: [
-      { kind: 'brute', offset: 2 },
-      { kind: 'champion', offset: 3 },
+      { kind: 'champion', offset: 2 },
       { kind: 'gunner', offset: 4 },
-      { kind: 'gunner', offset: 5 },
     ],
   },
 };
@@ -651,7 +670,7 @@ export function buildCampaignStages(
   const rng = createRng(seed);
   const tierBpm = Math.min(20, Math.max(0, difficultyTier) * 5) + bonusBpm;
 
-  const s1Mid = rng.next() > 0.5 ? 'barricade_pair' : 'gunner_nest';
+  const s1Mid = rng.next() > 0.5 ? 'shield_phalanx' : 'gunner_nest';
   const s1 = buildStageFromPhrases(
     1,
     'STAGE 1 · BREACH',
@@ -662,7 +681,7 @@ export function buildCampaignStages(
     ['trench_outpost', 'guarded_volley_cell', s1Mid, 'brute_gate'],
   );
 
-  const s2Cell = rng.next() > 0.5 ? 'charge_cell_raid' : 'retreat_cell_raid';
+  // R5: Always include `retreat_cell_raid` BEFORE `elite_forge` (Mortar) so Retreat is guaranteed available!
   const s2 = buildStageFromPhrases(
     2,
     'STAGE 2 · ESCALATION',
@@ -670,7 +689,7 @@ export function buildCampaignStages(
     224,
     false,
     'IRON CITADEL FORGE',
-    ['foundry_vanguard', s2Cell, 'elite_forge'],
+    ['foundry_vanguard', 'retreat_cell_raid', 'elite_forge'],
   );
 
   const s3 = buildStageFromPhrases(

@@ -368,6 +368,103 @@ describe('M1 — Battle Column (contact, Defend vs Brute, Volley vs Gunner, Cell
     expect(b.squad.includes('lootas')).toBe(true);
     expect(b.morale).toBeGreaterThan(80);
   });
+
+  it('R5: Shield-Bearer blocks frontal Attack but breaks to Volley or Charged Assault; Mortar Blast is Retreat-only', () => {
+    const sbStage = makeTestStage([{ kind: 'shield_bearer', offset: 1 }]);
+    const b1 = createBattleState(
+      sbStage,
+      ['boyz', 'shield_boyz', 'lootas'],
+      ['march', 'attack', 'defend', 'charge', 'volley'],
+      100,
+      100,
+      { nextId: 1 },
+    );
+    const frontal = resolveResponseBar(
+      b1,
+      2,
+      'attack',
+      1,
+      true,
+      false,
+      ['attack'],
+      DEFAULT_BATTLE_MODS,
+    );
+
+    const b2 = createBattleState(
+      sbStage,
+      ['boyz', 'shield_boyz', 'lootas'],
+      ['march', 'attack', 'defend', 'charge', 'volley'],
+      100,
+      100,
+      { nextId: 1 },
+    );
+    const volley = resolveResponseBar(
+      b2,
+      2,
+      'volley',
+      1,
+      true,
+      false,
+      ['volley'],
+      DEFAULT_BATTLE_MODS,
+    );
+    expect(volley.damageDealt).toBeGreaterThan(frontal.damageDealt);
+
+    // Charged Assault shatters the Shield-Bearer!
+    const b3 = createBattleState(
+      sbStage,
+      ['boyz', 'shield_boyz', 'lootas'],
+      ['march', 'attack', 'defend', 'charge', 'volley'],
+      100,
+      100,
+      { nextId: 1 },
+    );
+    resolveResponseBar(b3, 2, 'charge', 1, true, false, ['charge'], DEFAULT_BATTLE_MODS);
+    const charged = resolveResponseBar(
+      b3,
+      4,
+      'attack',
+      1,
+      true,
+      false,
+      ['charge', 'attack'],
+      DEFAULT_BATTLE_MODS,
+    );
+    expect(charged.shieldShattered).toBe(true);
+    expect(charged.damageDealt).toBeGreaterThan(frontal.damageDealt * 2);
+
+    // Mortar 2-bar telegraphed blast: Retreat dodges 100%, while Defend still takes bleed damage!
+    const mStage = makeTestStage([{ kind: 'mortar', offset: 4 }]);
+    const bm = createBattleState(
+      mStage,
+      ['boyz', 'shield_boyz', 'lootas'],
+      ['march', 'attack', 'defend', 'retreat'],
+      100,
+      100,
+      { nextId: 1 },
+    );
+    bm.warbandPos = 1;
+    const m = bm.enemies[0];
+    if (m) m.cycle = 1;
+    prepareEnemyTelegraphs(bm, 1, false, 1);
+    expect(m?.intent).toBe('windup');
+    expect(m?.pendingAttack).toBe('mortar_blast');
+    resolveResponseBar(bm, 2, 'defend', 1, true, false, ['defend'], DEFAULT_BATTLE_MODS);
+    prepareEnemyTelegraphs(bm, 3, false, 1);
+    expect(m?.intent).toBe('mortar_blast');
+    const retreated = resolveResponseBar(
+      bm,
+      4,
+      'retreat',
+      1,
+      true,
+      false,
+      ['retreat'],
+      DEFAULT_BATTLE_MODS,
+    );
+    expect(retreated.dodgedBlast).toBeGreaterThan(0);
+    expect(retreated.damageTaken).toBe(0);
+  });
 });
 
 describe('M1 — Enemy Call-Outs, Silence Calls, and 3-Call Big Finale', () => {

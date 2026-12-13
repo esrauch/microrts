@@ -738,15 +738,19 @@ export function renderRhythmFrame(
       const cy = bandToY(dist, rh);
       const stepFrame = Math.floor(beat * 1.5) % 2;
 
-      // R2: Strict ONE-COLOUR-ONE-MEANING unshaken telegraph rings:
+      // R2/R5: Strict ONE-COLOUR-ONE-MEANING unshaken telegraph rings:
       // RED (#ef4444) = lands NEXT bar (●) | AMBER (#f59e0b) = winding up (●●) | BLUE (#38bdf8) = Call-Out
       const bandD = enemyDistance(run.battle, e);
-      const isHeavyUnit = e.kind === 'brute' || e.kind === 'champion';
+      const isHeavyUnit = e.kind === 'brute' || e.kind === 'champion' || e.kind === 'mortar';
       const isHeavyWindup = isHeavyUnit && e.intent === 'windup';
-      const isHeavySwing = isHeavyUnit && e.intent === 'swing';
+      const isHeavyStrike =
+        e.intent === 'swing' ||
+        e.intent === 'mortar_blast' ||
+        e.intent === 'boss_sweep' ||
+        e.intent === 'boss_slam';
       const rearY = isHeavyWindup
         ? -6 - Math.round(beatPulse * 4)
-        : isHeavySwing
+        : isHeavyStrike
           ? -3 + Math.round(beatPulse * 5)
           : 0;
 
@@ -761,8 +765,8 @@ export function renderRhythmFrame(
             'rgba(56, 189, 248, 0.34)',
           );
           pxCircle(rctx, cx, cy - 6, 22 + Math.round(beatPulse * 3), '#38bdf8', 2);
-        } else if (e.intent === 'swing') {
-          // Big unmistakable RED danger zone for heavy swings landing NEXT bar!
+        } else if (isHeavyStrike) {
+          // Big unmistakable RED danger zone for heavy attacks landing NEXT bar!
           pxFilledDisc(
             rctx,
             cx,
@@ -772,6 +776,16 @@ export function renderRhythmFrame(
             'rgba(239, 68, 68, 0.42)',
           );
           pxCircle(rctx, cx, cy - 8, 26 + Math.round(beatPulse * 5), '#ef4444', 2);
+          // Retreat-only mortar_blast / boss_slam paints a pulsing RED target reticle right over the Warband!
+          if (e.intent === 'mortar_blast' || e.intent === 'boss_slam') {
+            const wy = Math.round(WARBAND_Y_NORM * rh);
+            pxCircle(rctx, rw * 0.5, wy - 6, 44 + Math.round(beatPulse * 6), '#ef4444', 2);
+            pxFilledDisc(rctx, rw * 0.5, wy - 6, 40, 14, 'rgba(239, 68, 68, 0.22)');
+          }
+        } else if (e.intent === 'boss_summon') {
+          // Purple/Amber summoning sigil around the Champion
+          pxFilledDisc(rctx, cx, cy - 8, 28, 18, 'rgba(245, 158, 11, 0.34)');
+          pxCircle(rctx, cx, cy - 8, 24 + Math.round(beatPulse * 4), '#f59e0b', 2);
         } else if (e.intent === 'shoot' && bandD <= e.range) {
           // Compact RED ring for normal shots landing NEXT bar (keeps heavy swings visually distinct!)
           pxFilledDisc(rctx, cx, cy - 6, 15, 9, 'rgba(239, 68, 68, 0.26)');
@@ -796,7 +810,7 @@ export function renderRhythmFrame(
 
       if (e.kind === 'champion') {
         const bFrame =
-          e.staggerBars > 0 ? 2 : isHeavyWindup || isHeavySwing ? 1 : beatPulse > 0.5 ? 1 : 0;
+          e.staggerBars > 0 ? 2 : isHeavyWindup || isHeavyStrike ? 1 : beatPulse > 0.5 ? 1 : 0;
         drawStripFrame(
           rctx,
           rArt.rivalBoss,
@@ -804,7 +818,7 @@ export function renderRhythmFrame(
           bFrame,
           cx,
           cy + 8 + rearY,
-          e.hitFlash > 0 || isHeavySwing,
+          e.hitFlash > 0 || isHeavyStrike,
         );
         drawMiniHpBar(rctx, cx, cy - 64 + rearY, 68, e.hp, e.maxHp, '#84cc16');
       } else if (e.kind === 'elite') {
@@ -823,12 +837,41 @@ export function renderRhythmFrame(
           rctx,
           rArt.rivalBunker,
           2,
-          isHeavySwing || isHeavyWindup ? 1 : 0,
+          isHeavyStrike || isHeavyWindup ? 1 : 0,
           cx,
           cy + 6 + rearY,
-          e.hitFlash > 0 || isHeavySwing,
+          e.hitFlash > 0 || isHeavyStrike,
         );
         drawMiniHpBar(rctx, cx, cy - 54 + rearY, 36, e.hp, e.maxHp, '#f59e0b');
+      } else if (e.kind === 'mortar') {
+        // Siege Mortar artillery piece with upward barrel silhouette
+        drawStripFrame(
+          rctx,
+          rArt.rivalBunker,
+          2,
+          isHeavyStrike || isHeavyWindup ? 1 : 0,
+          cx,
+          cy + 5 + rearY,
+          e.hitFlash > 0 || isHeavyStrike,
+        );
+        // Artillery barrel + amber fuse glint
+        rctx.fillStyle = '#475569';
+        rctx.fillRect(cx - 5, cy - 38 + rearY, 10, 14);
+        rctx.fillStyle = isHeavyStrike ? '#ef4444' : isHeavyWindup ? '#f59e0b' : '#cbd5e1';
+        rctx.fillRect(cx - 4, cy - 40 + rearY, 8, 4);
+        drawMiniHpBar(rctx, cx, cy - 52 + rearY, 30, e.hp, e.maxHp, '#f97316');
+      } else if (e.kind === 'shield_bearer') {
+        // Heavy Iron Shield-Bearer with unmistakable metallic tower shield in front!
+        drawStripFrame(rctx, rArt.rivalTrooper, 2, stepFrame, cx, cy + 4, e.hitFlash > 0);
+        if (e.staggerBars <= 0) {
+          rctx.fillStyle = '#64748b';
+          rctx.fillRect(cx - 12, cy - 22, 24, 18);
+          rctx.fillStyle = '#e2e8f0';
+          rctx.fillRect(cx - 11, cy - 21, 22, 3);
+          rctx.fillStyle = '#334155';
+          rctx.fillRect(cx - 9, cy - 16, 18, 9);
+        }
+        drawMiniHpBar(rctx, cx, cy - 48, 28, e.hp, e.maxHp, '#94a3b8');
       } else if (e.kind === 'barricade') {
         drawStripFrame(rctx, rArt.props, 4, 2, cx, cy + 4, e.hitFlash > 0);
         drawStripFrame(rctx, rArt.props, 4, 2, cx - 18, cy + 4, e.hitFlash > 0);
@@ -839,6 +882,9 @@ export function renderRhythmFrame(
         if (e.kind === 'gunner') {
           rctx.fillStyle = '#38bdf8';
           rctx.fillRect(cx - 4, cy - 34, 8, 2);
+        } else if (e.isSummoned) {
+          rctx.fillStyle = '#a3e635';
+          rctx.fillRect(cx - 5, cy - 34, 10, 2);
         }
         drawMiniHpBar(
           rctx,
@@ -847,18 +893,37 @@ export function renderRhythmFrame(
           24,
           e.hp,
           e.maxHp,
-          e.kind === 'gunner' ? '#38bdf8' : '#ef4444',
+          e.kind === 'gunner' ? '#38bdf8' : e.isSummoned ? '#a3e635' : '#ef4444',
         );
       }
 
-      // Queue crisp unshaken intent label with countdown pips (●● amber -> ● red)!
+      // Queue crisp unshaken intent label with countdown pips (●● amber -> ● red) & named boss moves!
       let badge = '';
       let col = '#facc15';
-      if (e.intent === 'swing') {
+      if (e.intent === 'boss_sweep') {
+        badge = `● SWEEP ${e.intentDamage} · DEFEND!`;
+        col = '#ef4444';
+      } else if (e.intent === 'boss_slam') {
+        badge = `● SLAM ${e.intentDamage} · RETREAT!`;
+        col = '#ef4444';
+      } else if (e.intent === 'mortar_blast') {
+        badge = `● BLAST ${e.intentDamage} · RETREAT!`;
+        col = '#ef4444';
+      } else if (e.intent === 'boss_summon') {
+        badge = '● SUMMON · VOLLEY!';
+        col = '#f59e0b';
+      } else if (e.intent === 'swing') {
         badge = `● SWING ${e.intentDamage}`;
         col = '#ef4444';
       } else if (e.intent === 'windup') {
-        badge = '●● WIND-UP';
+        badge =
+          e.pendingAttack === 'boss_sweep'
+            ? '●● SWEEP WIND-UP'
+            : e.pendingAttack === 'boss_slam'
+              ? '●● SLAM WIND-UP'
+              : e.pendingAttack === 'mortar_blast'
+                ? '●● MORTAR AIM'
+                : '●● WIND-UP';
         col = '#f59e0b';
       } else if (e.intent === 'shoot' && bandD <= e.range) {
         badge = `● FIRE ${e.intentDamage}`;
@@ -869,6 +934,9 @@ export function renderRhythmFrame(
       } else if (e.intent === 'staggered') {
         badge = 'STUNNED!';
         col = '#fef08a';
+      } else if (e.kind === 'shield_bearer') {
+        badge = 'SHIELDED';
+        col = '#cbd5e1';
       }
       if (badge) {
         const yOff =
@@ -1343,11 +1411,15 @@ export function renderRhythmFrame(
   if (run.phase === 'playing' && incomingThreat.totalDamage > 0) {
     const isLethal = incomingThreat.totalDamage >= run.battle.morale;
     const isHeavy = incomingThreat.hasHeavySwing || incomingThreat.totalDamage >= 30;
-    const incText = isLethal
-      ? `● LETHAL ${incomingThreat.totalDamage}! DEFEND!`
-      : isHeavy
-        ? `● INCOMING ${incomingThreat.totalDamage} · SHIELD!`
-        : `● INCOMING ${incomingThreat.totalDamage}`;
+    const incText = incomingThreat.needsRetreat
+      ? `● BLAST ${incomingThreat.totalDamage}! RETREAT!`
+      : incomingThreat.needsDefend
+        ? `● SWEEP ${incomingThreat.totalDamage}! DEFEND!`
+        : isLethal
+          ? `● LETHAL ${incomingThreat.totalDamage}! DEFEND!`
+          : isHeavy
+            ? `● INCOMING ${incomingThreat.totalDamage} · SHIELD!`
+            : `● INCOMING ${incomingThreat.totalDamage}`;
     const incBg = isLethal
       ? 'rgba(153, 27, 27, 0.92)'
       : isHeavy

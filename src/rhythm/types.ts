@@ -109,10 +109,24 @@ export interface ChantState {
 // Battlefield Column, Enemies, Cells & Call-Outs
 // =============================================================================
 
-export type EnemyKind = 'trooper' | 'gunner' | 'brute' | 'barricade' | 'elite' | 'champion';
+export type EnemyKind =
+  'trooper' | 'gunner' | 'brute' | 'shield_bearer' | 'mortar' | 'barricade' | 'elite' | 'champion';
 
 export type EnemyIntent =
-  'idle' | 'advance' | 'shoot' | 'windup' | 'swing' | 'callout' | 'silence_callout' | 'staggered';
+  | 'idle'
+  | 'advance'
+  | 'shoot'
+  | 'windup'
+  | 'swing'
+  | 'mortar_blast'
+  | 'boss_sweep'
+  | 'boss_slam'
+  | 'boss_summon'
+  | 'callout'
+  | 'silence_callout'
+  | 'staggered';
+
+export type WindupTarget = 'swing' | 'mortar_blast' | 'boss_sweep' | 'boss_slam';
 
 export interface BattleEnemy {
   readonly id: number;
@@ -126,14 +140,20 @@ export interface BattleEnemy {
   readonly baseDamage: number;
   intent: EnemyIntent;
   intentDamage: number;
+  /** R5: Which named attack lands on the bar after `intent === 'windup'`. */
+  pendingAttack: WindupTarget | null;
   /** Internal cycle counter for alternating fire / wind-up / advance beats. */
   cycle: number;
+  /** R5: Champion boss 4-attack signature rotation index (0=Sweep, 1=Callout, 2=Slam, 3=Summon). */
+  bossPatternStep: number;
   staggerBars: number;
   hitFlash: number;
   /** Call-out pattern assigned when `intent === 'callout'`. */
   calloutPattern: DrumPattern | null;
   /** Champion Finale trigger flag so the 3-call Finale launches once. */
   finaleTriggered: boolean;
+  /** True if spawned by the Champion's Summon attack (priority Volley target). */
+  isSummoned?: boolean;
 }
 
 export interface BattleCell {

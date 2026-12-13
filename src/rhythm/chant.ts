@@ -105,6 +105,8 @@ export const COMMAND_SPECS: Readonly<Record<CommandId, CommandSpec>> = Object.fr
 ) as Record<CommandId, CommandSpec>;
 
 export const STARTER_COMMANDS: readonly CommandId[] = ['march', 'attack', 'defend'];
+/** R4: Commands known at run start (Charge is a starter power-up alongside the core 3). */
+export const INITIAL_KNOWN_COMMANDS: readonly CommandId[] = ['march', 'attack', 'defend', 'charge'];
 
 export function getBarKind(barIndex: number, responseBarIndex: number | null = null): BarKind {
   if (barIndex <= 0) return 'count_in';
