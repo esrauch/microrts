@@ -110,7 +110,9 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
     }
     if (!st.parried && st.startY - e.clientY >= SWIPE_UP_PX) {
       st.parried = true;
-      cb.onParry(st.lane, Math.min(e.timeStamp, st.downTime + 45));
+      // Judge the flick when the thumb landed (the intended hit), not when the swipe
+      // finished travelling: the travel time would otherwise make every Parry late.
+      cb.onParry(st.lane, st.downTime);
     }
   };
 

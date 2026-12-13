@@ -1152,6 +1152,19 @@ export function pressLaneInput(
   return registerSuccessfulHit(run, best, rawGrade, bestSignedMs, cb);
 }
 
+/**
+ * A lane released while the run is paused (audio stalled): clear the held state so the lane
+ * can't stay stuck "held" (auto-completing holds, turning single presses into chords), and
+ * end any hold on that lane without judging it, since there was no beat to judge against.
+ */
+export function releaseLaneWhilePaused(run: RhythmRunState, lane: LaneSide): void {
+  if (lane === 'left') run.leftHeld = false;
+  else run.rightHeld = false;
+  for (const n of run.notes) {
+    if (n.state === 'holding' && n.lane === lane) n.state = 'dodged';
+  }
+}
+
 export function releaseLaneInput(
   run: RhythmRunState,
   meta: MetaSaveState,

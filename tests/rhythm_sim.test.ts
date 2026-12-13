@@ -14,6 +14,7 @@ import {
   pressLaneInput,
   pressParryInput,
   releaseLaneInput,
+  releaseLaneWhilePaused,
   rerollCommanderDraft,
   selectCommander,
   stepRhythmRun,
@@ -310,5 +311,26 @@ describe('Rhythm Commander — Battlefield-as-Note-Highway engine', () => {
       expect(finale.state).toBe('succeeded');
       expect(run.bossHp).toBe(0);
     }
+  });
+
+  it('a lane released while paused is not left stuck held (no auto-holds, no one-thumb chords)', () => {
+    const { meta, run } = startRun();
+    run.notes = [
+      makeNote({ id: 50, beat: 4.0, lane: 'right', kind: 'hold', duration: 4 }),
+      makeNote({ id: 51, beat: 6.0, lane: 'both', kind: 'both' }),
+    ];
+    expect(pressLaneInput(run, meta, 'right', 4.0)).toBe('perfect');
+    const moraleBefore = run.morale;
+
+    // The thumb lifts while audio is stalled (tab hidden, interruption).
+    releaseLaneWhilePaused(run, 'right');
+    expect(run.rightHeld).toBe(false);
+    expect(run.notes[0]?.state).toBe('dodged'); // ended unjudged: neither hit nor miss
+    expect(run.misses).toBe(0);
+    expect(run.morale).toBe(moraleBefore);
+
+    // A lone LEFT press must not count as a LEFT+RIGHT chord on the BOTH note.
+    expect(pressLaneInput(run, meta, 'left', 6.0)).toBeNull();
+    expect(run.notes[1]?.state).toBe('active');
   });
 });

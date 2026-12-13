@@ -26,6 +26,7 @@ import {
   pressLaneInput,
   pressParryInput,
   releaseLaneInput,
+  releaseLaneWhilePaused,
   rerollCommanderDraft,
   selectCommander,
   setAssistMode,
@@ -141,7 +142,10 @@ export function mountRhythmCommander(
       pressLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
     onLaneUp: (lane, t) => {
-      if (audio.isClockStalled()) return;
+      if (audio.isClockStalled()) {
+        releaseLaneWhilePaused(run, lane);
+        return;
+      }
       releaseLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
     onParry: (lane, t) => {
@@ -171,7 +175,10 @@ export function mountRhythmCommander(
       pressLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
     onLaneUp: (lane, t) => {
-      if (audio.isClockStalled()) return;
+      if (audio.isClockStalled()) {
+        releaseLaneWhilePaused(run, lane);
+        return;
+      }
       releaseLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
     onParry: (lane, t) => {
