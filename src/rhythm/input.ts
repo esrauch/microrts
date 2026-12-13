@@ -1,40 +1,36 @@
 /**
- * Clean 3-verb keyboard & swipe input binding for Space Orc Rhythm Commander:
- * - [A / D / ← / → / H] or horizontal canvas swipe -> SWAP LANE
- * - [J / Z] -> STRIKE
- * - [K / X] -> GUARD / PARRY
+ * Ultra-responsive Multi-Touch Canvas & Keyboard Input for Battlefield-as-Note-Highway:
+ * - Touch LEFT half of playfield (or [A / F / J / ←]) -> LEFT lane press & hold
+ * - Touch RIGHT half of playfield (or [D / K / L / →]) -> RIGHT lane press & hold
+ * - Press LEFT + RIGHT together (or [S / W / ↑]) -> BOTH crash slam
  * - [Space] -> OVERDRIVE ROK-DROP
- *
- * Every callback passes `event.timeStamp` so inputs are judged against the Web Audio clock.
  */
 import { computePlayfieldRect } from './render';
-import type { LaneSide } from './types';
+import type { LaneSide, NoteLane } from './types';
 
 export interface RhythmInputCallbacks {
-  onStrike(timeStamp: number): void;
-  onGuard(timeStamp: number): void;
-  onSwap(explicitLane: LaneSide | undefined, timeStamp: number): void;
+  onLaneDown(lane: NoteLane, timeStamp: number): void;
+  onLaneUp(lane: LaneSide, timeStamp: number): void;
   onOverdrive(): void;
   onCalibrationTap(timeStamp: number): void;
   isCalibrating(): boolean;
 }
 
-const SWIPE_MIN_DX = 0.1;
+const LEFT_KEYS = new Set(['KeyA', 'KeyF', 'KeyJ', 'KeyZ', 'ArrowLeft']);
+const RIGHT_KEYS = new Set(['KeyD', 'KeyK', 'KeyL', 'KeyX', 'ArrowRight']);
+const BOTH_KEYS = new Set(['KeyS', 'KeyW', 'ArrowUp']);
 
 export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCallbacks): () => void {
-  let activePointerId: number | null = null;
-  let gesture: { nx: number; ny: number; t: number; swiped: boolean } | null = null;
+  const pointerLanes = new Map<number, LaneSide>();
 
-  const toNormalized = (clientX: number, clientY: number): { nx: number; ny: number } | null => {
+  const toLane = (clientX: number, clientY: number): LaneSide | null => {
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     const pf = computePlayfieldRect(rect.width, rect.height);
     if (x < pf.x || x > pf.x + pf.w || y < pf.y || y > pf.y + pf.h) return null;
-    return {
-      nx: (x - pf.x) / Math.max(1, pf.w),
-      ny: (y - pf.y) / Math.max(1, pf.h),
-    };
+    const nx = (x - pf.x) / Math.max(1, pf.w);
+    return nx < 0.5 ? 'left' : 'right';
   };
 
   const onPointerDown = (e: PointerEvent): void => {
@@ -43,73 +39,68 @@ export function attachRhythmInput(canvas: HTMLCanvasElement, cb: RhythmInputCall
       cb.onCalibrationTap(e.timeStamp);
       return;
     }
-    const norm = toNormalized(e.clientX, e.clientY);
-    if (!norm) return;
-    activePointerId = e.pointerId;
+    const lane = toLane(e.clientX, e.clientY);
+    if (!lane) return;
+    pointerLanes.set(e.pointerId, lane);
     canvas.setPointerCapture?.(e.pointerId);
-    gesture = { nx: norm.nx, ny: norm.ny, t: e.timeStamp, swiped: false };
-  };
-
-  const onPointerMove = (e: PointerEvent): void => {
-    if (activePointerId !== e.pointerId || !gesture || gesture.swiped) return;
-    const norm = toNormalized(e.clientX, e.clientY);
-    if (!norm) return;
-    const dx = norm.nx - gesture.nx;
-    const dy = norm.ny - gesture.ny;
-    if (Math.abs(dx) >= SWIPE_MIN_DX && Math.abs(dx) > Math.abs(dy) * 1.3) {
-      gesture.swiped = true;
-      cb.onSwap(dx < 0 ? 'left' : 'right', gesture.t);
-    }
+    cb.onLaneDown(lane, e.timeStamp);
   };
 
   const onPointerUp = (e: PointerEvent): void => {
-    if (activePointerId === e.pointerId) {
-      activePointerId = null;
-      gesture = null;
-    }
+    const lane = pointerLanes.get(e.pointerId);
+    if (!lane) return;
+    pointerLanes.delete(e.pointerId);
+    cb.onLaneUp(lane, e.timeStamp);
   };
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.repeat) return;
     if (cb.isCalibrating()) {
-      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyJ') {
+      if (
+        e.code === 'Space' ||
+        e.code === 'Enter' ||
+        LEFT_KEYS.has(e.code) ||
+        RIGHT_KEYS.has(e.code)
+      ) {
         e.preventDefault();
         cb.onCalibrationTap(e.timeStamp);
       }
       return;
     }
-    if (e.code === 'KeyJ' || e.code === 'KeyZ') {
+    if (LEFT_KEYS.has(e.code)) {
       e.preventDefault();
-      cb.onStrike(e.timeStamp);
-    } else if (e.code === 'KeyK' || e.code === 'KeyX') {
+      cb.onLaneDown('left', e.timeStamp);
+    } else if (RIGHT_KEYS.has(e.code)) {
       e.preventDefault();
-      cb.onGuard(e.timeStamp);
-    } else if (e.code === 'KeyH' || e.code === 'ShiftLeft') {
+      cb.onLaneDown('right', e.timeStamp);
+    } else if (BOTH_KEYS.has(e.code)) {
       e.preventDefault();
-      cb.onSwap(undefined, e.timeStamp);
-    } else if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
-      e.preventDefault();
-      cb.onSwap('left', e.timeStamp);
-    } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
-      e.preventDefault();
-      cb.onSwap('right', e.timeStamp);
+      cb.onLaneDown('both', e.timeStamp);
     } else if (e.code === 'Space') {
       e.preventDefault();
       cb.onOverdrive();
     }
   };
 
+  const onKeyUp = (e: KeyboardEvent): void => {
+    if (LEFT_KEYS.has(e.code)) {
+      cb.onLaneUp('left', e.timeStamp);
+    } else if (RIGHT_KEYS.has(e.code)) {
+      cb.onLaneUp('right', e.timeStamp);
+    }
+  };
+
   canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
 
   return () => {
     canvas.removeEventListener('pointerdown', onPointerDown);
-    canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
     window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
   };
 }

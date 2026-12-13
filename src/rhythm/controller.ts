@@ -1,7 +1,5 @@
 /**
- * Top-level runtime controller for Space Orc Rhythm Commander mode.
- * Mounts cleanly onto `#game` canvas and `#hud-root` so `src/main.ts` can toggle
- * between Classic RTS Missions and Rhythm Commander with zero leakage.
+ * Top-level runtime controller for Space Orc Rhythm Commander (Battlefield-as-Note-Highway).
  */
 import type { PaintedArtBank } from '../render/art_bank';
 import { RhythmAudioEngine } from './audio';
@@ -21,10 +19,9 @@ import {
   createRhythmRun,
   getCurrentStage,
   hasBoon,
-  hitGuardButton,
-  hitStrikeButton,
-  hitSwapButton,
   pickLullBoon,
+  pressLaneInput,
+  releaseLaneInput,
   rerollCommanderDraft,
   selectCommander,
   setAssistMode,
@@ -65,13 +62,13 @@ export function mountRhythmCommander(
 
   const getAudioSnapshot = () => ({
     bpm: run.bpm,
-    grooveId: getCurrentStage(run).grooveId,
+    stage: getCurrentStage(run),
     isLull: run.phase === 'lull',
     heat: run.heat,
     rescuedCells: run.rescuedCells,
     hasGunnerStem: hasBoon(run, 'gunner_stem'),
     softCue: Boolean(run.commander?.trait.softAudioCue),
-    chantActive: run.heat >= 60 || run.chantBackTimer > 0,
+    missDuck: run.missDuckTimer > 0,
   });
 
   const syncAudioClockToStage = (): void => {
@@ -87,13 +84,10 @@ export function mountRhythmCommander(
   };
 
   const simCallbacks: SimEventCallbacks = {
-    onStrike: (judge, beatIdx, combo, charged, doubleTime) =>
-      audio.playStrike(judge, beatIdx, combo, charged, doubleTime),
-    onGuard: (judge, parried) => audio.playGuard(judge, parried),
-    onSwap: (lane, judge, ramHit) => audio.playSwap(lane, judge, ramHit),
-    onEnemyTelegraph: (kind) => audio.playEnemyTelegraph(kind),
-    onEnemyKill: (kind) => audio.playEnemyKill(kind),
-    onPlayerHit: () => audio.playPlayerHit(),
+    onNoteHit: (kind, lane, judge) => audio.playNoteHit(kind, lane, judge),
+    onHoldComplete: () => audio.playHoldComplete(),
+    onNoteMiss: () => audio.playNoteMiss(),
+    onEmptyTap: (lane) => audio.playEmptyTap(lane),
     onChantBack: () => audio.playChantBack(),
     onOverdrive: () => audio.playOverdrive(),
     onFinaleBoom: () => audio.playFinaleBoom(),
@@ -132,21 +126,16 @@ export function mountRhythmCommander(
   };
 
   const detachInput = attachRhythmInput(canvas, {
-    onStrike: (t) => {
+    onLaneDown: (lane, t) => {
       if (!acceptGameplayInput()) return;
-      hitStrikeButton(run, meta, beatAt(t), simCallbacks);
+      pressLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
-    onGuard: (t) => {
-      if (!acceptGameplayInput()) return;
-      hitGuardButton(run, meta, beatAt(t), simCallbacks);
-    },
-    onSwap: (lane, t) => {
-      if (!acceptGameplayInput()) return;
-      hitSwapButton(run, meta, lane, beatAt(t), simCallbacks);
+    onLaneUp: (lane, t) => {
+      releaseLaneInput(run, lane, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
       if (!acceptGameplayInput()) return;
-      triggerOverdrive(run, meta, simCallbacks);
+      triggerOverdrive(run, simCallbacks);
     },
     onCalibrationTap: handleCalibrationTap,
     isCalibrating: () => run.phase === 'calibrating',
@@ -156,21 +145,16 @@ export function mountRhythmCommander(
     getRun: () => run,
     getMeta: () => meta,
     getCalibrationSamples: () => calibrationSamples,
-    onStrike: (t) => {
+    onLaneDown: (lane, t) => {
       if (!acceptGameplayInput()) return;
-      hitStrikeButton(run, meta, beatAt(t), simCallbacks);
+      pressLaneInput(run, meta, lane, beatAt(t), simCallbacks);
     },
-    onGuard: (t) => {
-      if (!acceptGameplayInput()) return;
-      hitGuardButton(run, meta, beatAt(t), simCallbacks);
-    },
-    onSwap: (t) => {
-      if (!acceptGameplayInput()) return;
-      hitSwapButton(run, meta, undefined, beatAt(t), simCallbacks);
+    onLaneUp: (lane, t) => {
+      releaseLaneInput(run, lane, beatAt(t), simCallbacks);
     },
     onOverdrive: () => {
       if (!acceptGameplayInput()) return;
-      triggerOverdrive(run, meta, simCallbacks);
+      triggerOverdrive(run, simCallbacks);
     },
     onSelectCommander: (index) => {
       audio.unlock();

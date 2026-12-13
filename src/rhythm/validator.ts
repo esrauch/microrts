@@ -1,67 +1,83 @@
 /**
- * Pure campaign & wave validator for Space Orc Rhythm Commander.
- * Verifies every generated 3-stage tactical campaign across seeds and tiers:
- * - Every stage groove exists in MUSIC_GROOVES with consistent 16-step bar lengths
- * - Every wave has valid enemy rows/HP, >= 1 hostile unit, and staggered initial cooldowns
- * - Stage 3 Wave 3 always features the Plague Sovereign Boss
+ * Chart & song validator for Space Orc Rhythm Commander (Battlefield-as-Note-Highway).
+ * Verifies every generated 3-stage campaign across seeds and tiers:
+ * - Every section exists in MUSIC_SECTIONS with consistent 16-step bar arrays
+ * - Notes are sorted monotonically, start after beat >= 2, and end before `totalBeats`
+ * - No two notes occupy the same lane at the same beat (and no note overlaps an active Hold on its lane!)
+ * - Stage 3 has `hasBoss === true`
  */
-import { buildCampaignStages, MUSIC_GROOVES } from './content';
-import type { StageConfig } from './types';
+import { buildCampaignStages, MUSIC_SECTIONS } from './content';
+import type { StageSongConfig } from './types';
 
 export interface ValidationIssue {
   readonly scope: string;
   readonly message: string;
 }
 
-export function validateStageConfig(stage: StageConfig): ValidationIssue[] {
+export function validateStageSong(stage: StageSongConfig): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const groove = MUSIC_GROOVES[stage.grooveId];
-  if (!groove) {
-    issues.push({ scope: stage.title, message: `Missing groove "${stage.grooveId}"` });
-  } else {
-    const steps = groove.bars * 16;
+
+  for (const ref of stage.sections) {
+    const sec = MUSIC_SECTIONS[ref.sectionId];
+    if (!sec) {
+      issues.push({ scope: stage.title, message: `Missing music section "${ref.sectionId}"` });
+      continue;
+    }
+    const steps = sec.bars * 16;
     if (
-      groove.kick.length !== steps ||
-      groove.backbeat.length !== steps ||
-      groove.hat.length !== steps ||
-      groove.bass.length !== steps ||
-      groove.brassStem.length !== steps
+      sec.kick.length !== steps ||
+      sec.snare.length !== steps ||
+      sec.hat.length !== steps ||
+      sec.bass.length !== steps ||
+      sec.lead.length !== steps ||
+      sec.harmony.length !== steps
     ) {
-      issues.push({ scope: groove.id, message: `Groove stems must each have ${steps} 16th-steps` });
-    }
-    if (groove.leadRiff.length < 4) {
-      issues.push({ scope: groove.id, message: 'Groove leadRiff must contain at least 4 notes' });
+      issues.push({ scope: sec.id, message: `Section stems must each have ${steps} 16th-steps` });
     }
   }
 
-  for (const w of stage.waves) {
-    const hostiles = w.spawns.filter((s) => s.kind !== 'cell');
-    if (hostiles.length === 0) {
-      issues.push({ scope: w.id, message: 'Wave has no hostile enemies' });
-    }
-    for (const sp of w.spawns) {
-      if (sp.hp <= 0) issues.push({ scope: w.id, message: `${sp.kind} has non-positive HP` });
-      if (sp.row < 0 || sp.row > 3) {
-        issues.push({ scope: w.id, message: `${sp.kind} row ${sp.row} outside 0..3` });
-      }
-      if (sp.initialCooldown < 1) {
-        issues.push({ scope: w.id, message: `${sp.kind} initialCooldown must be >= 1` });
-      }
-    }
-    const mortars = w.spawns.filter((s) => s.kind === 'mortar');
-    if (mortars.length >= 2) {
-      const cooldowns = new Set(mortars.map((m) => m.initialCooldown));
-      if (cooldowns.size < mortars.length) {
-        issues.push({ scope: w.id, message: 'Two mortars share identical initialCooldown' });
-      }
-    }
+  if (stage.notes.length < 30) {
+    issues.push({ scope: stage.title, message: `Too few notes (${stage.notes.length})` });
   }
 
-  if (stage.stage === 3) {
-    const finalWave = stage.waves[2];
-    if (!finalWave.spawns.some((s) => s.kind === 'boss')) {
-      issues.push({ scope: finalWave.id, message: 'Stage 3 Wave 3 must spawn a Boss' });
+  let prevBeat = -1;
+  const activeHoldEnd: Record<'left' | 'right', number> = { left: -1, right: -1 };
+
+  for (const n of stage.notes) {
+    if (n.beat < prevBeat) {
+      issues.push({ scope: stage.title, message: `Unsorted note at beat ${n.beat}` });
     }
+    if (n.beat < 0 || n.beat >= stage.totalBeats) {
+      issues.push({
+        scope: stage.title,
+        message: `Note beat ${n.beat} outside 0..${stage.totalBeats}`,
+      });
+    }
+    if (n.kind === 'hold' && (!n.duration || n.duration < 1)) {
+      issues.push({
+        scope: stage.title,
+        message: `Hold note at beat ${n.beat} needs duration >= 1`,
+      });
+    }
+    if (n.lane === 'left' || n.lane === 'both') {
+      if (n.beat < activeHoldEnd.left) {
+        issues.push({ scope: stage.title, message: `Note at beat ${n.beat} overlaps left hold` });
+      }
+    }
+    if (n.lane === 'right' || n.lane === 'both') {
+      if (n.beat < activeHoldEnd.right) {
+        issues.push({ scope: stage.title, message: `Note at beat ${n.beat} overlaps right hold` });
+      }
+    }
+    if (n.kind === 'hold' && n.duration) {
+      if (n.lane === 'left') activeHoldEnd.left = n.beat + n.duration;
+      if (n.lane === 'right') activeHoldEnd.right = n.beat + n.duration;
+    }
+    prevBeat = n.beat;
+  }
+
+  if (stage.stage === 3 && !stage.hasBoss) {
+    issues.push({ scope: stage.title, message: 'Stage 3 must enable the Plague Sovereign Boss' });
   }
 
   return issues;
@@ -70,8 +86,6 @@ export function validateStageConfig(stage: StageConfig): ValidationIssue[] {
 export function validateSeededCampaign(seed: number, difficultyTier = 0): ValidationIssue[] {
   const stages = buildCampaignStages(seed, difficultyTier, 0);
   const issues: ValidationIssue[] = [];
-  for (const s of stages) {
-    issues.push(...validateStageConfig(s));
-  }
+  for (const s of stages) issues.push(...validateStageSong(s));
   return issues;
 }

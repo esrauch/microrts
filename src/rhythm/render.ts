@@ -1,17 +1,17 @@
 /**
- * 100% Consistent 224px Retro Pixel-Art Renderer for Space Orc Rhythm Commander
- * (2-Lane Beat-Stepped Tactical Action — Frazetta/Bell/Kelly/Jusko × TMNT Cowabunga Collection).
+ * 100% Consistent 224px Retro Pixel-Art Battlefield-as-Note-Highway Renderer
+ * (Muse Dash × Taiko × Guitar Hero in Frazetta/Bell/Kelly/Jusko × TMNT Cowabunga pixel art).
  *
- * Zero shrinking playfield QTE rings, zero text clutter:
- * - Every enemy inhabits a real `(lane, row)` slot with crisp pixel HP pips & armor badges.
- * - Parriable attacks project clear sightlines & incoming plasma bolts down their lane.
- * - Unblockable mortars & Boss sweeps paint chunky red diagonal hazard lanes directly on the floor.
- * - Full Neo Geo combat juice: white hit-flash, micro screen-shake, tracers, brass casings,
- *   rail-beams, flame sweeps, fireball detonations, scrolling road props & rising Heat embers.
+ * ZERO separate Beat Bar — the 2 vertical lanes of the battlefield ARE the Note Highway:
+ * - Scrolling musical bar-lines locked 1:1 to `APPROACH_BEATS` travel speed.
+ * - Glowing Left & Right receptor strike-plates right across the front of the Warband.
+ * - 6 unmistakable scrolling battlefield note types (Trooper, Cyan Plasma Orb, Armored Hold Bunker
+ *   with glowing energy tail, Twin-Lane BOTH Crash Bar, Green Prison Cell, Red Spiked Mortar Mine).
+ * - Looming Top Bastion / Plague Sovereign Boss reacting with white Neo Geo hit-flashes & stagger.
  */
 import type { PaintedArtBank } from '../render/art_bank';
-import { getOverdriveThreshold, hasBoon, laneToX, rowToY } from './sim';
-import type { EnemyUnit, RhythmRunState } from './types';
+import { APPROACH_BEATS, getCurrentStage, getOverdriveThreshold, hasBoon, laneToX } from './sim';
+import type { LiveNote, RhythmRunState } from './types';
 
 export interface PlayfieldRect {
   readonly x: number;
@@ -24,6 +24,15 @@ export function computePlayfieldRect(cssW: number, cssH: number): PlayfieldRect 
   const maxW = Math.min(cssW, Math.max(360, Math.round(cssH * 0.56)));
   const x = Math.round((cssW - maxW) / 2);
   return { x, y: 0, w: maxW, h: cssH };
+}
+
+/** Normalized vertical coordinates for the 2-lane highway. */
+const SPAWN_Y = 0.21;
+const STRIKE_LINE_Y = 0.65;
+
+function noteBeatToY(noteBeat: number, visualBeat: number): number {
+  const beatsUntilHit = noteBeat - visualBeat;
+  return STRIKE_LINE_Y - (beatsUntilHit / APPROACH_BEATS) * (STRIKE_LINE_Y - SPAWN_Y);
 }
 
 let retroBuf: HTMLCanvasElement | null = null;
@@ -92,8 +101,6 @@ interface JuiceState {
   lastStageTime: number;
   lastPerfMs: number;
   lastHits: number;
-  lastKills: number;
-  lastParries: number;
   lastHearts: number;
   shakeAmp: number;
   shakeTimer: number;
@@ -111,8 +118,6 @@ const juice: JuiceState = {
   lastStageTime: 0,
   lastPerfMs: 0,
   lastHits: 0,
-  lastKills: 0,
-  lastParries: 0,
   lastHearts: 5,
   shakeAmp: 0,
   shakeTimer: 0,
@@ -135,7 +140,7 @@ function jRand(): number {
 
 function triggerShake(amp: number, dur: number): void {
   if (amp >= juice.shakeAmp || juice.shakeTimer <= 0.02) {
-    juice.shakeAmp = Math.min(7, amp);
+    juice.shakeAmp = Math.min(6, amp);
     juice.shakeTimer = dur;
     juice.shakeDur = dur;
   }
@@ -144,15 +149,15 @@ function triggerShake(amp: number, dur: number): void {
 function spawnSparks(cx: number, cy: number, count: number, colors: readonly string[]): void {
   for (let i = 0; i < count; i++) {
     const a = jRand() * Math.PI * 2;
-    const spd = 28 + jRand() * 82;
+    const spd = 30 + jRand() * 88;
     juice.sparks.push({
       x: cx + (jRand() - 0.5) * 10,
       y: cy + (jRand() - 0.5) * 8,
       vx: Math.cos(a) * spd,
-      vy: Math.sin(a) * spd - 26,
-      gravity: 175,
+      vy: Math.sin(a) * spd - 28,
+      gravity: 185,
       age: 0,
-      life: 0.18 + jRand() * 0.2,
+      life: 0.16 + jRand() * 0.2,
       color: colors[Math.floor(jRand() * colors.length)] ?? '#fef08a',
       size: jRand() > 0.5 ? 2 : 1,
     });
@@ -160,13 +165,7 @@ function spawnSparks(cx: number, cy: number, count: number, colors: readonly str
   if (juice.sparks.length > 96) juice.sparks.splice(0, juice.sparks.length - 96);
 }
 
-function updateJuice(
-  run: RhythmRunState,
-  rw: number,
-  rh: number,
-  laneCenterX: number,
-  warbandY: number,
-): void {
+function updateJuice(run: RhythmRunState, rw: number, rh: number): void {
   const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
   if (juice.seed !== run.seed || juice.stageIndex !== run.stageIndex) {
     juice.seed = run.seed;
@@ -174,8 +173,6 @@ function updateJuice(
     juice.lastStageTime = run.stageTime;
     juice.lastPerfMs = nowMs;
     juice.lastHits = run.perfects + run.goods;
-    juice.lastKills = run.kills;
-    juice.lastParries = run.parries;
     juice.lastHearts = run.hearts;
     juice.shakeAmp = 0;
     juice.shakeTimer = 0;
@@ -197,47 +194,34 @@ function updateJuice(
 
   const hits = run.perfects + run.goods;
   if (hits > juice.lastHits) {
-    juice.muzzleFlashTimer = 0.1;
-    triggerShake(run.drumPerfectFlash > 0.15 ? 1.7 : 1.0, 0.1);
-    // Brass casings popping off Warboss
-    for (let i = 0; i < 2; i++) {
-      juice.sparks.push({
-        x: laneCenterX + 8,
-        y: warbandY - 18,
-        vx: 20 + jRand() * 32,
-        vy: -34 - jRand() * 22,
-        gravity: 210,
-        age: 0,
-        life: 0.28,
-        color: i === 0 ? '#facc15' : '#d97706',
-        size: 2,
-      });
-    }
+    juice.muzzleFlashTimer = 0.09;
+    triggerShake(run.drumPerfectFlash > 0.15 ? 2.0 : 1.1, 0.1);
+    const sx = Math.round(laneToX(run.armyLane) * rw);
+    const sy = Math.round(STRIKE_LINE_Y * rh);
+    spawnSparks(sx, sy, 8, ['#ffffff', '#fef08a', '#f97316']);
   }
   juice.lastHits = hits;
 
-  if (run.parries > juice.lastParries) {
-    triggerShake(3.6, 0.18);
-    spawnSparks(laneCenterX, warbandY - 22, 16, ['#e0f2fe', '#7dd3fc', '#38bdf8', '#fef08a']);
-  }
-  juice.lastParries = run.parries;
-
-  if (run.kills > juice.lastKills) {
-    triggerShake(3.8, 0.2);
-    spawnSparks(laneCenterX, Math.round(rh * 0.38), 14, [
-      '#ffffff',
-      '#fef08a',
-      '#f97316',
+  if (run.hearts < juice.lastHearts) {
+    triggerShake(4.8, 0.22);
+    spawnSparks(Math.round(rw * 0.5), Math.round(STRIKE_LINE_Y * rh), 16, [
       '#ef4444',
+      '#fca5a5',
+      '#facc15',
     ]);
   }
-  juice.lastKills = run.kills;
-
-  if (run.hearts < juice.lastHearts) {
-    triggerShake(5.0, 0.24);
-    spawnSparks(laneCenterX, warbandY - 14, 18, ['#ef4444', '#fca5a5', '#facc15']);
-  }
   juice.lastHearts = run.hearts;
+
+  // Continuous sparks while holding a Bunker/Beam note!
+  for (const n of run.notes) {
+    if (n.state === 'holding') {
+      spawnSparks(Math.round(laneToX(n.lane) * rw), Math.round(STRIKE_LINE_Y * rh), 2, [
+        '#fef08a',
+        '#f97316',
+        '#38bdf8',
+      ]);
+    }
+  }
 
   if (juice.shakeTimer > 0) {
     juice.shakeTimer = Math.max(0, juice.shakeTimer - dt);
@@ -255,25 +239,25 @@ function updateJuice(
     if (sp.age >= sp.life) juice.sparks.splice(i, 1);
   }
 
-  const heatRate = run.heat >= getOverdriveThreshold(run) ? 34 : run.heat >= 55 ? 16 : 5;
+  const hot = run.feverBeatsLeft > 0 || run.heat >= getOverdriveThreshold(run);
+  const heatRate = hot ? 34 : run.heat >= 55 ? 16 : 5;
   juice.emberAccum += dt * heatRate;
   let guard = 0;
   while (juice.emberAccum >= 1 && guard < 6) {
     juice.emberAccum -= 1;
     guard += 1;
-    const hot = run.heat >= 65;
     const palette = hot
       ? ['#fef08a', '#facc15', '#f97316', '#ef4444']
       : ['#f97316', '#fb923c', '#facc15'];
     juice.embers.push({
       x: 10 + jRand() * (rw - 20),
-      y: rh * (0.72 + jRand() * 0.1),
+      y: rh * (0.76 + jRand() * 0.08),
       vx: (jRand() - 0.5) * 14,
-      vy: -(28 + jRand() * (hot ? 50 : 28)),
+      vy: -(28 + jRand() * (hot ? 54 : 30)),
       age: 0,
       life: 0.9 + jRand() * 0.8,
       color: palette[Math.floor(jRand() * palette.length)] ?? '#f97316',
-      size: hot && jRand() > 0.55 ? 2 : 1,
+      size: hot && jRand() > 0.5 ? 2 : 1,
     });
   }
   if (juice.embers.length > 60) juice.embers.splice(0, juice.embers.length - 60);
@@ -386,29 +370,6 @@ function pxShadow(
   }
 }
 
-function pxHazardRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  color: string,
-  stride = 6,
-): void {
-  const ix = Math.round(x);
-  const iy = Math.round(y);
-  const iw = Math.round(w);
-  const ih = Math.round(h);
-  ctx.fillStyle = color;
-  for (let py = 0; py < ih; py += 2) {
-    for (let px = 0; px < iw; px += 2) {
-      if (Math.floor((px + py) / stride) % 2 === 0) {
-        ctx.fillRect(ix + px, iy + py, 2, 2);
-      }
-    }
-  }
-}
-
 function pxFrameRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -497,71 +458,113 @@ function drawVfxFrame(
   ctx.restore();
 }
 
-/** Crisp pixel HP pips right beneath each enemy's boots (plus steel shield icon if armored!). */
-function drawEnemyHpPips(
+function drawHighwayNote(
   rctx: CanvasRenderingContext2D,
-  e: EnemyUnit,
-  cx: number,
-  y: number,
+  n: LiveNote,
+  rw: number,
+  rh: number,
+  run: RhythmRunState,
+  art: PaintedArtBank,
+  beatPulse: number,
 ): void {
-  if (e.kind === 'boss') {
-    const barW = 84;
-    const bx = Math.round(cx - barW / 2);
+  const headYNorm = n.state === 'holding' ? STRIKE_LINE_Y : noteBeatToY(n.beat, run.visualBeat);
+  if (headYNorm < SPAWN_Y - 0.08 || headYNorm > STRIKE_LINE_Y + 0.12) return;
+
+  const hy = Math.round(headYNorm * rh);
+  const lx = Math.round(laneToX('left') * rw);
+  const rx = Math.round(laneToX('right') * rw);
+  const cx = n.lane === 'both' ? Math.round(rw * 0.5) : Math.round(laneToX(n.lane) * rw);
+  const rArt = art.rhythm;
+
+  if (n.kind === 'both') {
+    // Blazing Twin-Lane Golden Crash Bar connecting Left & Right!
     rctx.fillStyle = '#05070a';
-    rctx.fillRect(bx - 1, y - 1, barW + 2, 7);
-    rctx.fillStyle = '#1f2937';
-    rctx.fillRect(bx, y, barW, 5);
-    const fill = Math.round((barW * e.hp) / Math.max(1, e.maxHp));
-    rctx.fillStyle = e.intent === 'staggered' ? '#facc15' : '#dc2626';
-    rctx.fillRect(bx, y, fill, 5);
-    rctx.fillStyle = '#05070a';
-    for (let px = bx + 6; px < bx + barW; px += 6) {
-      rctx.fillRect(px, y, 1, 5);
-    }
+    rctx.fillRect(lx - 14, hy - 8, rx - lx + 28, 16);
+    rctx.fillStyle = '#f97316';
+    rctx.fillRect(lx - 12, hy - 6, rx - lx + 24, 12);
+    rctx.fillStyle = '#fef08a';
+    rctx.fillRect(lx - 10, hy - 3, rx - lx + 20, 6);
+    // Twin charging Troopers perched on both ends!
+    drawStripFrame(rctx, rArt.rivalTrooper, 2, 1, lx, hy + 4);
+    drawStripFrame(rctx, rArt.rivalTrooper, 2, 1, rx, hy + 4);
     return;
   }
 
-  const pipW = 5;
-  const gap = 1;
-  const totalW = e.maxHp * (pipW + gap) - gap;
-  let sx = Math.round(cx - totalW / 2);
-
-  if (e.armored) {
-    // Tiny steel shield icon to the left of HP pips -> tells player "ARMORED! Parry or Pierce!"
+  if (n.kind === 'hold') {
+    const tailEndYNorm = Math.max(SPAWN_Y - 0.02, noteBeatToY(n.beat + n.duration, run.visualBeat));
+    const ty = Math.round(tailEndYNorm * rh);
+    const tailH = Math.max(8, hy - ty);
+    const active = n.state === 'holding';
+    // Glowing vertical pixel energy tail stretching up to release beat!
     rctx.fillStyle = '#05070a';
-    rctx.fillRect(sx - 9, y - 1, 7, 7);
-    rctx.fillStyle = '#94a3b8';
-    rctx.fillRect(sx - 8, y, 5, 4);
-    rctx.fillStyle = '#e2e8f0';
-    rctx.fillRect(sx - 7, y + 1, 3, 2);
-    rctx.fillStyle = '#64748b';
-    rctx.fillRect(sx - 7, y + 4, 3, 1);
+    rctx.fillRect(cx - 11, ty, 22, tailH);
+    rctx.fillStyle = active ? '#0284c7' : '#d97706';
+    rctx.fillRect(cx - 9, ty + 1, 18, tailH - 2);
+    rctx.fillStyle = active ? '#e0f2fe' : '#fef08a';
+    rctx.fillRect(cx - 4, ty + 2, 8, Math.max(2, tailH - 4));
+    // Release cap diamond at top of tail
+    rctx.fillStyle = '#05070a';
+    rctx.fillRect(cx - 12, ty - 4, 24, 8);
+    rctx.fillStyle = active ? '#7dd3fc' : '#facc15';
+    rctx.fillRect(cx - 10, ty - 2, 20, 4);
+    // Armored Bunker head right on the note beat!
+    pxShadow(rctx, cx, hy + 2, 24, 6);
+    drawStripFrame(
+      rctx,
+      rArt.rivalBunker,
+      2,
+      active ? 1 : 0,
+      cx,
+      hy + 6,
+      active && beatPulse > 0.45,
+    );
+    return;
   }
 
-  const fillCol =
-    e.kind === 'cell'
-      ? '#4ade80'
-      : e.intent === 'staggered'
-        ? '#facc15'
-        : e.armored
-          ? '#fb923c'
-          : '#ef4444';
-
-  for (let i = 0; i < e.maxHp; i++) {
-    rctx.fillStyle = '#05070a';
-    rctx.fillRect(sx - 1, y - 1, pipW + 2, 6);
-    rctx.fillStyle = i < e.hp ? fillCol : '#1e293b';
-    rctx.fillRect(sx, y, pipW, 4);
-    sx += pipW + gap;
+  if (n.kind === 'plasma') {
+    // Glowing cyan-emerald Parry Plasma Orb with comet tail!
+    pxLine(rctx, cx, hy - 18, cx, hy, '#0284c7', 6);
+    pxLine(rctx, cx, hy - 14, cx, hy, '#7dd3fc', 2);
+    pxCircle(rctx, cx, hy, 11 + Math.round(beatPulse * 2), '#05070a', 2);
+    pxCircle(rctx, cx, hy, 9, '#38bdf8', 3);
+    rctx.fillStyle = '#e0f2fe';
+    rctx.fillRect(cx - 5, hy - 5, 10, 10);
+    rctx.fillStyle = '#ffffff';
+    rctx.fillRect(cx - 3, hy - 3, 6, 6);
+    return;
   }
-}
 
-interface PixelCalloutLabel {
-  readonly text: string;
-  readonly nx: number;
-  readonly ny: number;
-  readonly color: string;
-  readonly bg?: string;
+  if (n.kind === 'mine') {
+    // Pulsing Red Spiked Mortar Mine (DO NOT TAP — unless Hazard Smasher!)
+    const smashable = hasBoon(run, 'hazard_smasher');
+    const col = smashable ? '#f97316' : '#dc2626';
+    const rim = smashable ? '#fef08a' : '#fca5a5';
+    pxShadow(rctx, cx, hy + 4, 13, 4);
+    rctx.fillStyle = '#05070a';
+    rctx.fillRect(cx - 12, hy - 12, 24, 24);
+    rctx.fillStyle = col;
+    rctx.fillRect(cx - 10, hy - 10, 20, 20);
+    // Bold pixel X warning cross
+    pxLine(rctx, cx - 7, hy - 7, cx + 7, hy + 7, '#05070a', 3);
+    pxLine(rctx, cx + 7, hy - 7, cx - 7, hy + 7, '#05070a', 3);
+    pxLine(rctx, cx - 6, hy - 6, cx + 6, hy + 6, rim, 1);
+    pxLine(rctx, cx + 6, hy - 6, cx - 6, hy + 6, rim, 1);
+    return;
+  }
+
+  if (n.kind === 'cell') {
+    // Glowing green bonus Prison Cell (+1 Heart!)
+    pxCircle(rctx, cx, hy - 14, 24, '#4ade80', 1);
+    pxShadow(rctx, cx, hy + 2, 20, 6);
+    drawStripFrame(rctx, rArt.orcCell, 2, 0, cx, hy + 6);
+    return;
+  }
+
+  // Default: Rival Trooper charging down the highway with bold gold target ring at its feet!
+  pxCircle(rctx, cx, hy, 14, '#05070a', 2);
+  pxCircle(rctx, cx, hy, 12, '#facc15', 2);
+  pxShadow(rctx, cx, hy + 1, 12, 4);
+  drawStripFrame(rctx, rArt.rivalTrooper, 2, Math.floor(run.visualBeat * 2) % 2, cx, hy + 4);
 }
 
 export function renderRhythmFrame(
@@ -586,14 +589,10 @@ export function renderRhythmFrame(
 
   const beat = run.visualBeat;
   const beatFrac = beat - Math.floor(beat);
-  const beatPulse = Math.pow(Math.max(0, 1 - beatFrac * 2.6), 2);
-  const barPulse = ((Math.floor(beat) % 4) + 4) % 4 === 0 ? beatPulse : beatPulse * 0.35;
-  const calloutLabels: PixelCalloutLabel[] = [];
+  const beatPulse = Math.pow(Math.max(0, 1 - beatFrac * 2.8), 2);
+  const stage = getCurrentStage(run);
 
-  const laneCenterX = Math.round(rw * (0.32 + run.armyLaneVisual * 0.36));
-  const warbandY = Math.round(rh * 0.64);
-
-  updateJuice(run, rw, rh, laneCenterX, warbandY);
+  updateJuice(run, rw, rh);
 
   const shakeFrac = juice.shakeDur > 0 ? juice.shakeTimer / juice.shakeDur : 0;
   const shakeMag = juice.shakeAmp * shakeFrac;
@@ -607,11 +606,15 @@ export function renderRhythmFrame(
     rctx.translate(shakeX, shakeY);
 
     const wallW = 10;
-    const midX = Math.round(rw / 2);
-    const scrollPxTotal = Math.floor(run.scrollDist * 28);
+    const strikeY = Math.round(STRIKE_LINE_Y * rh);
+    const spawnY = Math.round(SPAWN_Y * rh);
+    const leftX = Math.round(laneToX('left') * rw);
+    const rightX = Math.round(laneToX('right') * rw);
+    const pixelsPerBeat = (strikeY - spawnY) / APPROACH_BEATS;
 
-    // 1. 224x224 Seamless Scrolling Vertical Biome Lane (1:1 native pixels!)
+    // 1. 224x224 Seamless Scrolling Vertical Biome Road (locked 1:1 to musical scroll speed!)
     const biomeImg = art.rhythm.biomes[run.stageIndex] ?? art.rhythm.biomes[0];
+    const scrollPxTotal = Math.floor(run.scrollDist * pixelsPerBeat);
     if (biomeImg) {
       const th = biomeImg.height;
       const offY = ((scrollPxTotal % th) + th) % th;
@@ -619,299 +622,166 @@ export function renderRhythmFrame(
         rctx.drawImage(biomeImg, 0, ty + offY);
       }
       rctx.fillStyle =
-        run.stageIndex === 0
-          ? 'rgba(14, 9, 6, 0.22)'
-          : run.stageIndex === 1
-            ? 'rgba(8, 12, 18, 0.24)'
-            : 'rgba(10, 18, 10, 0.22)';
+        run.feverBeatsLeft > 0
+          ? 'rgba(42, 18, 4, 0.25)'
+          : run.stageIndex === 0
+            ? 'rgba(14, 9, 6, 0.24)'
+            : run.stageIndex === 1
+              ? 'rgba(8, 12, 18, 0.26)'
+              : 'rgba(10, 18, 10, 0.24)';
       rctx.fillRect(0, 0, rw, rh);
     }
 
-    // Active lane warm golden pulse highlight so you ALWAYS feel which lane you occupy!
-    const activeTrackX = run.armyLane === 'left' ? wallW : midX + 2;
-    const trackW = midX - wallW - 2;
-    rctx.fillStyle = `rgba(250, 204, 21, ${0.05 + barPulse * 0.1})`;
-    rctx.fillRect(activeTrackX, Math.round(rh * 0.16), trackW, Math.round(rh * 0.62));
-
-    // Scrolling subtle beat-pulse ground markers
-    const barSpacing = 36;
-    const beatScroll = Math.floor((beat * barSpacing) % barSpacing);
-    rctx.fillStyle = beatPulse > 0.45 ? 'rgba(250, 204, 21, 0.25)' : 'rgba(200, 165, 92, 0.09)';
-    for (let y = Math.round(rh * 0.2) + beatScroll; y < Math.round(rh * 0.8); y += barSpacing) {
-      rctx.fillRect(wallW + 4, y, rw - wallW * 2 - 8, 1);
-    }
-
-    // 1b. Scrolling Battlefield Props locked 1:1 to ground speed along road shoulders!
+    // 1b. Scrolling Battlefield Props along road shoulders locked to exact note scroll speed!
     const propsSheet = art.rhythm.props;
     if (propsSheet) {
       const propSpacing = 84;
       const firstRow = Math.floor(scrollPxTotal / propSpacing) - 1;
-      const propStartY = Math.round(rh * 0.2);
-      const propEndY = Math.round(rh * 0.84);
       const stagePool =
         run.stageIndex === 0 ? [0, 2, 1, 3] : run.stageIndex === 1 ? [1, 0, 2, 3] : [2, 3, 1, 0];
       for (let r = 0; r < 7; r++) {
         const rowId = firstRow + r;
-        const py = propStartY + ((rowId * propSpacing - scrollPxTotal) % (propSpacing * 7));
-        const wrappedY =
-          py < propStartY - 46
-            ? py + propSpacing * 7
-            : py > propEndY + 46
-              ? py - propSpacing * 7
-              : py;
-        if (wrappedY < propStartY - 10 || wrappedY > propEndY + 24) continue;
-        const hashL = Math.abs((rowId * 37 + run.stageIndex * 13) % stagePool.length);
-        const hashR = Math.abs((rowId * 53 + run.stageIndex * 19 + 1) % stagePool.length);
+        const py = spawnY + ((rowId * propSpacing - scrollPxTotal) % (propSpacing * 7));
+        const wy = py < spawnY - 46 ? py + propSpacing * 7 : py > rh ? py - propSpacing * 7 : py;
+        if (wy < spawnY || wy > rh - 40) continue;
+        const idx = Math.abs((rowId * 37 + run.stageIndex * 13) % stagePool.length);
         if (rowId % 2 === 0) {
-          pxShadow(rctx, 17, wrappedY - 3, 13, 4);
-          drawStripFrame(rctx, propsSheet, 4, stagePool[hashL] ?? 0, 17, wrappedY);
+          pxShadow(rctx, 16, wy - 3, 12, 4);
+          drawStripFrame(rctx, propsSheet, 4, stagePool[idx] ?? 0, 16, wy);
         } else {
-          pxShadow(rctx, rw - 17, wrappedY - 3, 13, 4);
-          drawStripFrame(rctx, propsSheet, 4, stagePool[hashR] ?? 2, rw - 17, wrappedY);
+          pxShadow(rctx, rw - 16, wy - 3, 12, 4);
+          drawStripFrame(
+            rctx,
+            propsSheet,
+            4,
+            stagePool[(idx + 1) % stagePool.length] ?? 2,
+            rw - 16,
+            wy,
+          );
         }
       }
     }
 
-    // 2. Fortified Bastion Horizon Wall (224x56 native pixel art right below slim 2-row top HUD!)
+    // 1c. Musical Measure & Beat Grid Lines scrolling at EXACT Note Highway speed!
+    const firstBeatLine = Math.floor(run.visualBeat);
+    for (let b = firstBeatLine; b <= firstBeatLine + Math.ceil(APPROACH_BEATS) + 1; b++) {
+      const ly = Math.round(noteBeatToY(b, run.visualBeat) * rh);
+      if (ly < spawnY || ly > strikeY + 10) continue;
+      const isBar = ((b % 4) + 4) % 4 === 0;
+      rctx.fillStyle = isBar ? 'rgba(250, 204, 21, 0.36)' : 'rgba(255, 255, 255, 0.12)';
+      rctx.fillRect(wallW + 6, ly, rw - wallW * 2 - 12, isBar ? 2 : 1);
+    }
+
+    // 2. Top Fortified Bastion Horizon + Stage Boss / Outpost!
     const horizonImg = art.rhythm.horizons[run.stageIndex] ?? art.rhythm.horizons[0];
-    const horizonY = Math.round(rh * 0.09);
+    const horizonY = Math.round(rh * 0.08);
     if (horizonImg) {
       rctx.drawImage(horizonImg, 0, horizonY);
-      rctx.fillStyle = 'rgba(4, 6, 9, 0.62)';
+      rctx.fillStyle = 'rgba(4, 6, 9, 0.6)';
       rctx.fillRect(0, horizonY + horizonImg.height, rw, 3);
     }
 
-    // 3. IN-WORLD LANE HAZARDS (Painted directly on the floor underneath enemies & Warband!)
-    for (const e of run.enemies) {
-      if (e.hp <= 0) continue;
-      if (e.intent === 'mortar_lock' || e.intent === 'boss_sweep') {
-        const urgent = e.telegraphBeats <= 1;
-        const lx = e.targetLane === 'left' ? wallW : midX + 1;
-        const lw = midX - wallW - 1;
-        const topY = Math.round(rh * 0.21);
-        const bandH = Math.round(rh * 0.54);
-        pxHazardRect(
-          rctx,
-          lx,
-          topY,
-          lw,
-          bandH,
-          urgent ? 'rgba(239, 68, 68, 0.52)' : 'rgba(239, 68, 68, 0.24)',
-          6,
-        );
-        pxFrameRect(rctx, lx, topY, lw, bandH, urgent ? '#fef08a' : '#ef4444', urgent ? 2 : 1);
-        calloutLabels.push({
-          text: urgent ? 'SWAP NOW!' : `BLAST IN ${e.telegraphBeats}`,
-          nx: laneToX(e.targetLane),
-          ny: 0.51,
-          color: urgent ? '#fef08a' : '#fecaca',
-          bg: '#3b0909',
-        });
-      }
-    }
-
-    // 4. LIVE 2-LANE ENEMIES (Sorted back-to-front by visualRow!)
     const rArt = art.rhythm;
-    const sortedEnemies = [...run.enemies]
-      .filter((e) => e.hp > 0)
-      .sort((a, b) => a.visualRow - b.visualRow);
-
-    for (const e of sortedEnemies) {
-      const ex = Math.round((e.kind === 'boss' ? 0.5 : laneToX(e.lane)) * rw);
-      const ey = Math.round((e.kind === 'boss' ? 0.44 : rowToY(e.visualRow)) * rh);
-      const flash = e.hitFlash > 0;
-      const isFiring =
-        e.attackFlash > 0 ||
-        (e.telegraphBeats === 0 &&
-          e.intent !== 'march' &&
-          e.intent !== 'captive' &&
-          e.intent !== 'staggered');
-
-      // Parriable attack sightline down targetLane -> unmistakable without any QTE ring!
-      if (e.intent === 'aim_shot' || e.intent === 'bunker_blast' || e.intent === 'boss_plasma') {
-        const tx = Math.round(laneToX(e.targetLane) * rw);
-        const urgent = e.telegraphBeats <= 1;
-        const lineCol = urgent
-          ? e.targetLane === run.armyLane
-            ? '#7dd3fc'
-            : '#facc15'
-          : '#ef4444';
-        // Dotted sightline from enemy down to Warband line
-        for (let py = ey; py < warbandY - 12; py += 6) {
-          rctx.fillStyle = lineCol;
-          rctx.fillRect(tx - 1, py, 2, urgent ? 4 : 2);
-        }
-        // Incoming glowing plasma bolt sliding down the sightline during urgent beat!
-        if (urgent) {
-          const boltT = e.telegraphBeats === 0 ? 0.94 : Math.min(0.88, beatFrac);
-          const by = Math.round(ey + (warbandY - 22 - ey) * boltT);
-          rctx.fillStyle = '#05070a';
-          rctx.fillRect(tx - 5, by - 5, 10, 10);
-          rctx.fillStyle = e.targetLane === run.armyLane ? '#7dd3fc' : '#fde047';
-          rctx.fillRect(tx - 3, by - 3, 6, 6);
-          if (e.targetLane === run.armyLane) {
-            calloutLabels.push({
-              text: e.telegraphBeats === 0 ? 'PARRY!' : 'GUARD!',
-              nx: laneToX(e.targetLane),
-              ny: Math.max(0.24, (ey - 22) / rh),
-              color: '#7dd3fc',
-              bg: '#082032',
-            });
-          }
-        }
-      }
-
-      if (e.kind === 'boss') {
-        const bFrame = e.intent === 'staggered' ? 2 : isFiring ? 1 : 0;
-        const bob = Math.round(Math.sin(run.stageTime * 3.5) * 1.5);
-        pxCircle(
-          rctx,
-          ex,
-          ey - 46,
-          36 + Math.round(beatPulse * 4),
-          e.intent === 'staggered' ? '#facc15' : '#4d7c0f',
-          1,
-        );
-        pxShadow(rctx, ex, ey - 2, 34, 9);
-        drawStripFrame(rctx, rArt.rivalBoss, 3, bFrame, ex, ey + bob, flash);
-        if (e.intent === 'staggered') {
-          calloutLabels.push({
-            text: 'STAGGERED! 2× DMG!',
-            nx: 0.5,
-            ny: 0.24,
-            color: '#fef08a',
-            bg: '#2b1b04',
-          });
-        }
-      } else if (e.kind === 'bunker') {
-        const bFrame = isFiring || (e.intent === 'bunker_blast' && e.telegraphBeats <= 1) ? 1 : 0;
-        pxShadow(rctx, ex, ey - 2, 24, 7);
-        drawStripFrame(rctx, rArt.rivalBunker, 2, bFrame, ex, ey, flash);
-        if (e.intent === 'staggered') {
-          pxCircle(rctx, ex, ey - 26, 18, '#facc15', 1);
-        }
-      } else if (e.kind === 'mortar') {
-        const mFrame = e.targetLane === 'left' ? 0 : 1;
-        pxShadow(rctx, ex, ey - 2, 15, 5);
-        drawStripFrame(rctx, rArt.rivalSearchlight, 2, mFrame, ex, ey, flash);
-        if (e.intent === 'mortar_lock') {
-          pxCircle(rctx, ex, ey - 38, 8 + Math.round(beatPulse * 3), '#ef4444', 1);
-        }
-      } else if (e.kind === 'cell') {
-        pxShadow(rctx, ex, ey - 2, 20, 6);
-        drawStripFrame(rctx, rArt.orcCell, 2, 0, ex, ey, flash);
-        calloutLabels.push({
-          text: 'FREE +1♥',
-          nx: laneToX(e.lane),
-          ny: (ey - 54) / rh,
-          color: '#86efac',
-          bg: '#082414',
-        });
-      } else {
-        const tFrame = isFiring || e.intent === 'aim_shot' ? 1 : 0;
-        pxShadow(rctx, ex, ey - 2, 12, 4);
-        drawStripFrame(rctx, rArt.rivalTrooper, 2, tFrame, ex, ey, flash);
-      }
-
-      drawEnemyHpPips(rctx, e, ex, ey + 2);
+    if (stage.hasBoss) {
+      const bossY = Math.round(rh * 0.34);
+      const bFrame = run.bossStaggerTimer > 0 ? 2 : beatPulse > 0.55 ? 1 : 0;
+      const bob = Math.round(Math.sin(run.stageTime * 4) * 1.5);
+      pxShadow(rctx, rw * 0.5, bossY - 2, 34, 8);
+      drawStripFrame(rctx, rArt.rivalBoss, 3, bFrame, rw * 0.5, bossY + bob, run.bossHitFlash > 0);
     }
 
-    // 5. SPACE ORC WARBAND FORMATION (Hearts = Visible Squad Size!)
+    // 3. GLOWING IRON STRIKE LINE & LEFT / RIGHT TARGET RECEPTORS!
+    rctx.fillStyle = '#05070a';
+    rctx.fillRect(wallW + 2, strikeY - 4, rw - wallW * 2 - 4, 8);
+    rctx.fillStyle = run.feverBeatsLeft > 0 ? '#f97316' : beatPulse > 0.45 ? '#fef08a' : '#ca8a04';
+    rctx.fillRect(wallW + 4, strikeY - 2, rw - wallW * 2 - 8, 4);
+
+    // Left & Right Target Receptor Plates (flash blazing bright on tap/hold!)
+    for (const [rx, flash, held] of [
+      [leftX, run.leftFlash, run.leftHeld],
+      [rightX, run.rightFlash, run.rightHeld],
+    ] as const) {
+      const lit = flash > 0.1 || held;
+      const rRad = lit ? 17 : 15;
+      pxCircle(rctx, rx, strikeY, rRad + 2, '#05070a', 2);
+      pxCircle(rctx, rx, strikeY, rRad, lit ? '#ffffff' : '#facc15', lit ? 3 : 2);
+      if (lit) {
+        rctx.fillStyle = 'rgba(254, 240, 138, 0.38)';
+        rctx.fillRect(rx - 14, strikeY - 8, 28, 16);
+      }
+    }
+
+    // 4. SCROLLING BATTLEFIELD NOTES (Sorted top-to-bottom so frontmost notes layer cleanly!)
+    const visibleNotes = run.notes
+      .filter(
+        (n) =>
+          (n.state === 'active' || n.state === 'holding') &&
+          n.beat <= run.visualBeat + APPROACH_BEATS + 0.4 &&
+          n.beat + n.duration >= run.visualBeat - 0.5,
+      )
+      .sort((a, b) => a.beat - b.beat);
+
+    for (const n of visibleNotes) {
+      drawHighwayNote(rctx, n, rw, rh, run, art, beatPulse);
+    }
+
+    // 5. SPACE ORC WARBAND ANCHORED RIGHT BEHIND THE STRIKE LINE!
+    const warbossX = Math.round(rw * (0.31 + run.armyLaneVisual * 0.38));
+    const warbossY = strikeY + 34;
     const isChanting = run.chantBackTimer > 0;
-    const isFiring = juice.muzzleFlashTimer > 0 || run.drumSwing > 0.72;
+    const isFiring = juice.muzzleFlashTimer > 0 || run.drumSwing > 0.65;
     const drumBounce = Math.round(run.drumSwing * 3);
     const marchStep = Math.floor(beat) % 2;
 
-    // Heat / Charge / Flank Ground Auras
-    if (run.heat >= 25) {
-      const ready = run.heat >= getOverdriveThreshold(run);
-      pxCircle(
-        rctx,
-        laneCenterX,
-        warbandY - 6,
-        32 + Math.round(beatPulse * 2),
-        ready ? (beatPulse > 0.4 ? '#fef08a' : '#f97316') : '#ca8a04',
-        1,
-      );
-    }
-    if (run.chargeReady) {
-      pxCircle(rctx, laneCenterX, warbandY - 22, 22 + Math.round(beatPulse * 3), '#fef08a', 2);
-    }
-    if (
-      run.flankReady &&
-      (run.commanderSpec.starterPerk === 'flank_crit' || hasBoon(run, 'ambush_flank'))
-    ) {
-      pxCircle(rctx, laneCenterX, warbandY - 22, 20, '#38bdf8', 1);
-    }
-
-    // Active Guard Buckler Arc
-    if (run.guardActiveBeat >= Math.floor(run.stageBeat)) {
-      pxCircle(rctx, laneCenterX, warbandY - 18, 29, '#0284c7', 2);
-      pxCircle(rctx, laneCenterX, warbandY - 18, 27, '#7dd3fc', 1);
-    }
-
-    // Flanking Orc Raiders (scales visibly with remaining Hearts + Rescued Cells!)
-    const raiderCount = Math.max(0, Math.min(4, run.hearts - 2 + run.rescuedCells));
+    // Flanking Orc Raiders (scales visibly with Hearts + Rescued Cells)
+    const raiderCount = Math.max(0, Math.min(2, run.hearts - 3 + run.rescuedCells));
     for (let i = 0; i < raiderCount; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const row = Math.floor(i / 2);
-      const rx = Math.max(20, Math.min(rw - 20, laneCenterX + side * (31 + row * 11)));
-      const ry = warbandY - 14 + row * 12;
-      const rFrame = isChanting ? 2 : isFiring ? 1 : 0;
-      const hop = isChanting ? Math.round(beatPulse * 4) : marchStep === i % 2 ? 1 : 0;
-      pxShadow(rctx, rx, ry - 2, 12, 4);
-      drawStripFrame(rctx, rArt.orcRaider, 3, rFrame, rx, ry - hop);
+      const side = i === 0 ? -1 : 1;
+      const rx = Math.max(24, Math.min(rw - 24, Math.round(rw * 0.5) + side * 48));
+      const ry = strikeY + 26;
+      pxShadow(rctx, rx, ry - 2, 11, 4);
+      drawStripFrame(rctx, rArt.orcRaider, 3, isChanting ? 2 : isFiring ? 1 : 0, rx, ry);
     }
 
-    // Heavy Rotary Orc Gunner (unlocked by Heavy Gunners boon or rescued cells)
+    // Heavy Rotary Gunner on right flank if unlocked
     if (hasBoon(run, 'gunner_stem') || run.rescuedCells >= 1) {
-      const gx = Math.min(rw - 22, laneCenterX + 36);
-      const gy = warbandY + 10;
-      pxShadow(rctx, gx, gy - 2, 14, 4);
-      drawStripFrame(rctx, rArt.orcGunner, 2, isFiring ? 1 : 0, gx, gy - (isFiring ? 1 : 0));
+      const gx = rw - 26;
+      const gy = strikeY + 46;
+      pxShadow(rctx, gx, gy - 2, 13, 4);
+      drawStripFrame(rctx, rArt.orcGunner, 2, isFiring ? 1 : 0, gx, gy);
     }
 
-    // Warboss Spearhead
+    // Commander Warboss leaping Left ↔ Right behind the Strike Line!
     const bossFrame = isChanting ? 3 : isFiring ? 2 : marchStep;
     const bossHop = isChanting ? Math.round(beatPulse * 4) : Math.round(beatPulse * 2);
-    pxShadow(rctx, laneCenterX, warbandY - 2, 16, 5);
+    pxShadow(rctx, warbossX, warbossY - 2, 16, 5);
     drawStripFrame(
       rctx,
       rArt.orcBoss,
       4,
       bossFrame,
-      laneCenterX,
-      warbandY - bossHop,
+      warbossX,
+      warbossY - bossHop,
       run.playerHitFlash > 0.14,
     );
 
-    // Twin Orc War-Drummers pounding the live beat!
-    const drummerFrame =
-      run.drumPerfectFlash > 0.16
-        ? 3
-        : run.drumSwing > 0.35
-          ? Math.floor(beat) % 2 === 0
-            ? 1
-            : 2
-          : 0;
-    const drummerY = warbandY + 26;
-    const drummerPositions = [Math.max(22, laneCenterX - 33), Math.min(rw - 22, laneCenterX + 33)];
-    for (const dx of drummerPositions) {
-      pxShadow(rctx, dx, drummerY - 2, 15, 4);
-      if (run.drumPerfectFlash > 0.08 || run.drumSwing > 0.45) {
-        pxCircle(
-          rctx,
-          dx,
-          drummerY - 12,
-          13 + drumBounce,
-          run.drumPerfectFlash > 0.08 ? '#fef08a' : '#f97316',
-          run.drumPerfectFlash > 0.08 ? 2 : 1,
-        );
+    // Twin Orc War-Drummers permanently anchoring Left & Right lanes!
+    const drummerY = strikeY + 52;
+    const leftDrumFrame = run.leftFlash > 0.2 ? (run.drumPerfectFlash > 0.1 ? 3 : 1) : 0;
+    const rightDrumFrame = run.rightFlash > 0.2 ? (run.drumPerfectFlash > 0.1 ? 3 : 2) : 0;
+    for (const [dx, dFrame, lit] of [
+      [leftX - 24, leftDrumFrame, run.leftFlash > 0.15],
+      [rightX + 24, rightDrumFrame, run.rightFlash > 0.15],
+    ] as const) {
+      const cx = Math.max(22, Math.min(rw - 22, dx));
+      pxShadow(rctx, cx, drummerY - 2, 14, 4);
+      if (lit) {
+        pxCircle(rctx, cx, drummerY - 12, 14 + drumBounce, '#fef08a', 2);
       }
-      drawStripFrame(rctx, rArt.orcDrummer, 4, drummerFrame, dx, drummerY - drumBounce);
+      drawStripFrame(rctx, rArt.orcDrummer, 4, dFrame, cx, drummerY - (lit ? drumBounce : 0));
     }
 
-    // 6. Combat Effects, Tracers, Rail-Beams, Flame Sweeps, Explosions & Embers!
+    // 6. Combat Explosions, Parry Beams, Shockwaves, Sparks & Embers!
     for (const em of juice.embers) {
       rctx.fillStyle = em.color;
       rctx.fillRect(Math.round(em.x), Math.round(em.y), em.size, em.size);
@@ -925,66 +795,25 @@ export function renderRhythmFrame(
       const frac = Math.min(1, fx.age / Math.max(0.01, fx.duration));
       const ex = Math.round(fx.x * rw);
       const ey = Math.round(fx.y * rh);
-      if (fx.kind === 'strike_volley' && fx.x2 !== undefined && fx.y2 !== undefined) {
-        const tx = Math.round(fx.x2 * rw);
-        const ty = Math.round(fx.y2 * rh);
-        const curX = Math.round(ex + (tx - ex) * Math.min(1, frac * 1.4));
-        const curY = Math.round(ey + (ty - ey) * Math.min(1, frac * 1.4));
-        pxLine(rctx, ex, ey, curX, curY, '#f97316', 3);
-        pxLine(rctx, ex, ey, curX, curY, '#fef9c3', 1);
-        if (frac > 0.45) {
-          drawVfxFrame(rctx, art.vfx.muzzleHit, 2, 2, 2, tx, ty, 24, 1 - frac);
-        }
-      } else if (fx.kind === 'rail_beam' && fx.x2 !== undefined && fx.y2 !== undefined) {
-        const tx = Math.round(fx.x2 * rw);
-        const ty = Math.round(fx.y2 * rh);
-        pxLine(rctx, ex, ey, tx, ty, '#f97316', 6);
-        pxLine(rctx, ex, ey, tx, ty, '#fef08a', 2);
-      } else if (fx.kind === 'flame_sweep') {
-        const fy = Math.round(rh * (0.5 - frac * 0.2));
-        pxLine(rctx, wallW + 4, fy, rw - wallW - 4, fy, '#ef4444', 8);
-        pxLine(rctx, wallW + 4, fy, rw - wallW - 4, fy, '#fef08a', 3);
-      } else if (fx.kind === 'ram_slam') {
-        pxCircle(rctx, ex, ey, 10 + frac * 24, '#fb923c', 2);
-      } else if (fx.kind === 'parry_reflect' && fx.x2 !== undefined && fx.y2 !== undefined) {
+      if (fx.kind === 'hit_burst') {
+        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 44, 1 - frac * 0.2);
+      } else if (fx.kind === 'parry_beam' && fx.x2 !== undefined && fx.y2 !== undefined) {
         const tx = Math.round(fx.x2 * rw);
         const ty = Math.round(fx.y2 * rh);
         pxLine(rctx, ex, ey, tx, ty, '#0284c7', 5);
         pxLine(rctx, ex, ey, tx, ty, '#e0f2fe', 2);
         drawVfxFrame(rctx, art.vfx.muzzleHit, 2, 2, 1, tx, ty, 34, 1 - frac);
-      } else if (fx.kind === 'guard_clang') {
-        pxCircle(rctx, ex, ey, 12 + frac * 22, '#38bdf8', 2);
-      } else if (fx.kind === 'enemy_shot' && fx.x2 !== undefined && fx.y2 !== undefined) {
+      } else if (fx.kind === 'boss_tracer' && fx.x2 !== undefined && fx.y2 !== undefined) {
         const tx = Math.round(fx.x2 * rw);
         const ty = Math.round(fx.y2 * rh);
-        pxLine(rctx, ex, ey, tx, ty, '#ef4444', 3);
-        pxLine(rctx, ex, ey, tx, ty, '#fef08a', 1);
-      } else if (fx.kind === 'mortar_blast' || fx.kind === 'boss_beam') {
-        const lx = fx.lane === 'left' ? wallW : midX + 1;
-        const lw = midX - wallW - 1;
-        pxHazardRect(
-          rctx,
-          lx,
-          Math.round(rh * 0.2),
-          lw,
-          Math.round(rh * 0.56),
-          frac < 0.5 ? 'rgba(239, 68, 68, 0.78)' : 'rgba(249, 115, 22, 0.35)',
-          4,
-        );
-        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 62, 1 - frac * 0.2);
-      } else if (fx.kind === 'enemy_boom') {
-        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 54, 1 - frac * 0.2);
-        drawVfxFrame(
-          rctx,
-          art.vfx.smoke,
-          2,
-          2,
-          frac * 4,
-          ex,
-          ey - frac * 14,
-          38,
-          0.65 * (1 - frac),
-        );
+        pxLine(rctx, ex, ey, tx, ty, '#f97316', 3);
+        pxLine(rctx, ex, ey, tx, ty, '#fef9c3', 1);
+      } else if (fx.kind === 'both_shockwave') {
+        pxLine(rctx, wallW + 4, strikeY, rw - wallW - 4, strikeY, '#f97316', 8);
+        pxLine(rctx, wallW + 4, strikeY, rw - wallW - 4, strikeY, '#fef08a', 3);
+        pxCircle(rctx, rw * 0.5, strikeY, 18 + frac * 64, '#fef08a', 2);
+      } else if (fx.kind === 'mine_boom') {
+        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 64, 1 - frac * 0.15);
       } else if (fx.kind === 'cell_freed') {
         drawVfxFrame(rctx, art.vfx.muzzleHit, 2, 2, 3, ex, ey, 56, 1 - frac);
       } else if (fx.kind === 'overdrive_drop') {
@@ -994,13 +823,13 @@ export function renderRhythmFrame(
           rctx.fillRect(0, 0, rw, rh);
         }
       } else if (fx.kind === 'finale_nuke') {
-        drawVfxFrame(rctx, art.vfx.nuke, 4, 2, frac * 8, ex, ey, 140, 1 - frac * 0.14);
+        drawVfxFrame(rctx, art.vfx.nuke, 4, 2, frac * 8, ex, ey, 144, 1 - frac * 0.12);
         if (frac < 0.3) {
           rctx.fillStyle = `rgba(255, 251, 235, ${(0.3 - frac) * 1.6})`;
           rctx.fillRect(0, 0, rw, rh);
         }
       } else if (fx.kind === 'chant_back') {
-        pxCircle(rctx, rw * 0.5, warbandY - 12, 18 + frac * 62, '#4ade80', 2);
+        pxCircle(rctx, rw * 0.5, strikeY, 18 + frac * 68, '#4ade80', 2);
       }
     }
 
@@ -1037,26 +866,10 @@ export function renderRhythmFrame(
   ctx.lineWidth = 2;
   ctx.strokeRect(pf.x + 1, pf.y + 1, pf.w - 2, pf.h - 2);
 
-  // Crisp retro callouts & floating hit judges
+  // Floating arcade hit judges
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const lbl of calloutLabels) {
-    const lx = Math.round(pf.x + lbl.nx * pf.w);
-    const ly = Math.round(pf.y + lbl.ny * pf.h);
-    ctx.font = '900 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-    if (lbl.bg) {
-      const tw = Math.ceil(ctx.measureText(lbl.text).width) + 10;
-      ctx.fillStyle = '#05070a';
-      ctx.fillRect(lx - tw / 2 - 2, ly - 9, tw + 4, 18);
-      ctx.fillStyle = lbl.bg;
-      ctx.fillRect(lx - tw / 2, ly - 7, tw, 14);
-    }
-    ctx.fillStyle = '#05070a';
-    ctx.fillText(lbl.text, lx + 2, ly + 2);
-    ctx.fillStyle = lbl.color;
-    ctx.fillText(lbl.text, lx, ly);
-  }
   for (const j of run.judges) {
     const frac = Math.min(1, j.age / Math.max(0.01, j.life));
     const jx = Math.round(pf.x + j.x * pf.w);
@@ -1071,70 +884,4 @@ export function renderRhythmFrame(
   }
   ctx.restore();
   ctx.restore();
-}
-
-/**
- * Clean, calm Quarter-Note Beat Pulse Bar right above the 3 action pads.
- * No color-coded Simon-Says homework — just the steady heartbeat of the song
- * (plus subtle cyan off-beat `&` ticks when Double-Time Dakka is active!).
- */
-export function renderPixelBeatHighway(canvas: HTMLCanvasElement, run: RhythmRunState): void {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const w = canvas.width;
-  const h = canvas.height;
-  ctx.imageSmoothingEnabled = false;
-
-  ctx.fillStyle = '#0a0e14';
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#1d2530';
-  ctx.fillRect(0, Math.floor(h / 2) - 1, w, 2);
-
-  const cx = Math.floor(w / 2);
-  const cy = Math.floor(h / 2);
-  const beat = run.visualBeat;
-  const beatFrac = beat - Math.floor(beat);
-  const pulse = beatFrac < 0.22;
-
-  // Center target diamond
-  ctx.fillStyle = pulse ? '#fef08a' : '#ca8a04';
-  ctx.fillRect(cx - 5, cy - 5, 10, 10);
-  ctx.fillStyle = '#07090c';
-  ctx.fillRect(cx - 3, cy - 3, 6, 6);
-  ctx.fillStyle = pulse ? '#ffffff' : '#facc15';
-  ctx.fillRect(cx - 2, cy - 2, 4, 4);
-
-  const lookahead = 2.6;
-  const startBeat = Math.floor(beat);
-  const showDoubleTime = hasBoon(run, 'double_time');
-
-  for (let b = startBeat; b <= startBeat + 3; b++) {
-    const delta = b - beat;
-    if (delta >= -0.12 && delta <= lookahead) {
-      const dist = Math.round((delta / lookahead) * (cx - 6));
-      const downbeat = ((b % 4) + 4) % 4 === 0;
-      const tickW = downbeat ? 4 : 3;
-      const tickH = downbeat ? 14 : 10;
-      const ty = cy - Math.floor(tickH / 2);
-      const lx = cx - dist - Math.floor(tickW / 2);
-      const rx = cx + dist - Math.floor(tickW / 2);
-      ctx.fillStyle = '#05070a';
-      ctx.fillRect(lx - 1, ty - 1, tickW + 2, tickH + 2);
-      ctx.fillRect(rx - 1, ty - 1, tickW + 2, tickH + 2);
-      ctx.fillStyle = downbeat ? '#f97316' : '#facc15';
-      ctx.fillRect(lx, ty, tickW, tickH);
-      ctx.fillRect(rx, ty, tickW, tickH);
-    }
-
-    if (showDoubleTime) {
-      const halfDelta = b + 0.5 - beat;
-      if (halfDelta >= -0.1 && halfDelta <= lookahead) {
-        const dist = Math.round((halfDelta / lookahead) * (cx - 6));
-        const ty = cy - 3;
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(cx - dist - 1, ty, 2, 6);
-        ctx.fillRect(cx + dist - 1, ty, 2, 6);
-      }
-    }
-  }
 }
