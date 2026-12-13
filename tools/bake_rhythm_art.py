@@ -9,7 +9,7 @@ crisp 1:1 pixel-art PNGs under `public/art/rhythm/` with:
 - Vibrant adaptive retro palette quantization
 """
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageEnhance
 
 ARTIFACT_DIR = Path(
     "/home/esr/.gemini/antigravity/brain/2ef9b0db-8dd3-4492-8aa5-42298feff34c"
@@ -364,6 +364,36 @@ def bake_biome(src_name: str, out_name: str, size: int = 224, colors: int = 48) 
     print(f"  baked {out_path} ({quant.width}x{quant.height})")
 
 
+def bake_tier1_plate(
+    src_name: str,
+    out_name: str,
+    width: int,
+    height: int,
+    colors: int = 72,
+) -> None:
+    """Bake Tier 1 Frazetta/Bell/Kelly/Jusko x Cowabunga key art & portraits into high-bit pixel art."""
+    src = Image.open(ARTIFACT_DIR / src_name).convert("RGB")
+    # Center-crop to target aspect ratio before Lanczos downscale
+    sw, sh = src.size
+    target_ar = width / height
+    src_ar = sw / sh
+    if src_ar > target_ar:
+        nw = int(round(sh * target_ar))
+        x0 = (sw - nw) // 2
+        src = src.crop((x0, 0, x0 + nw, sh))
+    elif src_ar < target_ar:
+        nh = int(round(sw / target_ar))
+        y0 = (sh - nh) // 2
+        src = src.crop((0, y0, sw, y0 + nh))
+    resized = src.resize((width, height), Image.LANCZOS)
+    resized = ImageEnhance.Contrast(resized).enhance(1.08)
+    resized = ImageEnhance.Sharpness(resized).enhance(1.25)
+    quant = resized.quantize(colors=colors, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG).convert("RGB")
+    out_path = OUT_DIR / f"{out_name}.png"
+    quant.save(out_path, optimize=True)
+    print(f"  baked Tier 1 {out_path} ({quant.width}x{quant.height}, {colors} colors)")
+
+
 def bake_horizons(src_name: str, width: int = 224, height: int = 56) -> None:
     src = Image.open(ARTIFACT_DIR / src_name).convert("RGB")
     w, h = src.size
@@ -395,6 +425,14 @@ def main() -> None:
     bake_biome("rhythm_biome_s3_altar_1797117043956.jpg", "biome_s3_altar", 224, colors=52)
 
     bake_horizons("rhythm_horizons_1797117034254.jpg", 224, 56)
+
+    # Tier 1 Painted Masters -> High-Bit Arcade Pixel Art Overlays & Portraits
+    bake_tier1_plate("rhythm_splash_warband_pixel_1797122822604.jpg", "splash_warband", 256, 144, colors=80)
+    bake_tier1_plate("rhythm_splash_victory_pixel_1797122864232.jpg", "splash_victory", 256, 144, colors=80)
+    bake_tier1_plate("rhythm_portrait_ironjaw_1797122761327.jpg", "portrait_ironjaw", 64, 64, colors=64)
+    bake_tier1_plate("rhythm_portrait_stalker_1797122780099.jpg", "portrait_stalker", 64, 64, colors=64)
+    bake_tier1_plate("rhythm_portrait_voltgrip_1797122798189.jpg", "portrait_voltgrip", 64, 64, colors=64)
+    bake_tier1_plate("rhythm_portrait_sovereign_1797122809128.jpg", "portrait_sovereign", 64, 64, colors=64)
     print("Done!")
 
 

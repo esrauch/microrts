@@ -1,13 +1,15 @@
 /**
- * 100% Consistent 224px Retro Pixel-Art Battlefield-as-Note-Highway Renderer
- * (Muse Dash × Taiko × Guitar Hero in Frazetta/Bell/Kelly/Jusko × TMNT Cowabunga pixel art).
+ * "What People Imagine Classic Pixel Games Were" 224px Visual Feast Renderer
+ * for Space Orc Rhythm Commander (Frazetta/Bell/Kelly/Jusko × TMNT Cowabunga Collection).
  *
- * ZERO separate Beat Bar — the 2 vertical lanes of the battlefield ARE the Note Highway:
- * - Scrolling musical bar-lines locked 1:1 to `APPROACH_BEATS` travel speed.
- * - Glowing Left & Right receptor strike-plates right across the front of the Warband.
- * - 6 unmistakable scrolling battlefield note types (Trooper, Cyan Plasma Orb, Armored Hold Bunker
- *   with glowing energy tail, Twin-Lane BOTH Crash Bar, Green Prison Cell, Red Spiked Mortar Mine).
- * - Looming Top Bastion / Plague Sovereign Boss reacting with white Neo Geo hit-flashes & stagger.
+ * Layered strictly inside the 224px integer pixel buffer (`imageSmoothingEnabled = false`):
+ * 1. Animated Apocalyptic Parallax Sky (burning clouds, furnace plumes, forked plague lightning).
+ * 2. Fortified Bastion Horizon with live flickering pixel torchlight halos & looming Stage 3 Boss.
+ * 3. Scrolling 224x224 Biome Road + Shoulder Props + Persistent Scrolling Scorch Craters.
+ * 4. Dynamic Additive Pixel Hit-Light Pools illuminating the trench on every strike/parry/slam.
+ * 5. Sweeping Jagged Pixel Cleave Arcs, Spinning Metallic Armor Debris, Sparks & Heat Embers.
+ * 6. Combo/Fever Escalation (crackling lightning between Twin Drummers + side-wall fire plumes!).
+ * 7. Chunky TMNT / Metal Slug Arcade Pop-In Combo Counter & Two-Tone Hit Callouts.
  */
 import type { PaintedArtBank } from '../render/art_bank';
 import { APPROACH_BEATS, getCurrentStage, getOverdriveThreshold, hasBoon, laneToX } from './sim';
@@ -26,7 +28,6 @@ export function computePlayfieldRect(cssW: number, cssH: number): PlayfieldRect 
   return { x, y: 0, w: maxW, h: cssH };
 }
 
-/** Normalized vertical coordinates for the 2-lane highway. */
 const SPAWN_Y = 0.21;
 const STRIKE_LINE_Y = 0.65;
 
@@ -69,7 +70,7 @@ function ensureFlashBuffer(size: number): CanvasRenderingContext2D | null {
 }
 
 // =============================================================================
-// Renderer-Local Combat Juice (Particles, Screen-Shake & Embers)
+// Renderer-Local Visual Feast State (Sparks, Debris, Cleave Arcs, Light Pools, Scorches)
 // =============================================================================
 
 interface PixelSpark {
@@ -82,6 +83,33 @@ interface PixelSpark {
   life: number;
   color: string;
   size: number;
+  isDebris?: boolean;
+}
+
+interface CleaveArc {
+  x: number;
+  y: number;
+  dir: -1 | 1;
+  age: number;
+  life: number;
+  outer: string;
+  inner: string;
+}
+
+interface LightPool {
+  x: number;
+  y: number;
+  maxR: number;
+  age: number;
+  life: number;
+  color: string;
+}
+
+interface ScorchCrater {
+  x: number;
+  /** Beat at which this scorch mark was burned into the road (scrolls cleanly with visualBeat!). */
+  beat: number;
+  radius: number;
 }
 
 interface HeatEmber {
@@ -95,180 +123,297 @@ interface HeatEmber {
   size: number;
 }
 
-interface JuiceState {
+interface FeastState {
   seed: number;
   stageIndex: number;
   lastStageTime: number;
   lastPerfMs: number;
   lastHits: number;
   lastMorale: number;
+  lastCombo: number;
+  comboPop: number;
   shakeAmp: number;
   shakeTimer: number;
   shakeDur: number;
   muzzleFlashTimer: number;
+  skyLightningTimer: number;
+  lastSkyBar: number;
   sparks: PixelSpark[];
+  cleaves: CleaveArc[];
+  lights: LightPool[];
+  scorches: ScorchCrater[];
   embers: HeatEmber[];
   emberAccum: number;
   rngState: number;
 }
 
-const juice: JuiceState = {
+const feast: FeastState = {
   seed: -1,
   stageIndex: -1,
   lastStageTime: 0,
   lastPerfMs: 0,
   lastHits: 0,
   lastMorale: 100,
+  lastCombo: 0,
+  comboPop: 0,
   shakeAmp: 0,
   shakeTimer: 0,
   shakeDur: 0.14,
   muzzleFlashTimer: 0,
+  skyLightningTimer: 0,
+  lastSkyBar: -1,
   sparks: [],
+  cleaves: [],
+  lights: [],
+  scorches: [],
   embers: [],
   emberAccum: 0,
   rngState: 0x13579bdf,
 };
 
 function jRand(): number {
-  let x = juice.rngState | 0;
+  let x = feast.rngState | 0;
   x ^= x << 13;
   x ^= x >>> 17;
   x ^= x << 5;
-  juice.rngState = x;
+  feast.rngState = x;
   return ((x >>> 0) % 10000) / 10000;
 }
 
 function triggerShake(amp: number, dur: number): void {
-  if (amp >= juice.shakeAmp || juice.shakeTimer <= 0.02) {
-    juice.shakeAmp = Math.min(6, amp);
-    juice.shakeTimer = dur;
-    juice.shakeDur = dur;
+  if (amp >= feast.shakeAmp || feast.shakeTimer <= 0.02) {
+    feast.shakeAmp = Math.min(6.5, amp);
+    feast.shakeTimer = dur;
+    feast.shakeDur = dur;
   }
 }
 
-function spawnSparks(cx: number, cy: number, count: number, colors: readonly string[]): void {
+function spawnHitSpectacle(
+  cx: number,
+  cy: number,
+  dir: -1 | 1,
+  isCyan: boolean,
+  isBig: boolean,
+  visualBeat: number,
+): void {
+  feast.cleaves.push({
+    x: cx,
+    y: cy,
+    dir,
+    age: 0,
+    life: isBig ? 0.22 : 0.16,
+    outer: isCyan ? '#0284c7' : '#f97316',
+    inner: isCyan ? '#e0f2fe' : '#fef9c3',
+  });
+  if (feast.cleaves.length > 10) feast.cleaves.shift();
+
+  feast.lights.push({
+    x: cx,
+    y: cy,
+    maxR: isBig ? 42 : 28,
+    age: 0,
+    life: isBig ? 0.24 : 0.16,
+    color: isCyan ? 'rgba(56, 189, 248, 0.36)' : 'rgba(254, 240, 138, 0.34)',
+  });
+  if (feast.lights.length > 10) feast.lights.shift();
+
+  feast.scorches.push({
+    x: cx + (jRand() - 0.5) * 6,
+    beat: visualBeat,
+    radius: isBig ? 12 : 8,
+  });
+  if (feast.scorches.length > 16) feast.scorches.shift();
+
+  // Bright sparks + spinning dark iron armor debris!
+  const sparkCols = isCyan
+    ? ['#ffffff', '#e0f2fe', '#38bdf8', '#fef08a']
+    : ['#ffffff', '#fef08a', '#f97316', '#ef4444'];
+  const count = isBig ? 14 : 9;
   for (let i = 0; i < count; i++) {
-    const a = jRand() * Math.PI * 2;
-    const spd = 30 + jRand() * 88;
-    juice.sparks.push({
+    const a = -Math.PI * (0.1 + jRand() * 0.8);
+    const spd = 38 + jRand() * 96;
+    const debris = i < (isBig ? 5 : 3);
+    feast.sparks.push({
       x: cx + (jRand() - 0.5) * 10,
       y: cy + (jRand() - 0.5) * 8,
-      vx: Math.cos(a) * spd,
-      vy: Math.sin(a) * spd - 28,
-      gravity: 185,
+      vx: Math.cos(a) * spd + dir * 18,
+      vy: Math.sin(a) * spd - 22,
+      gravity: debris ? 260 : 175,
       age: 0,
-      life: 0.16 + jRand() * 0.2,
-      color: colors[Math.floor(jRand() * colors.length)] ?? '#fef08a',
-      size: jRand() > 0.5 ? 2 : 1,
+      life: debris ? 0.34 + jRand() * 0.2 : 0.16 + jRand() * 0.18,
+      color: debris
+        ? i % 2 === 0
+          ? '#57534e'
+          : '#a8a29e'
+        : (sparkCols[Math.floor(jRand() * sparkCols.length)] ?? '#fef08a'),
+      size: debris ? 3 : jRand() > 0.5 ? 2 : 1,
+      isDebris: debris,
     });
   }
-  if (juice.sparks.length > 96) juice.sparks.splice(0, juice.sparks.length - 96);
+  if (feast.sparks.length > 120) feast.sparks.splice(0, feast.sparks.length - 120);
 }
 
-function updateJuice(run: RhythmRunState, rw: number, rh: number): void {
+function updateFeast(run: RhythmRunState, rw: number, rh: number): void {
   const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
-  if (juice.seed !== run.seed || juice.stageIndex !== run.stageIndex) {
-    juice.seed = run.seed;
-    juice.stageIndex = run.stageIndex;
-    juice.lastStageTime = run.stageTime;
-    juice.lastPerfMs = nowMs;
-    juice.lastHits = run.perfects + run.goods;
-    juice.lastMorale = run.morale;
-    juice.shakeAmp = 0;
-    juice.shakeTimer = 0;
-    juice.muzzleFlashTimer = 0;
-    juice.sparks = [];
-    juice.embers = [];
-    juice.emberAccum = 0;
-    juice.rngState = run.seed ^ ((run.stageIndex + 1) * 0x9e3779b9) || 0x13579bdf;
+  if (feast.seed !== run.seed || feast.stageIndex !== run.stageIndex) {
+    feast.seed = run.seed;
+    feast.stageIndex = run.stageIndex;
+    feast.lastStageTime = run.stageTime;
+    feast.lastPerfMs = nowMs;
+    feast.lastHits = run.perfects + run.goods;
+    feast.lastMorale = run.morale;
+    feast.lastCombo = run.combo;
+    feast.comboPop = 0;
+    feast.shakeAmp = 0;
+    feast.shakeTimer = 0;
+    feast.muzzleFlashTimer = 0;
+    feast.skyLightningTimer = 0;
+    feast.lastSkyBar = -1;
+    feast.sparks = [];
+    feast.cleaves = [];
+    feast.lights = [];
+    feast.scorches = [];
+    feast.embers = [];
+    feast.emberAccum = 0;
+    feast.rngState = run.seed ^ ((run.stageIndex + 1) * 0x9e3779b9) || 0x13579bdf;
     return;
   }
 
-  let dt = run.stageTime - juice.lastStageTime;
+  let dt = run.stageTime - feast.lastStageTime;
   if (dt <= 0 || dt > 0.1) {
-    const perfDt = juice.lastPerfMs > 0 ? (nowMs - juice.lastPerfMs) / 1000 : 1 / 60;
+    const perfDt = feast.lastPerfMs > 0 ? (nowMs - feast.lastPerfMs) / 1000 : 1 / 60;
     dt = Math.max(0.001, Math.min(0.05, perfDt));
   }
-  juice.lastStageTime = run.stageTime;
-  juice.lastPerfMs = nowMs;
+  feast.lastStageTime = run.stageTime;
+  feast.lastPerfMs = nowMs;
+
+  // Periodic dramatic storm lightning on downbeats (especially Stage 3 Plague Altar!)
+  const curBar = Math.floor(run.visualBeat / 4);
+  if (curBar !== feast.lastSkyBar) {
+    feast.lastSkyBar = curBar;
+    if ((run.stageIndex === 2 && curBar % 2 === 0) || (run.stageIndex === 0 && curBar % 4 === 2)) {
+      feast.skyLightningTimer = 0.22;
+    }
+  }
+  if (feast.skyLightningTimer > 0)
+    feast.skyLightningTimer = Math.max(0, feast.skyLightningTimer - dt);
 
   const hits = run.perfects + run.goods;
-  if (hits > juice.lastHits) {
-    juice.muzzleFlashTimer = 0.09;
-    triggerShake(run.drumPerfectFlash > 0.15 ? 2.0 : 1.1, 0.1);
-    const sx = Math.round(laneToX(run.armyLane) * rw);
+  if (hits > feast.lastHits) {
+    feast.muzzleFlashTimer = 0.1;
+    const isBig = run.effects.some(
+      (e) => (e.kind === 'both_shockwave' || e.kind === 'overdrive_drop') && e.age < 0.08,
+    );
+    const isCyan = run.effects.some((e) => e.kind === 'parry_beam' && e.age < 0.08);
+    triggerShake(isBig ? 3.8 : run.drumPerfectFlash > 0.15 ? 2.1 : 1.1, isBig ? 0.18 : 0.1);
+    const sx = Math.round(laneToX(isBig ? 'both' : run.armyLane) * rw);
     const sy = Math.round(STRIKE_LINE_Y * rh);
-    spawnSparks(sx, sy, 8, ['#ffffff', '#fef08a', '#f97316']);
+    spawnHitSpectacle(sx, sy, run.armyLane === 'left' ? -1 : 1, isCyan, isBig, run.visualBeat);
   }
-  juice.lastHits = hits;
+  feast.lastHits = hits;
 
-  // Only real losses shake (the gauge also refills a little on every hit).
-  if (run.morale < juice.lastMorale - 1) {
-    triggerShake(4.8, 0.22);
-    spawnSparks(Math.round(rw * 0.5), Math.round(STRIKE_LINE_Y * rh), 16, [
-      '#ef4444',
-      '#fca5a5',
-      '#facc15',
-    ]);
+  if (run.combo > feast.lastCombo) {
+    feast.comboPop = 1.0;
   }
-  juice.lastMorale = run.morale;
+  feast.lastCombo = run.combo;
+  feast.comboPop = Math.max(0, feast.comboPop - dt * 5.5);
 
-  // Continuous sparks while holding a Bunker/Beam note!
+  if (run.morale < feast.lastMorale - 1) {
+    triggerShake(5.4, 0.24);
+    feast.lights.push({
+      x: Math.round(rw * 0.5),
+      y: Math.round(STRIKE_LINE_Y * rh),
+      maxR: 54,
+      age: 0,
+      life: 0.24,
+      color: 'rgba(239, 68, 68, 0.42)',
+    });
+  }
+  feast.lastMorale = run.morale;
+
+  // Continuous chainsaw sparks while holding an Armored Bunker!
   for (const n of run.notes) {
     if (n.state === 'holding') {
-      spawnSparks(Math.round(laneToX(n.lane) * rw), Math.round(STRIKE_LINE_Y * rh), 2, [
-        '#fef08a',
-        '#f97316',
-        '#38bdf8',
-      ]);
+      const hx = Math.round(laneToX(n.lane) * rw);
+      const hy = Math.round(STRIKE_LINE_Y * rh);
+      for (let i = 0; i < 2; i++) {
+        feast.sparks.push({
+          x: hx + (jRand() - 0.5) * 14,
+          y: hy,
+          vx: (jRand() - 0.5) * 90,
+          vy: -30 - jRand() * 65,
+          gravity: 190,
+          age: 0,
+          life: 0.18,
+          color: i === 0 ? '#fef08a' : '#38bdf8',
+          size: 2,
+        });
+      }
     }
   }
 
-  if (juice.shakeTimer > 0) {
-    juice.shakeTimer = Math.max(0, juice.shakeTimer - dt);
-    if (juice.shakeTimer <= 0) juice.shakeAmp = 0;
+  if (feast.shakeTimer > 0) {
+    feast.shakeTimer = Math.max(0, feast.shakeTimer - dt);
+    if (feast.shakeTimer <= 0) feast.shakeAmp = 0;
   }
-  if (juice.muzzleFlashTimer > 0) juice.muzzleFlashTimer = Math.max(0, juice.muzzleFlashTimer - dt);
+  if (feast.muzzleFlashTimer > 0) feast.muzzleFlashTimer = Math.max(0, feast.muzzleFlashTimer - dt);
 
-  for (let i = juice.sparks.length - 1; i >= 0; i--) {
-    const sp = juice.sparks[i];
+  for (let i = feast.sparks.length - 1; i >= 0; i--) {
+    const sp = feast.sparks[i];
     if (!sp) continue;
     sp.age += dt;
     sp.vy += sp.gravity * dt;
     sp.x += sp.vx * dt;
     sp.y += sp.vy * dt;
-    if (sp.age >= sp.life) juice.sparks.splice(i, 1);
+    if (sp.age >= sp.life) feast.sparks.splice(i, 1);
+  }
+  for (let i = feast.cleaves.length - 1; i >= 0; i--) {
+    const cl = feast.cleaves[i];
+    if (!cl) continue;
+    cl.age += dt;
+    if (cl.age >= cl.life) feast.cleaves.splice(i, 1);
+  }
+  for (let i = feast.lights.length - 1; i >= 0; i--) {
+    const lt = feast.lights[i];
+    if (!lt) continue;
+    lt.age += dt;
+    if (lt.age >= lt.life) feast.lights.splice(i, 1);
   }
 
-  const hot = run.feverBeatsLeft > 0 || run.heat >= getOverdriveThreshold(run);
-  const heatRate = hot ? 34 : run.heat >= 55 ? 16 : 5;
-  juice.emberAccum += dt * heatRate;
+  // Rising atmospheric fire embers (intensifies massively with Combo & Fever!)
+  const blazing =
+    run.feverBeatsLeft > 0 || run.combo >= 20 || run.heat >= getOverdriveThreshold(run);
+  const heatRate = blazing ? 46 : run.heat >= 45 || run.combo >= 10 ? 22 : 9;
+  feast.emberAccum += dt * heatRate;
   let guard = 0;
-  while (juice.emberAccum >= 1 && guard < 6) {
-    juice.emberAccum -= 1;
+  while (feast.emberAccum >= 1 && guard < 8) {
+    feast.emberAccum -= 1;
     guard += 1;
-    const palette = hot
-      ? ['#fef08a', '#facc15', '#f97316', '#ef4444']
-      : ['#f97316', '#fb923c', '#facc15'];
-    juice.embers.push({
-      x: 10 + jRand() * (rw - 20),
-      y: rh * (0.76 + jRand() * 0.08),
-      vx: (jRand() - 0.5) * 14,
-      vy: -(28 + jRand() * (hot ? 54 : 30)),
+    const palette =
+      run.stageIndex === 2 && !blazing
+        ? ['#a3e635', '#bef264', '#facc15']
+        : blazing
+          ? ['#ffffff', '#fef08a', '#facc15', '#f97316', '#ef4444']
+          : ['#f97316', '#fb923c', '#facc15'];
+    feast.embers.push({
+      x: 6 + jRand() * (rw - 12),
+      y: rh * (0.74 + jRand() * 0.14),
+      vx: (jRand() - 0.5) * 18,
+      vy: -(32 + jRand() * (blazing ? 62 : 34)),
       age: 0,
-      life: 0.9 + jRand() * 0.8,
+      life: 0.9 + jRand() * 0.9,
       color: palette[Math.floor(jRand() * palette.length)] ?? '#f97316',
-      size: hot && jRand() > 0.5 ? 2 : 1,
+      size: blazing && jRand() > 0.48 ? 2 : 1,
     });
   }
-  if (juice.embers.length > 60) juice.embers.splice(0, juice.embers.length - 60);
-  for (let i = juice.embers.length - 1; i >= 0; i--) {
-    const em = juice.embers[i];
+  if (feast.embers.length > 84) feast.embers.splice(0, feast.embers.length - 84);
+  for (let i = feast.embers.length - 1; i >= 0; i--) {
+    const em = feast.embers[i];
     if (!em) continue;
     em.age += dt;
     em.x += em.vx * dt;
     em.y += em.vy * dt;
-    if (em.age >= em.life || em.y < rh * 0.1) juice.embers.splice(i, 1);
+    if (em.age >= em.life || em.y < rh * 0.06) feast.embers.splice(i, 1);
   }
 }
 
@@ -317,6 +462,31 @@ function pxLine(
   }
 }
 
+/** Jagged crackling arcade lightning bolt between two pixel points! */
+function pxLightning(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  outer: string,
+  core: string,
+  segments = 5,
+  jitter = 7,
+): void {
+  let px = x0;
+  let py = y0;
+  for (let i = 1; i <= segments; i++) {
+    const t = i / segments;
+    const nx = i === segments ? x1 : x0 + (x1 - x0) * t + (jRand() - 0.5) * jitter * 2;
+    const ny = i === segments ? y1 : y0 + (y1 - y0) * t + (jRand() - 0.5) * jitter * 2;
+    pxLine(ctx, px, py, nx, ny, outer, 3);
+    pxLine(ctx, px, py, nx, ny, core, 1);
+    px = nx;
+    py = ny;
+  }
+}
+
 function pxCircle(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -355,6 +525,26 @@ function pxCircle(
   }
 }
 
+/** Stepped filled pixel disc for dynamic retro lighting pools & scorches. */
+function pxFilledDisc(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  color: string,
+): void {
+  const icx = Math.round(cx);
+  const icy = Math.round(cy);
+  const irx = Math.max(1, Math.round(rx));
+  const iry = Math.max(1, Math.round(ry));
+  ctx.fillStyle = color;
+  for (let dy = -iry; dy <= iry; dy++) {
+    const span = Math.round(irx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (iry * iry + 0.01))));
+    if (span > 0) ctx.fillRect(icx - span, icy + dy, span * 2, 1);
+  }
+}
+
 function pxShadow(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -362,13 +552,7 @@ function pxShadow(
   rx: number,
   ry: number,
 ): void {
-  const icx = Math.round(cx);
-  const icy = Math.round(cy);
-  ctx.fillStyle = 'rgba(4, 6, 9, 0.58)';
-  for (let dy = -ry; dy <= ry; dy++) {
-    const span = Math.round(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry + 0.01))));
-    if (span > 0) ctx.fillRect(icx - span, icy + dy, span * 2, 1);
-  }
+  pxFilledDisc(ctx, cx, cy, rx, ry, 'rgba(4, 6, 9, 0.58)');
 }
 
 function pxFrameRect(
@@ -389,6 +573,92 @@ function pxFrameRect(
   ctx.fillRect(ix, iy + ih - thickness, iw, thickness);
   ctx.fillRect(ix, iy, thickness, ih);
   ctx.fillRect(ix + iw - thickness, iy, thickness, ih);
+}
+
+/** Sweeping curved pixel cleave crescent (TMNT / Metal Slug weapon slash!). */
+function drawCleaveArc(ctx: CanvasRenderingContext2D, cl: CleaveArc): void {
+  const frac = Math.min(1, cl.age / Math.max(0.01, cl.life));
+  const r = 18 + frac * 16;
+  const startA = cl.dir < 0 ? -Math.PI * 0.92 : -Math.PI * 0.65;
+  const endA = cl.dir < 0 ? -Math.PI * 0.35 : -Math.PI * 0.08;
+  const steps = 14;
+  for (let i = 0; i < steps; i++) {
+    const a0 = startA + ((endA - startA) * i) / steps;
+    const a1 = startA + ((endA - startA) * (i + 1)) / steps;
+    const x0 = cl.x + Math.cos(a0) * r;
+    const y0 = cl.y + Math.sin(a0) * (r * 0.65);
+    const x1 = cl.x + Math.cos(a1) * r;
+    const y1 = cl.y + Math.sin(a1) * (r * 0.65);
+    pxLine(ctx, x0, y0, x1, y1, cl.outer, frac < 0.5 ? 4 : 2);
+    pxLine(ctx, x0, y0 - 1, x1, y1 - 1, cl.inner, 2);
+  }
+}
+
+/** Animated Frazetta / Ken Kelly apocalyptic sky strip & crackling lightning behind bastion! */
+function drawApocalypticSky(
+  rctx: CanvasRenderingContext2D,
+  rw: number,
+  skyH: number,
+  run: RhythmRunState,
+): void {
+  const bands =
+    run.stageIndex === 0
+      ? ['#14080a', '#260d0e', '#451512', '#7c2414', '#b43b12', '#ea580c']
+      : run.stageIndex === 1
+        ? ['#090d16', '#111827', '#1e293b', '#431407', '#9a3412', '#ea580c']
+        : ['#07120a', '#0c1f10', '#163016', '#284a18', '#4d7c0f', '#65a30d'];
+
+  const bandH = Math.max(4, Math.ceil(skyH / bands.length));
+  for (let i = 0; i < bands.length; i++) {
+    rctx.fillStyle = bands[i] ?? '#14080a';
+    rctx.fillRect(0, i * bandH, rw, bandH + 1);
+  }
+
+  // Drifting pixelated storm clouds (slow parallax!)
+  const drift = Math.floor(run.stageTime * 9) % rw;
+  rctx.fillStyle = run.stageIndex === 2 ? 'rgba(163, 230, 53, 0.24)' : 'rgba(254, 215, 170, 0.24)';
+  for (let i = 0; i < 6; i++) {
+    const cx = ((((i * 44 - drift) % (rw + 48)) + (rw + 48)) % (rw + 48)) - 24;
+    const cy = Math.max(8, skyH - 26) + (i % 3) * 5;
+    rctx.fillRect(cx, cy, 32, 4);
+    rctx.fillRect(cx + 6, cy - 3, 18, 3);
+  }
+
+  // Jagged distant volcanic citadel & mountain spires silhouetted against the glowing sky!
+  const spireCol = run.stageIndex === 2 ? '#0b190d' : run.stageIndex === 1 ? '#111622' : '#1c0c0b';
+  rctx.fillStyle = spireCol;
+  const spires = [
+    [6, 26, 16],
+    [34, 34, 22],
+    [70, 22, 12],
+    [102, 40, 25],
+    [146, 30, 18],
+    [182, 36, 23],
+    [212, 24, 14],
+  ] as const;
+  for (const [sx, sw, sh] of spires) {
+    const peakY = Math.max(6, skyH - sh);
+    for (let row = 0; row < sh; row += 2) {
+      const w = Math.max(2, Math.round((sw * (row + 2)) / sh));
+      rctx.fillRect(Math.round(sx - w / 2), peakY + row, w, 2);
+    }
+  }
+
+  // Forked storm lightning across the apocalyptic sky!
+  if (feast.skyLightningTimer > 0) {
+    const lx = 36 + ((feast.lastSkyBar * 67) % (rw - 72));
+    pxLightning(
+      rctx,
+      lx,
+      Math.max(4, skyH - 36),
+      lx + (feast.lastSkyBar % 2 === 0 ? 1 : -1) * 18,
+      skyH,
+      run.stageIndex === 2 ? '#84cc16' : '#f97316',
+      '#fefce8',
+      4,
+      6,
+    );
+  }
 }
 
 function drawStripFrame(
@@ -418,7 +688,7 @@ function drawStripFrame(
       fctx.fillStyle = '#fef9c3';
       fctx.fillRect(0, 0, cellSize, sheet.height);
       ctx.save();
-      ctx.globalAlpha = 0.68;
+      ctx.globalAlpha = 0.72;
       ctx.drawImage(flashBuf, 0, 0, cellSize, sheet.height, dx, dy, cellSize, sheet.height);
       ctx.restore();
     }
@@ -478,14 +748,14 @@ function drawHighwayNote(
   const rArt = art.rhythm;
 
   if (n.kind === 'both') {
-    // Blazing Twin-Lane Golden Crash Bar connecting Left & Right!
+    // Blazing Twin-Lane Golden Crash Bar with glowing aura!
+    pxFilledDisc(rctx, Math.round(rw * 0.5), hy, 64, 10, 'rgba(250, 204, 21, 0.22)');
     rctx.fillStyle = '#05070a';
     rctx.fillRect(lx - 14, hy - 8, rx - lx + 28, 16);
     rctx.fillStyle = '#f97316';
     rctx.fillRect(lx - 12, hy - 6, rx - lx + 24, 12);
     rctx.fillStyle = '#fef08a';
     rctx.fillRect(lx - 10, hy - 3, rx - lx + 20, 6);
-    // Twin charging Troopers perched on both ends!
     drawStripFrame(rctx, rArt.rivalTrooper, 2, 1, lx, hy + 4);
     drawStripFrame(rctx, rArt.rivalTrooper, 2, 1, rx, hy + 4);
     return;
@@ -496,19 +766,16 @@ function drawHighwayNote(
     const ty = Math.round(tailEndYNorm * rh);
     const tailH = Math.max(8, hy - ty);
     const active = n.state === 'holding';
-    // Glowing vertical pixel energy tail stretching up to release beat!
     rctx.fillStyle = '#05070a';
     rctx.fillRect(cx - 11, ty, 22, tailH);
     rctx.fillStyle = active ? '#0284c7' : '#d97706';
     rctx.fillRect(cx - 9, ty + 1, 18, tailH - 2);
     rctx.fillStyle = active ? '#e0f2fe' : '#fef08a';
     rctx.fillRect(cx - 4, ty + 2, 8, Math.max(2, tailH - 4));
-    // Release cap diamond at top of tail
     rctx.fillStyle = '#05070a';
     rctx.fillRect(cx - 12, ty - 4, 24, 8);
     rctx.fillStyle = active ? '#7dd3fc' : '#facc15';
     rctx.fillRect(cx - 10, ty - 2, 20, 4);
-    // Armored Bunker head right on the note beat!
     pxShadow(rctx, cx, hy + 2, 24, 6);
     drawStripFrame(
       rctx,
@@ -523,9 +790,9 @@ function drawHighwayNote(
   }
 
   if (n.kind === 'plasma') {
-    // Glowing cyan-emerald Parry Plasma Orb with comet tail!
-    pxLine(rctx, cx, hy - 18, cx, hy, '#0284c7', 6);
-    pxLine(rctx, cx, hy - 14, cx, hy, '#7dd3fc', 2);
+    pxFilledDisc(rctx, cx, hy, 18, 12, 'rgba(56, 189, 248, 0.24)');
+    pxLine(rctx, cx, hy - 20, cx, hy, '#0284c7', 6);
+    pxLine(rctx, cx, hy - 16, cx, hy, '#7dd3fc', 2);
     pxCircle(rctx, cx, hy, 11 + Math.round(beatPulse * 2), '#05070a', 2);
     pxCircle(rctx, cx, hy, 9, '#38bdf8', 3);
     rctx.fillStyle = '#e0f2fe';
@@ -536,16 +803,22 @@ function drawHighwayNote(
   }
 
   if (n.kind === 'mine') {
-    // Pulsing Red Spiked Mortar Mine (DO NOT TAP — unless Hazard Smasher!)
     const smashable = hasBoon(run, 'hazard_smasher');
     const col = smashable ? '#f97316' : '#dc2626';
     const rim = smashable ? '#fef08a' : '#fca5a5';
+    pxFilledDisc(
+      rctx,
+      cx,
+      hy,
+      18,
+      12,
+      smashable ? 'rgba(249, 115, 22, 0.25)' : 'rgba(239, 68, 68, 0.26)',
+    );
     pxShadow(rctx, cx, hy + 4, 13, 4);
     rctx.fillStyle = '#05070a';
     rctx.fillRect(cx - 12, hy - 12, 24, 24);
     rctx.fillStyle = col;
     rctx.fillRect(cx - 10, hy - 10, 20, 20);
-    // Bold pixel X warning cross
     pxLine(rctx, cx - 7, hy - 7, cx + 7, hy + 7, '#05070a', 3);
     pxLine(rctx, cx + 7, hy - 7, cx - 7, hy + 7, '#05070a', 3);
     pxLine(rctx, cx - 6, hy - 6, cx + 6, hy + 6, rim, 1);
@@ -554,14 +827,14 @@ function drawHighwayNote(
   }
 
   if (n.kind === 'cell') {
-    // Glowing green bonus Prison Cell (+1 Heart!)
+    pxFilledDisc(rctx, cx, hy - 10, 26, 18, 'rgba(74, 222, 128, 0.22)');
     pxCircle(rctx, cx, hy - 14, 24, '#4ade80', 1);
     pxShadow(rctx, cx, hy + 2, 20, 6);
     drawStripFrame(rctx, rArt.orcCell, 2, 0, cx, hy + 6);
     return;
   }
 
-  // Default: Rival Trooper charging down the highway with bold gold target ring at its feet!
+  // Rival Trooper charging down the highway with bright gold ground target ring!
   pxCircle(rctx, cx, hy, 14, '#05070a', 2);
   pxCircle(rctx, cx, hy, 12, '#facc15', 2);
   pxShadow(rctx, cx, hy + 1, 12, 4);
@@ -592,17 +865,18 @@ export function renderRhythmFrame(
   const beatFrac = beat - Math.floor(beat);
   const beatPulse = Math.pow(Math.max(0, 1 - beatFrac * 2.8), 2);
   const stage = getCurrentStage(run);
+  const blazing = run.feverBeatsLeft > 0 || run.combo >= 20;
 
-  updateJuice(run, rw, rh);
+  updateFeast(run, rw, rh);
 
-  const shakeFrac = juice.shakeDur > 0 ? juice.shakeTimer / juice.shakeDur : 0;
-  const shakeMag = juice.shakeAmp * shakeFrac;
+  const shakeFrac = feast.shakeDur > 0 ? feast.shakeTimer / feast.shakeDur : 0;
+  const shakeMag = feast.shakeAmp * shakeFrac;
   const shakeX = shakeMag > 0.2 ? Math.round((jRand() * 2 - 1) * shakeMag) : 0;
   const shakeY = shakeMag > 0.2 ? Math.round((jRand() * 2 - 1) * shakeMag) : 0;
 
   if (rctx) {
     rctx.save();
-    rctx.fillStyle = '#141210';
+    rctx.fillStyle = '#120f0d';
     rctx.fillRect(0, 0, rw, rh);
     rctx.translate(shakeX, shakeY);
 
@@ -613,7 +887,7 @@ export function renderRhythmFrame(
     const rightX = Math.round(laneToX('right') * rw);
     const pixelsPerBeat = (strikeY - spawnY) / APPROACH_BEATS;
 
-    // 1. 224x224 Seamless Scrolling Vertical Biome Road (locked 1:1 to musical scroll speed!)
+    // 1. 224x224 Seamless Scrolling Vertical Biome Road
     const biomeImg = art.rhythm.biomes[run.stageIndex] ?? art.rhythm.biomes[0];
     const scrollPxTotal = Math.floor(run.scrollDist * pixelsPerBeat);
     if (biomeImg) {
@@ -624,7 +898,7 @@ export function renderRhythmFrame(
       }
       rctx.fillStyle =
         run.feverBeatsLeft > 0
-          ? 'rgba(42, 18, 4, 0.25)'
+          ? 'rgba(48, 16, 4, 0.22)'
           : run.stageIndex === 0
             ? 'rgba(14, 9, 6, 0.24)'
             : run.stageIndex === 1
@@ -633,7 +907,32 @@ export function renderRhythmFrame(
       rctx.fillRect(0, 0, rw, rh);
     }
 
-    // 1b. Scrolling Battlefield Props along road shoulders locked to exact note scroll speed!
+    // 1a. Persistent Scrolling Battle Scorch Craters left behind by every kill!
+    for (const sc of feast.scorches) {
+      const sy = Math.round(noteBeatToY(sc.beat, run.visualBeat) * rh);
+      if (sy < spawnY || sy > rh - 10) continue;
+      pxFilledDisc(rctx, sc.x, sy, sc.radius, Math.round(sc.radius * 0.55), 'rgba(7, 8, 10, 0.62)');
+      pxFilledDisc(
+        rctx,
+        sc.x,
+        sy,
+        Math.max(2, sc.radius - 4),
+        Math.max(1, Math.round(sc.radius * 0.3)),
+        'rgba(180, 68, 14, 0.35)',
+      );
+    }
+
+    // 1b. Dynamic Additive Pixel Hit-Light Pools illuminating the road!
+    for (const lt of feast.lights) {
+      const frac = Math.min(1, lt.age / Math.max(0.01, lt.life));
+      const r = lt.maxR * (0.45 + frac * 0.65);
+      rctx.save();
+      rctx.globalAlpha = Math.max(0, 1 - frac);
+      pxFilledDisc(rctx, lt.x, lt.y, r, Math.round(r * 0.6), lt.color);
+      rctx.restore();
+    }
+
+    // 1c. Scrolling Shoulder Props locked 1:1 to highway speed
     const propsSheet = art.rhythm.props;
     if (propsSheet) {
       const propSpacing = 84;
@@ -663,56 +962,92 @@ export function renderRhythmFrame(
       }
     }
 
-    // 1c. Musical Measure & Beat Grid Lines scrolling at EXACT Note Highway speed!
+    // 1d. Musical Measure & Beat Grid Lines scrolling at EXACT Note Highway speed!
     const firstBeatLine = Math.floor(run.visualBeat);
     for (let b = firstBeatLine; b <= firstBeatLine + Math.ceil(APPROACH_BEATS) + 1; b++) {
       const ly = Math.round(noteBeatToY(b, run.visualBeat) * rh);
       if (ly < spawnY || ly > strikeY + 10) continue;
       const isBar = ((b % 4) + 4) % 4 === 0;
-      rctx.fillStyle = isBar ? 'rgba(250, 204, 21, 0.36)' : 'rgba(255, 255, 255, 0.12)';
+      rctx.fillStyle = isBar
+        ? blazing
+          ? 'rgba(254, 240, 138, 0.5)'
+          : 'rgba(250, 204, 21, 0.38)'
+        : 'rgba(255, 255, 255, 0.12)';
       rctx.fillRect(wallW + 6, ly, rw - wallW * 2 - 12, isBar ? 2 : 1);
     }
 
-    // 2. Top Fortified Bastion Horizon + Stage Boss / Outpost!
+    // 1e. Subtle Trench Edge Chiaroscuro Vignette (gives Frazetta spotlight focus to center lanes!)
+    rctx.fillStyle = 'rgba(4, 6, 10, 0.36)';
+    rctx.fillRect(0, spawnY, 9, rh - spawnY);
+    rctx.fillRect(rw - 9, spawnY, 9, rh - spawnY);
+    rctx.fillStyle = 'rgba(4, 6, 10, 0.18)';
+    rctx.fillRect(9, spawnY, 6, rh - spawnY);
+    rctx.fillRect(rw - 15, spawnY, 6, rh - spawnY);
+
+    // 2. Animated Apocalyptic Sky + Fortified Bastion Horizon + Flickering Torchlight Halos!
+    const horizonY = Math.round(rh * 0.125);
+    drawApocalypticSky(rctx, rw, horizonY + 8, run);
     const horizonImg = art.rhythm.horizons[run.stageIndex] ?? art.rhythm.horizons[0];
-    const horizonY = Math.round(rh * 0.08);
+    const gateClipY = horizonImg ? horizonY + horizonImg.height - 14 : spawnY;
     if (horizonImg) {
       rctx.drawImage(horizonImg, 0, horizonY);
-      rctx.fillStyle = 'rgba(4, 6, 9, 0.6)';
+      rctx.fillStyle = 'rgba(4, 6, 9, 0.65)';
       rctx.fillRect(0, horizonY + horizonImg.height, rw, 3);
+      // Flickering dynamic pixel torchlight halos along bastion wall!
+      const flicker = Math.sin(run.stageTime * 19) * 2 + Math.cos(run.stageTime * 31);
+      const torchCol =
+        run.stageIndex === 2
+          ? 'rgba(132, 204, 22, 0.24)'
+          : run.stageIndex === 1
+            ? 'rgba(249, 115, 22, 0.26)'
+            : 'rgba(251, 146, 60, 0.24)';
+      for (const tx of [22, 78, 146, 202]) {
+        pxFilledDisc(rctx, tx, horizonY + 26, 13 + flicker, 11 + flicker * 0.6, torchCol);
+      }
     }
 
+    // Towering Plague Sovereign Boss looming above the highway in Stage 3!
     const rArt = art.rhythm;
     if (stage.hasBoss) {
       const bossY = Math.round(rh * 0.34);
       const bFrame = run.bossStaggerTimer > 0 ? 2 : beatPulse > 0.55 ? 1 : 0;
       const bob = Math.round(Math.sin(run.stageTime * 4) * 1.5);
+      pxFilledDisc(
+        rctx,
+        rw * 0.5,
+        bossY - 40,
+        44 + Math.round(beatPulse * 6),
+        28,
+        run.bossStaggerTimer > 0 ? 'rgba(250, 204, 21, 0.28)' : 'rgba(132, 204, 22, 0.18)',
+      );
       pxShadow(rctx, rw * 0.5, bossY - 2, 34, 8);
       drawStripFrame(rctx, rArt.rivalBoss, 3, bFrame, rw * 0.5, bossY + bob, run.bossHitFlash > 0);
     }
 
-    // 3. GLOWING IRON STRIKE LINE & LEFT / RIGHT TARGET RECEPTORS!
+    // 3. GLOWING IRON STRIKE LINE & LEFT / RIGHT TARGET RECEPTOR PLATES!
     rctx.fillStyle = '#05070a';
     rctx.fillRect(wallW + 2, strikeY - 4, rw - wallW * 2 - 4, 8);
-    rctx.fillStyle = run.feverBeatsLeft > 0 ? '#f97316' : beatPulse > 0.45 ? '#fef08a' : '#ca8a04';
+    rctx.fillStyle = blazing ? '#f97316' : beatPulse > 0.45 ? '#fef08a' : '#ca8a04';
     rctx.fillRect(wallW + 4, strikeY - 2, rw - wallW * 2 - 8, 4);
+    if (blazing) {
+      rctx.fillStyle = '#fefce8';
+      rctx.fillRect(wallW + 6, strikeY - 1, rw - wallW * 2 - 12, 2);
+    }
 
-    // Left & Right Target Receptor Plates (flash blazing bright on tap/hold!)
     for (const [rx, flash, held] of [
       [leftX, run.leftFlash, run.leftHeld],
       [rightX, run.rightFlash, run.rightHeld],
     ] as const) {
       const lit = flash > 0.1 || held;
-      const rRad = lit ? 17 : 15;
+      const rRad = lit ? 18 : 15;
+      if (lit) {
+        pxFilledDisc(rctx, rx, strikeY, 24, 15, 'rgba(254, 240, 138, 0.32)');
+      }
       pxCircle(rctx, rx, strikeY, rRad + 2, '#05070a', 2);
       pxCircle(rctx, rx, strikeY, rRad, lit ? '#ffffff' : '#facc15', lit ? 3 : 2);
-      if (lit) {
-        rctx.fillStyle = 'rgba(254, 240, 138, 0.38)';
-        rctx.fillRect(rx - 14, strikeY - 8, 28, 16);
-      }
     }
 
-    // 4. SCROLLING BATTLEFIELD NOTES (Sorted top-to-bottom so frontmost notes layer cleanly!)
+    // 4. SCROLLING BATTLEFIELD NOTES (clipped cleanly to bastion gate lip so enemies emerge from the fortress!)
     const visibleNotes = run.notes
       .filter(
         (n) =>
@@ -722,19 +1057,41 @@ export function renderRhythmFrame(
       )
       .sort((a, b) => a.beat - b.beat);
 
+    rctx.save();
+    rctx.beginPath();
+    rctx.rect(0, gateClipY, rw, rh - gateClipY);
+    rctx.clip();
     for (const n of visibleNotes) {
       drawHighwayNote(rctx, n, rw, rh, run, art, beatPulse);
     }
+    rctx.restore();
 
     // 5. SPACE ORC WARBAND ANCHORED RIGHT BEHIND THE STRIKE LINE!
     const warbossX = Math.round(rw * (0.31 + run.armyLaneVisual * 0.38));
     const warbossY = strikeY + 34;
     const isChanting = run.chantBackTimer > 0;
-    const isFiring = juice.muzzleFlashTimer > 0 || run.drumSwing > 0.65;
+    const isFiring = feast.muzzleFlashTimer > 0 || run.drumSwing > 0.65;
     const drumBounce = Math.round(run.drumSwing * 3);
     const marchStep = Math.floor(beat) % 2;
 
-    // Flanking Orc Raiders (scales visibly with Morale + Rescued Cells)
+    // High-Combo / Fever Electric Lightning Arc crackling between Twin War-Drummers!
+    const drummerY = strikeY + 52;
+    const leftDrumX = Math.max(22, leftX - 24);
+    const rightDrumX = Math.min(rw - 22, rightX + 24);
+    if (blazing && beatPulse > 0.2) {
+      pxLightning(
+        rctx,
+        leftDrumX + 12,
+        drummerY - 16,
+        rightDrumX - 12,
+        drummerY - 16,
+        run.feverBeatsLeft > 0 ? '#f97316' : '#0284c7',
+        '#fefce8',
+        6,
+        6,
+      );
+    }
+
     const raiderCount = Math.max(
       0,
       Math.min(2, Math.floor((run.morale / Math.max(1, run.maxMorale)) * 3) - 1 + run.rescuedCells),
@@ -747,7 +1104,6 @@ export function renderRhythmFrame(
       drawStripFrame(rctx, rArt.orcRaider, 3, isChanting ? 2 : isFiring ? 1 : 0, rx, ry);
     }
 
-    // Heavy Rotary Gunner on right flank if unlocked
     if (hasBoon(run, 'gunner_stem') || run.rescuedCells >= 1) {
       const gx = rw - 26;
       const gy = strikeY + 46;
@@ -755,9 +1111,11 @@ export function renderRhythmFrame(
       drawStripFrame(rctx, rArt.orcGunner, 2, isFiring ? 1 : 0, gx, gy);
     }
 
-    // Commander Warboss leaping Left ↔ Right behind the Strike Line!
     const bossFrame = isChanting ? 3 : isFiring ? 2 : marchStep;
     const bossHop = isChanting ? Math.round(beatPulse * 4) : Math.round(beatPulse * 2);
+    if (blazing) {
+      pxFilledDisc(rctx, warbossX, warbossY - 16, 22, 14, 'rgba(249, 115, 22, 0.25)');
+    }
     pxShadow(rctx, warbossX, warbossY - 2, 16, 5);
     drawStripFrame(
       rctx,
@@ -769,15 +1127,12 @@ export function renderRhythmFrame(
       run.playerHitFlash > 0.14,
     );
 
-    // Twin Orc War-Drummers permanently anchoring Left & Right lanes!
-    const drummerY = strikeY + 52;
     const leftDrumFrame = run.leftFlash > 0.2 ? (run.drumPerfectFlash > 0.1 ? 3 : 1) : 0;
     const rightDrumFrame = run.rightFlash > 0.2 ? (run.drumPerfectFlash > 0.1 ? 3 : 2) : 0;
-    for (const [dx, dFrame, lit] of [
-      [leftX - 24, leftDrumFrame, run.leftFlash > 0.15],
-      [rightX + 24, rightDrumFrame, run.rightFlash > 0.15],
+    for (const [cx, dFrame, lit] of [
+      [leftDrumX, leftDrumFrame, run.leftFlash > 0.15],
+      [rightDrumX, rightDrumFrame, run.rightFlash > 0.15],
     ] as const) {
-      const cx = Math.max(22, Math.min(rw - 22, dx));
       pxShadow(rctx, cx, drummerY - 2, 14, 4);
       if (lit) {
         pxCircle(rctx, cx, drummerY - 12, 14 + drumBounce, '#fef08a', 2);
@@ -785,14 +1140,33 @@ export function renderRhythmFrame(
       drawStripFrame(rctx, rArt.orcDrummer, 4, dFrame, cx, drummerY - (lit ? drumBounce : 0));
     }
 
-    // 6. Combat Explosions, Parry Beams, Shockwaves, Sparks & Embers!
-    for (const em of juice.embers) {
+    // 6. Sweeping Pixel Cleave Arcs, Spinning Debris, Sparks, Explosions & Fever Flames!
+    for (const cl of feast.cleaves) drawCleaveArc(rctx, cl);
+
+    for (const em of feast.embers) {
       rctx.fillStyle = em.color;
       rctx.fillRect(Math.round(em.x), Math.round(em.y), em.size, em.size);
     }
-    for (const sp of juice.sparks) {
+    for (const sp of feast.sparks) {
+      if (sp.isDebris) {
+        rctx.fillStyle = '#05070a';
+        rctx.fillRect(Math.round(sp.x) - 1, Math.round(sp.y) - 1, sp.size + 2, sp.size + 2);
+      }
       rctx.fillStyle = sp.color;
       rctx.fillRect(Math.round(sp.x), Math.round(sp.y), sp.size, sp.size);
+    }
+
+    // Side-wall roaring Fever fire trim when blazing (20x+ combo or WAAAGH! FEVER!)
+    if (blazing) {
+      for (let fy = spawnY + 10; fy < rh - 30; fy += 18) {
+        const fh = 5 + Math.round((Math.sin(run.stageTime * 22 + fy) + 1) * 0.5 * 5);
+        rctx.fillStyle = '#f97316';
+        rctx.fillRect(0, fy, fh, 10);
+        rctx.fillRect(rw - fh, fy, fh, 10);
+        rctx.fillStyle = '#fef08a';
+        rctx.fillRect(0, fy + 2, Math.max(2, fh - 3), 6);
+        rctx.fillRect(rw - Math.max(2, fh - 3), fy + 2, Math.max(2, fh - 3), 6);
+      }
     }
 
     for (const fx of run.effects) {
@@ -800,40 +1174,51 @@ export function renderRhythmFrame(
       const ex = Math.round(fx.x * rw);
       const ey = Math.round(fx.y * rh);
       if (fx.kind === 'hit_burst') {
-        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 44, 1 - frac * 0.2);
+        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 48, 1 - frac * 0.18);
+        drawVfxFrame(
+          rctx,
+          art.vfx.smoke,
+          2,
+          2,
+          frac * 4,
+          ex,
+          ey - frac * 12,
+          34,
+          0.55 * (1 - frac),
+        );
       } else if (fx.kind === 'parry_beam' && fx.x2 !== undefined && fx.y2 !== undefined) {
         const tx = Math.round(fx.x2 * rw);
         const ty = Math.round(fx.y2 * rh);
-        pxLine(rctx, ex, ey, tx, ty, '#0284c7', 5);
+        pxLine(rctx, ex, ey, tx, ty, '#0284c7', 6);
         pxLine(rctx, ex, ey, tx, ty, '#e0f2fe', 2);
-        drawVfxFrame(rctx, art.vfx.muzzleHit, 2, 2, 1, tx, ty, 34, 1 - frac);
+        drawVfxFrame(rctx, art.vfx.muzzleHit, 2, 2, 1, tx, ty, 38, 1 - frac);
       } else if (fx.kind === 'boss_tracer' && fx.x2 !== undefined && fx.y2 !== undefined) {
         const tx = Math.round(fx.x2 * rw);
         const ty = Math.round(fx.y2 * rh);
         pxLine(rctx, ex, ey, tx, ty, '#f97316', 3);
         pxLine(rctx, ex, ey, tx, ty, '#fef9c3', 1);
       } else if (fx.kind === 'both_shockwave') {
-        pxLine(rctx, wallW + 4, strikeY, rw - wallW - 4, strikeY, '#f97316', 8);
-        pxLine(rctx, wallW + 4, strikeY, rw - wallW - 4, strikeY, '#fef08a', 3);
-        pxCircle(rctx, rw * 0.5, strikeY, 18 + frac * 64, '#fef08a', 2);
+        pxLine(rctx, wallW + 4, strikeY, rw - wallW - 4, strikeY, '#f97316', 10);
+        pxLine(rctx, wallW + 4, strikeY, rw - wallW - 4, strikeY, '#fef08a', 4);
+        pxCircle(rctx, rw * 0.5, strikeY, 18 + frac * 72, '#fef08a', 2);
       } else if (fx.kind === 'mine_boom') {
-        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 64, 1 - frac * 0.15);
+        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 68, 1 - frac * 0.15);
       } else if (fx.kind === 'cell_freed') {
-        drawVfxFrame(rctx, art.vfx.muzzleHit, 2, 2, 3, ex, ey, 56, 1 - frac);
+        drawVfxFrame(rctx, art.vfx.muzzleHit, 2, 2, 3, ex, ey, 60, 1 - frac);
       } else if (fx.kind === 'overdrive_drop') {
-        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 96, 1 - frac * 0.2);
+        drawVfxFrame(rctx, art.vfx.explosion, 4, 2, frac * 8, ex, ey, 108, 1 - frac * 0.18);
         if (frac < 0.25) {
-          rctx.fillStyle = `rgba(254, 240, 138, ${(0.25 - frac) * 1.4})`;
+          rctx.fillStyle = `rgba(254, 240, 138, ${(0.25 - frac) * 1.5})`;
           rctx.fillRect(0, 0, rw, rh);
         }
       } else if (fx.kind === 'finale_nuke') {
-        drawVfxFrame(rctx, art.vfx.nuke, 4, 2, frac * 8, ex, ey, 144, 1 - frac * 0.12);
+        drawVfxFrame(rctx, art.vfx.nuke, 4, 2, frac * 8, ex, ey, 148, 1 - frac * 0.12);
         if (frac < 0.3) {
           rctx.fillStyle = `rgba(255, 251, 235, ${(0.3 - frac) * 1.6})`;
           rctx.fillRect(0, 0, rw, rh);
         }
       } else if (fx.kind === 'chant_back') {
-        pxCircle(rctx, rw * 0.5, strikeY, 18 + frac * 68, '#4ade80', 2);
+        pxCircle(rctx, rw * 0.5, strikeY, 18 + frac * 72, '#4ade80', 2);
       }
     }
 
@@ -866,25 +1251,64 @@ export function renderRhythmFrame(
     ctx.restore();
   }
 
-  ctx.strokeStyle = '#39414b';
+  ctx.strokeStyle = blazing ? '#f97316' : '#39414b';
   ctx.lineWidth = 2;
   ctx.strokeRect(pf.x + 1, pf.y + 1, pf.w - 2, pf.h - 2);
 
-  // Floating arcade hit judges
+  // ===========================================================================
+  // PASS 2: Chunky TMNT / Metal Slug Arcade Pop-In Combo & Hit Callouts!
+  // ===========================================================================
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+
+  // Bold Arcade Pop-In Combo Counter floating right on the upper-center battlefield!
+  if (run.phase === 'playing' && run.combo >= 3) {
+    const scale = 1 + feast.comboPop * 0.28;
+    const cx = Math.round(pf.x + pf.w * 0.5);
+    const cy = Math.round(pf.y + pf.h * 0.28);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.font = '900 26px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const label = `${run.combo}×`;
+    ctx.fillStyle = '#05070a';
+    ctx.fillText(label, 3, 3);
+    ctx.fillText(label, -2, 0);
+    ctx.fillText(label, 2, 0);
+    ctx.fillText(label, 0, -2);
+    ctx.fillStyle = run.feverBeatsLeft > 0 ? '#f97316' : run.combo >= 20 ? '#fef08a' : '#facc15';
+    ctx.fillText(label, 0, 0);
+    if (run.combo >= 10 || run.feverBeatsLeft > 0) {
+      ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const sub =
+        run.feverBeatsLeft > 0 ? 'WAAAGH! FEVER!!' : run.combo >= 20 ? 'UNSTOPPABLE!!' : 'COMBO!!';
+      ctx.fillStyle = '#05070a';
+      ctx.fillText(sub, 2, 18);
+      ctx.fillStyle = '#fef9c3';
+      ctx.fillText(sub, 0, 16);
+    }
+    ctx.restore();
+  }
+
   for (const j of run.judges) {
     const frac = Math.min(1, j.age / Math.max(0.01, j.life));
+    const pop = frac < 0.16 ? 1 + (1 - frac / 0.16) * 0.3 : 1;
     const jx = Math.round(pf.x + j.x * pf.w);
-    const jy = Math.round(pf.y + j.y * pf.h - frac * 28);
+    const jy = Math.round(pf.y + j.y * pf.h - frac * 30);
+    ctx.save();
+    ctx.translate(jx, jy);
+    ctx.scale(pop, pop);
     ctx.globalAlpha = frac > 0.7 ? Math.max(0, (1 - frac) / 0.3) : 1;
-    ctx.font = '900 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '900 16px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = '#05070a';
-    ctx.fillText(j.text, jx + 2, jy + 2);
-    ctx.fillText(j.text, jx - 1, jy);
+    ctx.fillText(j.text, 2, 2);
+    ctx.fillText(j.text, -1, 0);
+    ctx.fillText(j.text, 1, 0);
+    ctx.fillText(j.text, 0, -1);
     ctx.fillStyle = j.color;
-    ctx.fillText(j.text, jx, jy);
+    ctx.fillText(j.text, 0, 0);
+    ctx.restore();
   }
   ctx.restore();
   ctx.restore();

@@ -24,15 +24,15 @@ const FAMILY_SHORT: Readonly<Record<BoonFamily, string>> = {
 };
 
 function familyPortrait(family: BoonFamily): string {
-  if (family === 'brutality') return './art/rhythm/orc_drummer.png';
-  if (family === 'cunning') return './art/rhythm/orc_raider.png';
-  return './art/rhythm/orc_gunner.png';
+  if (family === 'brutality') return './art/rhythm/portrait_ironjaw.png';
+  if (family === 'cunning') return './art/rhythm/portrait_stalker.png';
+  return './art/rhythm/portrait_voltgrip.png';
 }
 
 function portraitForArchetype(archetypeId: string): string {
-  if (archetypeId === 'sneak_boss') return './art/rhythm/orc_raider.png';
-  if (archetypeId === 'scrap_mek') return './art/rhythm/orc_gunner.png';
-  return './art/rhythm/orc_boss.png';
+  if (archetypeId === 'sneak_boss') return './art/rhythm/portrait_stalker.png';
+  if (archetypeId === 'scrap_mek') return './art/rhythm/portrait_voltgrip.png';
+  return './art/rhythm/portrait_ironjaw.png';
 }
 
 function familyRowHtml(run: RhythmRunState): string {
@@ -100,9 +100,9 @@ function ensureRhythmStyles(): void {
     }
     .rh-top {
       pointer-events: auto;
-      background: #141920;
+      background: linear-gradient(180deg, #1b222c 0%, #11161d 100%);
       border: 2px solid #05070a;
-      box-shadow: inset 2px 2px 0 #3f4b59, inset -2px -2px 0 #090c10, 0 3px 0 #05070a;
+      box-shadow: inset 2px 2px 0 #526175, inset -2px -2px 0 #080b0f, 0 3px 0 #05070a;
       padding: 4px 6px;
       display: flex; flex-direction: column; gap: 4px;
     }
@@ -197,14 +197,19 @@ function ensureRhythmStyles(): void {
     .rh-overdrive {
       width: 100%; padding: 6px 8px; cursor: pointer;
       font: 900 11px/1 ui-monospace, monospace; letter-spacing: 0.05em;
-      background: #1e2631; color: #94a3b8;
+      background: linear-gradient(180deg, #242e3b 0%, #151b23 100%); color: #94a3b8;
       border: 2px solid #05070a;
-      box-shadow: inset 2px 2px 0 #3b4757, inset -2px -2px 0 #0c1016, 0 3px 0 #05070a;
+      box-shadow: inset 2px 2px 0 #475569, inset -2px -2px 0 #0a0d12, 0 3px 0 #05070a;
     }
     .rh-overdrive.ready {
-      background: #ea580c; color: #fefce8;
-      box-shadow: inset 2px 2px 0 #fde047, inset -2px -2px 0 #7c2d12, 0 3px 0 #05070a;
-      text-shadow: 1px 1px 0 #431407;
+      background: repeating-linear-gradient(
+        -45deg,
+        #ea580c 0 10px,
+        #c2410c 10px 20px
+      );
+      color: #fefce8;
+      box-shadow: inset 2px 2px 0 #fde047, inset -2px -2px 0 #7c2d12, 0 3px 0 #05070a, 0 0 10px rgba(249, 115, 22, 0.55);
+      text-shadow: 1px 1px 0 #431407, -1px 0 0 #431407;
     }
     .rh-overdrive.ready:active { transform: translateY(2px); }
 
@@ -214,21 +219,21 @@ function ensureRhythmStyles(): void {
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
       font-family: ui-monospace, monospace; user-select: none; -webkit-user-select: none;
       border: 2px solid #05070a;
-      box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.24), inset -2px -2px 0 rgba(0, 0, 0, 0.65), 0 4px 0 #05070a;
+      box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.28), inset -2px -2px 0 rgba(0, 0, 0, 0.72), 0 4px 0 #05070a;
     }
     .rh-pad:active, .rh-pad.held {
       transform: translateY(3px);
       box-shadow: inset 2px 2px 0 #fef08a, 0 1px 0 #05070a;
     }
-    .rh-pad.left { background: #881c1c; color: #fef2f2; }
-    .rh-pad.left.held { background: #dc2626; }
-    .rh-pad.both { background: #334155; color: #e2e8f0; }
+    .rh-pad.left { background: linear-gradient(180deg, #a62020 0%, #6e1212 100%); color: #fef2f2; }
+    .rh-pad.left.held { background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%); }
+    .rh-pad.both { background: linear-gradient(180deg, #475569 0%, #1e293b 100%); color: #e2e8f0; }
     .rh-pad.both.hot {
-      background: #ca8a04; color: #07090c;
-      box-shadow: inset 2px 2px 0 #fef9c3, inset -2px -2px 0 #713f12, 0 4px 0 #05070a;
+      background: linear-gradient(180deg, #eab308 0%, #a16207 100%); color: #07090c;
+      box-shadow: inset 2px 2px 0 #fef9c3, inset -2px -2px 0 #713f12, 0 4px 0 #05070a, 0 0 8px rgba(250, 204, 21, 0.5);
     }
-    .rh-pad.right { background: #0c4a6e; color: #f0f9ff; }
-    .rh-pad.right.held { background: #0284c7; }
+    .rh-pad.right { background: linear-gradient(180deg, #0e6494 0%, #083854 100%); color: #f0f9ff; }
+    .rh-pad.right.held { background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%); }
     .rh-pad-title {
       font-size: 15px; font-weight: 900; letter-spacing: 0.04em;
       text-shadow: 2px 2px 0 #05070a;
@@ -245,10 +250,32 @@ function ensureRhythmStyles(): void {
     }
     .rh-panel {
       width: 100%; max-width: 410px; max-height: 92vh; overflow-y: auto;
-      background: #141920; border: 2px solid #05070a;
-      box-shadow: inset 2px 2px 0 #475569, inset -2px -2px 0 #090c10, 0 6px 0 #05070a;
-      padding: 12px; box-sizing: border-box;
+      background: linear-gradient(180deg, #1b222c 0%, #10141a 100%);
+      border: 2px solid #05070a;
+      box-shadow: inset 2px 2px 0 #5b6a7d, inset -2px -2px 0 #080a0e, 0 6px 0 #05070a;
+      padding: 10px; box-sizing: border-box;
       display: flex; flex-direction: column; gap: 8px;
+    }
+    .rh-splash-wrap {
+      position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
+      border: 2px solid #05070a;
+      box-shadow: inset 0 0 0 1px #ca8a04, 0 3px 0 #05070a;
+      background: #090c10; flex-shrink: 0;
+    }
+    .rh-splash {
+      width: 100%; height: 100%; display: block; object-fit: cover;
+      image-rendering: pixelated; image-rendering: crisp-edges;
+    }
+    .rh-splash-overlay {
+      position: absolute; inset: auto 0 0 0;
+      padding: 18px 8px 6px;
+      background: linear-gradient(180deg, rgba(5, 7, 10, 0) 0%, rgba(5, 7, 10, 0.88) 72%);
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .rh-splash-title {
+      margin: 0; font-size: 16px; font-weight: 900; letter-spacing: 0.06em;
+      color: #facc15;
+      text-shadow: 2px 2px 0 #05070a, -1px -1px 0 #451a03, 0 0 8px rgba(249, 115, 22, 0.65);
     }
     .rh-panel-head { display: flex; align-items: center; gap: 10px; }
     .rh-panel h2 {
@@ -257,12 +284,12 @@ function ensureRhythmStyles(): void {
     }
     .rh-sub { font-size: 11px; color: #cbd5e1; line-height: 1.38; }
     .rh-portrait {
-      width: 48px; height: 48px; flex-shrink: 0;
+      width: 56px; height: 56px; flex-shrink: 0;
       background-color: #0b0f14; background-repeat: no-repeat;
-      background-position: 0 0; background-size: auto 100%;
+      background-position: center; background-size: cover;
       image-rendering: pixelated; image-rendering: crisp-edges;
       border: 2px solid #05070a;
-      box-shadow: inset 1px 1px 0 #475569, inset -1px -1px 0 #07090c;
+      box-shadow: inset 1px 1px 0 #ca8a04, inset -1px -1px 0 #07090c, 0 2px 0 #05070a;
     }
     .rh-card {
       text-align: left; cursor: pointer; width: 100%;
@@ -492,13 +519,13 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
 
       modalEl.innerHTML = `
         <div class="rh-panel">
-          <div class="rh-panel-head">
-            <div class="rh-portrait" style="background-image:url('./art/rhythm/orc_drummer.png')"></div>
-            <div>
-              <h2>SPACE ORC RHYTHM COMMANDER</h2>
-              <div class="rh-sub">Enemies, cyan Plasma Orbs &amp; Armored Bunkers march down the 2 lanes straight to your glowing Strike Line! Tap <b>LEFT</b>, <b>RIGHT</b>, or <b>BOTH</b> right on impact — <b>HOLD</b> Bunkers, smash green Cells, dodge red <b>×</b> Mines!</div>
+          <div class="rh-splash-wrap">
+            <img class="rh-splash" src="./art/rhythm/splash_warband.png" alt="Space Orc Warband" />
+            <div class="rh-splash-overlay">
+              <div class="rh-splash-title">SPACE ORC RHYTHM COMMANDER</div>
             </div>
           </div>
+          <div class="rh-sub">Smash Troopers &amp; Plasma at the Strike Line with <b>LEFT</b>, <b>RIGHT</b>, or <b>BOTH</b> — <b>HOLD</b> Bunkers, free green Cells, dodge red <b>×</b> Mines!</div>
           <div class="rh-row">
             <span class="rh-pill">WAR-SCRAP: ⚙ ${meta.warScrap}</span>
             <span class="rh-pill">BEST: ${'★'.repeat(meta.bestStars)}${'☆'.repeat(3 - meta.bestStars)}</span>
@@ -649,7 +676,7 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
       modalEl.innerHTML = `
         <div class="rh-panel">
           <div class="rh-panel-head">
-            <div class="rh-portrait" style="background-image:url('./art/rhythm/orc_boss.png')"></div>
+            <div class="rh-portrait" style="background-image:url('./art/rhythm/portrait_ironjaw.png')"></div>
             <div>
               <h2>WAR-CAMP · ⚙ ${meta.warScrap} SCRAP</h2>
               <div class="rh-sub">Unlock new Commanders, Boons, and War-Camp perks.</div>
@@ -679,21 +706,30 @@ export function createRhythmHud(root: HTMLElement, cb: RhythmHudCallbacks): Rhyt
     const starsStr = '★'.repeat(run.starsEarned) + '☆'.repeat(3 - run.starsEarned);
     const boonList = run.boons.map((b) => `${b.name} LV${boonLevel(run, b.id)}`).join(', ');
 
+    const endPortrait = won
+      ? portraitForArchetype(run.commander?.archetypeId ?? 'iron_boss')
+      : './art/rhythm/portrait_sovereign.png';
+    const endSplash = won ? './art/rhythm/splash_victory.png' : './art/rhythm/splash_warband.png';
+    const endHeading = `${cashedOutEarly ? 'RAID CASHED OUT!' : won ? 'CAMPAIGN VICTORY!' : 'WARBAND ROUTED'} · ${starsStr}`;
+
     modalEl.innerHTML = `
       <div class="rh-panel">
-        <div class="rh-panel-head">
-          <div class="rh-portrait" style="background-image:url('${won ? './art/rhythm/orc_boss.png' : './art/rhythm/rival_boss.png'}')"></div>
-          <div>
-            <h2>${cashedOutEarly ? 'RAID CASHED OUT!' : won ? 'CAMPAIGN VICTORY!' : 'WARBAND ROUTED'} · ${starsStr}</h2>
-            ${run.assistUsed ? `<div class="rh-pill" style="margin-top:4px;display:inline-block">ASSIST MODE</div>` : ''}
+        <div class="rh-splash-wrap">
+          <img class="rh-splash" src="${endSplash}" alt="${won ? 'Warband Victory' : 'Warband Routed'}" />
+          <div class="rh-splash-overlay">
+            <div class="rh-splash-title">${endHeading}</div>
           </div>
         </div>
-        <div class="rh-sub">
-          Commander: <b>${run.commander?.name ?? 'Warboss'}</b> (${run.commander?.trait.name ?? ''})<br/>
-          Accuracy: <b>${accPct}%</b> (${run.perfects}P / ${run.goods}G / ${run.misses}M) · Max Combo: <b>${run.maxCombo}×</b><br/>
-          Cells Freed: <b>${run.rescuedCells}</b> · Morale Left: <b>${Math.ceil(run.morale)}/${run.maxMorale}</b><br/>
-          ${boonList ? `Boons: <b>${boonList}</b><br/>` : ''}
-          War-Scrap Banked: <b style="color:#facc15">+⚙ ${run.bankedPayout}</b> (Total: ⚙ ${meta.warScrap})
+        <div class="rh-panel-head">
+          <div class="rh-portrait" style="background-image:url('${endPortrait}')"></div>
+          <div class="rh-sub">
+            Commander: <b>${run.commander?.name ?? 'Warboss'}</b> (${run.commander?.trait.name ?? ''})<br/>
+            Accuracy: <b>${accPct}%</b> (${run.perfects}P / ${run.goods}G / ${run.misses}M) · Max Combo: <b>${run.maxCombo}×</b><br/>
+            Cells Freed: <b>${run.rescuedCells}</b> · Morale Left: <b>${Math.ceil(run.morale)}/${run.maxMorale}</b><br/>
+            ${boonList ? `Boons: <b>${boonList}</b><br/>` : ''}
+            War-Scrap Banked: <b style="color:#facc15">+⚙ ${run.bankedPayout}</b> (Total: ⚙ ${meta.warScrap})
+            ${run.assistUsed ? `<br/><span class="rh-pill" style="margin-top:4px;display:inline-block">ASSIST MODE</span>` : ''}
+          </div>
         </div>
         <div class="rh-actions">
           <button class="rh-action-btn" id="rh-end-camp">WAR-CAMP</button>
