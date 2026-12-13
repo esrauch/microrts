@@ -88,4 +88,21 @@ describe('M1/M3 — Patapon Command Bot Acceptance (50 seeds, Choice Gap Proof)'
     const shieldShare = shieldVolleyRetreat / Math.max(1, shieldTotal);
     expect(lootaShare).toBeGreaterThan(shieldShare + 0.12);
   });
+
+  it('R4: tactician uses Charge >= 10%, Defend >= 10%, Miracle <= 10%, and wins without Miracle', () => {
+    const tacRuns = SEEDS.slice(0, 30).map((seed) => simulateBotRun(seed, 'tactician'));
+    const totalCmds = tacRuns.reduce((s, r) => s + r.totalCommands, 0);
+    const chargeCount = tacRuns.reduce((s, r) => s + r.commandCounts.charge, 0);
+    const defendCount = tacRuns.reduce((s, r) => s + r.commandCounts.defend, 0);
+    const miracleCount = tacRuns.reduce((s, r) => s + r.commandCounts.war_call, 0);
+
+    expect(chargeCount / Math.max(1, totalCmds)).toBeGreaterThanOrEqual(0.1);
+    expect(defendCount / Math.max(1, totalCmds)).toBeGreaterThanOrEqual(0.1);
+    expect(miracleCount / Math.max(1, totalCmds)).toBeLessThanOrEqual(0.1);
+
+    const noMiracleWins = SEEDS.slice(0, 30).filter(
+      (seed) => simulateBotRun(seed, 'tactician', { disableMiracle: true }).phase === 'victory',
+    ).length;
+    expect(noMiracleWins / 30).toBeGreaterThanOrEqual(0.9);
+  });
 });

@@ -164,6 +164,13 @@ export interface WarbandUnit {
   hitFlash: number;
 }
 
+export type MiracleKind = 'quake' | 'storm' | 'blood_rain' | 'thunder';
+
+export interface ActiveMiracle {
+  readonly kind: MiracleKind;
+  barsLeft: number;
+}
+
 export interface BattleState {
   /** Integer column position of the warband front. */
   warbandPos: number;
@@ -177,6 +184,10 @@ export interface BattleState {
   units: WarbandUnit[];
   /** Number of units that have fallen in this run (restorable at Lull Reinforcement). */
   fallenUnits: number;
+  /** R4: Charge (`DUM KA KA`) empowers the very next Attack (assault) or Defend (parry). */
+  chargedReady: boolean;
+  /** R4: Active War God Miracle weather/battlefield state. */
+  activeMiracle: ActiveMiracle | null;
   squad: UnitClassId[];
   knownCommands: CommandId[];
   enemies: BattleEnemy[];

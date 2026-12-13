@@ -57,6 +57,7 @@ import type {
   DrumId,
   DrumPattern,
   MetaSaveState,
+  MiracleKind,
   RhythmEffect,
   RhythmPhase,
   RhythmRunState,
@@ -106,6 +107,23 @@ export function getFeverThreshold(run: RhythmRunState): number {
   return Math.max(3, req);
 }
 
+export function resolveMiracleKind(run: RhythmRunState): MiracleKind {
+  const bru = familyCount(run, 'brutality');
+  const cun = familyCount(run, 'cunning');
+  const rhy = familyCount(run, 'rhythm');
+  const top = Math.max(bru, cun, rhy);
+  if (top === 0) {
+    const start = run.commanderSpec.startingFamily;
+    return start === 'brutality' ? 'quake' : start === 'cunning' ? 'storm' : 'blood_rain';
+  }
+  const winners = [
+    bru === top ? 'quake' : null,
+    cun === top ? 'storm' : null,
+    rhy === top ? 'blood_rain' : null,
+  ].filter((x): x is MiracleKind => x !== null);
+  return winners.length > 1 ? 'thunder' : (winners[0] ?? 'quake');
+}
+
 export function getBattleModifiers(run: RhythmRunState): BattleModifiers {
   return {
     cleaveAttack: boonLevel(run, 'cleave_attack'),
@@ -117,6 +135,7 @@ export function getBattleModifiers(run: RhythmRunState): BattleModifiers {
     momentum: boonLevel(run, 'momentum'),
     starterPerk: run.commanderSpec.starterPerk,
     heavyMarch: Boolean(run.commander?.trait.heavyMarch),
+    miracleKind: resolveMiracleKind(run),
   };
 }
 
@@ -259,7 +278,7 @@ export function selectCommander(
   run.battle.maxMorale = maxMorale;
   run.battle.morale = maxMorale;
   run.battle.squad = [...meta.selectedSquad];
-  run.battle.knownCommands = [...STARTER_COMMANDS];
+  run.battle.knownCommands = [...STARTER_COMMANDS, 'charge'];
 
   enterStage(run, meta, 0, cb);
 }
@@ -293,7 +312,7 @@ function enterStage(
   run.battle = createBattleState(
     stage,
     stageIdx === 0 ? meta.selectedSquad : prevBattle.squad,
-    stageIdx === 0 ? STARTER_COMMANDS : prevBattle.knownCommands,
+    stageIdx === 0 ? [...STARTER_COMMANDS, 'charge'] : prevBattle.knownCommands,
     carryMorale,
     prevBattle.maxMorale,
     nextIdRef,
@@ -665,16 +684,29 @@ export function stepRhythmRun(
       run.chant.warCallCooldownCycles = 8;
       run.chant.warCallRequiresFullStreak = true;
       pushEffect(run, { kind: 'war_call_nuke', x: 0.5, band: 2, duration: 0.85 });
-      pushJudge(run, "WAR GOD'S CALL!!", '#facc15', 0.5, 0.36);
+      const mLabel =
+        events.miracleTriggered === 'storm'
+          ? 'MIRACLE: STORM!!'
+          : events.miracleTriggered === 'blood_rain'
+            ? 'MIRACLE: BLOOD-RAIN!!'
+            : events.miracleTriggered === 'thunder'
+              ? 'MIRACLE: THUNDER!!'
+              : 'MIRACLE: QUAKE!!';
+      pushJudge(run, mLabel, '#facc15', 0.5, 0.36);
+    } else if (cmd === 'charge') {
+      pushEffect(run, { kind: 'rally_wave', x: 0.5, band: 0, duration: 0.35 });
     } else if (cmd === 'volley' && events.damageDealt > 0) {
       pushEffect(run, { kind: 'volley_salvo', x: 0.5, band: 0, targetBand: 4, duration: 0.32 });
-    } else if (cmd === 'charge' && events.damageDealt > 0) {
-      pushEffect(run, { kind: 'charge_slash', x: 0.5, band: 1, duration: 0.32 });
     } else if (cmd === 'attack' && events.damageDealt > 0) {
-      pushEffect(run, { kind: 'hit_burst', x: 0.5, band: 1, duration: 0.28 });
+      pushEffect(run, {
+        kind: events.chargedAction === 'assault' ? 'charge_slash' : 'hit_burst',
+        x: 0.5,
+        band: 1,
+        duration: 0.3,
+      });
     } else if (cmd === 'rally' && events.moraleHealed > 0) {
       pushEffect(run, { kind: 'rally_wave', x: 0.5, band: 0, duration: 0.4 });
-      pushJudge(run, `+${events.moraleHealed} MORALE`, '#4ade80', 0.5, 0.5);
+      pushJudge(run, `+${events.moraleHealed} FLAG`, '#4ade80', 0.5, 0.5);
     }
 
     if (events.comboTriggered) {
@@ -688,9 +720,13 @@ export function stepRhythmRun(
       const blockLabel =
         events.damageReflected > 0
           ? `REFLECTED ${events.damageReflected}!`
-          : events.blockedSwing > 0
-            ? `BLOCKED SWING ${events.blockedSwing}!`
-            : `BLOCKED FIRE ${events.damageBlocked}!`;
+          : events.chargedAction === 'parry'
+            ? `CHARGED PARRY! STUNNED!`
+            : events.staggeredAttackers > 0
+              ? `PARRIED ${events.damageBlocked}! STUN!`
+              : events.blockedSwing > 0
+                ? `BLOCKED SWING ${events.blockedSwing}!`
+                : `BLOCKED FIRE ${events.damageBlocked}!`;
       pushJudge(run, blockLabel, '#7dd3fc', 0.5, 0.5);
     }
     if (events.fallenUnitClasses.length > 0) {

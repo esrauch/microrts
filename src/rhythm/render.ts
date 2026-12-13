@@ -921,6 +921,32 @@ export function renderRhythmFrame(
       pxLine(rctx, 46, warbandY - 27, rw - 46, warbandY - 27, '#e0f2fe', 2);
     }
 
+    // R4: Charged Ready Golden Aura around the Warband!
+    if (run.battle.chargedReady) {
+      pxFilledDisc(
+        rctx,
+        rw * 0.5,
+        warbandY - 4,
+        64 + Math.round(beatPulse * 6),
+        24,
+        'rgba(250, 204, 21, 0.24)',
+      );
+      pxCircle(rctx, rw * 0.5, warbandY - 4, 54 + Math.round(beatPulse * 5), '#facc15', 2);
+    }
+
+    // R4: Fever visibly changes HOW units attack (Spear Boyz twin spear streaks, Loota burst tracers!)
+    if (fever && isAttacking && beatPulse > 0.25) {
+      for (const u of aliveUnits) {
+        if (u.unitClass === 'boyz') {
+          pxLine(rctx, rw * 0.5 - 24, warbandY - 16, rw * 0.5 - 12, bandToY(2, rh), '#fef08a', 2);
+          pxLine(rctx, rw * 0.5 + 24, warbandY - 16, rw * 0.5 + 12, bandToY(2, rh), '#facc15', 2);
+        } else if (u.unitClass === 'lootas') {
+          pxLine(rctx, rw * 0.5 - 28, warbandY + 4, rw * 0.5 - 8, bandToY(4, rh), '#4ade80', 2);
+          pxLine(rctx, rw * 0.5 + 28, warbandY + 4, rw * 0.5 + 8, bandToY(4, rh), '#bbf7d0', 2);
+        }
+      }
+    }
+
     // R3: Individual Units in True Patapon Formation!
     // Row 0 = Shield Boyz front (step forward on Defend), Row 1 = Spear/Burnas middle,
     // Row 2 = Lootas back, Row 3 = Warboss Flag-Bearer & Twin War-Drummers at the rear!
@@ -1117,6 +1143,35 @@ export function renderRhythmFrame(
         if (frac < 0.28) {
           rctx.fillStyle = `rgba(255, 251, 235, ${(0.28 - frac) * 1.5})`;
           rctx.fillRect(-8, -8, rw + 16, rh + 16);
+        }
+      }
+    }
+
+    // R4: Active War God Miracle Weather Overlay (Quake / Storm / Blood-Rain / Thunder!)
+    const miracle = run.battle.activeMiracle;
+    if (miracle) {
+      if (miracle.kind === 'storm') {
+        for (let i = 0; i < 14; i++) {
+          const sx = ((i * 37 + Math.floor(run.stageTime * 90)) % (rw + 24)) - 12;
+          const sy = 50 + ((i * 53 + Math.floor(run.stageTime * 120)) % (rh - 90));
+          pxLine(rctx, sx, sy, sx + 14, sy - 10, 'rgba(125, 211, 252, 0.55)', 1);
+        }
+      } else if (miracle.kind === 'blood_rain') {
+        rctx.fillStyle = 'rgba(248, 113, 113, 0.55)';
+        for (let i = 0; i < 18; i++) {
+          const rx = (i * 29 + Math.floor(run.stageTime * 22)) % rw;
+          const ry = 40 + ((i * 47 + Math.floor(run.stageTime * 160)) % (rh - 70));
+          rctx.fillRect(rx, ry, 2, 8);
+        }
+      } else if (miracle.kind === 'thunder' && beatPulse > 0.35) {
+        pxLightning(rctx, rw * 0.35, 36, rw * 0.45, bandToY(2, rh), '#38bdf8', '#fefce8', 5, 8);
+        pxLightning(rctx, rw * 0.65, 36, rw * 0.55, bandToY(3, rh), '#facc15', '#fefce8', 5, 8);
+      } else if (miracle.kind === 'quake') {
+        rctx.fillStyle = 'rgba(214, 211, 209, 0.45)';
+        for (let i = 0; i < 12; i++) {
+          const qx = (i * 41 + Math.floor(run.stageTime * 50)) % rw;
+          const qy = 90 + ((i * 59) % (rh - 140));
+          rctx.fillRect(qx, qy, 4, 4);
         }
       }
     }

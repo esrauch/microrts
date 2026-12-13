@@ -292,15 +292,27 @@ describe('M1 — Battle Column (contact, Defend vs Brute, Volley vs Gunner, Cell
     );
     expect(defRes.damageTaken).toBe(0);
     expect(defRes.damageBlocked).toBeGreaterThanOrEqual(30);
+    expect(defRes.staggeredAttackers).toBe(1);
+    expect(b.enemies[0]?.staggerBars).toBeGreaterThanOrEqual(1);
     expect(b.morale).toBe(100);
 
-    // Next wind-up -> swing while STALLED hurts Morale hard!
-    prepareEnemyTelegraphs(b, 5, false, 1);
-    resolveResponseBar(b, 6, null, 0, false, false, [], DEFAULT_BATTLE_MODS);
-    prepareEnemyTelegraphs(b, 7, false, 1);
-    const stallRes = resolveResponseBar(b, 8, null, 0, false, false, [], DEFAULT_BATTLE_MODS);
+    // Next wind-up -> swing on a fresh Brute while STALLED hurts Flag HP hard!
+    const b2 = createBattleState(
+      stage,
+      ['shield_boyz', 'boyz', 'boyz'],
+      STARTER_COMMANDS,
+      100,
+      100,
+      {
+        nextId: 20,
+      },
+    );
+    prepareEnemyTelegraphs(b2, 1, false, 1);
+    resolveResponseBar(b2, 2, null, 0, false, false, [], DEFAULT_BATTLE_MODS);
+    prepareEnemyTelegraphs(b2, 3, false, 1);
+    const stallRes = resolveResponseBar(b2, 4, null, 0, false, false, [], DEFAULT_BATTLE_MODS);
     expect(stallRes.damageTaken).toBeGreaterThanOrEqual(30);
-    expect(b.morale).toBeLessThan(75);
+    expect(b2.morale).toBeLessThan(75);
   });
 
   it('Volley hits a backline Gunner at band 4 that melee Attack cannot reach', () => {

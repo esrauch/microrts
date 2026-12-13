@@ -83,6 +83,7 @@ function gaussian(rng: Rng): number {
 export function chooseTacticalCommand(
   run: RhythmRunState,
   allowedOverride?: readonly CommandId[],
+  disableMiracle = false,
 ): CommandId {
   const b = run.battle;
   const known = allowedOverride ?? b.knownCommands;
@@ -97,9 +98,12 @@ export function chooseTacticalCommand(
   // Incoming telegraphed damage landing on this upcoming response bar!
   let incomingSwing = 0;
   let incomingTotal = 0;
+  let hasWindupThreat = false;
   for (const e of alive) {
     const d = enemyDistance(b, e);
-    if (e.intent === 'swing' && d <= 1) {
+    if (e.intent === 'windup' && d <= 2) {
+      hasWindupThreat = true;
+    } else if (e.intent === 'swing' && d <= 1) {
       incomingSwing += e.intentDamage;
       incomingTotal += e.intentDamage;
     } else if (e.intent === 'shoot' && d <= e.range) {
@@ -107,13 +111,15 @@ export function chooseTacticalCommand(
     }
   }
 
-  // 1. Full Fever + ready War-Call + crowded/strong foes -> unleash War God's Call!
+  // 1. Full Fever + ready War Miracle (utility: Quake/Storm/Blood-Rain/Thunder)
   if (
     !allowedOverride &&
+    !disableMiracle &&
     run.chant.fever &&
     run.chant.warCallCooldownCycles === 0 &&
+    !b.activeMiracle &&
     alive.some((e) => enemyDistance(b, e) <= 6) &&
-    (alive.length >= 2 || alive.some((e) => e.hp >= 40))
+    (alive.length >= 2 || alive.some((e) => e.hp >= 40) || b.morale < b.maxMorale * 0.7)
   ) {
     return 'war_call';
   }
@@ -129,8 +135,16 @@ export function chooseTacticalCommand(
     return 'retreat';
   }
 
-  // 2b. Huge Brute/Champion swing, heavy crossfire, or lethal blow -> DEFEND!
-  if (has('defend') && (incomingSwing >= 30 || incomingTotal >= 52 || incomingTotal >= b.morale)) {
+  // 2b. R4: Defend pays off big (Perfect Defend staggers attackers for 1.5x next Attack;
+  // Charged Parry staggers for 2 bars + counter-shock!). Defend swings & heavy fire!
+  const defendThreshold = allowedOverride ? 52 : 25;
+  if (
+    has('defend') &&
+    (incomingSwing >= 30 ||
+      (b.chargedReady && incomingTotal >= 24) ||
+      incomingTotal >= defendThreshold ||
+      incomingTotal >= b.morale)
+  ) {
     return 'defend';
   }
 
@@ -140,15 +154,42 @@ export function chooseTacticalCommand(
   }
 
   // 4. Ranged-heavy squads prioritize Volley at range 1..4 to stay out of contact!
-  if (
-    rangedHeavy &&
-    has('volley') &&
-    alive.some((e) => enemyDistance(b, e) >= 1 && enemyDistance(b, e) <= 4)
-  ) {
+  const closeOrMid = alive.filter((e) => {
+    const d = enemyDistance(b, e);
+    return d >= 1 && d <= 4;
+  });
+  if (rangedHeavy && has('volley') && closeOrMid.length > 0) {
     return 'volley';
   }
 
-  // 5. Nearby caged Orc cell (within Attack's 2-band close + strike!) -> Attack it!
+  // 5. R4: Charge (`DUM KA KA`) powers up the VERY NEXT Attack (2x Charged Assault) or Defend (Charged Parry)!
+  // Use it on real payoffs: heavy/armored foes, wind-up threats, or packs of 3+.
+  if (
+    has('charge') &&
+    !b.chargedReady &&
+    incomingTotal === 0 &&
+    closeOrMid.length > 0 &&
+    (hasWindupThreat ||
+      closeOrMid.some(
+        (e) =>
+          e.hp >= 50 ||
+          e.kind === 'barricade' ||
+          e.kind === 'brute' ||
+          e.kind === 'elite' ||
+          e.kind === 'champion',
+      ) ||
+      closeOrMid.length >= 3)
+  ) {
+    return 'charge';
+  }
+
+  // 6. If already Charged -> unleash Charged Assault (Attack) or Charged Volley!
+  if (b.chargedReady) {
+    if (rangedHeavy && has('volley') && closeOrMid.length > 0) return 'volley';
+    if (closeOrMid.length > 0) return 'attack';
+  }
+
+  // 7. Nearby caged Orc cell (within Attack's 2-band close + strike!) -> Attack it!
   const nearCell = b.cells.find(
     (c) => !c.freed && c.pos - b.warbandPos <= 3 && c.pos - b.warbandPos >= 0,
   );
@@ -156,20 +197,12 @@ export function chooseTacticalCommand(
     return 'attack';
   }
 
-  // 6. Contact blocker or enemy at band 1 -> Attack (or Charge if safe)!
+  // 8. Contact blocker or enemy at band 1 -> Attack!
   if (hasContactBlocker(b)) {
-    if (
-      has('charge') &&
-      shieldsAlive &&
-      incomingTotal === 0 &&
-      !alive.some((e) => e.kind === 'barricade' && enemyDistance(b, e) <= 1)
-    ) {
-      return 'charge';
-    }
     return 'attack';
   }
 
-  // 7. R1/R3 Patapon rule: Attack closes up to 2 bands & strikes foes at band 1..3!
+  // 9. R1/R3 Patapon rule: Attack closes up to 2 bands & strikes foes at band 1..3!
   const closeFoes = alive.filter((e) => {
     const d = enemyDistance(b, e);
     return d >= 1 && d <= 3;
@@ -186,10 +219,6 @@ export function chooseTacticalCommand(
     (backlineGunners.length >= 1 || (!shieldsAlive && closeFoes.length >= 2))
   ) {
     return 'volley';
-  }
-
-  if (has('charge') && shieldsAlive && incomingTotal === 0 && closeFoes.length > 0) {
-    return 'charge';
   }
 
   if (closeFoes.length > 0) {
@@ -211,6 +240,7 @@ export function simulateBotRun(
     readonly maxStageIndex?: 0 | 1 | 2;
     readonly restrictedCommands?: readonly CommandId[];
     readonly squadOverride?: readonly [UnitClassId, UnitClassId, UnitClassId];
+    readonly disableMiracle?: boolean;
   },
 ): BotRunSummary {
   const profile = BOT_PROFILES[profileName];
@@ -329,7 +359,11 @@ export function simulateBotRun(
         // Choose a command for this Call bar!
         const known = options?.restrictedCommands ?? run.battle.knownCommands;
         let cmd: CommandId;
-        const bestCmd = chooseTacticalCommand(run, options?.restrictedCommands);
+        const bestCmd = chooseTacticalCommand(
+          run,
+          options?.restrictedCommands,
+          Boolean(options?.disableMiracle),
+        );
         if (profileName === 'one_chant_spammer') {
           cmd = 'attack';
         } else if (profileName === 'random_commander') {

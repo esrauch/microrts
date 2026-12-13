@@ -15,6 +15,7 @@ import type {
   BattleState,
   CommandId,
   EnemyKind,
+  MiracleKind,
   PlacedEncounter,
   StageConfig,
   UnitClassId,
@@ -34,6 +35,8 @@ export interface BattleModifiers {
   readonly momentum: number; // Combo boon: 3 Marches -> next Attack becomes a super Charge
   readonly starterPerk: 'cleave_power' | 'flank_charge' | 'volley_mek';
   readonly heavyMarch: boolean;
+  /** R4: Miracle type chosen by leading boon family (quake / storm / blood_rain / thunder). */
+  readonly miracleKind?: MiracleKind;
 }
 
 export const DEFAULT_BATTLE_MODS: BattleModifiers = {
@@ -50,12 +53,12 @@ export const DEFAULT_BATTLE_MODS: BattleModifiers = {
 
 function makeEnemy(id: number, kind: EnemyKind, pos: number, hpMul = 1): BattleEnemy {
   const specs: Record<EnemyKind, { name: string; hp: number; range: number; damage: number }> = {
-    trooper: { name: 'Rival Trooper', hp: 32, range: 2, damage: 29 },
-    gunner: { name: 'Rival Gunner', hp: 30, range: 4, damage: 31 },
-    brute: { name: 'Siege Brute', hp: 62, range: 1, damage: 60 },
+    trooper: { name: 'Rival Trooper', hp: 30, range: 2, damage: 25 },
+    gunner: { name: 'Rival Gunner', hp: 28, range: 4, damage: 27 },
+    brute: { name: 'Siege Brute', hp: 60, range: 1, damage: 56 },
     barricade: { name: 'Iron Barricade', hp: 36, range: 0, damage: 0 },
-    elite: { name: 'War-Caller Elite', hp: 74, range: 3, damage: 34 },
-    champion: { name: 'Plague Sovereign', hp: 185, range: 3, damage: 66 },
+    elite: { name: 'War-Caller Elite', hp: 70, range: 3, damage: 30 },
+    champion: { name: 'Plague Sovereign', hp: 175, range: 3, damage: 60 },
   };
   const s = specs[kind];
   const maxHp = Math.max(10, Math.round(s.hp * hpMul));
@@ -168,6 +171,8 @@ export function createBattleState(
     maxMorale,
     units,
     fallenUnits: units.filter((u) => !u.alive || u.hp <= 0).length,
+    chargedReady: false,
+    activeMiracle: null,
     squad: [...squad],
     knownCommands: Array.from(new Set([...STARTER_COMMANDS, ...knownCommands])),
     enemies,
@@ -444,6 +449,9 @@ export interface ResolveBarEvents {
   readonly damageReflected: number;
   readonly blockedSwing: number;
   readonly dodgedSwing: number;
+  readonly staggeredAttackers: number;
+  readonly miracleTriggered: MiracleKind | null;
+  readonly chargedAction: 'assault' | 'parry' | null;
   readonly moraleHealed: number;
   readonly killedEnemyIds: number[];
   readonly fallenUnitClasses: UnitClassId[];
@@ -471,7 +479,7 @@ export function resolveResponseBar(
   battle.activeOrderPotency = potency;
   battle.stalledThisBar = command === null;
   battle.defendingThisBar = command === 'defend';
-  battle.exposedThisBar = command === 'charge';
+  battle.exposedThisBar = false;
 
   let warbandMoved = 0;
   let damageDealt = 0;
@@ -480,6 +488,9 @@ export function resolveResponseBar(
   let damageReflected = 0;
   let blockedSwing = 0;
   let dodgedSwing = 0;
+  let staggeredAttackers = 0;
+  let miracleTriggered: MiracleKind | null = null;
+  let chargedAction: 'assault' | 'parry' | null = null;
   let moraleHealed = 0;
   const killedEnemyIds: number[] = [];
   const fallenUnitClasses: UnitClassId[] = [];
@@ -570,8 +581,16 @@ export function resolveResponseBar(
     prevThree.length === 3 &&
     prevThree.every((c) => c === 'march');
 
+  // Tick active Miracle weather duration (storm extends ranged reach +2 and disrupts enemy fire!)
+  const stormBonusRange = battle.activeMiracle?.kind === 'storm' ? 2 : 0;
+  if (battle.activeMiracle) {
+    battle.activeMiracle.barsLeft -= 1;
+    if (battle.activeMiracle.barsLeft <= 0) battle.activeMiracle = null;
+  }
+
   // 1. Execute Warband Command
   if (command === 'march') {
+    battle.chargedReady = false;
     // R1: March is brisk traversal between encounters (2 bands normal, 3 in Fever, 1 Heavy-Footed).
     const steps = mods.heavyMarch ? 1 : fever ? 3 : 2;
     for (let s = 0; s < steps; s++) {
@@ -585,17 +604,23 @@ export function resolveResponseBar(
       }
     }
   } else if (command === 'retreat') {
+    battle.chargedReady = false;
     if (battle.warbandPos > 0) {
       battle.warbandPos -= 1;
       warbandMoved -= 1;
     }
-  } else if (command === 'attack' || command === 'charge') {
-    const isCharge = command === 'charge' || isMomentumCharge;
+  } else if (command === 'charge') {
+    // R4 (Patapon rule): Charge does NOT attack on its own — it powers up the VERY NEXT Attack or Defend!
+    battle.chargedReady = true;
+    comboTriggered = 'CHARGED! NEXT ORDER ×2!';
+  } else if (command === 'attack') {
+    const isChargedAssault = battle.chargedReady || isMomentumCharge;
+    battle.chargedReady = false;
+    if (isChargedAssault) chargedAction = 'assault';
     if (isMomentumCharge) comboTriggered = 'MOMENTUM CHARGE!!';
-    if (isCounterStrike) comboTriggered = 'COUNTER-STRIKE ×2!!';
+    else if (isCounterStrike) comboTriggered = 'COUNTER-STRIKE ×2!!';
+    else if (isChargedAssault) comboTriggered = 'CHARGED ASSAULT!!';
 
-    // R1 (Patapon rule): Attack closes melee classes to contact (up to 2 bands) while ranged
-    // classes stop at their effective range — you never March just to step into melee!
     const aheadEnemies = livingEnemies(battle)
       .filter((e) => e.pos >= battle.warbandPos)
       .sort((a, b) => a.pos - b.pos);
@@ -608,14 +633,16 @@ export function resolveResponseBar(
 
     const hasFrontline = squad.shieldCount > 0 || squad.burnaCount > 0;
     const hasSpears = squad.spearCount > 0;
-    const desiredRange = hasFrontline ? 1 : hasSpears ? 2 : squad.rangedMaxBand;
-    const maxCloseSteps = isCharge ? 2 : nearestTargetDist <= 5 ? 2 : 0;
+    const desiredRange = hasFrontline
+      ? 1
+      : hasSpears
+        ? 2 + stormBonusRange
+        : squad.rangedMaxBand + stormBonusRange;
+    const maxCloseSteps = isChargedAssault ? 3 : nearestTargetDist <= 5 ? 2 : 0;
     const stepsNeeded =
       nearestTargetDist > desiredRange && Number.isFinite(nearestTargetDist)
         ? Math.min(maxCloseSteps, nearestTargetDist - desiredRange)
-        : isCharge
-          ? 2
-          : 0;
+        : 0;
 
     for (let s = 0; s < stepsNeeded; s++) {
       if (hasContactBlocker(battle)) break;
@@ -629,70 +656,101 @@ export function resolveResponseBar(
     }
 
     const strikes = isCounterStrike ? 2 : 1;
-    const chargeMul = isCharge ? (mods.starterPerk === 'flank_charge' ? 1.65 : 1.45) : 1;
+    const chargeMul = isChargedAssault ? (mods.starterPerk === 'flank_charge' ? 2.25 : 2.0) : 1;
 
     for (let st = 0; st < strikes; st++) {
-      // Class 1: Shield Boyz & Warboss strike at contact (band 0..1)
+      // Class 1: Shield Boyz, Burnas & Warboss strike at contact (band 0..1)
       const inContact = livingEnemies(battle)
         .filter((e) => e.pos - battle.warbandPos <= 1 && e.pos - battle.warbandPos >= 0)
         .sort((a, b) => a.pos - b.pos);
       if (inContact.length > 0 && squad.meleeDmg > 0) {
         const meleeDmg = squad.meleeDmg * potency * chargeMul;
-        if (mods.cleaveAttack > 0 || squad.burnaCount > 0) {
+        if (mods.cleaveAttack > 0 || squad.burnaCount > 0 || isChargedAssault) {
           for (const e of inContact) hitEnemy(e, meleeDmg);
         } else {
           const front = inContact[0];
           if (front) hitEnemy(front, meleeDmg);
         }
+        // Fever Burnas engulf 2 bands ahead in flames!
         if (squad.burnaCount > 0) {
           battle.fireBands.push({ pos: battle.warbandPos + 1, barsLeft: 2 });
+          if (fever) battle.fireBands.push({ pos: battle.warbandPos + 2, barsLeft: 2 });
+        }
+        // Fever Shield Boyz bash-stagger front contact foe on Charged Assault!
+        if (
+          fever &&
+          isChargedAssault &&
+          squad.shieldCount > 0 &&
+          inContact[0] &&
+          inContact[0].hp > 0
+        ) {
+          inContact[0].staggerBars = Math.max(inContact[0].staggerBars, 1);
         }
       }
 
-      // Class 2: Spear Boyz throw spears from range 1..2!
+      // Class 2: Spear Boyz throw from range 1..2 (+storm) — IN FEVER THEY THROW TWICE!
       if (squad.spearDmg > 0) {
-        const spearTarget = livingEnemies(battle)
-          .filter((e) => e.pos - battle.warbandPos >= 0 && e.pos - battle.warbandPos <= 2)
-          .sort((a, b) => a.pos - b.pos)[0];
-        if (spearTarget) {
-          hitEnemy(spearTarget, squad.spearDmg * potency * chargeMul);
+        const spearReach = 2 + stormBonusRange;
+        const spearTargets = livingEnemies(battle)
+          .filter((e) => e.pos - battle.warbandPos >= 0 && e.pos - battle.warbandPos <= spearReach)
+          .sort((a, b) => a.pos - b.pos);
+        const throws = fever ? 2 : 1;
+        const perThrowDmg = (fever ? squad.spearDmg * 0.65 : squad.spearDmg) * potency * chargeMul;
+        for (let t = 0; t < throws; t++) {
+          const target = spearTargets[Math.min(t, spearTargets.length - 1)];
+          if (target && target.hp > 0) hitEnemy(target, perThrowDmg);
         }
       }
 
-      // Class 3: Loota Gunners fire from range 1..4!
+      // Class 3: Loota Gunners fire from range 1..4 (+storm) — IN FEVER THEY FIRE BURSTS!
       if (squad.rangedDmg > 0) {
-        const rangedTarget = livingEnemies(battle)
-          .filter((e) => e.pos - battle.warbandPos >= 1 && e.pos - battle.warbandPos <= 4)
-          .sort((a, b) => a.pos - b.pos)[0];
-        if (rangedTarget) {
-          hitEnemy(rangedTarget, squad.rangedDmg * potency);
+        const lootaReach = 4 + stormBonusRange;
+        const rangedTargets = livingEnemies(battle)
+          .filter((e) => e.pos - battle.warbandPos >= 1 && e.pos - battle.warbandPos <= lootaReach)
+          .sort((a, b) => a.pos - b.pos);
+        const bursts = fever ? 2 : 1;
+        const perBurstDmg =
+          (fever ? squad.rangedDmg * 0.65 : squad.rangedDmg) * potency * chargeMul;
+        for (let bIdx = 0; bIdx < bursts; bIdx++) {
+          const target = rangedTargets[bIdx] ?? rangedTargets[0];
+          if (target && target.hp > 0) hitEnemy(target, perBurstDmg);
         }
       }
 
-      // Also smash nearby caged Orc cells within the squad's effective reach!
-      const cellReach = squad.lootaCount > 0 ? 3 : squad.spearCount > 0 ? 2 : 1;
+      const cellReach = (squad.lootaCount > 0 ? 3 : squad.spearCount > 0 ? 2 : 1) + stormBonusRange;
       tryDamageCells(
-        Math.round((squad.meleeDmg + squad.spearDmg * 0.6 + squad.rangedDmg * 0.5) * potency),
+        Math.round(
+          (squad.meleeDmg + squad.spearDmg * 0.6 + squad.rangedDmg * 0.5) * potency * chargeMul,
+        ),
         cellReach,
       );
     }
   } else if (command === 'volley') {
-    const maxBand = 4 + mods.longVolley;
+    const isChargedVolley = battle.chargedReady;
+    battle.chargedReady = false;
+    if (isChargedVolley) {
+      chargedAction = 'assault';
+      comboTriggered = 'CHARGED VOLLEY!!';
+    }
+    const maxBand = 4 + mods.longVolley + stormBonusRange;
     const baseVolley =
       (12 +
         (mods.starterPerk === 'volley_mek' ? 6 : 0) +
         squad.rangedDmg * 0.8 +
         squad.spearDmg * 0.35) *
-      potency;
+      potency *
+      (isChargedVolley ? 1.85 : 1);
     const targets = livingEnemies(battle)
       .filter((e) => e.pos - battle.warbandPos >= 1 && e.pos - battle.warbandPos <= maxBand)
       .sort((a, b) => a.pos - b.pos);
-    // Volley pierces up to 2 targets across range bands 1..4!
-    for (const t of targets.slice(0, 2)) {
+    // In Fever, Loota Volley sprays 3 targets instead of 2!
+    const maxTargets = fever ? 3 : 2;
+    for (const t of targets.slice(0, maxTargets)) {
       hitEnemy(t, baseVolley);
     }
     tryDamageCells(Math.round(baseVolley * 0.7), maxBand);
   } else if (command === 'rally') {
+    battle.chargedReady = false;
     const heal = Math.round((12 + mods.warSong * 5) * potency);
     battle.morale = Math.min(battle.maxMorale, battle.morale + heal);
     for (const u of livingUnits(battle)) {
@@ -700,17 +758,54 @@ export function resolveResponseBar(
     }
     moraleHealed += heal;
   } else if (command === 'war_call') {
-    const nukeDmg = Math.round(36 * potency);
-    for (const e of livingEnemies(battle)) {
-      const dist = e.pos - battle.warbandPos;
-      if (dist >= 0 && dist <= 6) {
-        hitEnemy(e, nukeDmg);
-        if (e.hp > 0 && (e.kind === 'elite' || e.kind === 'champion' || e.kind === 'brute')) {
-          e.staggerBars = Math.max(e.staggerBars, 1);
+    battle.chargedReady = false;
+    // R4 (Patapon Miracle): utility battlefield effect chosen by leading boon family — NOT a damage nuke!
+    const kind: MiracleKind = mods.miracleKind ?? 'quake';
+    miracleTriggered = kind;
+    if (kind === 'quake') {
+      // Quake: topples all visible Barricades immediately & staggers grounded Brutes!
+      battle.activeMiracle = { kind: 'quake', barsLeft: 2 };
+      for (const e of livingEnemies(battle)) {
+        const dist = e.pos - battle.warbandPos;
+        if (dist < 0 || dist > VISIBLE_BANDS) continue;
+        if (e.kind === 'barricade') {
+          hitEnemy(e, e.hp);
+        } else if (e.kind === 'brute' || e.kind === 'trooper') {
+          e.staggerBars = Math.max(e.staggerBars, 2);
         }
       }
+      comboTriggered = 'MIRACLE: QUAKE!!';
+    } else if (kind === 'storm') {
+      // Storm: extends ranged reach +2 bands & disrupts enemy ranged fire for 4 bars!
+      battle.activeMiracle = { kind: 'storm', barsLeft: 4 };
+      comboTriggered = 'MIRACLE: STORM!!';
+    } else if (kind === 'blood_rain') {
+      // Blood-Rain: heals all living units + Flag-Bearer and revives 1 fallen Orc!
+      battle.activeMiracle = { kind: 'blood_rain', barsLeft: 3 };
+      const flagHeal = 22;
+      battle.morale = Math.min(battle.maxMorale, battle.morale + flagHeal);
+      moraleHealed += flagHeal;
+      for (const u of livingUnits(battle)) {
+        u.hp = Math.min(u.maxHp, u.hp + 18);
+      }
+      const fallen = battle.units.find((u) => !u.alive || u.hp <= 0);
+      if (fallen) {
+        fallen.alive = true;
+        fallen.hp = Math.round(fallen.maxHp * 0.75);
+        battle.fallenUnits = Math.max(0, battle.fallenUnits - 1);
+      }
+      comboTriggered = 'MIRACLE: BLOOD-RAIN!!';
+    } else {
+      // Thunder: staggers EVERY visible enemy for 2 bars!
+      battle.activeMiracle = { kind: 'thunder', barsLeft: 2 };
+      for (const e of livingEnemies(battle)) {
+        const dist = e.pos - battle.warbandPos;
+        if (dist >= 0 && dist <= VISIBLE_BANDS) {
+          e.staggerBars = Math.max(e.staggerBars, 2);
+        }
+      }
+      comboTriggered = 'MIRACLE: THUNDER!!';
     }
-    tryDamageCells(nukeDmg, 4);
   }
 
   // Burn enemies standing on Scorched March / Burna fire bands!
@@ -726,7 +821,18 @@ export function resolveResponseBar(
     if (fb.barsLeft <= 0) battle.fireBands.splice(i, 1);
   }
 
+  // Consume charged state if Defending -> CHARGED PARRY!
+  const isChargedParry = command === 'defend' && battle.chargedReady;
+  if (command === 'defend') {
+    battle.chargedReady = false;
+    if (isChargedParry) {
+      chargedAction = 'parry';
+      comboTriggered = 'CHARGED PARRY!!';
+    }
+  }
+
   // 2. Resolve Living Enemy Telegraphed Actions
+  const stormRangedPenalty = battle.activeMiracle?.kind === 'storm' ? 0.7 : 1;
   for (const e of livingEnemies(battle)) {
     if (e.staggerBars > 0) {
       e.staggerBars -= 1;
@@ -747,18 +853,29 @@ export function resolveResponseBar(
       } else if (inRange && e.intentDamage > 0) {
         const exposedMul = battle.exposedThisBar ? 1.35 : 1;
         const suddenMul = battle.suddenDeath ? 1.3 : 1;
-        const incoming = Math.round(e.intentDamage * exposedMul * suddenMul);
+        const weatherMul = e.intent === 'shoot' ? stormRangedPenalty : 1;
+        const incoming = Math.round(e.intentDamage * exposedMul * suddenMul * weatherMul);
         if (command === 'defend') {
-          const perfectBlock = squad.shieldCount > 0 ? 1.0 : 0.85;
-          const blockFrac = allPerfect
-            ? perfectBlock
-            : squad.defendBlockFrac * Math.min(1, potency + 0.15);
+          const perfectBlock = isChargedParry || squad.shieldCount > 0 ? 1.0 : 0.85;
+          const blockFrac =
+            isChargedParry || allPerfect
+              ? perfectBlock
+              : squad.defendBlockFrac * Math.min(1, potency + 0.15);
           const blocked = Math.round(incoming * Math.min(1, blockFrac));
           const net = Math.max(0, incoming - blocked);
           damageBlocked += blocked;
           if (e.intent === 'swing') blockedSwing += blocked;
           if (net > 0) {
             damageTaken += applyDamageToFormation(net, e.intent === 'swing');
+          }
+          // R4: Perfect Defend staggers the attacker (1.5× bonus dmg next Attack!); Charged Parry staggers for 2 bars + counter-shock!
+          if (isChargedParry) {
+            e.staggerBars = Math.max(e.staggerBars, 2);
+            staggeredAttackers += 1;
+            hitEnemy(e, Math.round(blocked * 0.45));
+          } else if (allPerfect) {
+            e.staggerBars = Math.max(e.staggerBars, 1);
+            staggeredAttackers += 1;
           }
           if (mods.spikedShields > 0 && blocked > 0) {
             const refDmg = Math.round(blocked * (0.6 + mods.spikedShields * 0.4));
@@ -781,6 +898,9 @@ export function resolveResponseBar(
     damageReflected,
     blockedSwing,
     dodgedSwing,
+    staggeredAttackers,
+    miracleTriggered,
+    chargedAction,
     moraleHealed,
     killedEnemyIds,
     fallenUnitClasses,
