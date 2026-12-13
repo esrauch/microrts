@@ -405,6 +405,158 @@ calibration, bots, meta save and art:
 bar, and watching the warband do it, feel like *commanding* a Space Orc
 warband? Or only like remembering patterns?
 
+---
+
+## Prototype Rebuild Plan (2026-12-13)
+
+The current `src/rhythm/` code (~7,100 lines) is a two-lane note highway. The
+rebuild replaces its game rules and keeps its plumbing. It runs in three
+milestones; **the first answers "do choices matter?" with bots before any UI
+work**.
+
+### What we keep, change and delete
+
+| Keep as is | Rework | Delete |
+| --- | --- | --- |
+| `audio.ts` clock and calibration: `beatAtPerfTime`, `ensureAnchored`, `recalibrate`, `isClockStalled`, the stem scheduler | `types.ts`, `sim.ts` (run layer only), `content.ts`, `validator.ts`, `bots.ts`, `input.ts`, `render.ts`, `hud.ts`, `audio.ts` SFX | Note highway: `LiveNote`, `pressLaneInput`, holds, mines, the BOTH chord |
+| Timing windows and `recordOffsetSample` / auto-recalibration (moved into the chant engine) | Boons (rewritten as chant effects) | Parry flick, `swipeChainPoint`, lane logic (`armyLane`, `laneToX`) |
+| `meta.ts`: save/load, Commander draft (`rollCommanderChoices`), War-Camp, `bankRunReward` | Heat → Fever; Overdrive → War God's Call | Old QTEs: mash, chain, stealth, finale steps |
+| `controller.ts` pause, stall and visibility handling; calibration screen | Stage building: encounter phrases, not note patterns | Highway rendering, receptors, note sprites |
+| Art bank, sprite sheets, pixel primitives in `render.ts`; HUD modals (draft, lull, calibration, War-Camp, summary) | Bots: they choose commands, not just timing | |
+
+New pure modules (no DOM, as with today's sim):
+
+- **`chant.ts`:** the bar cycle, hit judging, pattern recognition, Fever chain
+  and potency.
+- **`battle.ts`:** the column, warband, enemies, cells, and command resolution.
+- **`callout.ts`:** enemy call-outs, silence calls and the Finale chain.
+- `sim.ts` shrinks to the run layer: stages, lulls, draft, stakes and payouts.
+
+### Prototype defaults (decided now, revisited after the first playtest)
+
+These settle the doc's open questions enough to build; each is a single
+constant or table entry.
+
+- **Bar parity:** bar 0 is a count-in; odd bars are **call bars** (you drum),
+  even bars are **response bars** (the warband acts). Hits on beats 1-2-3 of a
+  call bar are judged with the existing windows; any hit on beat 4 or during a
+  response bar breaks the chain.
+- **Recognition:** at the end of a call bar (beat 4 plus the Good window), the
+  three judged hits form a pattern. A known chant with no Miss becomes the
+  order; anything else is a **stall**.
+- **Potency:** the average of the three hits (Perfect 1.0, Good 0.7), times 1.5
+  in Fever.
+- **Fever:** 5 clean chants in a row (3 if all Perfect) starts Fever; any stall
+  ends it. Full Fever unlocks War God's Call (`KA KA KA`).
+- **Column:** distance in **bands** from the warband's front, with 8 visible.
+  Contact is band 1. March moves the warband 1 band (2 in Fever) unless an
+  enemy or barricade is in contact.
+- **Resolution order in a response bar:** enemy telegraphs are shown during
+  the call bar. On the response bar's beat 3 (the chant's "KA!"), warband and
+  enemy actions resolve together. Defend cancels damage landing that bar.
+- **Enemies (prototype set):**
+  - *Trooper:* advances 1 band every 2 bars, shoots in range 2.
+  - *Gunner:* holds at range 4 and fires every other bar.
+  - *Brute:* advances; in contact, winds up for one bar, then swings hard.
+  - *Barricade:* blocks March, never attacks.
+  - *Elite:* adds call-outs.
+- **Morale:** 100; only enemy hits cost it. No individual unit deaths in the
+  prototype.
+- **Squad:** the Commander plus 3 slots from 3 starting classes: Boyz (melee),
+  Shield Boyz (Defend covers more), Lootas (Attack reaches range 3). Gear is
+  data-model only; it's not in the prototype.
+- **Cells:** one guarded cell in Stage 1 teaches **Volley** (`DUM KA DUM`),
+  and Stage 2 offers a choice of **Charge** or **Retreat**.
+
+### M1 — Headless core: do choices matter? (no UI)
+
+1. **Types and `chant.ts`:** bar cycle, judging with event-time beats (as
+   today), recognition, potency, Fever and offset samples. Unit tests cover
+   each break rule, Perfect/Good/Miss per hit, unknown patterns, drumming in a
+   response bar, and the Fever thresholds.
+2. **`battle.ts`:** column state, enemy scripts, the 8 commands, Morale and
+   cells. Unit tests cover:
+   - March blocked by contact;
+   - Defend cancelling a brute swing;
+   - a Volley reaching a gunner that Attack can't;
+   - a cell teaching its chant.
+3. **`callout.ts`:** an elite calls a pattern and you answer it in the next
+   call bar. Tests cover a silence call (correct answer: no hits) and the
+   3-call Finale.
+4. **Content:** one stage of 6–8 handcrafted **encounter phrases** (e.g.
+   "barricade + 2 troopers", "gunner nest", "brute charge", "guarded cell"),
+   each paired with an existing 4/4 music section.
+5. **Bots (`bots.ts`), the key measurement:**
+   - *tactician:* reads the board and picks the best command;
+   - *random commander:* perfect timing, random known chant;
+   - *one-chant spammer:* always Attack;
+   - *masher:* hits on every beat;
+   - *idle;*
+   - *human:* 40ms timing spread, picks the tactician's choice 85% of the time,
+     fumbles 5% of chants.
+6. **Acceptance (50 seeds, `tests/rhythm_bots.test.ts`):**
+   - *idle* and *masher* are routed in Stage 1;
+   - the *one-chant spammer* loses at least 80%, so no command dominates;
+   - the *tactician* wins at least 95%;
+   - the *random commander* wins at most 20% **with perfect timing**;
+   - the **choice gap** (tactician minus random commander, same timing) is at
+     least 60 points;
+   - the *human* wins 50–80%.
+
+**If the choice gap fails, stop and redesign the enemies before any UI.** That
+gap is the whole point of the pivot.
+
+### M2 — Playable on a phone
+
+7. **Input:** two pads, `DUM` (left) and `KA` (right), plus keys (`J`/`F`,
+   `K`/`D`). Each hit carries its event timestamp (as today). Remove the flick,
+   swipe and chord paths.
+8. **Audio:** your hits play the drum voices (low and high war-drum) on the
+   clock. The response bar plays the warband's **chant-back** of the
+   recognised chant. A stall plays a broken drum fill. The music sections stay
+   phrase-locked to the bar cycle.
+9. **Render (one portrait column):**
+   - the warband in the lower third, with drummers striking on your hits;
+   - enemies at their bands, wind-up glows during call bars, a range overlay;
+   - cells, and Fever effects.
+   - Reuse the sprite sheets and pixel primitives; the screen shake rule stays:
+     the bar clock and telegraphs never shake.
+10. **HUD:**
+    - a **4-pip bar clock**, coloured by call or response bar;
+    - the **command card** (fades per chant after 3 clean uses, returns after
+      a fumble);
+    - Fever and Morale gauges;
+    - a **call-out panel** showing the elite's pattern as `DUM`/`KA` icons;
+    - the stall indicator ("THE WARBAND HESITATES").
+11. **Verify:** browser playtest at 375×812, and calibration still works. On a
+    real phone, check that two decisions every ~2s at 100 BPM are readable.
+
+### M3 — The run
+
+12. **Three stages** with tempos, enemy mixes and cells from *The Run* table;
+    lulls with the reworked boons (3 effect boons, 1 combo boon); the Champion
+    and the Finale call-out chain; Sudden-Death Outro; cash-out and stars
+    (Morale left, Fever time, chant quality).
+13. **Commander draft (reused)** plus a pre-run **squad pick** from the
+    roster (3 classes unlocked). The War-Camp unlocks a 4th class; gear stays a
+    stub.
+14. **Validator** in `npm run check`:
+    - every telegraph shows a full call bar ahead;
+    - call-outs never overlap;
+    - each encounter is beatable with the starting three chants (checked by
+      running the tactician restricted to those three);
+    - cells are reachable.
+15. **Re-run all bot acceptance targets** across the 3-stage run and tune.
+
+### Done means
+
+- `npm run check` passes, including the M1 bot acceptance tests and the
+  validator.
+- A full run is playable in the browser at phone size, with screenshots of a
+  call bar, a response bar, a call-out and a lull.
+- The design doc's open questions are answered from the playtest, or
+  re-asked.
+
 ## Future Ideas (deferred)
 
 - **Daily seeded run:** the same Commander, squad, boons and stages for
