@@ -9,7 +9,7 @@
  *   NEVER shake!
  */
 import type { PaintedArtBank } from '../render/art_bank';
-import { enemyDistance, livingEnemies, VISIBLE_BANDS } from './battle';
+import { enemyDistance, getIncomingThreat, livingEnemies, VISIBLE_BANDS } from './battle';
 import type { BattleCell, BattleEnemy, RhythmRunState } from './types';
 
 export interface PlayfieldRect {
@@ -586,6 +586,7 @@ export function renderRhythmFrame(
     readonly text: string;
     readonly color: string;
   }[] = [];
+  const rangeLabels: { readonly y: number; readonly text: string; readonly color: string }[] = [];
 
   if (rctx) {
     rctx.save();
@@ -653,18 +654,30 @@ export function renderRhythmFrame(
       }
     }
 
-    // 2. Unshaken Single-Column Band Ruler & Range Overlay (bands 1..8)
+    // 2. Unshaken Single-Column Band Ruler & Class Range Rings (bands 1..8)
+    const hasLootas = run.battle.squad.includes('lootas');
+    const hasVolley = run.battle.knownCommands.includes('volley');
     steady(() => {
       for (let band = 1; band <= VISIBLE_BANDS; band++) {
         const by = bandToY(band, rh);
-        const isContact = band === 1;
-        const isVolleyRange = band === 4 && run.battle.knownCommands.includes('volley');
-        rctx.fillStyle = isContact
-          ? 'rgba(250, 204, 21, 0.32)'
-          : isVolleyRange
-            ? 'rgba(56, 189, 248, 0.24)'
-            : 'rgba(255, 255, 255, 0.08)';
-        rctx.fillRect(24, by, rw - 48, isContact ? 2 : 1);
+        const isMelee = band === 1;
+        const isLoota = band === 3 && hasLootas;
+        const isVolley = band === 4 && hasVolley;
+        rctx.fillStyle = isMelee
+          ? 'rgba(250, 204, 21, 0.38)'
+          : isVolley
+            ? 'rgba(56, 189, 248, 0.3)'
+            : isLoota
+              ? 'rgba(74, 222, 128, 0.25)'
+              : 'rgba(255, 255, 255, 0.07)';
+        rctx.fillRect(20, by, rw - 40, isMelee ? 2 : 1);
+        if (isMelee) {
+          rangeLabels.push({ y: pf.y + (by / rh) * pf.h, text: 'MELEE', color: '#fde047' });
+        } else if (isLoota) {
+          rangeLabels.push({ y: pf.y + (by / rh) * pf.h, text: 'LOOTA', color: '#86efac' });
+        } else if (isVolley) {
+          rangeLabels.push({ y: pf.y + (by / rh) * pf.h, text: 'VOLLEY', color: '#7dd3fc' });
+        }
       }
     });
 
@@ -712,28 +725,55 @@ export function renderRhythmFrame(
       const cy = bandToY(dist, rh);
       const stepFrame = Math.floor(beat * 1.5) % 2;
 
-      // Unshaken Enemy Wind-Up / Attack / Call-Out Telegraph Ring!
+      // R2: Strict ONE-COLOUR-ONE-MEANING unshaken telegraph rings:
+      // RED (#ef4444) = lands NEXT bar (●) | AMBER (#f59e0b) = winding up (●●) | BLUE (#38bdf8) = Call-Out
+      const bandD = enemyDistance(run.battle, e);
+      const isHeavyUnit = e.kind === 'brute' || e.kind === 'champion';
+      const isHeavyWindup = isHeavyUnit && e.intent === 'windup';
+      const isHeavySwing = isHeavyUnit && e.intent === 'swing';
+      const rearY = isHeavyWindup
+        ? -6 - Math.round(beatPulse * 4)
+        : isHeavySwing
+          ? -3 + Math.round(beatPulse * 5)
+          : 0;
+
       steady(() => {
-        if (e.intent === 'swing' || e.intent === 'callout') {
+        if (e.intent === 'callout' || e.intent === 'silence_callout') {
           pxFilledDisc(
             rctx,
             cx,
             cy - 6,
             26 + Math.round(beatPulse * 4),
             16,
-            e.intent === 'callout' ? 'rgba(56, 189, 248, 0.34)' : 'rgba(239, 68, 68, 0.36)',
+            'rgba(56, 189, 248, 0.34)',
           );
-          pxCircle(
+          pxCircle(rctx, cx, cy - 6, 22 + Math.round(beatPulse * 3), '#38bdf8', 2);
+        } else if (e.intent === 'swing') {
+          // Big unmistakable RED danger zone for heavy swings landing NEXT bar!
+          pxFilledDisc(
             rctx,
             cx,
-            cy - 6,
-            22 + Math.round(beatPulse * 3),
-            e.intent === 'callout' ? '#38bdf8' : '#ef4444',
-            2,
+            cy - 8,
+            30 + Math.round(beatPulse * 6),
+            19,
+            'rgba(239, 68, 68, 0.42)',
           );
-        } else if (e.intent === 'windup' || e.intent === 'shoot') {
-          pxFilledDisc(rctx, cx, cy - 6, 20, 12, 'rgba(249, 115, 22, 0.28)');
-          pxCircle(rctx, cx, cy - 6, 17, '#f97316', 1);
+          pxCircle(rctx, cx, cy - 8, 26 + Math.round(beatPulse * 5), '#ef4444', 2);
+        } else if (e.intent === 'shoot' && bandD <= e.range) {
+          // Compact RED ring for normal shots landing NEXT bar (keeps heavy swings visually distinct!)
+          pxFilledDisc(rctx, cx, cy - 6, 15, 9, 'rgba(239, 68, 68, 0.26)');
+          pxCircle(rctx, cx, cy - 6, 13, '#ef4444', 1);
+        } else if (e.intent === 'windup') {
+          // Big AMBER wind-up ring (lands the bar AFTER — 2 pips ●●!)
+          pxFilledDisc(
+            rctx,
+            cx,
+            cy - 8,
+            26 + Math.round(beatPulse * 4),
+            16,
+            'rgba(245, 158, 11, 0.34)',
+          );
+          pxCircle(rctx, cx, cy - 8, 22 + Math.round(beatPulse * 3), '#f59e0b', 2);
         } else if (e.intent === 'staggered') {
           pxCircle(rctx, cx, cy - 10, 18, '#facc15', 1);
         }
@@ -742,9 +782,18 @@ export function renderRhythmFrame(
       pxShadow(rctx, cx, cy + 2, e.kind === 'champion' ? 28 : 15, 5);
 
       if (e.kind === 'champion') {
-        const bFrame = e.staggerBars > 0 ? 2 : beatPulse > 0.5 ? 1 : 0;
-        drawStripFrame(rctx, rArt.rivalBoss, 3, bFrame, cx, cy + 8, e.hitFlash > 0);
-        drawMiniHpBar(rctx, cx, cy - 64, 68, e.hp, e.maxHp, '#84cc16');
+        const bFrame =
+          e.staggerBars > 0 ? 2 : isHeavyWindup || isHeavySwing ? 1 : beatPulse > 0.5 ? 1 : 0;
+        drawStripFrame(
+          rctx,
+          rArt.rivalBoss,
+          3,
+          bFrame,
+          cx,
+          cy + 8 + rearY,
+          e.hitFlash > 0 || isHeavySwing,
+        );
+        drawMiniHpBar(rctx, cx, cy - 64 + rearY, 68, e.hp, e.maxHp, '#84cc16');
       } else if (e.kind === 'elite') {
         drawStripFrame(
           rctx,
@@ -761,12 +810,12 @@ export function renderRhythmFrame(
           rctx,
           rArt.rivalBunker,
           2,
-          e.intent === 'swing' ? 1 : 0,
+          isHeavySwing || isHeavyWindup ? 1 : 0,
           cx,
-          cy + 6,
-          e.hitFlash > 0,
+          cy + 6 + rearY,
+          e.hitFlash > 0 || isHeavySwing,
         );
-        drawMiniHpBar(rctx, cx, cy - 54, 36, e.hp, e.maxHp, '#f97316');
+        drawMiniHpBar(rctx, cx, cy - 54 + rearY, 36, e.hp, e.maxHp, '#f59e0b');
       } else if (e.kind === 'barricade') {
         drawStripFrame(rctx, rArt.props, 4, 2, cx, cy + 4, e.hitFlash > 0);
         drawStripFrame(rctx, rArt.props, 4, 2, cx - 18, cy + 4, e.hitFlash > 0);
@@ -775,7 +824,6 @@ export function renderRhythmFrame(
       } else {
         drawStripFrame(rctx, rArt.rivalTrooper, 2, stepFrame, cx, cy + 4, e.hitFlash > 0);
         if (e.kind === 'gunner') {
-          // Cyan visor glint distinguishes long-range Gunner from Trooper!
           rctx.fillStyle = '#38bdf8';
           rctx.fillRect(cx - 4, cy - 34, 8, 2);
         }
@@ -790,21 +838,20 @@ export function renderRhythmFrame(
         );
       }
 
-      // Queue crisp unshaken intent label for Pass 2!
-      const bandD = enemyDistance(run.battle, e);
+      // Queue crisp unshaken intent label with countdown pips (●● amber -> ● red)!
       let badge = '';
       let col = '#facc15';
       if (e.intent === 'swing') {
-        badge = `SWING! ${e.intentDamage}`;
+        badge = `● SWING ${e.intentDamage}`;
         col = '#ef4444';
       } else if (e.intent === 'windup') {
-        badge = 'WIND-UP!';
-        col = '#f97316';
+        badge = '●● WIND-UP';
+        col = '#f59e0b';
       } else if (e.intent === 'shoot' && bandD <= e.range) {
-        badge = `FIRE ${e.intentDamage}`;
-        col = '#fb923c';
-      } else if (e.intent === 'callout') {
-        badge = 'CALL-OUT!';
+        badge = `● FIRE ${e.intentDamage}`;
+        col = '#ef4444';
+      } else if (e.intent === 'callout' || e.intent === 'silence_callout') {
+        badge = '● CALL-OUT';
         col = '#38bdf8';
       } else if (e.intent === 'staggered') {
         badge = 'STUNNED!';
@@ -815,7 +862,7 @@ export function renderRhythmFrame(
           e.kind === 'champion' ? 74 : e.kind === 'elite' ? 66 : e.kind === 'brute' ? 62 : 54;
         telegraphBadges.push({
           cx: pf.x + (cx / rw) * pf.w,
-          y: pf.y + ((cy - yOff) / rh) * pf.h,
+          y: pf.y + ((cy - yOff + rearY) / rh) * pf.h,
           text: badge,
           color: col,
         });
@@ -1001,6 +1048,15 @@ export function renderRhythmFrame(
       }
     }
 
+    // R2.7: Screen-edge red warning flash during Brute / Champion heavy swing!
+    const threat = getIncomingThreat(run.battle);
+    if (run.phase === 'playing' && threat.hasHeavySwing) {
+      const warnAlpha = (0.18 + beatPulse * 0.28).toFixed(2);
+      steady(() => {
+        pxFrameRect(rctx, 0, 0, rw, rh, `rgba(239, 68, 68, ${warnAlpha})`, 5);
+      });
+    }
+
     if (run.playerHitFlash > 0) {
       const a = Math.min(0.68, run.playerHitFlash * 2.4);
       steady(() => {
@@ -1141,6 +1197,48 @@ export function renderRhythmFrame(
     ctx.fillStyle = frameBeatIdx === 3 ? '#4ade80' : '#fef08a';
     ctx.fillText(countLabel, 0, 0);
     ctx.restore();
+  }
+
+  // Faint class range labels along left edge of column (R2.8)
+  ctx.textAlign = 'left';
+  ctx.font = '900 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+  for (const rl of rangeLabels) {
+    ctx.fillStyle = '#05070a';
+    ctx.fillText(rl.text, pf.x + 11, rl.y - 4);
+    ctx.fillStyle = rl.color;
+    ctx.fillText(rl.text, pf.x + 10, rl.y - 5);
+  }
+  ctx.textAlign = 'center';
+
+  // R2.6: Unshaken INCOMING damage total directly above the Warband!
+  const incomingThreat = getIncomingThreat(run.battle);
+  if (run.phase === 'playing' && incomingThreat.totalDamage > 0) {
+    const isLethal = incomingThreat.totalDamage >= run.battle.morale;
+    const isHeavy = incomingThreat.hasHeavySwing || incomingThreat.totalDamage >= 30;
+    const incText = isLethal
+      ? `● LETHAL ${incomingThreat.totalDamage}! DEFEND!`
+      : isHeavy
+        ? `● INCOMING ${incomingThreat.totalDamage} · SHIELD!`
+        : `● INCOMING ${incomingThreat.totalDamage}`;
+    const incBg = isLethal
+      ? 'rgba(153, 27, 27, 0.92)'
+      : isHeavy
+        ? 'rgba(127, 29, 29, 0.88)'
+        : 'rgba(15, 23, 42, 0.82)';
+    const incBorder = isLethal ? '#fecaca' : isHeavy ? '#ef4444' : '#f59e0b';
+    const incFg = isLethal ? '#fef2f2' : isHeavy ? '#fca5a5' : '#fde68a';
+    const incY = pf.y + (WARBAND_Y_NORM - 0.085) * pf.h;
+    ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const tw = Math.ceil(ctx.measureText(incText).width) + 14;
+    const bx = Math.round(pf.x + pf.w * 0.5 - tw / 2);
+    const by = Math.round(incY - 9);
+    ctx.fillStyle = incBg;
+    ctx.fillRect(bx, by, tw, 18);
+    ctx.strokeStyle = incBorder;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, 17);
+    ctx.fillStyle = incFg;
+    ctx.fillText(incText, pf.x + pf.w * 0.5, incY);
   }
 
   ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, monospace';

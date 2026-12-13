@@ -337,12 +337,44 @@ export function prepareEnemyTelegraphs(
   return calloutReq;
 }
 
+export interface IncomingThreat {
+  readonly totalDamage: number;
+  readonly swingDamage: number;
+  readonly hasHeavySwing: boolean;
+  readonly hasWindup: boolean;
+}
+
+/** R2: Single source of truth for total telegraphed damage landing next bar. */
+export function getIncomingThreat(battle: BattleState): IncomingThreat {
+  let totalDamage = 0;
+  let swingDamage = 0;
+  let hasHeavySwing = false;
+  let hasWindup = false;
+  const suddenMul = battle.suddenDeath ? 1.3 : 1;
+  for (const e of livingEnemies(battle)) {
+    const dist = e.pos - battle.warbandPos;
+    if (e.intent === 'windup' && dist <= Math.max(1, e.range)) {
+      hasWindup = true;
+    } else if (e.intent === 'swing' && dist <= 1 && e.intentDamage > 0) {
+      const dmg = Math.round(e.intentDamage * suddenMul);
+      totalDamage += dmg;
+      swingDamage += dmg;
+      hasHeavySwing = true;
+    } else if (e.intent === 'shoot' && dist <= e.range && e.intentDamage > 0) {
+      totalDamage += Math.round(e.intentDamage * suddenMul);
+    }
+  }
+  return { totalDamage, swingDamage, hasHeavySwing, hasWindup };
+}
+
 export interface ResolveBarEvents {
   readonly warbandMoved: number;
   readonly damageDealt: number;
   readonly damageTaken: number;
   readonly damageBlocked: number;
   readonly damageReflected: number;
+  readonly blockedSwing: number;
+  readonly dodgedSwing: number;
   readonly moraleHealed: number;
   readonly killedEnemyIds: number[];
   readonly freedCell: BattleCell | null;
@@ -376,6 +408,8 @@ export function resolveResponseBar(
   let damageTaken = 0;
   let damageBlocked = 0;
   let damageReflected = 0;
+  let blockedSwing = 0;
+  let dodgedSwing = 0;
   let moraleHealed = 0;
   const killedEnemyIds: number[] = [];
   let freedCell: BattleCell | null = null;
@@ -576,7 +610,9 @@ export function resolveResponseBar(
     } else if (!skipEnemyAttacks && (e.intent === 'shoot' || e.intent === 'swing')) {
       // Swings require contact (Retreat cleanly dodges a Brute/Champion swing!)
       const inRange = e.intent === 'swing' ? dist <= 1 : dist <= e.range;
-      if (inRange && e.intentDamage > 0) {
+      if (e.intent === 'swing' && !inRange && command === 'retreat' && e.intentDamage > 0) {
+        dodgedSwing += Math.round(e.intentDamage * (battle.suddenDeath ? 1.3 : 1));
+      } else if (inRange && e.intentDamage > 0) {
         const exposedMul = battle.exposedThisBar ? 1.35 : 1;
         const suddenMul = battle.suddenDeath ? 1.3 : 1;
         const incoming = Math.round(e.intentDamage * exposedMul * suddenMul);
@@ -585,6 +621,7 @@ export function resolveResponseBar(
           const blocked = Math.round(incoming * Math.min(1, blockFrac));
           const net = Math.max(0, incoming - blocked);
           damageBlocked += blocked;
+          if (e.intent === 'swing') blockedSwing += blocked;
           damageTaken += net;
           if (mods.spikedShields > 0 && blocked > 0) {
             const refDmg = Math.round(blocked * (0.6 + mods.spikedShields * 0.4));
@@ -609,6 +646,8 @@ export function resolveResponseBar(
     damageTaken,
     damageBlocked,
     damageReflected,
+    blockedSwing,
+    dodgedSwing,
     moraleHealed,
     killedEnemyIds,
     freedCell,

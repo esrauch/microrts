@@ -658,17 +658,18 @@ export function stepRhythmRun(
     if (events.comboTriggered) {
       pushJudge(run, events.comboTriggered, '#facc15', 0.5, 0.36);
     }
+    if (events.dodgedSwing > 0) {
+      pushJudge(run, `DODGED SWING ${events.dodgedSwing}!`, '#4ade80', 0.5, 0.48);
+    }
     if (events.damageBlocked > 0) {
       pushEffect(run, { kind: 'shield_block', x: 0.5, band: 0, duration: 0.34 });
-      pushJudge(
-        run,
+      const blockLabel =
         events.damageReflected > 0
           ? `REFLECTED ${events.damageReflected}!`
-          : `BLOCKED ${events.damageBlocked}!`,
-        '#7dd3fc',
-        0.5,
-        0.5,
-      );
+          : events.blockedSwing > 0
+            ? `BLOCKED SWING ${events.blockedSwing}!`
+            : `BLOCKED FIRE ${events.damageBlocked}!`;
+      pushJudge(run, blockLabel, '#7dd3fc', 0.5, 0.5);
     }
     if (events.damageTaken > 0) {
       run.playerHitFlash = 0.28;
