@@ -208,6 +208,8 @@ Comparing *BREACH BOYZ*'s first playable build against this early-*Lemmings* aud
 ## 7. Gaps This Audit Must Address Before Applying It
 
 ### 7.1 Saving vs. Glory: Reconcile the Premise First
+
+> **Resolved** in [BREACH_BOYZ_PUZZLE_DESIGN.md](BREACH_BOYZ_PUZZLE_DESIGN.md) §1 as "Glory Is in the Core": the quota counts Boyz who reach a *glorious* death in the Reactor Core; splats and lava are shameful deaths.
 Classic *Lemmings* is about **saving** a quota. *BREACH BOYZ* is about **destroying Reactor Cores** with Boyz who are born to charge and die gloriously; survivors only matter for stars. The audit's main prescription, safe crowd containment first, works *against* that premise unless the quota is reframed. Options:
 - **A breach quota:** N Boyz must *reach* the core chamber (alive or dying in it), so routing still matters.
 - **Survivors for stars only** (today's rule): then containment is optional polish, not the core puzzle.
@@ -218,6 +220,8 @@ Decide this before borrowing *Lemmings*' lessons wholesale.
 *Lemmings 2*'s **Attractor** (§2.4, the 4th most-used skill) holds the crowd *non-lethally by pulling it toward a point*. That's the strongest precedent for the "influence the world, not the orc" direction: bait that foolish chargers swerve toward, instead of Blockers or per-orc jobs.
 
 ### 7.3 Measured Data on *BREACH BOYZ* Itself
+
+> **Historical:** this measures the **v1 side-view game** (16 wide stages, 6 drag-aimed toys). The v2 portrait towers replaced it; see [LEVEL_DESIGN_CRITERIA.md](LEVEL_DESIGN_CRITERIA.md) §1 for the v2 measurements. The lessons (core cheese, measuring difficulty automatically) carried over into the v2 design.
 The sim is deterministic, and every stage now has a recorded winning sequence of toy uses (`tests/fixtures/stage_solutions.ts`, found by search and shrunk to the fewest actions that still win). That gives a measured difficulty curve.
 
 **Fewest actions found to win each stage:**
@@ -239,6 +243,8 @@ What it shows:
 Release-rate manipulation appears on **27–54% of pages** depending on the game (§2.2, §2.3), the series' most-used lever. *BREACH BOYZ* has no control over the Drop-Pod's rate. A **pod hold** or **rate dial** would carry it over, and would also give §6.2 #1's "safe start" for free.
 
 ### 7.5 Detect the Pixel-Perfect Anti-Pattern Automatically
+
+> **Historical data, current rule:** the brittleness figures below come from the v1 game's searched solutions. The rule itself is now CI gate 7, applied to recorded glyph tapes.
 Anti-pattern #1 (§5) can be tested: shift every action in a stage's solution by a few frames (±3 frames ≈ ±50 ms, roughly human tap precision) and replay it. A stage that only wins on the exact frame is the punishing kind.
 
 A first pass shows the recorded solutions are brittle: most fail with a shift of just ±2 frames. That partly reflects the search finding machine-precise solutions rather than the stages being unfair. A follow-up search that *requires* ±3-frame tolerance found robust solutions for stages 4, 5, 6, 8 and 10, but **none for stage 2 in 2,000 attempts**, making it the first suspect. Turning this into a real test means recording a tolerant solution per stage and replaying it with shifts.
@@ -246,8 +252,18 @@ A first pass shows the recorded solutions are brittle: most fail with a shift of
 ### 7.6 Keep the Sim Deterministic (Make It a Rule)
 §1's first pillar is a **predictable stream**. The *BREACH BOYZ* sim has no randomness or wall-clock inputs, which is what makes replays and recorded-solution tests possible. Record "no randomness in the sim" as an explicit rule in `GAME.md` or `AGENTS.md` so it stays true.
 
-### 7.7 Unexamined: the Mobile *Lemmings* Games
-The corpus includes ***Lemmings Touch*** (PS Vita, 101 pages) and ***Lemmings: The Puzzle Adventure*** (mobile, 28 pages), both redesigned for touchscreens, but this audit skips them. A short section on what they changed for one-finger play (selection, pausing, camera, level size) is directly relevant to a one-thumb portrait game.
+### 7.7 Mobile *Lemmings* Games (*Lemmings: The Puzzle Adventure* & *Lemmings Touch*)
+Inspecting the corpus overviews (`_overview/lemmings-the-puzzle-adventure.wiki`, `_overview/lemmings-touch.wiki`, and `lemmings-puzzle-adventure/season-1.wiki`) surfaces four concrete portrait-mobile lessons directly relevant to *BREACH BOYZ*:
 
-### 7.8 Sources & Licence
+1. **Countable Portrait Geometry (*Puzzle Adventure*):** *Lemmings: The Puzzle Adventure* (2018, Android/iOS) rebuilt every level onto a tight **`8×14` vertical portrait grid** (`112` dense cells) with interlocked chambers, shafts, traps, portals, and upward **`Stairs`**. Players never guess whether a drop is `124px` (safe) or `132px` (splat) — heights and spans are visually countable in whole blocks.
+2. **Perfection as Mastery & Explicit Constraint Modes (*Puzzle Adventure*):** Passing a level doesn't require saving everyone; **"perfecting" it (saving every Lemming)** is an optional goal that earns rewards. Reused layouts come wrapped in explicit binding constraints: **Energy saving** (a per-level cap on instructions placed, e.g. 18), **Time attack / Time frenzy**, **Quick play**, and **Portal madness**. *Note:* Energy is **also** a game-wide free-to-play stamina meter (regenerating 1 per 4 minutes, capped at 60); only the per-level cap is a puzzle lesson.
+3. **Interior Upward Routing (`Stairs`):** In a portrait vertical tower, *Stairs* is the load-bearing verb because it works **indoors under ceilings**. A pure sky-drop builder (`JUNK` from `y=0`) collides with overhead decks in multi-floor towers and forces contrived skylights unless paired with interior ramp/bridge capability.
+4. **Tile Instructions & Pause-to-Assign (*Puzzle Adventure* & *Lemmings Touch*):** *Lemmings Touch* (PS Vita) lets players pause at any time to assign skills. *Puzzle Adventure* goes further: **instructions are placed on tiles and fire when a Lemming reaches them**, so the player never taps a moving sprite. This is the most important mobile lesson, and *BREACH BOYZ* adopts it as **War-Glyphs** (design doc §3): orders painted on `42px` blocks of a continuous-physics tower, plus pause/`HOLD` planning and 90–100% late-tier quotas.
+
+### 7.8 v2 Prototype Audit & New Level Criteria
+
+> The v2 draft was measured while uncommitted. Commit it, or the metrics script, so these figures can be regenerated after the stages are rebuilt.
+Testing our first 20-stage vertical-tower implementation against this audit and *Lemmings: The Puzzle Adventure* revealed that the v2 draft missed the mark (flat 3-shelf stacks averaging `8.7` rects, inverted toy inflation from `9.4 → 24` toys, flat `63%–72%` quotas with `50%` on S20, `2–5` action solutions, `ROKKIT` required in only `1/20` stages, and unbinding premises on `S08/S11/S16/S20`). See **[LEVEL_DESIGN_CRITERIA.md](LEVEL_DESIGN_CRITERIA.md)** for the full measured post-mortem and the enforceable 8-point level-design rubric replacing those ad-hoc drafts.
+
+### 7.9 Sources & Licence
 The walkthrough corpus comes from the Lemmings Wiki (Fandom) and StrategyWiki under **CC BY-SA** and stays gitignored under `inspiration/`. If this audit is ever published, add a one-line attribution to those sources.

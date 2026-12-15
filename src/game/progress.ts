@@ -1,9 +1,9 @@
 /**
- * Pure localStorage persistence for BREACH BOYZ stage stars, unlocked tiers & stats.
+ * Pure localStorage persistence for BREACH BOYZ 20-Tower campaign stars & tier unlocks.
  */
 import type { BreachProgress, StageResult, TierId } from './types';
 
-export const PROGRESS_STORAGE_KEY = 'breach_boyz_save_v1';
+export const PROGRESS_STORAGE_KEY = 'breach_boyz_save_v2';
 
 export function createDefaultProgress(): BreachProgress {
   return {
@@ -53,7 +53,7 @@ export function saveProgress(
   try {
     store.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
   } catch {
-    // Ignore storage quota or private-mode failures cleanly.
+    // Ignore storage quota or private-mode errors cleanly.
   }
 }
 
@@ -66,12 +66,12 @@ export function recordStageResult(
   const nextStages = { ...progress.stages };
   if (result.victory) {
     const bestStars = Math.max(prev?.stars ?? 0, result.stars) as 0 | 1 | 2 | 3;
-    const bestSurvivors = Math.max(prev?.bestSurvivors ?? 0, result.survivors);
+    const bestBreached = Math.max(prev?.bestBreached ?? 0, result.breached);
     const bestTimeSec =
       prev && prev.cleared ? Math.min(prev.bestTimeSec, result.elapsedSec) : result.elapsedSec;
     nextStages[result.stageId] = {
       stars: bestStars,
-      bestSurvivors,
+      bestBreached,
       bestTimeSec,
       cleared: true,
     };
@@ -84,26 +84,27 @@ export function recordStageResult(
   };
 }
 
+/** 4 Tiers x 5 Stages = 20 Towers. */
 export function getTierClearedCount(progress: BreachProgress, tier: TierId): number {
-  const startId = (tier - 1) * 4 + 1;
+  const startId = (tier - 1) * 5 + 1;
   let cleared = 0;
-  for (let id = startId; id < startId + 4; id++) {
+  for (let id = startId; id < startId + 5; id++) {
     if (progress.stages[id]?.cleared) cleared += 1;
   }
   return cleared;
 }
 
 /**
- * Tier 1 is always unlocked. Clearing 2+ stages in Tier N unlocks Tier N+1.
- * `unlockAll` lets players jump straight to any stage (e.g. Stage 16 Boss).
+ * Tier 1 is always unlocked. Clearing 3+ stages in Tier N unlocks Tier N+1.
+ * `unlockAll` lets players jump straight to any of the 20 towers.
  */
 export function isTierUnlocked(progress: BreachProgress, tier: TierId): boolean {
   if (progress.unlockAll || tier === 1) return true;
-  return getTierClearedCount(progress, (tier - 1) as TierId) >= 2;
+  return getTierClearedCount(progress, (tier - 1) as TierId) >= 3;
 }
 
 export function isStageUnlocked(progress: BreachProgress, stageId: number): boolean {
-  const tier = Math.max(1, Math.min(4, Math.ceil(stageId / 4))) as TierId;
+  const tier = Math.max(1, Math.min(4, Math.ceil(stageId / 5))) as TierId;
   return isTierUnlocked(progress, tier);
 }
 

@@ -1,283 +1,288 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activateBurnaJet,
-  activateSquigBomber,
   createStageState,
-  detonateSquig,
-  dropOrbitalJunk,
-  fireBazooka,
-  getLivingOrcCount,
-  launchRokkit,
-  splashPurplePaint,
-  steerRokkitGust,
+  FALL_SPLAT_HEIGHT,
+  placeGlyph,
+  setPodRate,
   stepGame,
+  undoLastGlyph,
 } from '../src/game/sim';
-import { getStageById } from '../src/game/stages';
 import { getCell } from '../src/game/terrain_grid';
 import {
   MAT_AIR,
-  MAT_GLASS,
   MAT_LAVA,
   MAT_REINFORCED,
   MAT_RUBBLE,
   MAT_SOFT,
   MAT_STEEL,
+  TILE_SIZE,
+  TOWER_HEIGHT,
+  TOWER_WIDTH,
   type StageSpec,
 } from '../src/game/types';
 
-function makeSandboxStage(overrides?: Partial<StageSpec>): StageSpec {
+function makeGridTower(overrides?: Partial<StageSpec>): StageSpec {
+  const shapes = [
+    { kind: 'rect' as const, x: 0, y: 0, w: TILE_SIZE, h: TOWER_HEIGHT, mat: MAT_STEEL },
+    {
+      kind: 'rect' as const,
+      x: 7 * TILE_SIZE,
+      y: 0,
+      w: TILE_SIZE,
+      h: TOWER_HEIGHT,
+      mat: MAT_STEEL,
+    },
+    { kind: 'rect' as const, x: 0, y: 0, w: TOWER_WIDTH, h: TILE_SIZE, mat: MAT_STEEL },
+    {
+      kind: 'rect' as const,
+      x: TILE_SIZE,
+      y: 3 * TILE_SIZE,
+      w: 6 * TILE_SIZE,
+      h: TILE_SIZE,
+      mat: MAT_SOFT,
+    },
+    {
+      kind: 'rect' as const,
+      x: TILE_SIZE,
+      y: 7 * TILE_SIZE,
+      w: 6 * TILE_SIZE,
+      h: TILE_SIZE,
+      mat: MAT_STEEL,
+    },
+  ];
   return {
     id: 99,
     tier: 1,
     stageInTier: 1,
     tierName: 'Sandbox',
-    name: 'Test Range',
-    subtitle: 'Unit test stage',
+    name: 'Test Tower',
+    subtitle: 'Unit test tower',
     theme: 'scrapyard',
-    width: 420,
-    height: 220,
-    dropPod: { x: 50, y: 170, dir: 1 },
-    totalOrcs: 12,
-    spawnInterval: 0.6,
-    parSurvivors: 6,
+    width: TOWER_WIDTH,
+    height: TOWER_HEIGHT,
+    dropPods: [{ x: TILE_SIZE * 1.5, y: 3 * TILE_SIZE, dir: 1 }],
+    totalOrcs: 10,
+    breachQuota: 5,
+    parBreach: 8,
     parTimeSec: 60,
-    toys: { rokkit: 5, bazooka: 5, squig: 5, burna: 5, junk_pour: 5, purple: 5 },
-    wargodTip: 'TEST!',
-    terrain: [
-      { kind: 'rect', x: 0, y: 170, w: 420, h: 26, mat: MAT_SOFT },
-      { kind: 'rect', x: 0, y: 196, w: 420, h: 24, mat: MAT_STEEL },
-    ],
-    enemies: [{ kind: 'reactor_core', x: 360, y: 170, dir: -1, hp: 100 }],
+    timeLimitSec: 120,
+    spawnInterval: 0.7,
+    toys: { rokkit: 5, nob: 5, junk: 5, burna: 5, drill: 5, squig: 5 },
+    wargodTip: 'TEST',
+    terrain: shapes,
+    enemies: [{ kind: 'reactor_core', x: TILE_SIZE * 6.5, y: 7 * TILE_SIZE, dir: -1 }],
     contraptions: [],
     ...overrides,
   };
 }
 
-function advance(state: ReturnType<typeof createStageState>, seconds: number, step = 1 / 60): void {
-  const n = Math.ceil(seconds / step);
-  for (let i = 0; i < n; i++) {
-    stepGame(state, step);
-  }
+function advance(state: ReturnType<typeof createStageState>, seconds: number): void {
+  const n = Math.ceil(seconds * 60);
+  for (let i = 0; i < n; i++) stepGame(state, 1 / 60);
 }
 
-describe('BREACH BOYZ headless simulation', () => {
-  it('launches Swipe-to-Rokkit, supports mid-flight gust steering, and shatters GLASS', () => {
-    const stage = makeSandboxStage({
-      terrain: [
-        { kind: 'rect', x: 0, y: 170, w: 420, h: 26, mat: MAT_SOFT },
-        { kind: 'rect', x: 0, y: 196, w: 420, h: 24, mat: MAT_STEEL },
-        { kind: 'rect', x: 160, y: 90, w: 12, h: 80, mat: MAT_GLASS },
-      ],
-    });
-    const state = createStageState(stage);
-    advance(state, 0.4);
-    const orc = state.orcs[0];
-    expect(orc).toBeDefined();
-    if (!orc) return;
+describe('BREACH BOYZ v2.1 War-Glyph & 8x12 continuous physics engine', () => {
+  it('enforces void-shielded Reactor Core (immune to Squig/Junk cheese) and wins via Breach Quota', () => {
+    const state = createStageState(
+      makeGridTower({
+        dropPods: [{ x: TILE_SIZE * 1.5, y: 7 * TILE_SIZE, dir: 1 }],
+        breachQuota: 3,
+      }),
+      'hold',
+    );
+    // Placing a SQUIG glyph right next to the Core blows up nearby rock, NOT the void-shielded Core!
+    expect(placeGlyph(state, 'squig', 5, 6)).toBe(true);
+    setPodRate(state, 'norm');
+    advance(state, 4.0);
+    const core = state.enemies.find((e) => e.kind === 'reactor_core');
+    expect(core?.alive).toBe(true);
+    expect(state.phase).toBe('playing');
 
-    const ok = launchRokkit(state, orc.id, orc.x + 115, orc.y - 55);
-    expect(ok).toBe(true);
-    expect(orc.state).toBe('rokkit');
-    expect(state.toys.rokkit).toBe(4);
-
-    // Mid-flight War-God Gust bends flight sharply rightward-level toward the glass wall
-    const prevVy = orc.vy;
-    steerRokkitGust(state, orc.id, 180, orc.y - 30, 0.25);
-    expect(orc.vy).toBeGreaterThan(prevVy);
-
-    advance(state, 1.0);
-    // Glass pane should have shattered on contact, and Orc survives landing intact!
-    let glassRemaining = 0;
-    for (let y = 90; y < 170; y++) {
-      if (getCell(state.terrain, 165, y) === MAT_GLASS) glassRemaining += 1;
-    }
-    expect(glassRemaining).toBeLessThan(80);
-    expect(orc.alive).toBe(true);
+    // Routing 3 Boyz physically into the Core Chamber wins!
+    setPodRate(state, 'rush');
+    advance(state, 8.0);
+    expect(state.orcsBreached).toBeGreaterThanOrEqual(3);
+    expect(state.phase).toBe('victory');
   });
 
-  it('fires Shockwave Bazooka to carve REINFORCED walls and rocket-jump nearby Boyz', () => {
-    const stage = makeSandboxStage({
-      terrain: [
-        { kind: 'rect', x: 0, y: 170, w: 420, h: 26, mat: MAT_SOFT },
-        { kind: 'rect', x: 0, y: 196, w: 420, h: 24, mat: MAT_STEEL },
-        { kind: 'rect', x: 140, y: 110, w: 22, h: 60, mat: MAT_REINFORCED },
-      ],
-    });
-    const state = createStageState(stage);
-    advance(state, 1.2); // spawn 2 orcs
-    expect(state.orcs.length).toBeGreaterThanOrEqual(2);
-    const shooter = state.orcs[1];
-    const buddy = state.orcs[0];
-    if (!shooter || !buddy) return;
+  it('supports glyph direction cycling and UNDO refunding unfired glyphs', () => {
+    const state = createStageState(makeGridTower(), 'hold');
+    const before = state.toys.junk;
+    expect(placeGlyph(state, 'junk', 2, 2)).toBe(true);
+    expect(state.toys.junk).toBe(before - 1);
+    expect(state.glyphs[0]?.dir).toBe(0);
 
-    // Position buddy near blast zone on floor
-    buddy.x = 122;
-    buddy.y = 170;
-    const fired = fireBazooka(state, shooter.id, 145, 162);
-    expect(fired).toBe(true);
+    // Tapping same tile with directional glyph cycles 0 -> -1 -> 1 -> 0 without spending extra charge!
+    expect(placeGlyph(state, 'junk', 2, 2)).toBe(true);
+    expect(state.glyphs[0]?.dir).toBe(-1);
+    expect(state.toys.junk).toBe(before - 1);
 
-    // Advance until impact
-    advance(state, 0.55);
-    expect(getCell(state.terrain, 145, 160)).toBe(MAT_AIR);
-    // Buddy should have been blasted skyward by the shockwave!
-    expect(buddy.state === 'knockback' || buddy.y < 166).toBe(true);
+    expect(placeGlyph(state, 'junk', 2, 2)).toBe(true);
+    expect(state.glyphs[0]?.dir).toBe(1);
+
+    // UNDO removes unfired glyph & refunds charge
+    expect(undoLastGlyph(state)).toBe(true);
+    expect(state.glyphs).toHaveLength(0);
+    expect(state.toys.junk).toBe(before);
   });
 
-  it('turns Orc into 2x Red Squig-Bomber and detonates immediately on mid-air tap', () => {
-    const state = createStageState(makeSandboxStage());
-    advance(state, 0.4);
-    const orc = state.orcs[0];
-    if (!orc) return;
+  it('enforces exact 42px block splat scale (<=3 safe, >=4 SPLAT) and Rokkit mid-shaft floater save', () => {
+    expect(FALL_SPLAT_HEIGHT).toBe(147); // 3.5 blocks
+    const spec = makeGridTower({
+      // Floor at row 2, open drop at col 4 down 4 blocks to row 6 (168px > 147px = SPLAT!)
+      terrain: [
+        { kind: 'rect', x: 0, y: 0, w: TILE_SIZE, h: TOWER_HEIGHT, mat: MAT_STEEL },
+        { kind: 'rect', x: 7 * TILE_SIZE, y: 0, w: TILE_SIZE, h: TOWER_HEIGHT, mat: MAT_STEEL },
+        {
+          kind: 'rect',
+          x: TILE_SIZE,
+          y: 2 * TILE_SIZE,
+          w: 3 * TILE_SIZE,
+          h: TILE_SIZE,
+          mat: MAT_STEEL,
+        },
+        {
+          kind: 'rect',
+          x: TILE_SIZE,
+          y: 6 * TILE_SIZE,
+          w: 6 * TILE_SIZE,
+          h: TILE_SIZE,
+          mat: MAT_STEEL,
+        },
+      ],
+      dropPods: [{ x: TILE_SIZE * 1.5, y: 2 * TILE_SIZE, dir: 1 }],
+      totalOrcs: 4,
+      breachQuota: 2,
+      enemies: [{ kind: 'reactor_core', x: TILE_SIZE * 6.5, y: 6 * TILE_SIZE, dir: -1 }],
+    });
 
-    expect(activateSquigBomber(state, orc.id)).toBe(true);
-    expect(orc.state).toBe('squig_sprint');
-    const startX = orc.x;
-    advance(state, 0.35);
-    expect(orc.x - startX).toBeGreaterThan(20); // ~74 px/s sprint
+    // Without ROKKIT: 4-block drop kills Boyz!
+    const sNoRokkit = createStageState(spec, 'norm');
+    advance(sNoRokkit, 8.0);
+    expect(sNoRokkit.orcsLost).toBeGreaterThanOrEqual(2);
 
-    // Instant tap-detonate blows massive crater!
-    const bx = orc.x;
-    const by = orc.y;
-    expect(detonateSquig(state, orc.id)).toBe(true);
-    expect(orc.alive).toBe(false);
-    expect(getCell(state.terrain, bx, by + 4)).toBe(MAT_AIR);
+    // With ROKKIT placed mid-shaft in open AIR tile (4, 3): Boyz glide safely & breach!
+    const sWithRokkit = createStageState(spec, 'hold');
+    expect(placeGlyph(sWithRokkit, 'rokkit', 4, 3)).toBe(true);
+    expect(placeGlyph(sWithRokkit, 'rokkit', 4, 4)).toBe(true);
+    setPodRate(sWithRokkit, 'norm');
+    advance(sWithRokkit, 10.0);
+    expect(sWithRokkit.orcsBreached).toBeGreaterThanOrEqual(2);
+    expect(sWithRokkit.phase).toBe('victory');
   });
 
-  it('Overcharged Burna-Jet carves soft walls and roasts Shield Wardens through their frontal shield', () => {
-    const stage = makeSandboxStage({
-      terrain: [
-        { kind: 'rect', x: 0, y: 170, w: 420, h: 26, mat: MAT_SOFT },
-        { kind: 'rect', x: 0, y: 196, w: 420, h: 24, mat: MAT_STEEL },
-        { kind: 'rect', x: 110, y: 120, w: 20, h: 50, mat: MAT_SOFT },
-      ],
-      enemies: [
-        { kind: 'warden', x: 155, y: 170, dir: -1, hp: 55 },
-        { kind: 'reactor_core', x: 360, y: 170, dir: -1, hp: 100 },
-      ],
-    });
-    const state = createStageState(stage);
-    advance(state, 0.4);
-    const orc = state.orcs[0];
-    if (!orc) return;
-    orc.x = 100;
+  it('Shield-Nob glyph tanks Sensor Turret fire and is freed alive by placing DRILL on his tile', () => {
+    const state = createStageState(
+      makeGridTower({
+        totalOrcs: 4,
+        breachQuota: 2,
+        enemies: [
+          { kind: 'laser_turret', x: TILE_SIZE * 5.5, y: 3 * TILE_SIZE, dir: -1, sightRange: 90 },
+          { kind: 'reactor_core', x: TILE_SIZE * 6.5, y: 7 * TILE_SIZE, dir: -1 },
+        ],
+      }),
+      'hold',
+    );
+    expect(placeGlyph(state, 'nob', 3, 2)).toBe(true);
+    setPodRate(state, 'norm');
+    advance(state, 3.0);
 
-    expect(activateBurnaJet(state, orc.id)).toBe(true);
+    const nob = state.orcs.find((o) => o.alive && o.state === 'nob');
+    expect(nob).toBeDefined();
+    if (!nob) return;
+
+    // Disable turret, then place DRILL glyph directly on the Nob's tile (Mayhem 20 trick!)
+    const turret = state.enemies.find((e) => e.kind === 'laser_turret');
+    if (turret) turret.alive = false;
+    expect(placeGlyph(state, 'drill', 3, 2)).toBe(true);
     advance(state, 1.5);
-    // Soft wall breached and Shield Warden took burna damage
-    expect(getCell(state.terrain, 118, 160)).toBe(MAT_AIR);
-    const warden = state.enemies.find((e) => e.kind === 'warden');
-    expect(warden && warden.hp < warden.maxHp).toBe(true);
+    expect(nob.alive).toBe(true);
+    expect(nob.state).not.toBe('nob');
   });
 
-  it('Orbital Junk-Pour squishes enemies and plugs LAVA trenches with walkable RUBBLE', () => {
-    const stage = makeSandboxStage({
-      terrain: [
-        { kind: 'rect', x: 0, y: 170, w: 150, h: 50, mat: MAT_SOFT },
-        { kind: 'rect', x: 150, y: 185, w: 60, h: 35, mat: MAT_LAVA },
-        { kind: 'rect', x: 210, y: 170, w: 210, h: 50, mat: MAT_SOFT },
-      ],
-      enemies: [
-        { kind: 'warden', x: 240, y: 170, dir: -1, hp: 75 },
-        { kind: 'reactor_core', x: 360, y: 170, dir: -1, hp: 100 },
-      ],
-    });
-    const state = createStageState(stage);
-    expect(dropOrbitalJunk(state, 180)).toBe(true);
-    expect(dropOrbitalJunk(state, 240)).toBe(true);
+  it('indoor JUNK builds lava bridges & upward 45° ramps under ceilings; BURNA roasts Wardens; SQUIG breaks Reinforced', () => {
+    const state = createStageState(
+      makeGridTower({
+        terrain: [
+          { kind: 'rect', x: 0, y: 0, w: TILE_SIZE, h: TOWER_HEIGHT, mat: MAT_STEEL },
+          { kind: 'rect', x: 7 * TILE_SIZE, y: 0, w: TILE_SIZE, h: TOWER_HEIGHT, mat: MAT_STEEL },
+          {
+            kind: 'rect',
+            x: TILE_SIZE,
+            y: 2 * TILE_SIZE,
+            w: 6 * TILE_SIZE,
+            h: TILE_SIZE,
+            mat: MAT_STEEL,
+          }, // roof!
+          {
+            kind: 'rect',
+            x: TILE_SIZE,
+            y: 5 * TILE_SIZE,
+            w: TILE_SIZE,
+            h: TILE_SIZE,
+            mat: MAT_STEEL,
+          },
+          {
+            kind: 'rect',
+            x: 2 * TILE_SIZE,
+            y: 5 * TILE_SIZE + 6,
+            w: 2 * TILE_SIZE,
+            h: TILE_SIZE - 6,
+            mat: MAT_LAVA,
+          },
+          {
+            kind: 'rect',
+            x: 4 * TILE_SIZE,
+            y: 5 * TILE_SIZE,
+            w: 3 * TILE_SIZE,
+            h: TILE_SIZE,
+            mat: MAT_STEEL,
+          },
+          {
+            kind: 'rect',
+            x: 5 * TILE_SIZE,
+            y: 4 * TILE_SIZE,
+            w: TILE_SIZE,
+            h: TILE_SIZE,
+            mat: MAT_REINFORCED,
+          },
+        ],
+        dropPods: [{ x: TILE_SIZE * 1.5, y: 5 * TILE_SIZE, dir: 1 }],
+        enemies: [
+          { kind: 'warden', x: TILE_SIZE * 4.5, y: 5 * TILE_SIZE, dir: -1 },
+          { kind: 'reactor_core', x: TILE_SIZE * 6.5, y: 5 * TILE_SIZE, dir: -1 },
+        ],
+      }),
+      'hold',
+    );
 
-    advance(state, 1.2);
-    const warden = state.enemies.find((e) => e.kind === 'warden');
-    expect(warden?.alive).toBe(false); // squished cleanly from orbit!
+    // Indoor JUNK works right under a solid STEEL roof (no sky-drop!)
+    expect(placeGlyph(state, 'junk', 1, 4, 1)).toBe(true);
+    setPodRate(state, 'norm');
+    advance(state, 2.0);
+    expect(getCell(state.terrain, TILE_SIZE * 2.5, 5 * TILE_SIZE + 8)).toBe(MAT_RUBBLE);
 
-    let rubble = 0;
-    for (let x = 160; x <= 200; x++) {
-      for (let y = 165; y <= 192; y++) {
-        if (getCell(state.terrain, x, y) === MAT_RUBBLE) rubble += 1;
-      }
-    }
-    expect(rubble).toBeGreaterThan(150);
+    // BURNA roasts Shield Warden through his frontal shield; SQUIG shatters REINFORCED bulkhead on fixed 1.5s fuse!
+    expect(placeGlyph(state, 'burna', 3, 4, 1)).toBe(true);
+    expect(placeGlyph(state, 'squig', 4, 4)).toBe(true);
+    advance(state, 4.5);
+    expect(state.enemies.find((e) => e.kind === 'warden')?.alive).toBe(false);
+    expect(getCell(state.terrain, TILE_SIZE * 5.5, 4 * TILE_SIZE + 20)).toBe(MAT_AIR);
   });
 
-  it('Purple Paint Splash makes Boyz immune to Laser Gates and Sensor Turrets', () => {
-    const stage = makeSandboxStage({
-      totalOrcs: 1,
-      enemies: [
-        { kind: 'laser_turret', x: 210, y: 170, dir: -1 },
-        { kind: 'reactor_core', x: 360, y: 170, dir: -1, hp: 100 },
-      ],
-      contraptions: [{ kind: 'laser_gate', x: 120, y: 170, height: 60, linkId: 'G' }],
-    });
-    const state = createStageState(stage);
-    advance(state, 0.35);
-    const orc = state.orcs[0];
-    if (!orc) return;
-    orc.x = 104;
-
-    expect(splashPurplePaint(state, 104, 162)).toBe(true);
-    expect(orc.purpleTimer).toBeGreaterThan(4);
-
-    advance(state, 1.0);
-    // Orc walked straight through the active laser gate alive and turret fired zero shots!
-    expect(orc.alive).toBe(true);
-    expect(orc.x).toBeGreaterThan(126);
-    expect(state.projectiles.length).toBe(0);
-  });
-
-  it('Klona-Vat duplicates passing Orcs preserving active modifiers, and Tellyporta preserves momentum', () => {
-    const stage = makeSandboxStage({
-      contraptions: [
-        { kind: 'klona_vat', x: 105, y: 170 },
-        { kind: 'tellyporta', x: 180, y: 170, linkId: 'P1' },
-        { kind: 'tellyporta', x: 290, y: 130, linkId: 'P1' },
-        { kind: 'loot_crate', x: 82, y: 170, rewardToy: 'rokkit', rewardCount: 2 },
-      ],
-    });
-    const state = createStageState(stage);
-    advance(state, 0.35);
-    const orc = state.orcs[0];
-    if (!orc) return;
-    orc.x = 76;
-    splashPurplePaint(state, 76, 162);
-
-    const beforeRokkit = state.toys.rokkit;
-    advance(state, 1.4);
-    expect(state.cratesCollected).toBe(1);
-    expect(state.toys.rokkit).toBe(beforeRokkit + 2);
-    expect(state.orcsCloned).toBeGreaterThanOrEqual(1);
-    // Clone inherited purpleTimer!
-    const purpleOrcs = state.orcs.filter((o) => o.alive && o.purpleTimer > 0);
-    expect(purpleOrcs.length).toBeGreaterThanOrEqual(2);
-
-    // Test Momentum Tellyporta preserving Rokkit velocity
-    const flyer = purpleOrcs[0];
-    if (!flyer) return;
-    flyer.x = 178;
-    flyer.y = 166;
-    launchRokkit(state, flyer.id, 250, 120);
-    const vxBefore = flyer.vx;
-    advance(state, 0.1);
-    expect(flyer.x).toBeGreaterThan(260);
-    expect(Math.sign(flyer.vx)).toBe(Math.sign(vxBefore));
-  });
-
-  it('Stage 16 Void-Maw Boss takes massive damage from falling stalactites and triggers victory', () => {
-    const s16 = getStageById(16);
-    const state = createStageState(s16);
-    advance(state, 0.4);
-    const boss = state.enemies.find((e) => e.kind === 'void_maw');
-    expect(boss).toBeDefined();
-    if (!boss) return;
-
-    const initialHp = boss.hp;
-    // Shoot Bazooka right at ceiling stalactite above the Void-Maw
-    const orc = state.orcs[0];
-    if (!orc) return;
-    orc.x = 500;
-    orc.y = 232;
-    fireBazooka(state, orc.id, 574, 48);
-    advance(state, 2.2);
-
-    expect(boss.hp).toBeLessThan(initialHp - 150);
-    expect(getLivingOrcCount(state)).toBeGreaterThan(0);
+  it('Drop-Pod 3-step switch (HOLD / NORM / RUSH) & strict determinism produce bit-identical runs', () => {
+    const spec = makeGridTower();
+    const run = () => {
+      const s = createStageState(spec, 'hold');
+      advance(s, 1.0);
+      expect(s.orcsSpawned).toBe(0);
+      setPodRate(s, 'rush');
+      advance(s, 1.5);
+      return { spawned: s.orcsSpawned, xs: s.orcs.map((o) => Math.round(o.x * 100)) };
+    };
+    const r1 = run();
+    const r2 = run();
+    expect(r1.spawned).toBeGreaterThanOrEqual(4);
+    expect(r1).toEqual(r2);
   });
 });

@@ -1,78 +1,88 @@
 /**
- * Deterministic replay of recorded stage solutions.
- *
- * A solution is a list of toy uses, each tied to the fixed 60 Hz sim step it happens on.
- * The sim has no wall-clock or `Math.random` inputs, so replaying the same actions on the
- * same step always produces the same run.
+ * Deterministic 60 Hz War-Glyph tape replay harness for BREACH BOYZ (v2.1).
+ * Tapes specify ONLY tile coordinates ({ step, glyph, col, row, dir? }) and pod_rate switches —
+ * NEVER Boy IDs! Supports ±N-frame timestamp shifts to enforce human timing tolerance.
  */
 import {
-  activateBurnaJet,
-  activateSquigBomber,
-  applyTapToy,
   createStageState,
-  detonateSquig,
-  fireBazooka,
-  launchRokkit,
+  getTimeLimitSec,
+  placeGlyph,
+  setPodRate,
   stepGame,
 } from '../../src/game/sim';
-import type { GameState, StageSpec, ToyId } from '../../src/game/types';
+import type { GameState, GlyphDir, PodRate, StageSpec, ToyId } from '../../src/game/types';
 
 export const REPLAY_DT = 1 / 60;
 
-export interface SolutionAction {
-  /** Sim step (at 60 Hz) the action is applied after. */
-  readonly step: number;
-  readonly toy: ToyId | 'detonate';
-  /** Orc the toy is used on (Rokkit, Bazooka, Squig, Burna, detonate). */
-  readonly orcId?: number;
-  /** Aim or drop point in world pixels. */
-  readonly x: number;
-  readonly y: number;
-}
+export type GlyphTapeAction =
+  | {
+      readonly step: number;
+      readonly glyph: ToyId;
+      readonly col: number;
+      readonly row: number;
+      readonly dir?: GlyphDir | undefined;
+    }
+  | {
+      readonly step: number;
+      readonly toy: 'pod_rate';
+      readonly rate: PodRate;
+    };
 
-/** Apply one recorded action; returns false if the sim rejected it (no charges, no such orc). */
-export function applySolutionAction(state: GameState, a: SolutionAction): boolean {
-  const orcId = a.orcId ?? -1;
-  switch (a.toy) {
-    case 'rokkit':
-      return launchRokkit(state, orcId, a.x, a.y);
-    case 'bazooka':
-      return fireBazooka(state, orcId, a.x, a.y);
-    case 'squig':
-      return activateSquigBomber(state, orcId);
-    case 'burna':
-      return activateBurnaJet(state, orcId);
-    case 'detonate':
-      return detonateSquig(state, orcId);
-    case 'junk_pour':
-    case 'purple':
-      return applyTapToy(state, a.toy, a.x, a.y);
+export function applyTapeAction(state: GameState, a: GlyphTapeAction): boolean {
+  if ('toy' in a) {
+    setPodRate(state, a.rate);
+    return true;
   }
+  return placeGlyph(state, a.glyph, a.col, a.row, a.dir);
 }
 
 export interface ReplayResult {
   readonly state: GameState;
-  /** Every recorded action was accepted by the sim. */
   readonly allApplied: boolean;
+  readonly failedSteps: readonly number[];
 }
 
-/** Replay a solution until the stage ends (bounded by the stage's time limit). */
-export function replaySolution(
+export function replayGlyphTape(
   spec: StageSpec,
-  actions: readonly SolutionAction[],
-  maxSteps = 60 * 600,
+  tape: readonly GlyphTapeAction[],
+  frameShift = 0,
+  initialPodRate: PodRate = 'hold',
 ): ReplayResult {
-  const state = createStageState(spec);
-  const sorted = [...actions].sort((a, b) => a.step - b.step);
+  const state = createStageState(spec, initialPodRate);
+  const shifted = tape
+    .map((a) => ({
+      ...a,
+      // Step-0 pre-placements stay at step 0 (painted while on HOLD before opening the pod!)
+      step: a.step === 0 ? 0 : Math.max(1, a.step + frameShift),
+    }))
+    .sort((a, b) => a.step - b.step);
+
+  const maxSteps = Math.ceil((getTimeLimitSec(spec) + 2) / REPLAY_DT);
   let next = 0;
   let allApplied = true;
-  for (let step = 0; step < maxSteps && state.phase === 'playing'; step++) {
-    stepGame(state, REPLAY_DT);
-    while (next < sorted.length && (sorted[next]?.step ?? Infinity) <= step) {
-      const a = sorted[next];
-      next += 1;
-      if (a && !applySolutionAction(state, a)) allApplied = false;
+  const failedSteps: number[] = [];
+
+  // Execute step-0 pre-placed glyphs (painted on HOLD before simulation starts)
+  while (next < shifted.length && (shifted[next]?.step ?? Infinity) <= 0) {
+    const a = shifted[next];
+    next += 1;
+    if (a && !applyTapeAction(state, a)) {
+      allApplied = false;
+      failedSteps.push(a.step);
     }
   }
-  return { state, allApplied };
+
+  for (let step = 1; step <= maxSteps && state.phase === 'playing'; step++) {
+    stepGame(state, REPLAY_DT);
+    while (next < shifted.length && (shifted[next]?.step ?? Infinity) <= step) {
+      const a = shifted[next];
+      next += 1;
+      if (a && !applyTapeAction(state, a)) {
+        allApplied = false;
+        failedSteps.push(a.step);
+      }
+    }
+  }
+
+  return { state, allApplied, failedSteps };
 }

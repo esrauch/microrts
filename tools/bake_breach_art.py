@@ -27,6 +27,8 @@ BAYER4 = (
 UNIT_SHEETS: list[tuple[str, str, int, int, bool]] = [
     ("sheet_side_orc_boy", "side_orc_boy", 4, 24, False),
     ("sheet_side_orc_rokkit", "side_orc_rokkit", 4, 28, False),
+    ("sheet_side_orc_nob_v2", "side_orc_nob", 4, 28, False),
+    ("sheet_side_orc_drill_v2", "side_orc_drill", 4, 26, False),
     ("sheet_side_orc_squig", "side_orc_squig", 4, 26, False),
     ("sheet_side_orc_burna", "side_orc_burna", 4, 28, False),
     ("sheet_side_dir_trooper", "side_dir_trooper", 4, 26, False),
@@ -49,11 +51,11 @@ PROP_SPECS: list[tuple[str, str, int, int, bool]] = [
 # (artifact_prefix, output_name)
 ICON_SPECS: list[tuple[str, str]] = [
     ("raw_icon_rokkit", "icon_rokkit"),
-    ("raw_icon_bazooka", "icon_bazooka"),
-    ("raw_icon_squig", "icon_squig"),
-    ("raw_icon_burna", "icon_burna"),
+    ("raw_icon_nob", "icon_nob"),
     ("raw_icon_junkpour", "icon_junkpour"),
-    ("raw_icon_purple", "icon_purple"),
+    ("raw_icon_burna", "icon_burna"),
+    ("raw_icon_drill", "icon_drill"),
+    ("raw_icon_squig", "icon_squig"),
 ]
 
 # (artifact_prefix, output_name)

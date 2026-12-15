@@ -1,7 +1,13 @@
 /**
- * Core pure data model for BREACH BOYZ ("Good Vibrations, Bad Structural Integrity").
- * Strictly free of Canvas, DOM, and Web Audio types.
+ * Pure deterministic data model for BREACH BOYZ (v2.1 War-Glyphs + 8x12 Countable Block Grid).
+ * Strictly zero Canvas, DOM, Web Audio, or wall-clock / Math.random dependencies.
  */
+
+export const GRID_COLS = 8 as const;
+export const GRID_ROWS = 12 as const;
+export const TILE_SIZE = 42 as const;
+export const TOWER_WIDTH = 336 as const; // 8 * 42
+export const TOWER_HEIGHT = 504 as const; // 12 * 42
 
 export const MAT_AIR = 0 as const;
 export const MAT_SOFT = 1 as const;
@@ -20,79 +26,93 @@ export type TerrainMat =
   | typeof MAT_LAVA
   | typeof MAT_RUBBLE;
 
-export type ToyId = 'rokkit' | 'bazooka' | 'squig' | 'burna' | 'junk_pour' | 'purple';
+export type ToyId = 'rokkit' | 'nob' | 'junk' | 'burna' | 'drill' | 'squig';
 
-export const TOY_ORDER: readonly ToyId[] = [
-  'rokkit',
-  'bazooka',
-  'squig',
-  'burna',
-  'junk_pour',
-  'purple',
-];
+export const TOY_ORDER: readonly ToyId[] = ['rokkit', 'nob', 'junk', 'burna', 'drill', 'squig'];
+
+export type PodRate = 'hold' | 'norm' | 'rush';
+
+/** Direction override for directional War-Glyphs (BURNA, JUNK): 0 = triggering Boy's facing. */
+export type GlyphDir = 0 | -1 | 1;
+
+export interface WarGlyph {
+  id: number;
+  glyph: ToyId;
+  col: number;
+  row: number;
+  dir: GlyphDir;
+  placedAt: number;
+}
+
+export interface GhostHint {
+  glyph: ToyId;
+  col: number;
+  row: number;
+  dir?: GlyphDir | undefined;
+}
 
 export interface ToyMeta {
   id: ToyId;
   label: string;
   shortLabel: string;
   hotkey: string;
-  mode: 'aim_orc' | 'tap_orc' | 'drop_sky' | 'splash_area';
+  directional: boolean;
   desc: string;
 }
 
 export const TOY_META: Record<ToyId, ToyMeta> = {
   rokkit: {
     id: 'rokkit',
-    label: 'Swipe-to-Rokkit',
+    label: 'Rokkit-Trailblazer',
     shortLabel: 'ROKKIT',
     hotkey: '1',
-    mode: 'aim_orc',
-    desc: 'Drag near an Orc to launch in 0.25x Bullet-Time. Hold near flying Orc to gust-steer!',
+    directional: false,
+    desc: 'Tile order: permanent climber + safe-landing retro-thrusters! Can be placed mid-shaft.',
   },
-  bazooka: {
-    id: 'bazooka',
-    label: 'Shockwave Bazooka',
-    shortLabel: 'BAZOOKA',
+  nob: {
+    id: 'nob',
+    label: 'Shield-Nob Blocker',
+    shortLabel: 'NOB',
     hotkey: '2',
-    mode: 'aim_orc',
-    desc: 'Drag anywhere to aim & fire a heavy crater rocket from your nearest Boy!',
+    directional: false,
+    desc: 'Tile order: plants shield, bounces Boyz & blocks lasers forever! Free with DRILL on his tile.',
+  },
+  junk: {
+    id: 'junk',
+    label: 'Scrap-Ramp / Bridge',
+    shortLabel: 'JUNK',
+    hotkey: '3',
+    directional: true,
+    desc: 'Tile order: pours a 45° ramp (up 3 blocks indoors) or a flush lava/gap bridge! Tap again to flip.',
+  },
+  burna: {
+    id: 'burna',
+    label: 'Burna-Basher',
+    shortLabel: 'BURNA',
+    hotkey: '4',
+    directional: true,
+    desc: 'Tile order: torches horizontal tunnel (up to 4 blocks) & roasts Troopers, Turrets & Wardens!',
+  },
+  drill: {
+    id: 'drill',
+    label: 'Stompa-Drill',
+    shortLabel: 'DRILL',
+    hotkey: '5',
+    directional: false,
+    desc: 'Tile order: digs straight down! Stop at pit depth with a glyph below, or place on a Nob to free him.',
   },
   squig: {
     id: 'squig',
     label: 'Red Squig-Bomber',
     shortLabel: 'SQUIG',
-    hotkey: '3',
-    mode: 'tap_orc',
-    desc: '2x crimson sprint & leap! Blows a massive breach on impact or instant mid-air tap!',
-  },
-  burna: {
-    id: 'burna',
-    label: 'Overcharged Burna-Jet',
-    shortLabel: 'BURNA',
-    hotkey: '4',
-    mode: 'tap_orc',
-    desc: '1.5s roaring flame jet carving soft walls & roasting Troopers and Shield Wardens.',
-  },
-  junk_pour: {
-    id: 'junk_pour',
-    label: 'Orbital Junk-Pour',
-    shortLabel: 'JUNK',
-    hotkey: '5',
-    mode: 'drop_sky',
-    desc: 'Slam a flaming hot-rod buggy from orbit to squish foes & pour a rubble ramp / lava-plug!',
-  },
-  purple: {
-    id: 'purple',
-    label: 'Purple Paint Splash',
-    shortLabel: 'PURPLE',
     hotkey: '6',
-    mode: 'splash_area',
-    desc: 'Coats Boyz in sneaky purple paint (5s) — Laser Gates, Turrets & Troopers ignore them!',
+    directional: false,
+    desc: 'Tile order: fixed 1.5s heavy blast (1.5-block radius) breaking Reinforced walls, Bunkers & Walkers!',
   },
 };
 
 export type OrcState =
-  'charging' | 'rokkit' | 'squig_sprint' | 'burna' | 'falling' | 'chopping' | 'knockback';
+  'charging' | 'climbing' | 'gliding' | 'nob' | 'burna' | 'drilling' | 'squig' | 'falling';
 
 export type TierId = 1 | 2 | 3 | 4;
 export type TierTheme = 'scrapyard' | 'foundry' | 'citadel' | 'void_maw';
@@ -112,6 +132,12 @@ export interface TerrainGrid {
   revision: number;
 }
 
+export interface DropPodSpec {
+  x: number;
+  y: number;
+  dir: 1 | -1;
+}
+
 export interface OrcEntity {
   id: number;
   x: number;
@@ -119,22 +145,22 @@ export interface OrcEntity {
   vx: number;
   vy: number;
   dir: 1 | -1;
-  hp: number;
-  maxHp: number;
   state: OrcState;
+  hasRokkit: boolean;
   fallStartY: number;
   safeLanding: boolean;
-  rokkitFuel: number;
-  rokkitMaxFuel: number;
   squigFuse: number;
   burnaTimer: number;
-  purpleTimer: number;
-  attackTimer: number;
-  attackCooldown: number;
+  burnaDist: number;
+  burnaCarvedAny: boolean;
+  drillDepth: number;
+  shieldFlash: number;
   animTime: number;
   alive: boolean;
-  /** Cooldown per contraption id so an Orc doesn't infinitely re-trigger a Klona-Vat or Tellyporta. */
+  breached: boolean;
   contraptionCd: Record<number, number>;
+  /** Last glyph id triggered by this Boy (prevents re-triggering same tile frame-0). */
+  lastGlyphId: number;
 }
 
 export type EnemyKind =
@@ -145,34 +171,31 @@ export type EnemyKind =
   | 'siege_walker'
   | 'reactor_core'
   | 'power_switch'
-  | 'void_nest'
-  | 'void_brood'
   | 'void_maw';
 
 export interface EnemyEntity {
   id: number;
   kind: EnemyKind;
   x: number;
-  y: number; // feet/base baseline
+  y: number; // base/feet center
   width: number;
   height: number;
   dir: 1 | -1;
-  hp: number;
-  maxHp: number;
   alive: boolean;
   fireCooldown: number;
   attackAnim: number;
-  hitFlash: number;
   animTime: number;
-  /** Optional link ID (for power_switch disabling matching laser_gate). */
+  /** Vision / laser sightline reach in px (for binary zap enemies). */
+  sightRange: number;
+  /** Optional link ID (power_switch disables matching laser_gate / laser_turret). */
   linkId?: string | undefined;
-  /** Patrol min/max X for mobile troopers/wardens/walkers/brood. */
+  /** Patrol range for mobile troopers / wardens / walkers. */
   patrolMinX?: number | undefined;
   patrolMaxX?: number | undefined;
-  /** Boss telegraph state for Stage 16 Void-Maw. */
-  bossPhase?: number | undefined;
-  bossTelegraph?: number | undefined;
-  bossAction?: 'idle' | 'acid_spit' | 'spawn_brood' | 'slam' | undefined;
+  /** Void-Maw Boss fields (Stage 20). */
+  bossArmorHits?: number | undefined;
+  bossVulnerable?: boolean | undefined;
+  bossStunTimer?: number | undefined;
 }
 
 export type ContraptionKind =
@@ -182,52 +205,19 @@ export interface Contraption {
   id: number;
   kind: ContraptionKind;
   x: number;
-  y: number; // base/bottom center (or top center for stalactite/laser_gate)
+  y: number;
   width: number;
   height: number;
   active: boolean;
-  /** For tellyporta pair or laser_gate <-> power_switch link. */
   linkId?: string | undefined;
-  /** For tellyporta exit or jump_pad launch impulse. */
   vx?: number | undefined;
   vy?: number | undefined;
-  /** For one_way gate allowed direction. */
   dir?: 1 | -1 | undefined;
-  /** For loot_crate reward toy & count. */
   rewardToy?: ToyId | undefined;
   rewardCount?: number | undefined;
-  /** Visual pulse timer. */
   pulseTimer: number;
-  /** For stalactite falling state on Stage 15/16. */
   falling?: boolean | undefined;
   fallVy?: number | undefined;
-}
-
-export type ProjectileKind = 'bazooka' | 'dir_laser' | 'walker_shell' | 'void_acid';
-
-export interface Projectile {
-  id: number;
-  kind: ProjectileKind;
-  fromPlayer: boolean;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  gravity: number;
-  damage: number;
-  blastRadius: number;
-  carvePower: 0 | 1 | 2;
-  life: number;
-  alive: boolean;
-}
-
-export interface FallingJunk {
-  id: number;
-  x: number;
-  y: number;
-  vy: number;
-  grains: number;
-  alive: boolean;
 }
 
 export type VfxKind =
@@ -238,7 +228,7 @@ export type VfxKind =
   | 'slash'
   | 'flame_puff'
   | 'muzzle_spark'
-  | 'purple_splash'
+  | 'laser_beam'
   | 'portal_flash'
   | 'klona_pop'
   | 'blood_splat'
@@ -249,6 +239,8 @@ export interface VfxEvent {
   kind: VfxKind;
   x: number;
   y: number;
+  x2?: number | undefined;
+  y2?: number | undefined;
   vx?: number | undefined;
   vy?: number | undefined;
   dir?: 1 | -1 | undefined;
@@ -263,15 +255,16 @@ export type AudioEvent =
   | 'choppa'
   | 'dakka'
   | 'burna'
+  | 'drill_buzz'
+  | 'shield_clang'
   | 'rokkit_whoosh'
-  | 'bazooka_fire'
   | 'squig_squeal'
   | 'junk_slam'
-  | 'purple_splat'
   | 'klona_pop'
   | 'portal_warp'
   | 'jump_pad'
   | 'loot_pickup'
+  | 'core_breach'
   | 'explosion_small'
   | 'explosion_big'
   | 'splat'
@@ -298,7 +291,7 @@ export interface StageEnemySpawn {
   x: number;
   y: number;
   dir?: 1 | -1 | undefined;
-  hp?: number | undefined;
+  sightRange?: number | undefined;
   linkId?: string | undefined;
   patrolMinX?: number | undefined;
   patrolMaxX?: number | undefined;
@@ -319,24 +312,27 @@ export interface StageContraptionSpawn {
 }
 
 export interface StageSpec {
-  id: number; // 1..16
+  id: number; // 1..20
   tier: TierId;
-  stageInTier: 1 | 2 | 3 | 4;
+  stageInTier: 1 | 2 | 3 | 4 | 5;
   tierName: string;
   name: string;
   subtitle: string;
   theme: TierTheme;
   width: number;
   height: number;
-  dropPod: { x: number; y: number; dir: 1 | -1 };
+  dropPods: readonly DropPodSpec[];
   totalOrcs: number;
-  spawnInterval: number;
-  parSurvivors: number;
+  breachQuota: number; // N of M Boyz required in Core Chamber to detonate!
+  parBreach: number; // 2-Star / 3-Star overkill breach count
   parTimeSec: number;
-  /** Seconds before the War-God loses patience and the stage is lost (default: see `getTimeLimitSec`). */
-  timeLimitSec?: number;
+  timeLimitSec: number;
+  spawnInterval: number;
   toys: Record<ToyId, number>;
   wargodTip: string;
+  ghostHint?: GhostHint | undefined;
+  /** Optional stage ID this Mayhem stage remixes (used by CI remix cross-failure gate). */
+  remixOf?: number | undefined;
   terrain: TerrainShape[];
   enemies: StageEnemySpawn[];
   contraptions: StageContraptionSpawn[];
@@ -348,8 +344,9 @@ export interface StageResult {
   stageId: number;
   victory: boolean;
   stars: 0 | 1 | 2 | 3;
-  survivors: number;
-  parSurvivors: number;
+  breached: number;
+  breachQuota: number;
+  parBreach: number;
   cratesCollected: number;
   cratesTotal: number;
   elapsedSec: number;
@@ -362,25 +359,27 @@ export interface GameState {
   stage: StageSpec;
   terrain: TerrainGrid;
   phase: GamePhase;
+  podRate: PodRate;
   time: number;
+  simStep: number;
   spawnTimer: number;
+  nextPodIndex: number;
   orcsRemainingInPod: number;
   orcsSpawned: number;
+  orcsBreached: number;
   orcsLost: number;
   orcsCloned: number;
   enemiesKilled: number;
   cratesCollected: number;
   cratesTotal: number;
   toys: Record<ToyId, number>;
+  glyphs: WarGlyph[];
   orcs: OrcEntity[];
   enemies: EnemyEntity[];
   contraptions: Contraption[];
-  projectiles: Projectile[];
-  fallingJunk: FallingJunk[];
   vfx: VfxEvent[];
   audioQueue: AudioEvent[];
   nextEntityId: number;
-  rngState: number;
   bannerText: string;
   bannerTimer: number;
   screenShake: number;
@@ -389,7 +388,7 @@ export interface GameState {
 
 export interface StageBestRecord {
   stars: 0 | 1 | 2 | 3;
-  bestSurvivors: number;
+  bestBreached: number;
   bestTimeSec: number;
   cleared: boolean;
 }

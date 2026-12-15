@@ -1,13 +1,14 @@
 /**
- * Retro Pixel Canvas 2D Renderer for BREACH BOYZ.
- * - Cached offscreen destructible terrain bitmap with dirty-rect repainting (60fps mobile)
- * - Heavy-metal Bayer-dithered parallax sky backdrops
- * - Side-view 4-frame pixel sprites & contraptions
- * - 100% sprite-based projectiles, slashes, flames & explosions
- * - Auto 0.25x Bullet-Time overlay: vignette, 36px War-God snap halo & dotted trajectory arc
+ * Portrait-Native Vertical Fortress Retro Pixel Renderer for BREACH BOYZ.
+ * - Full-tower single-glance framing on 375x812 phones AND 1280x800 desktops (ZOOM toggles 1.65x close-up)
+ * - Dirty-rect cached biome-textured destructible pixel terrain
+ * - Clear binary enemy sightlines, Switch-to-Laser wiring, Void-Shield Core counter & Nob/Drill/Rokkit sprites
  */
-import { clearDirty } from '../game/terrain_grid';
+import { canPlaceGlyph } from '../game/sim';
+import { clearDirty, isSolid } from '../game/terrain_grid';
 import {
+  GRID_COLS,
+  GRID_ROWS,
   MAT_AIR,
   MAT_GLASS,
   MAT_LAVA,
@@ -15,6 +16,8 @@ import {
   MAT_RUBBLE,
   MAT_SOFT,
   MAT_STEEL,
+  TILE_SIZE,
+  TOY_META,
   type GameState,
   type OrcEntity,
   type TerrainMat,
@@ -24,25 +27,18 @@ import {
 import type { BreachArtBank } from './art_bank';
 
 export interface CameraState {
-  x: number; // world center X
-  y: number; // world center Y
-  zoomOverview: boolean;
-  scale: number; // computed CSS px per world px
-  viewW: number; // CSS viewport width
-  viewH: number; // CSS viewport height
+  x: number;
+  y: number;
+  zoomClose: boolean; // false = full vertical tower fits cleanly in one glance!
+  scale: number;
+  viewW: number;
+  viewH: number;
 }
 
-export interface AimPreview {
+export interface HoverHint {
   toy: ToyId;
-  active: boolean;
-  bulletTime: boolean;
-  orcId?: number | undefined;
-  startX: number;
-  startY: number;
-  targetX: number;
-  targetY: number;
-  points: Array<{ x: number; y: number }>;
-  radius?: number | undefined;
+  col: number;
+  row: number;
 }
 
 export interface BreachRenderer {
@@ -54,7 +50,7 @@ export interface BreachRenderer {
     cam: CameraState,
   ): { wx: number; wy: number };
   clampCamera(state: GameState, cam: CameraState): void;
-  render(state: GameState, cam: CameraState, aim: AimPreview | null): void;
+  render(state: GameState, cam: CameraState, hover: HoverHint | null): void;
   invalidateTerrain(): void;
 }
 
@@ -81,15 +77,12 @@ export function createBreachRenderer(
   art: BreachArtBank,
 ): BreachRenderer {
   const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Could not initialize 2D canvas context');
-  }
+  if (!ctx) throw new Error('Could not initialize 2D canvas context');
 
   let cssW = 375;
   let cssH = 812;
   let dpr = 1;
 
-  // Offscreen cached destructible terrain layer
   let terrainCanvas: HTMLCanvasElement | null = null;
   let terrainCtx: CanvasRenderingContext2D | null = null;
   let terrainImgData: ImageData | null = null;
@@ -97,7 +90,6 @@ export function createBreachRenderer(
   let cachedTheme: TierTheme | null = null;
   let cachedTexReady = false;
 
-  // Cached biome texture pixel buffers
   const texCache: Partial<Record<'volcanic' | 'foundry' | 'void' | 'lava', TexturePixels>> = {};
 
   const ensureTextures = (): void => {
@@ -138,7 +130,6 @@ export function createBreachRenderer(
     const h = terrain.height;
     const cells = terrain.cells;
     const out = terrainImgData.data;
-
     const biomeTex = texCache[themeTexKey(stage.theme)] ?? null;
     const lavaTex = texCache.lava ?? null;
 
@@ -166,9 +157,9 @@ export function createBreachRenderer(
         const rightAir = px < w - 1 && cells[row + px + 1] === MAT_AIR;
         const isEdge = topAir || botAir || leftAir || rightAir;
 
-        let r = 90;
-        let g = 70;
-        let b = 60;
+        let r = 96;
+        let g = 74;
+        let b = 58;
         let a = 255;
 
         if (mat === MAT_SOFT) {
@@ -178,77 +169,69 @@ export function createBreachRenderer(
             g = biomeTex.data[ti + 1] ?? 76;
             b = biomeTex.data[ti + 2] ?? 58;
             if (stage.theme === 'citadel') {
-              r = Math.min(255, Math.round(r * 1.05 + 16));
+              r = Math.min(255, Math.round(r * 1.08 + 18));
               g = Math.round(g * 0.88);
               b = Math.round(b * 0.92);
             }
-          } else {
-            const n = ((px * 17 + py * 31) & 15) - 8;
-            r = 108 + n;
-            g = 72 + n;
-            b = 54 + n;
           }
           if (topAir) {
-            r = Math.min(255, r + 42);
-            g = Math.min(255, g + 34);
-            b = Math.min(255, b + 22);
+            r = Math.min(255, r + 48);
+            g = Math.min(255, g + 38);
+            b = Math.min(255, b + 24);
           } else if (isEdge) {
-            r = Math.max(12, Math.round(r * 0.48));
-            g = Math.max(12, Math.round(g * 0.48));
-            b = Math.max(14, Math.round(b * 0.52));
+            r = Math.max(12, Math.round(r * 0.46));
+            g = Math.max(12, Math.round(g * 0.46));
+            b = Math.max(14, Math.round(b * 0.5));
           }
         } else if (mat === MAT_REINFORCED) {
-          // Riveted dark Brom-iron armor plates
           const seam = px % 14 === 0 || py % 14 === 0;
           const rivet = px % 14 === 3 && py % 14 === 3;
-          r = seam ? 34 : rivet ? 142 : 76;
-          g = seam ? 38 : rivet ? 148 : 82;
-          b = seam ? 48 : rivet ? 160 : 94;
+          r = seam ? 34 : rivet ? 162 : 84;
+          g = seam ? 38 : rivet ? 168 : 90;
+          b = seam ? 48 : rivet ? 182 : 104;
           if (topAir) {
-            r += 32;
-            g += 34;
-            b += 38;
+            r += 30;
+            g += 32;
+            b += 36;
           } else if (isEdge) {
-            r = 20;
-            g = 22;
-            b = 28;
+            r = 18;
+            g = 20;
+            b = 26;
           }
         } else if (mat === MAT_STEEL) {
-          // Indestructible hazard-striped iron structural beam!
           const stripe = ((px + py) >> 3) & 1;
           const border = topAir || botAir || leftAir || rightAir;
           if (border) {
-            r = 18;
-            g = 19;
-            b = 26;
+            r = 16;
+            g = 17;
+            b = 24;
           } else if (py % 10 < 3 && stripe === 0) {
-            r = 188;
-            g = 138;
+            r = 194;
+            g = 142;
             b = 34;
           } else {
             const grain = (px ^ py) & 3;
-            r = 46 + grain * 4;
-            g = 50 + grain * 4;
-            b = 60 + grain * 4;
+            r = 44 + grain * 4;
+            g = 48 + grain * 4;
+            b = 58 + grain * 4;
           }
         } else if (mat === MAT_GLASS) {
-          // Translucent breakable skylight dome!
           const diag = (px + py) % 9 === 0;
           if (isEdge) {
-            r = 188;
+            r = 192;
             g = 248;
             b = 255;
-            a = 230;
+            a = 235;
           } else if (diag) {
-            r = 160;
-            g = 236;
+            r = 164;
+            g = 238;
             b = 255;
-            a = 175;
+            a = 180;
           } else {
             r = 76;
             g = 184;
-            b = 220;
-            a = 128;
+            b = 224;
+            a = 132;
           }
         } else if (mat === MAT_LAVA) {
           if (lavaTex) {
@@ -257,29 +240,23 @@ export function createBreachRenderer(
             g = lavaTex.data[ti + 1] ?? 95;
             b = lavaTex.data[ti + 2] ?? 25;
             if (stage.theme === 'void_maw') {
-              // Toxic emerald-acid reef!
               const tmp = r;
-              r = Math.round(g * 0.65);
+              r = Math.round(g * 0.6);
               g = Math.min(255, tmp);
               b = Math.min(255, Math.round(b * 1.4 + 40));
             }
-          } else {
-            r = stage.theme === 'void_maw' ? 54 : 235;
-            g = stage.theme === 'void_maw' ? 230 : 96;
-            b = stage.theme === 'void_maw' ? 98 : 24;
           }
           if (topAir) {
-            r = stage.theme === 'void_maw' ? 165 : 255;
-            g = stage.theme === 'void_maw' ? 255 : 220;
-            b = stage.theme === 'void_maw' ? 140 : 95;
+            r = stage.theme === 'void_maw' ? 170 : 255;
+            g = stage.theme === 'void_maw' ? 255 : 225;
+            b = stage.theme === 'void_maw' ? 145 : 95;
           }
         } else if (mat === MAT_RUBBLE) {
-          // Poured rusted scrap-buggy rubble ramp & cooled slag crust
           const hash = ((px * 37 + py * 53) & 31) - 16;
           const glint = (px * 11 + py * 19) % 23 === 0;
-          r = glint ? 210 : Math.max(40, Math.min(220, 148 + hash));
-          g = glint ? 142 : Math.max(30, Math.min(180, 92 + Math.round(hash * 0.7)));
-          b = glint ? 88 : Math.max(24, Math.min(130, 56 + Math.round(hash * 0.5)));
+          r = glint ? 215 : Math.max(40, Math.min(220, 152 + hash));
+          g = glint ? 148 : Math.max(30, Math.min(180, 96 + Math.round(hash * 0.7)));
+          b = glint ? 90 : Math.max(24, Math.min(130, 58 + Math.round(hash * 0.5)));
           if (topAir) {
             r = Math.min(255, r + 35);
             g = Math.min(255, g + 26);
@@ -337,39 +314,46 @@ export function createBreachRenderer(
 
   const computeScale = (state: GameState, cam: CameraState): number => {
     const topSafe = 54;
-    const botSafe = 74;
-    const usableH = Math.max(120, cssH - topSafe - botSafe);
-    if (cam.zoomOverview) {
-      return Math.min((cssW - 12) / state.terrain.width, usableH / state.terrain.height);
+    const botSafe = 94;
+    const usableW = Math.max(120, cssW - 8);
+    const usableH = Math.max(160, cssH - topSafe - botSafe);
+    const fitScale = Math.min(usableW / state.terrain.width, usableH / state.terrain.height);
+    if (!cam.zoomClose) {
+      // Crisp 1 CSS px per logical px on 375x812 phones; integer scale (2x/3x) on tall desktops!
+      return fitScale >= 1 ? Math.min(3, Math.floor(fitScale)) : Math.max(0.75, fitScale);
     }
-    // Crisp retro zoom: shows ~225px wide on 375px portrait phone (Drop-Pod + Boyz + lava trench!)
-    const desired =
-      cssW < 560
-        ? Math.min(1.75, Math.max(1.35, cssW / 225))
-        : Math.max(1.85, Math.min(2.6, usableH / 260));
-    return Math.min(3.2, Math.max(1.1, desired));
+    return Math.max(2, Math.min(3, Math.ceil(fitScale * 1.5)));
   };
 
   const clampCamera = (state: GameState, cam: CameraState): void => {
     cam.viewW = cssW;
     cam.viewH = cssH;
     cam.scale = computeScale(state, cam);
+    const topSafe = 54;
+    const botSafe = 94;
+    const usableH = Math.max(160, cssH - topSafe - botSafe);
     const halfW = cssW / (2 * cam.scale);
-    const halfH = cssH / (2 * cam.scale);
+    const halfH = usableH / (2 * cam.scale);
     const w = state.terrain.width;
     const h = state.terrain.height;
 
     if (halfW * 2 >= w) {
       cam.x = w * 0.5;
     } else {
-      cam.x = Math.max(halfW - 12, Math.min(w - halfW + 12, cam.x));
+      cam.x = Math.max(halfW - 10, Math.min(w - halfW + 10, cam.x));
     }
 
     if (halfH * 2 >= h) {
       cam.y = h * 0.5;
     } else {
-      cam.y = Math.max(halfH - 28, Math.min(h - halfH + 34, cam.y));
+      cam.y = Math.max(halfH - 12, Math.min(h - halfH + 12, cam.y));
     }
+  };
+
+  const viewportCenterY = (): number => {
+    const topSafe = 54;
+    const botSafe = 94;
+    return topSafe + (cssH - topSafe - botSafe) * 0.5;
   };
 
   const screenToWorld = (
@@ -381,7 +365,7 @@ export function createBreachRenderer(
     clampCamera(state, cam);
     return {
       wx: cam.x + (sx - cssW * 0.5) / cam.scale,
-      wy: cam.y + (sy - cssH * 0.5) / cam.scale,
+      wy: cam.y + (sy - viewportCenterY()) / cam.scale,
     };
   };
 
@@ -393,8 +377,6 @@ export function createBreachRenderer(
     y: number,
     flipX: boolean,
     scale = 1,
-    alpha = 1,
-    tintPurple = false,
   ): void => {
     if (!img || !img.complete || img.naturalWidth <= 0) return;
     const fw = Math.floor(img.naturalWidth / frameCount);
@@ -404,11 +386,6 @@ export function createBreachRenderer(
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     if (flipX) ctx.scale(-1, 1);
-    if (alpha < 1) ctx.globalAlpha = alpha;
-    if (tintPurple) {
-      // Shift emerald Orc pixels cleanly into sneaky royal purple without boxing the sky!
-      ctx.filter = 'hue-rotate(175deg) saturate(1.9) brightness(1.08)';
-    }
     const dw = Math.round(fw * scale);
     const dh = Math.round(fh * scale);
     ctx.drawImage(img, clamped * fw, 0, fw, fh, -Math.round(dw * 0.5), -dh + 2, dw, dh);
@@ -431,52 +408,98 @@ export function createBreachRenderer(
     ctx.restore();
   };
 
-  const drawHpBar = (x: number, y: number, w: number, ratio: number, color: string): void => {
-    const r = Math.max(0, Math.min(1, ratio));
-    const bx = Math.round(x - w * 0.5);
-    const by = Math.round(y);
-    ctx.fillStyle = '#0e0f16';
-    ctx.fillRect(bx - 1, by - 1, w + 2, 5);
-    ctx.fillStyle = '#2d1c1e';
-    ctx.fillRect(bx, by, w, 3);
-    ctx.fillStyle = color;
-    ctx.fillRect(bx, by, Math.round(w * r), 3);
+  const drawSightlines = (state: GameState): void => {
+    const { terrain } = state;
+    for (const e of state.enemies) {
+      if (!e.alive || e.sightRange <= 0) continue;
+      if (e.kind === 'void_maw' && e.bossVulnerable) continue;
+      const gx = e.x + e.dir * (e.width * 0.45);
+      const gy = e.y - e.height * 0.48;
+
+      // Cast sightline until solid terrain or standing Shield-Nob!
+      let endX = gx + e.dir * e.sightRange;
+      for (let d = 4; d <= e.sightRange; d += 3) {
+        const px = gx + e.dir * d;
+        if (isSolid(terrain, px, gy)) {
+          endX = px;
+          break;
+        }
+        const hitNob = state.orcs.find(
+          (o) =>
+            o.alive &&
+            o.state === 'nob' &&
+            Math.abs(o.x - px) <= 6 &&
+            Math.abs(o.y - 10 - gy) <= 16,
+        );
+        if (hitNob) {
+          endX = hitNob.x - e.dir * 5;
+          break;
+        }
+      }
+
+      ctx.save();
+      ctx.strokeStyle =
+        e.kind === 'void_maw' ? 'rgba(90, 255, 145, 0.38)' : 'rgba(255, 65, 95, 0.36)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(gx), Math.round(gy));
+      ctx.lineTo(Math.round(endX), Math.round(gy));
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
+
+  const drawSwitchWires = (state: GameState): void => {
+    for (const sw of state.enemies) {
+      if (!sw.alive || sw.kind !== 'power_switch' || !sw.linkId) continue;
+      for (const c of state.contraptions) {
+        if (c.kind === 'laser_gate' && c.active && c.linkId === sw.linkId) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255, 224, 102, 0.32)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(Math.round(sw.x), Math.round(sw.y - 8));
+          ctx.lineTo(Math.round(c.x), Math.round(c.y - c.height));
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
   };
 
   const drawContraptions = (state: GameState): void => {
     const t = state.time;
     for (const c of state.contraptions) {
       if (!c.active) continue;
-
       if (c.kind === 'klona_vat') {
-        const pulse = c.pulseTimer > 0 ? 1 + Math.sin(t * 28) * 0.08 : 1;
-        drawProp(art.klonaVat, c.x, c.y, Math.round(38 * pulse), Math.round(44 * pulse));
+        const pulse = c.pulseTimer > 0 ? 1.08 : 1;
+        drawProp(art.klonaVat, c.x, c.y, Math.round(36 * pulse), Math.round(42 * pulse));
       } else if (c.kind === 'tellyporta') {
         const pulse = c.pulseTimer > 0 ? 1.12 : 1;
-        drawProp(art.tellyporta, c.x, c.y, Math.round(34 * pulse), Math.round(40 * pulse));
-        // Swirling cyan label badge
+        drawProp(art.tellyporta, c.x, c.y, Math.round(32 * pulse), Math.round(38 * pulse));
         if (c.linkId) {
           ctx.fillStyle = '#6cf6ff';
-          ctx.font = 'bold 7px monospace';
+          ctx.font = 'bold 8px monospace';
           ctx.textAlign = 'center';
-          ctx.fillText(c.linkId, Math.round(c.x), Math.round(c.y - 40));
+          ctx.fillText(c.linkId, Math.round(c.x), Math.round(c.y - 38));
         }
       } else if (c.kind === 'loot_crate') {
         const bob = Math.sin(t * 4.5 + c.id) * 1.5;
-        drawProp(art.lootCrate, c.x, c.y + bob, 22, 22);
+        drawProp(art.lootCrate, c.x, c.y + bob, 20, 20);
       } else if (c.kind === 'jump_pad') {
         const lift = c.pulseTimer > 0 ? -3 : 0;
         ctx.fillStyle = '#18141c';
-        ctx.fillRect(Math.round(c.x - 13), Math.round(c.y - 6), 26, 6);
+        ctx.fillRect(Math.round(c.x - 12), Math.round(c.y - 5), 24, 5);
         ctx.fillStyle = '#ff9824';
-        ctx.fillRect(Math.round(c.x - 11), Math.round(c.y - 8 + lift), 22, 4);
+        ctx.fillRect(Math.round(c.x - 10), Math.round(c.y - 7 + lift), 20, 4);
         ctx.fillStyle = '#ffe878';
-        ctx.fillRect(Math.round(c.x - 6), Math.round(c.y - 7 + lift), 12, 2);
+        ctx.fillRect(Math.round(c.x - 5), Math.round(c.y - 6 + lift), 10, 2);
       } else if (c.kind === 'one_way') {
         ctx.fillStyle = '#f6c945';
         ctx.fillRect(Math.round(c.x - 2), Math.round(c.y - c.height), 4, c.height);
       } else if (c.kind === 'laser_gate') {
-        // Deadly flickering red/cyan security beam!
         const flicker = 0.72 + Math.sin(t * 26 + c.id) * 0.25;
         ctx.save();
         ctx.globalAlpha = flicker;
@@ -485,12 +508,10 @@ export function createBreachRenderer(
         ctx.fillStyle = '#ffd1dc';
         ctx.fillRect(Math.round(c.x - 1), Math.round(c.y - c.height), 2, c.height);
         ctx.restore();
-        // Emitter caps top & bottom
         ctx.fillStyle = '#252a34';
         ctx.fillRect(Math.round(c.x - 6), Math.round(c.y - c.height - 3), 12, 5);
         ctx.fillRect(Math.round(c.x - 6), Math.round(c.y - 3), 12, 4);
       } else if (c.kind === 'stalactite') {
-        // Jagged obsidian-emerald ceiling fang ready to drop!
         ctx.save();
         ctx.translate(Math.round(c.x), Math.round(c.y));
         ctx.fillStyle = '#1c242c';
@@ -514,26 +535,41 @@ export function createBreachRenderer(
   const drawEnemies = (state: GameState): void => {
     for (const e of state.enemies) {
       if (!e.alive) continue;
-      // Default enemy art faces LEFT; flip horizontally when dir === 1
       const flip = e.dir === 1;
 
       if (e.kind === 'reactor_core') {
-        drawProp(art.reactorCore, e.x, e.y, 44, 52);
-        drawHpBar(e.x, e.y - 54, 38, e.hp / e.maxHp, '#56f0ff');
+        drawProp(art.reactorCore, e.x, e.y, 42, 50);
+        // Glowing void-shield dome + live Breach Quota badge!
+        ctx.save();
+        ctx.strokeStyle = 'rgba(86, 240, 255, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(Math.round(e.x), Math.round(e.y - 24), 25, Math.PI, 0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(14, 12, 16, 0.85)';
+        ctx.fillRect(Math.round(e.x - 24), Math.round(e.y - 62), 48, 12);
+        ctx.fillStyle = '#72ff8a';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          `${state.orcsBreached}/${state.stage.breachQuota} BOYZ`,
+          Math.round(e.x),
+          Math.round(e.y - 53),
+        );
+        ctx.restore();
       } else if (e.kind === 'laser_turret') {
-        drawProp(art.laserTurret, e.x, e.y, 28, 28, flip);
-        if (e.hp < e.maxHp) drawHpBar(e.x, e.y - 29, 22, e.hp / e.maxHp, '#ff5f5f');
+        drawProp(art.laserTurret, e.x, e.y, 26, 26, flip);
       } else if (e.kind === 'bunker') {
-        // Armored concrete/iron pillbox with glowing firing slit
         ctx.fillStyle = '#161820';
-        ctx.fillRect(Math.round(e.x - 18), Math.round(e.y - 26), 36, 26);
+        ctx.fillRect(Math.round(e.x - 16), Math.round(e.y - 24), 32, 24);
         ctx.fillStyle = '#535c69';
-        ctx.fillRect(Math.round(e.x - 16), Math.round(e.y - 24), 32, 22);
+        ctx.fillRect(Math.round(e.x - 14), Math.round(e.y - 22), 28, 20);
         ctx.fillStyle = '#7c8694';
-        ctx.fillRect(Math.round(e.x - 16), Math.round(e.y - 24), 32, 4);
+        ctx.fillRect(Math.round(e.x - 14), Math.round(e.y - 22), 28, 4);
         ctx.fillStyle = e.attackAnim > 0 ? '#8cf8ff' : '#ff4b5c';
-        ctx.fillRect(Math.round(e.x - 11), Math.round(e.y - 16), 22, 4);
-        drawHpBar(e.x, e.y - 30, 32, e.hp / e.maxHp, '#ff784f');
+        ctx.fillRect(Math.round(e.x - 10), Math.round(e.y - 14), 20, 4);
       } else if (e.kind === 'power_switch') {
         ctx.fillStyle = '#181a24';
         ctx.fillRect(Math.round(e.x - 8), Math.round(e.y - 18), 16, 18);
@@ -541,113 +577,89 @@ export function createBreachRenderer(
         ctx.fillRect(Math.round(e.x - 5), Math.round(e.y - 15), 10, 8);
         ctx.fillStyle = '#ffe066';
         ctx.fillRect(Math.round(e.x - 2), Math.round(e.y - 13), 4, 4);
-        drawHpBar(e.x, e.y - 22, 18, e.hp / e.maxHp, '#ff5c7c');
-      } else if (e.kind === 'void_nest') {
-        ctx.fillStyle = '#1b2c25';
-        ctx.beginPath();
-        ctx.arc(Math.round(e.x), Math.round(e.y - 12), 15, Math.PI, 0);
-        ctx.fill();
-        ctx.fillStyle = '#56ff9b';
-        ctx.fillRect(Math.round(e.x - 5), Math.round(e.y - 16), 10, 6);
-        drawHpBar(e.x, e.y - 30, 28, e.hp / e.maxHp, '#56ff9b');
-      } else if (e.kind === 'void_brood') {
-        // Compact snappy emerald alien chittering sprite
-        const step = Math.floor(e.animTime * 8) % 2;
-        ctx.fillStyle = '#141a1d';
-        ctx.fillRect(Math.round(e.x - 8), Math.round(e.y - 14 - step), 16, 12);
-        ctx.fillStyle = '#3ad977';
-        ctx.fillRect(Math.round(e.x - 6), Math.round(e.y - 12 - step), 12, 8);
-        ctx.fillStyle = '#d4ff66';
-        ctx.fillRect(Math.round(e.x + e.dir * 3), Math.round(e.y - 10 - step), 3, 3);
       } else if (e.kind === 'trooper') {
-        let frame: number;
-        if (e.hitFlash > 0) frame = 3;
-        else if (e.attackAnim > 0) frame = 2;
-        else frame = Math.floor(e.animTime * 5) % 2;
+        const frame = e.attackAnim > 0 ? 2 : Math.floor(e.animTime * 4) % 2;
         drawFrame(art.dirTrooper, frame, 4, e.x, e.y, flip);
-        if (e.hp < e.maxHp) drawHpBar(e.x, e.y - 27, 18, e.hp / e.maxHp, '#ff5f5f');
       } else if (e.kind === 'warden') {
-        let frame: number;
-        if (e.hitFlash > 0) frame = 3;
-        else if (e.attackAnim > 0) frame = 2;
-        else frame = Math.floor(e.animTime * 4) % 2;
+        const frame = Math.floor(e.animTime * 3) % 2;
         drawFrame(art.dirWarden, frame, 4, e.x, e.y, flip);
-        if (e.hp < e.maxHp) drawHpBar(e.x, e.y - 31, 24, e.hp / e.maxHp, '#ff6a4f');
       } else if (e.kind === 'siege_walker') {
         const frame = e.attackAnim > 0 ? 3 : 1 + (Math.floor(e.animTime * 4) % 2);
         drawFrame(art.dirWalker, frame, 4, e.x, e.y, flip);
-        drawHpBar(e.x, e.y - 45, 34, e.hp / e.maxHp, '#ff9f43');
       } else if (e.kind === 'void_maw') {
-        let frame: number;
-        if (e.hitFlash > 0) frame = 3;
-        else if (e.bossTelegraph && e.bossTelegraph > 0) frame = 1;
-        else if (e.attackAnim > 0) frame = 2;
-        else frame = Math.floor(e.animTime * 2.5) % 2;
+        const frame = e.bossVulnerable
+          ? 1
+          : e.bossStunTimer && e.bossStunTimer > 0
+            ? 3
+            : e.attackAnim > 0
+              ? 2
+              : Math.floor(e.animTime * 2.5) % 2;
         drawFrame(art.voidMaw, frame, 4, e.x, e.y, flip);
-        drawHpBar(e.x, e.y - 74, 58, e.hp / e.maxHp, '#56ff9b');
+        ctx.save();
+        ctx.fillStyle = 'rgba(14, 12, 16, 0.88)';
+        ctx.fillRect(Math.round(e.x - 34), Math.round(e.y - 76), 68, 13);
+        ctx.fillStyle = e.bossVulnerable ? '#72ff8a' : '#ffe066';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          e.bossVulnerable
+            ? `RUSH ${state.orcsBreached}/${state.stage.breachQuota}`
+            : `ARMOR ${e.bossArmorHits ?? 0}/2`,
+          Math.round(e.x),
+          Math.round(e.y - 67),
+        );
+        ctx.restore();
       }
     }
   };
 
   const drawOrc = (orc: OrcEntity): void => {
-    // Orc sheets face RIGHT; flip when dir === -1
     const flip = orc.dir === -1;
-    const isPurple = orc.purpleTimer > 0;
-    const alpha = isPurple ? 0.82 : 1;
 
-    if (orc.state === 'rokkit') {
-      const f = orc.vy < -35 ? 2 : orc.vy > 35 ? 3 : 1;
-      drawFrame(art.orcRokkit, f, 4, orc.x, orc.y, flip, 1, alpha, isPurple);
-    } else if (orc.state === 'squig_sprint' || orc.squigFuse > 0) {
-      let f = Math.floor(orc.animTime * 11) % 2;
-      if (orc.state === 'knockback') f = 2;
-      if (orc.squigFuse < 0.75 && Math.floor(orc.animTime * 16) % 2 === 0) f = 3;
-      drawFrame(art.orcSquig, f, 4, orc.x, orc.y, flip, 1, alpha, isPurple);
-    } else if (orc.state === 'burna') {
+    if (orc.state === 'nob') {
+      const f = orc.shieldFlash > 0 ? 2 : 1;
+      drawFrame(art.orcNob, f, 4, orc.x, orc.y, flip);
+      return;
+    }
+
+    if (orc.state === 'drilling') {
+      const f = 1 + (Math.floor(orc.animTime * 14) % 3);
+      drawFrame(art.orcDrill, f, 4, orc.x, orc.y, flip);
+      return;
+    }
+
+    if (orc.state === 'climbing' || orc.state === 'gliding') {
+      const f = orc.state === 'climbing' ? 2 : 1;
+      drawFrame(art.orcRokkit, f, 4, orc.x, orc.y, flip);
+      return;
+    }
+
+    if (orc.state === 'squig') {
+      const f =
+        orc.squigFuse < 0.55 && Math.floor(orc.animTime * 16) % 2 === 0
+          ? 3
+          : Math.floor(orc.animTime * 10) % 2;
+      drawFrame(art.orcSquig, f, 4, orc.x, orc.y, flip);
+      // Crisp floating fuse countdown!
+      ctx.fillStyle = '#ff5252';
+      ctx.font = 'bold 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(orc.squigFuse.toFixed(1), Math.round(orc.x), Math.round(orc.y - 22));
+      return;
+    }
+
+    if (orc.state === 'burna') {
       const f = 2 + (Math.floor(orc.animTime * 12) % 2);
-      drawFrame(art.orcBurna, f, 4, orc.x, orc.y, flip, 1, alpha, isPurple);
+      drawFrame(art.orcBurna, f, 4, orc.x, orc.y, flip);
+      return;
+    }
+
+    const f = orc.state === 'falling' ? 3 : Math.floor(orc.animTime * 7) % 2;
+    if (orc.hasRokkit) {
+      // Permanent Rokkit-Trailblazer wears his checkered jetpack while marching too!
+      drawFrame(art.orcRokkit, f === 3 ? 3 : 0, 4, orc.x, orc.y, flip);
     } else {
-      let f = Math.floor(orc.animTime * 7) % 2;
-      if (orc.state === 'falling' || orc.state === 'knockback') f = 3;
-      else if (orc.attackTimer > 0) f = 2;
-      drawFrame(art.orcBoy, f, 4, orc.x, orc.y, flip, 1, alpha, isPurple);
-    }
-
-    if (isPurple) {
-      // Crisp floating purple stealth ring dot
-      ctx.strokeStyle = 'rgba(214, 128, 255, 0.85)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(Math.round(orc.x), Math.round(orc.y - 10), 10, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  };
-
-  const drawProjectilesAndJunk = (state: GameState): void => {
-    const pSheet = art.vfxProjectiles;
-    for (const p of state.projectiles) {
-      if (!p.alive) continue;
-      if (pSheet && pSheet.complete && pSheet.naturalWidth > 0) {
-        const cw = Math.floor(pSheet.naturalWidth / 4);
-        const ch = Math.floor(pSheet.naturalHeight / 2);
-        const col =
-          p.kind === 'bazooka' ? 0 : p.kind === 'dir_laser' ? 1 : p.kind === 'void_acid' ? 2 : 3;
-        const angle = Math.atan2(p.vy, p.vx);
-        ctx.save();
-        ctx.translate(Math.round(p.x), Math.round(p.y));
-        ctx.rotate(angle);
-        const sz = p.kind === 'bazooka' ? 18 : 14;
-        ctx.drawImage(pSheet, col * cw, 0, cw, ch, -sz * 0.5, -sz * 0.5, sz, sz);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = p.fromPlayer ? '#ff9d3b' : '#63f0ff';
-        ctx.fillRect(Math.round(p.x - 3), Math.round(p.y - 3), 6, 6);
-      }
-    }
-
-    for (const j of state.fallingJunk) {
-      if (!j.alive) continue;
-      drawProp(art.junkHeap, j.x, j.y + 8, 34, 26);
+      drawFrame(art.orcBoy, f, 4, orc.x, orc.y, flip);
     }
   };
 
@@ -667,13 +679,29 @@ export function createBreachRenderer(
         continue;
       }
 
+      if (v.kind === 'laser_beam' && v.x2 !== undefined && v.y2 !== undefined) {
+        ctx.save();
+        ctx.globalAlpha = 1 - t;
+        ctx.strokeStyle = v.color ?? '#ff3d68';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(v.x), Math.round(v.y));
+        ctx.lineTo(Math.round(v.x2), Math.round(v.y2));
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
       if (v.kind === 'explosion_big' || v.kind === 'explosion_small') {
         const img = art.vfxExplosion;
         if (img && img.complete && img.naturalWidth > 0) {
           const frames = Math.max(1, Math.round(img.naturalWidth / img.naturalHeight));
           const idx = Math.min(frames - 1, Math.floor(t * frames));
           const fw = Math.floor(img.naturalWidth / frames);
-          const sz = Math.round((v.radius ?? (v.kind === 'explosion_big' ? 28 : 18)) * 2.1);
+          const sz = Math.round((v.radius ?? (v.kind === 'explosion_big' ? 28 : 18)) * 2.0);
           ctx.drawImage(
             img,
             idx * fw,
@@ -692,7 +720,6 @@ export function createBreachRenderer(
       if (
         v.kind === 'nuke_ring' ||
         v.kind === 'shockwave_ring' ||
-        v.kind === 'purple_splash' ||
         v.kind === 'portal_flash' ||
         v.kind === 'klona_pop'
       ) {
@@ -700,10 +727,10 @@ export function createBreachRenderer(
         if (img && img.complete && img.naturalWidth > 0) {
           const cw = Math.floor(img.naturalWidth / 2);
           const ch = Math.floor(img.naturalHeight / 2);
-          const col = v.kind === 'purple_splash' || v.kind === 'portal_flash' ? 1 : 0;
+          const col = v.kind === 'portal_flash' ? 1 : 0;
           const row = v.kind === 'klona_pop' || v.kind === 'nuke_ring' ? 1 : 0;
-          const baseR = v.radius ?? 26;
-          const sz = Math.round(baseR * (0.7 + t * 1.45));
+          const baseR = v.radius ?? 24;
+          const sz = Math.round(baseR * (0.7 + t * 1.4));
           ctx.save();
           ctx.globalAlpha = 1 - t * 0.85;
           ctx.drawImage(
@@ -728,33 +755,16 @@ export function createBreachRenderer(
           const frames = Math.max(1, Math.round(img.naturalWidth / img.naturalHeight));
           const idx = Math.min(frames - 1, Math.floor(t * frames));
           const fw = Math.floor(img.naturalWidth / frames);
-          const sz = 20;
           ctx.save();
           ctx.translate(Math.round(v.x), Math.round(v.y));
           if (v.dir === -1) ctx.scale(-1, 1);
           ctx.globalAlpha = 1 - t * 0.7;
-          ctx.drawImage(img, idx * fw, 0, fw, img.naturalHeight, -10, -10, sz, sz);
+          ctx.drawImage(img, idx * fw, 0, fw, img.naturalHeight, -10, -10, 20, 20);
           ctx.restore();
         }
         continue;
       }
 
-      if (v.kind === 'slash') {
-        const img = art.vfxProjectiles;
-        if (img && img.complete && img.naturalWidth > 0) {
-          const cw = Math.floor(img.naturalWidth / 4);
-          const ch = Math.floor(img.naturalHeight / 2);
-          ctx.save();
-          ctx.translate(Math.round(v.x), Math.round(v.y));
-          if (v.dir === -1) ctx.scale(-1, 1);
-          ctx.globalAlpha = 1 - t * 0.7;
-          ctx.drawImage(img, 0, ch, cw, ch, -10, -10, 20, 20);
-          ctx.restore();
-        }
-        continue;
-      }
-
-      // muzzle_spark / blood_splat
       const img = art.vfxMuzzle;
       if (img && img.complete && img.naturalWidth > 0) {
         const frames = Math.max(1, Math.round(img.naturalWidth / img.naturalHeight));
@@ -778,61 +788,6 @@ export function createBreachRenderer(
     }
   };
 
-  const drawAimPreview = (aim: AimPreview): void => {
-    if (!aim.active) return;
-
-    if (aim.toy === 'junk_pour') {
-      // Vertical flaming hot-rod orbital drop beam!
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255, 178, 56, 0.85)';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(Math.round(aim.targetX), 0);
-      ctx.lineTo(Math.round(aim.targetX), Math.round(aim.targetY));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(255, 160, 48, 0.28)';
-      ctx.fillRect(Math.round(aim.targetX - 16), Math.round(aim.targetY - 6), 32, 12);
-      ctx.restore();
-      return;
-    }
-
-    if (aim.toy === 'purple') {
-      const r = aim.radius ?? 42;
-      ctx.save();
-      ctx.strokeStyle = '#d47cff';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.arc(Math.round(aim.targetX), Math.round(aim.targetY), r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(182, 76, 255, 0.16)';
-      ctx.fill();
-      ctx.restore();
-      return;
-    }
-
-    // War-God golden snap halo around the targeted Orc + crisp dotted pixel trajectory arc!
-    ctx.save();
-    ctx.strokeStyle = aim.toy === 'rokkit' ? '#ffb347' : '#ff5e4d';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(Math.round(aim.startX), Math.round(aim.startY), 14, 0, Math.PI * 2);
-    ctx.stroke();
-
-    for (let i = 0; i < aim.points.length; i++) {
-      const pt = aim.points[i];
-      if (!pt) continue;
-      const frac = 1 - i / Math.max(1, aim.points.length);
-      ctx.fillStyle = aim.toy === 'rokkit' ? '#ffe066' : '#ff7b54';
-      ctx.globalAlpha = 0.3 + frac * 0.7;
-      const sz = i % 2 === 0 ? 3 : 2;
-      ctx.fillRect(Math.round(pt.x - sz * 0.5), Math.round(pt.y - sz * 0.5), sz, sz);
-    }
-    ctx.restore();
-  };
-
   return {
     resize(w: number, h: number, nextDpr: number): void {
       cssW = Math.max(1, w);
@@ -841,15 +796,12 @@ export function createBreachRenderer(
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
     },
-
     screenToWorld,
     clampCamera,
-
     invalidateTerrain(): void {
       cachedStageId = -1;
     },
-
-    render(state: GameState, cam: CameraState, aim: AimPreview | null): void {
+    render(state: GameState, cam: CameraState, hover: HoverHint | null): void {
       syncTerrainCanvas(state);
       clampCamera(state, cam);
 
@@ -857,125 +809,150 @@ export function createBreachRenderer(
       ctx.scale(dpr, dpr);
       ctx.imageSmoothingEnabled = false;
 
-      // 1. Heavy-metal Bayer-dithered parallax sky backdrop
+      // 1. Heavy-metal parallax backdrop
       ctx.fillStyle = '#120b09';
       ctx.fillRect(0, 0, cssW, cssH);
       const bg = art.backdrops[state.stage.theme];
       if (bg && bg.complete && bg.naturalWidth > 0) {
         const bgAspect = bg.naturalWidth / bg.naturalHeight;
         const viewAspect = cssW / cssH;
-        let dw = cssW * 1.15;
+        let dw = cssW;
         let dh = dw / bgAspect;
         if (viewAspect < bgAspect) {
-          dh = cssH * 1.05;
+          dh = cssH;
           dw = dh * bgAspect;
         }
-        const panNorm = (cam.x / Math.max(1, state.terrain.width) - 0.5) * 0.14;
-        const bx = (cssW - dw) * 0.5 - panNorm * dw;
-        const by = (cssH - dh) * 0.5;
-        ctx.drawImage(bg, Math.round(bx), Math.round(by), Math.round(dw), Math.round(dh));
+        ctx.drawImage(
+          bg,
+          Math.round((cssW - dw) * 0.5),
+          Math.round((cssH - dh) * 0.5),
+          Math.round(dw),
+          Math.round(dh),
+        );
       }
 
-      // 2. World camera transform (+ screen shake on explosions)
-      const shakeAmt = state.screenShake > 0 ? state.screenShake * 7 : 0;
+      // 2. Vertical Fortress World Transform
+      const shakeAmt = state.screenShake > 0 ? state.screenShake * 6 : 0;
       const sx = shakeAmt > 0 ? Math.sin(state.time * 75) * shakeAmt : 0;
       const sy = shakeAmt > 0 ? Math.cos(state.time * 91) * shakeAmt : 0;
 
       ctx.save();
-      ctx.translate(Math.round(cssW * 0.5 + sx), Math.round(cssH * 0.5 + sy));
+      ctx.translate(Math.round(cssW * 0.5 + sx), Math.round(viewportCenterY() + sy));
       ctx.scale(cam.scale, cam.scale);
       ctx.translate(-Math.round(cam.x), -Math.round(cam.y));
 
-      // Subtle dark outer frame border around stage bounds
-      ctx.strokeStyle = 'rgba(255, 186, 92, 0.25)';
+      // Subtle dark scrim inside tower bounds so sprites & lasers pop!
+      ctx.fillStyle = 'rgba(12, 9, 12, 0.32)';
+      ctx.fillRect(0, 0, state.terrain.width, state.terrain.height);
+      ctx.strokeStyle = 'rgba(255, 190, 95, 0.35)';
       ctx.lineWidth = 1;
       ctx.strokeRect(-0.5, -0.5, state.terrain.width + 1, state.terrain.height + 1);
 
-      // 3. Cached Destructible Pixel Terrain Layer
       if (terrainCanvas) {
         ctx.drawImage(terrainCanvas, 0, 0);
       }
 
-      // 4. Drop-Pod & Contraptions
-      const pod = state.stage.dropPod;
-      drawProp(art.dropPod, pod.x, pod.y, 40, 40, pod.dir === -1);
-      drawContraptions(state);
+      // Subtle 42px countable block seams (<=3 safe, >=4 SPLAT!)
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 224, 160, 0.11)';
+      ctx.lineWidth = 1;
+      for (let c = 1; c < GRID_COLS; c++) {
+        const gx = c * TILE_SIZE + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, state.terrain.height);
+        ctx.stroke();
+      }
+      for (let r = 1; r < GRID_ROWS; r++) {
+        const gy = r * TILE_SIZE + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(state.terrain.width, gy);
+        ctx.stroke();
+      }
+      ctx.restore();
 
-      // 5. Enemies & Boss
+      drawSwitchWires(state);
+      drawSightlines(state);
+
+      // Ghost hint pulse on first-use tutorial tile before player paints their first glyph!
+      const gh = state.stage.ghostHint;
+      if (gh && state.glyphs.length === 0 && state.orcsSpawned === 0) {
+        const gx = gh.col * TILE_SIZE;
+        const gy = gh.row * TILE_SIZE;
+        const pulse = 0.45 + 0.35 * Math.sin(state.time * 5 + 1.5);
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 213, 74, ${(pulse * 0.25).toFixed(2)})`;
+        ctx.fillRect(gx + 2, gy + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        ctx.strokeStyle = `rgba(255, 224, 102, ${pulse.toFixed(2)})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(gx + 2, gy + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        ctx.setLineDash([]);
+        const icon = art.toyIcons[gh.glyph];
+        if (icon && icon.complete && icon.naturalWidth > 0) {
+          ctx.globalAlpha = pulse * 0.72;
+          ctx.drawImage(icon, gx + 7, gy + 5, 28, 28);
+        }
+        ctx.restore();
+      }
+
+      // Drop-Pods (1 or Twin Pods!)
+      for (const pod of state.stage.dropPods) {
+        drawProp(art.dropPod, pod.x, pod.y, 38, 38, pod.dir === -1);
+      }
+
+      drawContraptions(state);
       drawEnemies(state);
 
-      // 6. Living Space Orc Boyz
+      // Painted War-Glyph Tile Orders!
+      for (const g of state.glyphs) {
+        const gx = g.col * TILE_SIZE;
+        const gy = g.row * TILE_SIZE;
+        ctx.save();
+        ctx.fillStyle = 'rgba(28, 18, 14, 0.76)';
+        ctx.fillRect(gx + 3, gy + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+        ctx.strokeStyle = '#ffd54a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(gx + 3, gy + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+        const icon = art.toyIcons[g.glyph];
+        if (icon && icon.complete && icon.naturalWidth > 0) {
+          ctx.drawImage(icon, gx + 7, gy + 5, 28, 28);
+        }
+        if (TOY_META[g.glyph].directional) {
+          const arrow = g.dir === -1 ? '◀' : g.dir === 1 ? '▶' : '⇄';
+          ctx.fillStyle = 'rgba(14, 10, 12, 0.9)';
+          ctx.fillRect(gx + 24, gy + 26, 14, 12);
+          ctx.fillStyle = '#ffe066';
+          ctx.font = 'bold 9px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(arrow, gx + 31, gy + 35);
+        }
+        ctx.restore();
+      }
+
       for (const orc of state.orcs) {
         if (orc.alive) drawOrc(orc);
       }
 
-      // 7. Projectiles, Falling Hot-Rod Junk & Sprite VFX
-      drawProjectilesAndJunk(state);
       drawVfx(state);
 
-      // 8. Aim Trajectory Arc / Snap Halo
-      if (aim && aim.active) {
-        drawAimPreview(aim);
+      // 42x42 tile hover cursor showing valid/invalid placement before commit!
+      if (hover) {
+        const check = canPlaceGlyph(state, hover.toy, hover.col, hover.row);
+        const hx = hover.col * TILE_SIZE;
+        const hy = hover.row * TILE_SIZE;
+        ctx.save();
+        ctx.fillStyle = check.ok ? 'rgba(255, 213, 74, 0.18)' : 'rgba(255, 72, 72, 0.16)';
+        ctx.fillRect(hx + 1, hy + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+        ctx.strokeStyle = check.ok ? '#ffd54a' : '#ff5c5c';
+        ctx.lineWidth = 1.5;
+        if (!check.ok) ctx.setLineDash([4, 3]);
+        ctx.strokeRect(hx + 1.5, hy + 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
+        ctx.restore();
       }
 
       ctx.restore();
-
-      // 8b. Off-screen Objective Core / Boss Pointer Arrow (crucial on 375px portrait phone!)
-      const obj = state.enemies.find(
-        (e) => e.alive && (e.kind === 'reactor_core' || e.kind === 'void_maw'),
-      );
-      if (obj) {
-        const objScreenX = cssW * 0.5 + (obj.x - cam.x) * cam.scale;
-        if (objScreenX > cssW - 12 || objScreenX < 12) {
-          const isRight = objScreenX > cssW * 0.5;
-          const badgeY = Math.max(
-            94,
-            Math.min(cssH - 110, cssH * 0.5 + (obj.y - 26 - cam.y) * cam.scale),
-          );
-          const label =
-            obj.kind === 'void_maw'
-              ? isRight
-                ? 'BOSS ▶'
-                : '◀ BOSS'
-              : isRight
-                ? 'CORE ▶'
-                : '◀ CORE';
-          const bx = isRight ? cssW - 64 : 8;
-          ctx.fillStyle = 'rgba(18, 12, 13, 0.88)';
-          ctx.fillRect(bx, Math.round(badgeY - 11), 56, 20);
-          ctx.strokeStyle = obj.kind === 'void_maw' ? '#56ff9b' : '#56f0ff';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(bx, Math.round(badgeY - 11), 56, 20);
-          ctx.fillStyle = obj.kind === 'void_maw' ? '#8cffb8' : '#8ef7ff';
-          ctx.font = 'bold 10px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(label, bx + 28, Math.round(badgeY + 3));
-        }
-      }
-
-      // 9. Auto 0.25x Bullet-Time Screen Vignette
-      if (aim && aim.active && aim.bulletTime) {
-        const grad = ctx.createRadialGradient(
-          cssW * 0.5,
-          cssH * 0.5,
-          Math.min(cssW, cssH) * 0.25,
-          cssW * 0.5,
-          cssH * 0.5,
-          Math.max(cssW, cssH) * 0.72,
-        );
-        grad.addColorStop(0, 'rgba(255, 195, 70, 0)');
-        grad.addColorStop(1, 'rgba(255, 140, 35, 0.26)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, cssW, cssH);
-
-        ctx.fillStyle = 'rgba(18, 12, 10, 0.78)';
-        ctx.fillRect(Math.round(cssW * 0.5 - 64), 56, 128, 18);
-        ctx.fillStyle = '#ffe066';
-        ctx.font = 'bold 10px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('0.25x BULLET-TIME AIM', Math.round(cssW * 0.5), 68);
-      }
-
       ctx.restore();
     },
   };

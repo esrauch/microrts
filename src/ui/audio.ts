@@ -1,7 +1,5 @@
 /**
  * Zero-dependency Procedural Web Audio Retro Soundboard for BREACH BOYZ.
- * Includes Rokkit whoosh, Squig squeal, Orbital Junk slam, Purple paint splat,
- * Klona-Vat pop, Tellyporta warp, and an 8-bit surf-rock victory guitar riff!
  */
 import type { AudioEvent } from '../game/types';
 
@@ -102,20 +100,24 @@ export function createBreachAudio(initialMuted = false): BreachAudioController {
         playTone(ac, 'sawtooth', 260, 95, 0.08, 0.08);
         break;
       case 'dakka':
-        playTone(ac, 'square', 380, 130, 0.055, 0.055);
+        playTone(ac, 'square', 460, 140, 0.055, 0.06);
         playNoise(ac, 0.04, 0.045, 1700, 'bandpass');
         break;
       case 'burna':
         playNoise(ac, 0.24, 0.1, 680, 'bandpass');
         playTone(ac, 'sawtooth', 140, 95, 0.2, 0.05);
         break;
-      case 'rokkit_whoosh':
-        playNoise(ac, 0.28, 0.1, 1100, 'bandpass');
-        playTone(ac, 'sawtooth', 190, 640, 0.24, 0.08);
+      case 'drill_buzz':
+        playTone(ac, 'sawtooth', 95, 78, 0.16, 0.1);
+        playNoise(ac, 0.15, 0.09, 1400, 'bandpass');
         break;
-      case 'bazooka_fire':
-        playTone(ac, 'triangle', 195, 58, 0.18, 0.13);
-        playNoise(ac, 0.14, 0.1, 460, 'lowpass');
+      case 'shield_clang':
+        playTone(ac, 'triangle', 620, 290, 0.09, 0.1);
+        playNoise(ac, 0.05, 0.08, 2600, 'highpass');
+        break;
+      case 'rokkit_whoosh':
+        playNoise(ac, 0.26, 0.09, 1100, 'bandpass');
+        playTone(ac, 'sawtooth', 190, 640, 0.22, 0.075);
         break;
       case 'squig_squeal':
         playTone(ac, 'square', 680, 1280, 0.09, 0.08, 0);
@@ -125,11 +127,6 @@ export function createBreachAudio(initialMuted = false): BreachAudioController {
         playTone(ac, 'triangle', 120, 34, 0.34, 0.18);
         playNoise(ac, 0.28, 0.15, 290, 'lowpass');
         playNoise(ac, 0.12, 0.08, 1800, 'highpass', 0.03);
-        break;
-      case 'purple_splat':
-        playTone(ac, 'sine', 420, 180, 0.12, 0.09, 0);
-        playTone(ac, 'triangle', 280, 560, 0.11, 0.07, 0.07);
-        playNoise(ac, 0.1, 0.07, 920, 'bandpass');
         break;
       case 'klona_pop':
         playTone(ac, 'sine', 240, 740, 0.11, 0.1, 0);
@@ -146,6 +143,10 @@ export function createBreachAudio(initialMuted = false): BreachAudioController {
         playTone(ac, 'square', 523, 523, 0.07, 0.07, 0);
         playTone(ac, 'square', 659, 659, 0.07, 0.07, 0.07);
         playTone(ac, 'square', 784, 784, 0.14, 0.08, 0.14);
+        break;
+      case 'core_breach':
+        playTone(ac, 'square', 440, 880, 0.09, 0.08, 0);
+        playTone(ac, 'triangle', 660, 1320, 0.12, 0.07, 0.06);
         break;
       case 'explosion_small':
         playTone(ac, 'triangle', 140, 40, 0.22, 0.14);
@@ -164,7 +165,6 @@ export function createBreachAudio(initialMuted = false): BreachAudioController {
         playTone(ac, 'sawtooth', 220, 232, 0.24, 0.1, 0.13);
         break;
       case 'victory_surf': {
-        // Punchy 8-bit surf-rock tremolo guitar victory riff! (E-F#-G#-B-C#-E)
         const notes = [329.6, 370.0, 415.3, 493.9, 554.4, 659.3];
         notes.forEach((f, idx) => {
           playTone(
