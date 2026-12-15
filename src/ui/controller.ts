@@ -15,11 +15,13 @@ import {
   createStageState,
   detonateSquig,
   dropOrbitalJunk,
+  findBestBazookaOrc,
   findNearestOrc,
   fireBazooka,
   launchRokkit,
   previewTrajectory,
   PURPLE_RADIUS,
+  ROKKIT_GRAVITY,
   SNAP_RADIUS,
   splashPurplePaint,
   steerRokkitGust,
@@ -235,7 +237,7 @@ export function mountBreachBoyz(canvas: HTMLCanvasElement, hudRoot: HTMLElement)
           startY,
           targetX: d.worldX,
           targetY: d.worldY,
-          points: previewTrajectory(startX, startY, vx, vy, 0, 14, 0.055),
+          points: previewTrajectory(startX, startY, vx, vy, ROKKIT_GRAVITY, 18, 0.055),
         };
       }
       if (selectedToy === 'bazooka') {
@@ -300,9 +302,14 @@ export function mountBreachBoyz(canvas: HTMLCanvasElement, hudRoot: HTMLElement)
 
     const meta = TOY_META[selectedToy];
 
-    // 3. Aimed Orc Toys (Rokkit / Bazooka) -> snap within 36px & engage Auto 0.25x Bullet-Time!
+    // 3. Aimed Orc Toys:
+    // - ROKKIT: generous 56px snap around any Orc -> drag to aim ballistic jet-arc in 0.25x Bullet-Time!
+    // - BAZOOKA: touch/drag ANYWHERE on the battlefield -> auto-picks nearest Orc and aims at your finger!
     if (meta.mode === 'aim_orc' && state.toys[selectedToy] > 0) {
-      const targetOrc = findNearestOrc(state, wx, wy, SNAP_RADIUS);
+      const targetOrc =
+        selectedToy === 'bazooka'
+          ? findBestBazookaOrc(state, wx, wy)
+          : findNearestOrc(state, wx, wy, SNAP_RADIUS);
       if (targetOrc) {
         drag = {
           pointerId: e.pointerId,

@@ -32,26 +32,27 @@ import {
 } from './types';
 
 export const GRAVITY = 340;
-export const WALK_SPEED = 36;
-export const SQUIG_SPEED = 74;
-export const BURNA_SPEED = 30;
-export const MAX_STEP_UP = 6;
-export const FALL_SPLAT_HEIGHT = 104;
-export const ROKKIT_FUEL = 1.75;
-export const ROKKIT_SPEED = 148;
-export const ROKKIT_GUST_ACCEL = 350;
-export const BAZOOKA_SPEED = 240;
-export const BAZOOKA_GRAVITY = 150;
-export const BAZOOKA_BLAST_R = 24;
-export const BAZOOKA_SHOCKWAVE_R = 48;
-export const SQUIG_FUSE = 3.2;
-export const SQUIG_BLAST_R = 30;
-export const BURNA_DURATION = 1.65;
-export const JUNK_DROP_SPEED = 320;
-export const JUNK_GRAINS = 420;
-export const PURPLE_RADIUS = 42;
-export const PURPLE_DURATION = 5.5;
-export const SNAP_RADIUS = 36;
+export const WALK_SPEED = 38;
+export const SQUIG_SPEED = 78;
+export const BURNA_SPEED = 34;
+export const MAX_STEP_UP = 10;
+export const FALL_SPLAT_HEIGHT = 140;
+export const ROKKIT_FUEL = 1.25;
+export const ROKKIT_SPEED = 205;
+export const ROKKIT_GRAVITY = 210;
+export const ROKKIT_GUST_ACCEL = 380;
+export const BAZOOKA_SPEED = 250;
+export const BAZOOKA_GRAVITY = 145;
+export const BAZOOKA_BLAST_R = 26;
+export const BAZOOKA_SHOCKWAVE_R = 52;
+export const SQUIG_FUSE = 3.4;
+export const SQUIG_BLAST_R = 34;
+export const BURNA_DURATION = 2.2;
+export const JUNK_DROP_SPEED = 340;
+export const JUNK_GRAINS = 950;
+export const PURPLE_RADIUS = 52;
+export const PURPLE_DURATION = 7.0;
+export const SNAP_RADIUS = 56;
 
 const VICTORY_QUIPS: readonly string[] = [
   'GNARLY BREACH, BOYZ!! GOOD VIBRATIONS, ZERO BUNKER LEFT!!',
@@ -307,6 +308,23 @@ export function findNearestOrc(
   return best;
 }
 
+export function findBestBazookaOrc(state: GameState, aimX: number, aimY: number): OrcEntity | null {
+  let best: OrcEntity | null = null;
+  let bestScore = Infinity;
+  for (const orc of state.orcs) {
+    if (!orc.alive) continue;
+    const d = Math.hypot(aimX - orc.x, aimY - (orc.y - 12));
+    // Prefer an Orc within comfortable firing range (~25..240px away)
+    const penalty = d < 18 ? 140 : 0;
+    const score = d + penalty;
+    if (score < bestScore) {
+      bestScore = score;
+      best = orc;
+    }
+  }
+  return best;
+}
+
 export function computeRokkitVelocity(
   orcX: number,
   orcY: number,
@@ -316,13 +334,22 @@ export function computeRokkitVelocity(
   const dx = aimX - orcX;
   const dy = aimY - (orcY - 10);
   const len = Math.hypot(dx, dy);
-  if (len < 6) {
-    return { vx: ROKKIT_SPEED * 0.78, vy: -ROKKIT_SPEED * 0.62 };
+  if (len < 8) {
+    // Quick tap: heroic forward-up ballistic hop!
+    return { vx: ROKKIT_SPEED * 0.68, vy: -ROKKIT_SPEED * 0.78 };
   }
-  return {
-    vx: (dx / len) * ROKKIT_SPEED,
-    vy: (dy / len) * ROKKIT_SPEED,
-  };
+  // Drag distance scales power cleanly so short drags hop ledges & long drags cross chasms
+  const power = Math.max(0.62, Math.min(1.22, len / 82));
+  let vx = (dx / len) * ROKKIT_SPEED * power;
+  let vy = (dy / len) * ROKKIT_SPEED * power;
+  // Always give a slight upward liftoff kick if aimed nearly horizontal so Orc never clips his own floor!
+  if (vy > -45 && dy <= 28) {
+    vy = Math.min(vy, -78);
+  }
+  if (Math.abs(vx) < 18 && Math.abs(dx) > 4) {
+    vx = Math.sign(dx) * 32;
+  }
+  return { vx, vy };
 }
 
 export function computeBazookaVelocity(
@@ -377,10 +404,11 @@ function spawnOrcFromPod(state: GameState): void {
     vx: 0,
     vy: 0,
     dir: pod.dir,
-    hp: 40,
-    maxHp: 40,
+    hp: 60,
+    maxHp: 60,
     state: 'charging',
     fallStartY: pod.y,
+    safeLanding: false,
     rokkitFuel: 0,
     rokkitMaxFuel: ROKKIT_FUEL,
     squigFuse: 0,
@@ -563,6 +591,7 @@ export function explodeAt(
         orc.y = Math.max(12, orc.y - 3);
         orc.state = 'knockback';
         orc.fallStartY = orc.y;
+        orc.safeLanding = true;
         if (Math.abs(orc.vx) > 8) orc.dir = orc.vx >= 0 ? 1 : -1;
         bounced += 1;
       }
@@ -600,7 +629,8 @@ export function launchRokkit(state: GameState, orcId: number, aimX: number, aimY
   orc.rokkitFuel = ROKKIT_FUEL;
   orc.rokkitMaxFuel = ROKKIT_FUEL;
   orc.fallStartY = orc.y;
-  orc.y = Math.max(12, orc.y - 3);
+  orc.safeLanding = true;
+  orc.y = Math.max(12, orc.y - 6);
 
   pushVfx(state, 'flame_puff', orc.x - orc.dir * 6, orc.y - 8, 0.35);
   pushVfx(state, 'floating_text', orc.x, orc.y - 20, 0.85, {
@@ -906,6 +936,7 @@ function stepOrcs(state: GameState, dt: number): void {
           orc.y = Math.min(orc.y, c.y - 4);
           orc.state = 'knockback';
           orc.fallStartY = orc.y;
+          orc.safeLanding = true;
           if (Math.abs(orc.vx) > 6) orc.dir = orc.vx >= 0 ? 1 : -1;
           c.pulseTimer = 0.35;
           pushVfx(state, 'shockwave_ring', c.x, c.y - 4, 0.3, { radius: 18 });
@@ -981,8 +1012,11 @@ function stepOrcs(state: GameState, dt: number): void {
     // 3. State-specific movement & actions
     if (orc.state === 'rokkit') {
       orc.rokkitFuel -= dt;
+      // Ballistic rocket arc: matches dotted previewTrajectory(ROKKIT_GRAVITY) cleanly!
+      orc.vy = Math.min(280, orc.vy + ROKKIT_GRAVITY * dt);
       const nx = orc.x + orc.vx * dt;
       const ny = orc.y + orc.vy * dt;
+      orc.safeLanding = true;
 
       // Exhaust puff trail
       if (Math.floor((orc.animTime + dt) * 18) !== Math.floor(orc.animTime * 18)) {
@@ -994,7 +1028,7 @@ function stepOrcs(state: GameState, dt: number): void {
         getCell(terrain, nx, ny - 8) === MAT_GLASS ||
         getCell(terrain, nx, ny - 4) === MAT_GLASS
       ) {
-        shatterGlassCircle(terrain, nx, ny - 8, 13);
+        shatterGlassCircle(terrain, nx, ny - 8, 15);
         pushVfx(state, 'muzzle_spark', nx, ny - 8, 0.3);
       }
 
@@ -1012,31 +1046,52 @@ function stepOrcs(state: GameState, dt: number): void {
         }
       }
 
-      const hitWall =
-        nx <= 6 ||
-        nx >= terrain.width - 6 ||
-        ny <= 12 ||
-        isSolid(terrain, nx, ny - 8) ||
-        isSolid(terrain, nx, ny - 2);
+      const liftoffGrace = orc.rokkitFuel > orc.rokkitMaxFuel - 0.14;
+      const headSolid = isSolid(terrain, nx, ny - 10);
+      const footSolid = !liftoffGrace && isSolid(terrain, nx, ny);
 
-      if (hitEnemy || hitWall) {
-        explodeAt(state, nx, ny - 8, 16, 1, 55, false, orc.id);
-        // Orc bounces off the breach alive & ready to keep chopping!
-        orc.state = 'knockback';
-        orc.vx = -Math.sign(orc.vx || orc.dir) * 42;
-        orc.vy = -65;
+      // Gentle ceiling deflection instead of exploding in the sky!
+      if (ny <= 12) {
+        orc.y = 13;
+        orc.vy = Math.max(25, Math.abs(orc.vy) * 0.35);
+      }
+
+      // Descending cleanly onto flat floor? Retro-thruster TOUCHDOWN alive & charging!
+      if (!hitEnemy && orc.vy > 10 && footSolid && !headSolid) {
+        orc.x = Math.max(8, Math.min(terrain.width - 8, nx));
+        orc.y = Math.floor(ny);
+        orc.state = 'charging';
+        orc.vx = 0;
+        orc.vy = 0;
+        orc.rokkitFuel = 0;
+        orc.safeLanding = false;
         orc.fallStartY = orc.y;
+        pushVfx(state, 'muzzle_spark', orc.x, orc.y - 2, 0.25);
+        continue;
+      }
+
+      const hitSideWall = nx <= 6 || nx >= terrain.width - 6 || (!liftoffGrace && headSolid);
+
+      if (hitEnemy || hitSideWall) {
+        // Blow a clean wall-breach crater & stay ALIVE (no backward bounce into lava!)
+        explodeAt(state, nx, ny - 8, 20, 1, 68, false, orc.id);
+        orc.state = 'knockback';
+        orc.vx = hitEnemy ? 0 : Math.sign(orc.vx || orc.dir) * 14;
+        orc.vy = -30;
+        orc.fallStartY = orc.y;
+        orc.safeLanding = true;
         orc.rokkitFuel = 0;
         continue;
       }
 
       orc.x = nx;
-      orc.y = ny;
+      orc.y = Math.max(12, ny);
       orc.fallStartY = orc.y;
 
       if (orc.rokkitFuel <= 0) {
         orc.state = 'knockback';
         orc.fallStartY = orc.y;
+        orc.safeLanding = true;
       }
       continue;
     }
@@ -1094,12 +1149,13 @@ function stepOrcs(state: GameState, dt: number): void {
               orc.vx = 0;
               orc.vy = 0;
             }
-          } else if (fallDist > FALL_SPLAT_HEIGHT) {
+          } else if (!orc.safeLanding && fallDist > FALL_SPLAT_HEIGHT) {
             killOrc(state, orc, 'splat');
           } else {
             orc.state = orc.burnaTimer > 0 ? 'burna' : 'charging';
             orc.vx = 0;
             orc.vy = 0;
+            orc.safeLanding = false;
           }
           landed = true;
           break;
@@ -1129,17 +1185,18 @@ function stepOrcs(state: GameState, dt: number): void {
 
     if (orc.state === 'burna') {
       orc.burnaTimer -= dt;
-      const carved = carveHorizontalJet(terrain, orc.x + orc.dir * 4, orc.y - 10, orc.dir, 22, 9);
+      // Carve strictly ABOVE the Orc's feet baseline (y - 23 .. y - 1) so Burna never digs a pit under his own boots!
+      const carved = carveHorizontalJet(terrain, orc.x + orc.dir * 4, orc.y - 12, orc.dir, 28, 11);
       if (carved > 0 || Math.floor((orc.animTime + dt) * 10) !== Math.floor(orc.animTime * 10)) {
         pushVfx(state, 'flame_puff', orc.x + orc.dir * 16, orc.y - 10, 0.25, { dir: orc.dir });
       }
-      // Roast any enemy in the 36px forward flame cone (ignores Shield Warden shield!)
+      // Roast any enemy in the 42px forward flame cone (ignores Shield Warden shield!)
       for (const enemy of state.enemies) {
         if (!enemy.alive) continue;
         const dx = (enemy.x - orc.x) * orc.dir;
         const dy = Math.abs(enemy.y - orc.y);
-        if (dx >= -4 && dx <= 38 && dy <= 24) {
-          damageEnemy(state, enemy, 52 * dt, 'burna');
+        if (dx >= -4 && dx <= 42 && dy <= 26) {
+          damageEnemy(state, enemy, 75 * dt, 'burna');
         }
       }
       if (orc.burnaTimer <= 0) {
@@ -1191,7 +1248,7 @@ function stepOrcs(state: GameState, dt: number): void {
           });
           pushAudio(state, 'choppa');
         } else {
-          damageEnemy(state, targetEnemy, 18, 'choppa');
+          damageEnemy(state, targetEnemy, 24, 'choppa');
           pushVfx(state, 'slash', orc.x + orc.dir * 10, orc.y - 11, 0.22, { dir: orc.dir });
           pushAudio(state, 'choppa');
         }

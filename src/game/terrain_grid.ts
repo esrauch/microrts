@@ -296,7 +296,7 @@ export function pourRubblePile(
   seed = 777,
 ): { placed: number; lavaPlugged: number } {
   const rng = createRng(seed);
-  const count = Math.max(1, Math.min(2400, Math.floor(grains)));
+  const count = Math.max(1, Math.min(2600, Math.floor(grains)));
   let placed = 0;
   let lavaPlugged = 0;
   let minX = grid.width;
@@ -304,17 +304,70 @@ export function pourRubblePile(
   let maxX = 0;
   let maxY = 0;
 
+  // If the hot-rod slams directly into a lava trench, quench a wide walkable slag causeway across it!
+  const hitY = Math.max(2, Math.min(grid.height - 2, Math.floor(cy)));
+  const hitX = Math.max(2, Math.min(grid.width - 2, Math.floor(cx)));
+  let nearLava = false;
+  for (let dx = -16; dx <= 16 && !nearLava; dx += 4) {
+    for (let dy = -4; dy <= 10 && !nearLava; dy += 2) {
+      if (getCell(grid, hitX + dx, hitY + dy) === MAT_LAVA) {
+        nearLava = true;
+      }
+    }
+  }
+  if (nearLava) {
+    // Scan adjacent solid bank lip heights so the quenched slag causeway sits FLUSH with both banks!
+    let bridgeTopY = hitY - 12;
+    for (let dx = -48; dx <= 48; dx += 4) {
+      const sx = hitX + dx;
+      if (sx < 1 || sx >= grid.width - 1) continue;
+      for (let sy = Math.max(1, hitY - 34); sy <= hitY; sy++) {
+        const m = getCell(grid, sx, sy);
+        if (m === MAT_SOFT || m === MAT_REINFORCED || m === MAT_STEEL) {
+          if (sy < bridgeTopY + 4) bridgeTopY = Math.min(bridgeTopY, sy);
+          break;
+        }
+      }
+    }
+    bridgeTopY = Math.max(hitY - 22, Math.min(hitY - 6, bridgeTopY));
+
+    // Quench a sturdy 76px-wide flat-crowned walkable scrap-buggy causeway right across the lava!
+    const bx0 = Math.max(1, hitX - 38);
+    const bx1 = Math.min(grid.width - 2, hitX + 38);
+    const by1 = Math.min(grid.height - 2, hitY + 14);
+    for (let px = bx0; px <= bx1; px++) {
+      const norm = Math.abs(px - hitX) / 38;
+      const arch = Math.round((1 - norm * norm) * 4);
+      const topY = Math.max(1, bridgeTopY - arch);
+      for (let py = topY; py <= by1; py++) {
+        const cur = getCell(grid, px, py);
+        if (cur === MAT_LAVA) {
+          setCell(grid, px, py, MAT_RUBBLE);
+          lavaPlugged += 1;
+          placed += 1;
+        } else if (cur === MAT_AIR) {
+          setCell(grid, px, py, MAT_RUBBLE);
+          placed += 1;
+        }
+      }
+    }
+    minX = Math.min(minX, bx0);
+    maxX = Math.max(maxX, bx1);
+    minY = Math.min(minY, Math.max(1, bridgeTopY - 4));
+    maxY = Math.max(maxY, by1);
+  }
+
   const MAX_STEPS = 260;
 
   for (let i = 0; i < count; i++) {
-    // Spread grain drop horizontally across a ~24px wide heap nozzle
-    let gx = Math.floor(cx + (rng.next() + rng.next() - 1) * 14);
-    let gy = Math.floor(cy - 6 - rng.next() * 10);
+    // Wide ~48px scrap-pile spread so ramps are broad & comfortably walkable!
+    let gx = Math.floor(cx + (rng.next() + rng.next() - 1) * 26);
+    let gy = Math.floor(cy - 10 - rng.next() * 14);
     gx = Math.max(1, Math.min(grid.width - 2, gx));
     gy = Math.max(1, Math.min(grid.height - 2, gy));
 
     // If spawn cell is already solid, nudge upward (bounded) so pile grows cleanly on top
-    for (let lift = 0; lift < 34 && isSolid(grid, gx, gy); lift++) {
+    for (let lift = 0; lift < 42 && isSolid(grid, gx, gy); lift++) {
       gy = Math.max(1, gy - 1);
     }
     if (isSolid(grid, gx, gy)) continue;
@@ -323,14 +376,12 @@ export function pourRubblePile(
     for (let step = 0; step < MAX_STEPS; step++) {
       const below = getCell(grid, gx, gy + 1);
       if (below === MAT_LAVA) {
-        // Solidify the lava cell directly beneath into walkable cooled slag rubble!
         setCell(grid, gx, gy + 1, MAT_RUBBLE);
         lavaPlugged += 1;
         minX = Math.min(minX, gx);
         maxX = Math.max(maxX, gx);
         minY = Math.min(minY, gy + 1);
         maxY = Math.max(maxY, gy + 1);
-        // Also plug one neighbor lava pixel to form a sturdy crust
         const side = rng.next() < 0.5 ? -1 : 1;
         if (getCell(grid, gx + side, gy + 1) === MAT_LAVA) {
           setCell(grid, gx + side, gy + 1, MAT_RUBBLE);
@@ -348,7 +399,7 @@ export function pourRubblePile(
         continue;
       }
 
-      // Slide diagonally down-left or down-right to form a natural 45° walkable ramp
+      // Slide diagonally down-left or down-right to form a natural walkable ramp
       const preferLeft = rng.next() < 0.5;
       const d1 = preferLeft ? -1 : 1;
       const d2 = -d1;

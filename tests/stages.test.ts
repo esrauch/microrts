@@ -8,10 +8,26 @@ import {
   recordStageResult,
   saveProgress,
 } from '../src/game/progress';
-import { createStageState, damageEnemy, isObjectiveEnemy, stepGame } from '../src/game/sim';
+import {
+  activateBurnaJet,
+  activateSquigBomber,
+  createStageState,
+  damageEnemy,
+  dropOrbitalJunk,
+  fireBazooka,
+  isObjectiveEnemy,
+  launchRokkit,
+  splashPurplePaint,
+  stepGame,
+} from '../src/game/sim';
 import { getStageById, STAGES, TIERS } from '../src/game/stages';
 import { isSolid } from '../src/game/terrain_grid';
 import { TOY_ORDER } from '../src/game/types';
+
+function simStep(state: ReturnType<typeof createStageState>, sec: number): void {
+  const n = Math.ceil(sec * 60);
+  for (let i = 0; i < n; i++) stepGame(state, 1 / 60);
+}
 
 describe('BREACH BOYZ 16 handcrafted stages & progress', () => {
   it('defines 4 Tiers x 4 Stages (16 unique IDs) with valid ground seating and objectives', () => {
@@ -89,5 +105,99 @@ describe('BREACH BOYZ 16 handcrafted stages & progress', () => {
     const loaded = loadProgress(fakeStorage);
     expect(getTotalStars(loaded)).toBe(5);
     expect(loaded.totalBreaches).toBe(2);
+  });
+
+  it('Rokkit cleanly leaps Stage 1 lava trench and lands ALIVE on the right bank', () => {
+    const state = createStageState(getStageById(1));
+    simStep(state, 0.5);
+    const orc = state.orcs[0];
+    expect(orc).toBeDefined();
+    if (!orc) return;
+
+    orc.x = 196;
+    orc.y = 210;
+    expect(launchRokkit(state, orc.id, orc.x + 88, orc.y - 78)).toBe(true);
+    simStep(state, 1.8);
+
+    // Must cross the lava trench (x > 280) and survive the landing intact!
+    expect(orc.alive).toBe(true);
+    expect(orc.x).toBeGreaterThan(280);
+    expect(orc.state === 'charging' || orc.state === 'chopping').toBe(true);
+  });
+
+  it('Stage 1 (Wouldnt It Be Breached?) is genuinely beatable end-to-end using only real toys', () => {
+    const state = createStageState(getStageById(1));
+    // 1. Plug the lava trench with a single Orbital Junk-Pour!
+    expect(dropOrbitalJunk(state, 248)).toBe(true);
+    simStep(state, 1.2);
+
+    // 2. Let Boyz march across the quenched rubble bridge, then blast walls with Bazooka & Burna!
+    let breachedWall1 = false;
+    let breachedWall2 = false;
+    for (let t = 0; t < 45 && state.phase === 'playing'; t += 0.5) {
+      simStep(state, 0.5);
+      const lead = state.orcs.filter((o) => o.alive).sort((a, b) => b.x - a.x)[0];
+      if (!lead) continue;
+      if (!breachedWall1 && lead.x > 295) {
+        breachedWall1 = true;
+        activateBurnaJet(state, lead.id);
+        fireBazooka(state, lead.id, 366, 188);
+      }
+      if (!breachedWall2 && lead.x > 400) {
+        breachedWall2 = true;
+        fireBazooka(state, lead.id, 463, 185);
+        activateBurnaJet(state, lead.id);
+      }
+    }
+
+    expect(state.phase).toBe('victory');
+    expect(state.result?.stars).toBeGreaterThanOrEqual(2);
+  });
+
+  it('Stage 2 (I Get Burna-Round) is genuinely beatable end-to-end with Burna + Squig', () => {
+    const state = createStageState(getStageById(2));
+    let wall1 = false;
+    let wall2 = false;
+    let wall3 = false;
+
+    for (let t = 0; t < 50 && state.phase === 'playing'; t += 0.5) {
+      simStep(state, 0.5);
+      const lead = state.orcs.filter((o) => o.alive && o.dir === 1).sort((a, b) => b.x - a.x)[0];
+      if (!lead) continue;
+      if (!wall1 && lead.x > 145) {
+        wall1 = true;
+        activateBurnaJet(state, lead.id);
+      } else if (!wall2 && lead.x > 278) {
+        wall2 = true;
+        activateBurnaJet(state, lead.id);
+      } else if (!wall3 && lead.x > 400) {
+        wall3 = true;
+        activateSquigBomber(state, lead.id);
+      }
+    }
+
+    expect(state.phase).toBe('victory');
+  });
+
+  it('Stage 5 (Purple Vibrations) is genuinely beatable end-to-end with Purple Paint + Burna', () => {
+    const state = createStageState(getStageById(5));
+    let painted = false;
+    let burned = false;
+
+    for (let t = 0; t < 50 && state.phase === 'playing'; t += 0.5) {
+      simStep(state, 0.5);
+      const lead = state.orcs.filter((o) => o.alive).sort((a, b) => b.x - a.x)[0];
+      if (!lead) continue;
+      if (!painted && lead.x > 185) {
+        painted = true;
+        splashPurplePaint(state, lead.x, lead.y - 10);
+      }
+      if (!burned && lead.x > 385) {
+        burned = true;
+        activateBurnaJet(state, lead.id);
+      }
+    }
+
+    expect(state.phase).toBe('victory');
   });
 });

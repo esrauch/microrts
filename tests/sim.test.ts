@@ -75,23 +75,24 @@ describe('BREACH BOYZ headless simulation', () => {
     expect(orc).toBeDefined();
     if (!orc) return;
 
-    const ok = launchRokkit(state, orc.id, orc.x + 90, orc.y - 45);
+    const ok = launchRokkit(state, orc.id, orc.x + 115, orc.y - 55);
     expect(ok).toBe(true);
     expect(orc.state).toBe('rokkit');
     expect(state.toys.rokkit).toBe(4);
 
-    // Mid-flight War-God Gust bends flight sharply rightward-level
+    // Mid-flight War-God Gust bends flight sharply rightward-level toward the glass wall
     const prevVy = orc.vy;
-    steerRokkitGust(state, orc.id, orc.x + 120, orc.y, 0.25);
+    steerRokkitGust(state, orc.id, 180, orc.y - 30, 0.25);
     expect(orc.vy).toBeGreaterThan(prevVy);
 
     advance(state, 1.0);
-    // Glass pane should have shattered on contact!
+    // Glass pane should have shattered on contact, and Orc survives landing intact!
     let glassRemaining = 0;
-    for (let y = 100; y < 165; y++) {
+    for (let y = 90; y < 170; y++) {
       if (getCell(state.terrain, 165, y) === MAT_GLASS) glassRemaining += 1;
     }
-    expect(glassRemaining).toBeLessThan(65);
+    expect(glassRemaining).toBeLessThan(80);
+    expect(orc.alive).toBe(true);
   });
 
   it('fires Shockwave Bazooka to carve REINFORCED walls and rocket-jump nearby Boyz', () => {

@@ -89,26 +89,26 @@ export const STAGES: readonly StageSpec[] = [
       // Left starting shelf
       rect(0, 210, 215, 70, MAT_SOFT),
       rect(0, 248, 215, 32, MAT_STEEL),
-      // Molten lava trench
-      rect(215, 240, 80, 40, MAT_LAVA),
+      // Molten lava trench (66px wide, high molten surface so 1 Orbital Junk-Pour bridges it cleanly!)
+      rect(215, 224, 66, 56, MAT_LAVA),
       // Mid approach bank + destructible scrap wall
-      rect(295, 200, 120, 80, MAT_SOFT),
-      rect(295, 250, 305, 30, MAT_STEEL),
-      rect(355, 148, 28, 52, MAT_SOFT),
-      // Upper catwalk holding a risky Loot Crate
-      rect(250, 126, 90, 12, MAT_STEEL),
-      // Right Reactor bunker terrace
-      rect(415, 190, 185, 62, MAT_SOFT),
-      rect(455, 130, 118, 12, MAT_GLASS),
-      rect(455, 142, 16, 48, MAT_SOFT),
-      rect(558, 130, 16, 60, MAT_STEEL),
+      rect(281, 206, 134, 74, MAT_SOFT),
+      rect(281, 250, 319, 30, MAT_STEEL),
+      rect(355, 152, 24, 54, MAT_SOFT),
+      // Upper catwalk holding a risky Loot Crate (kept clear of lava drop lane!)
+      rect(282, 124, 72, 12, MAT_STEEL),
+      // Right Reactor bunker terrace (smooth 6px step-up!)
+      rect(415, 200, 185, 52, MAT_SOFT),
+      rect(455, 136, 118, 12, MAT_GLASS),
+      rect(455, 148, 16, 52, MAT_SOFT),
+      rect(558, 136, 16, 64, MAT_STEEL),
     ],
     enemies: [
-      { kind: 'trooper', x: 396, y: 200, dir: -1, patrolMinX: 386, patrolMaxX: 410 },
-      { kind: 'trooper', x: 488, y: 190, dir: -1, patrolMinX: 476, patrolMaxX: 506 },
-      { kind: 'reactor_core', x: 528, y: 190, dir: -1, hp: 100 },
+      { kind: 'trooper', x: 396, y: 206, dir: -1, patrolMinX: 386, patrolMaxX: 410 },
+      { kind: 'trooper', x: 488, y: 200, dir: -1, patrolMinX: 476, patrolMaxX: 506 },
+      { kind: 'reactor_core', x: 528, y: 200, dir: -1, hp: 100 },
     ],
-    contraptions: [{ kind: 'loot_crate', x: 295, y: 126, rewardToy: 'rokkit', rewardCount: 2 }],
+    contraptions: [{ kind: 'loot_crate', x: 318, y: 124, rewardToy: 'rokkit', rewardCount: 2 }],
   },
 
   {
@@ -216,10 +216,10 @@ export const STAGES: readonly StageSpec[] = [
     terrain: [
       rect(0, 196, 175, 84, MAT_SOFT),
       rect(0, 254, 175, 26, MAT_STEEL),
-      // Lava chasm 1
-      rect(175, 240, 75, 40, MAT_LAVA),
+      // Lava chasm 1 (bridgeable with 1 Orbital Junk-Pour or Rokkit leap!)
+      rect(175, 210, 68, 70, MAT_LAVA),
       // Mid scrap fort
-      rect(250, 188, 170, 66, MAT_SOFT),
+      rect(243, 192, 177, 62, MAT_SOFT),
       rect(250, 254, 430, 26, MAT_STEEL),
       rect(318, 128, 26, 60, MAT_SOFT),
       rect(318, 118, 102, 10, MAT_GLASS),
@@ -609,15 +609,15 @@ export const STAGES: readonly StageSpec[] = [
     terrain: [
       rect(0, 196, 155, 94, MAT_SOFT),
       rect(0, 260, 155, 30, MAT_STEEL),
-      rect(155, 246, 95, 44, MAT_LAVA),
+      rect(155, 210, 72, 80, MAT_LAVA),
       // Island 1
-      rect(250, 192, 115, 68, MAT_SOFT),
-      rect(250, 260, 115, 30, MAT_STEEL),
-      rect(365, 246, 85, 44, MAT_LAVA),
+      rect(227, 194, 138, 66, MAT_SOFT),
+      rect(227, 260, 138, 30, MAT_STEEL),
+      rect(365, 210, 72, 80, MAT_LAVA),
       // Island 2 (Reactor Reef)
-      rect(450, 186, 210, 74, MAT_SOFT),
-      rect(450, 260, 210, 30, MAT_STEEL),
-      rect(510, 118, 24, 68, MAT_SOFT),
+      rect(437, 190, 223, 70, MAT_SOFT),
+      rect(437, 260, 223, 30, MAT_STEEL),
+      rect(510, 122, 24, 68, MAT_SOFT),
     ],
     enemies: [
       { kind: 'void_brood', x: 306, y: 192, dir: -1 },

@@ -55,7 +55,7 @@ export const TOY_META: Record<ToyId, ToyMeta> = {
     shortLabel: 'BAZOOKA',
     hotkey: '2',
     mode: 'aim_orc',
-    desc: 'Drag from any Orc to fire a heavy crater rocket that shockwave-bounces nearby Boyz!',
+    desc: 'Drag anywhere to aim & fire a heavy crater rocket from your nearest Boy!',
   },
   squig: {
     id: 'squig',
@@ -123,6 +123,7 @@ export interface OrcEntity {
   maxHp: number;
   state: OrcState;
   fallStartY: number;
+  safeLanding: boolean;
   rokkitFuel: number;
   rokkitMaxFuel: number;
   squigFuse: number;

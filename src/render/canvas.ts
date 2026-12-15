@@ -920,6 +920,39 @@ export function createBreachRenderer(
 
       ctx.restore();
 
+      // 8b. Off-screen Objective Core / Boss Pointer Arrow (crucial on 375px portrait phone!)
+      const obj = state.enemies.find(
+        (e) => e.alive && (e.kind === 'reactor_core' || e.kind === 'void_maw'),
+      );
+      if (obj) {
+        const objScreenX = cssW * 0.5 + (obj.x - cam.x) * cam.scale;
+        if (objScreenX > cssW - 12 || objScreenX < 12) {
+          const isRight = objScreenX > cssW * 0.5;
+          const badgeY = Math.max(
+            94,
+            Math.min(cssH - 110, cssH * 0.5 + (obj.y - 26 - cam.y) * cam.scale),
+          );
+          const label =
+            obj.kind === 'void_maw'
+              ? isRight
+                ? 'BOSS ▶'
+                : '◀ BOSS'
+              : isRight
+                ? 'CORE ▶'
+                : '◀ CORE';
+          const bx = isRight ? cssW - 64 : 8;
+          ctx.fillStyle = 'rgba(18, 12, 13, 0.88)';
+          ctx.fillRect(bx, Math.round(badgeY - 11), 56, 20);
+          ctx.strokeStyle = obj.kind === 'void_maw' ? '#56ff9b' : '#56f0ff';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(bx, Math.round(badgeY - 11), 56, 20);
+          ctx.fillStyle = obj.kind === 'void_maw' ? '#8cffb8' : '#8ef7ff';
+          ctx.font = 'bold 10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(label, bx + 28, Math.round(badgeY + 3));
+        }
+      }
+
       // 9. Auto 0.25x Bullet-Time Screen Vignette
       if (aim && aim.active && aim.bulletTime) {
         const grad = ctx.createRadialGradient(
