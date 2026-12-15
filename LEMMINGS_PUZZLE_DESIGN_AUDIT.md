@@ -20,9 +20,23 @@ The player does not steer units; the player **re-engineers a Rube Goldberg machi
 
 ## 2. Corpus Quantitative Snapshot (`inspiration/lemmings/`)
 
+> **How to read these numbers.** Every figure in this section is counted over **wiki
+> pages**, not levels, and the folders mix versions:
+> - `lemmings-1991/` holds the original's 120 levels plus Sega Genesis, SUNSOFT,
+>   "Present" and *Lemmings Touch* levels. Counting each page's difficulty field gives
+>   Fun 41, Tricky 53, Taxing 40 and Mayhem 51 pages, against 30 levels per rank in the
+>   original.
+> - The "Sampled Pages" column below used a different, unrecorded filter, so it doesn't
+>   match those counts.
+> - **Tactic counts** ("Bridging: 211 pages") are keyword hits in walkthrough prose: they
+>   measure how guide writers describe solutions, not how levels are built.
+>
+> Treat the averages as indicative across all versions. Re-derive them from the original
+> 120 levels before quoting them as facts about the 1991 game.
+
 ### 2.1 *Lemmings* (1991) — The Masterclass Difficulty Curve
 
-Mined across the core four ranks in `inspiration/lemmings/lemmings-1991/`:
+Mined across the core four ranks in `inspiration/lemmings/lemmings-1991/` (pages across all versions; see the note above):
 
 | Rank | Sampled Pages | Avg Total Skills | Avg Distinct Skill Types | Avg Save Quota | Reused-Map Pages | Zero-Blocker Levels |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -34,7 +48,7 @@ Mined across the core four ranks in `inspiration/lemmings/lemmings-1991/`:
 **Key structural observations:**
 - **The 3× Scarcity Drop (`Fun 104.7 → Mayhem 34.6`):** Early ranks are *toyboxes* where multiple sloppy routes work. Late ranks slash total skills by two-thirds and push save quotas above `90%`, converting toyboxes into surgical logic puzzles.
 - **Disappearing Blockers (`26% → 44%` zero-blocker):** Removing Blockers is DMA Design's single favorite difficulty lever. Without a Blocker, you cannot lazily park the crowd—you must *build* or *dig* crowd containment out of terrain.
-- **Top recurring puzzle tactics across 316 *Lemmings* (1991) pages:**
+- **Top recurring puzzle tactics across 316 *Lemmings* (1991) pages** (keyword hits in walkthrough text):
   1. Bridging / stair-building (`211` pages)
   2. Crowd containment / holding pits / blockers (`155`)
   3. Trailblazer / Athlete solo-scout (`148`)
@@ -60,7 +74,7 @@ Mined across `inspiration/lemmings/oh-no-more-lemmings/`:
 
 **Key structural observations:**
 - *ONML* completely skips *Lemmings* (1991)'s gradual `Fun → Tricky` ramp. After 20 throwaway `Tame` levels (20 of every skill), **`Crazy` drops straight to `~21` total skills per level**—tighter than *Lemmings* (1991)'s `Mayhem`!
-- *ONML* relies far more heavily on **release-rate puzzles** (`49/110 = 45%` of pages vs. `27%` in *Lemmings* 1991), **single-skill minimalism** (e.g., `Havoc 12: It's all a matter of timing` gives **only 12 Builders, 0 of every other skill, 80/80 = 100% save**), and **sacrificial Bomber-Climbers** (`Wicked 8: A TOWERING PROBLEM`).
+- *ONML* relies far more heavily on **release-rate puzzles** (keyword hits: `49/110 = 45%` of pages vs. `27%` in *Lemmings* 1991), **single-skill minimalism** (e.g., `Havoc 12: It's all a matter of timing` gives **only 12 Builders, 0 of every other skill, 80/80 = 100% save**), and **sacrificial Bomber-Climbers** (`Wicked 8: A TOWERING PROBLEM`).
 
 ---
 
@@ -78,7 +92,7 @@ Mined across `xmas-lemmings-1991/` (6), `xmas-lemmings-1992/` (4), `new-year-lem
 
 ---
 
-### 2.4 *Lemmings 2: The Tribes* (1993) — The 51-Skill Experiment
+### 2.4 *Lemmings 2: The Tribes* (1993) — The ~50-Skill Experiment
 
 Mined across all `164` walkthrough pages in `inspiration/lemmings/lemmings-2-the-tribes/` (12 Tribes × 10 levels + Practice):
 
@@ -104,7 +118,7 @@ Mined across all `164` walkthrough pages in `inspiration/lemmings/lemmings-2-the
 | 16 | **Scooper / Archer / Flame Thrower** | 20 / 19 / 19 | Diagonal dig / aimed step-arrow / horizontal torch |
 
 **What the *Lemmings 2* data proves:**
-1. **Even with 51 skills, ~10 functional roles do 85% of the real puzzle work:** `Jumper`, `Platformer/Builder/Roper`, `Attractor/Stacker`, `Filler/Glue Pourer`, `Runner`, and directional carvers (`Stomper`, `Basher`, `Fencer`, `Laser Blaster`, `Flame Thrower`). The remaining ~35 skills are mostly single-tribe reskins or novelty gimmicks.
+1. **Even with about 50 skills** *(the exact count isn't in the corpus; cite a source before quoting one)*, **~10 functional roles do 85% of the real puzzle work:** `Jumper`, `Platformer/Builder/Roper`, `Attractor/Stacker`, `Filler/Glue Pourer`, `Runner`, and directional carvers (`Stomper`, `Basher`, `Fencer`, `Laser Blaster`, `Flame Thrower`). The remaining ~35 skills are mostly single-tribe reskins or novelty gimmicks.
 2. **Carry-over populations (`maxloss = Zero` for Gold Medals) changed crowd control forever:** Because losing a lemming permanently shrank your tribe for subsequent levels, sacrificial Blockers and Bombers became *anti-patterns* for Gold runs—replaced by **Attractor** (freeze the crowd safely without killing anyone), **Stacker** (wall them in, then bash out), and **Jumper** (let a Trailblazer hop over a Stacker wall or out of a holding pit!).
 3. **Aimed projectiles & live steering (`Fan`, `Bazooka`, `Mortar`, `Archer`, `SuperLem`) added joyful arcade texture—but broke down whenever levels demanded pixel-perfect timing** (e.g., `Outdoor 9: 22934` requiring a Runner to fire an Archer arrow at the exact pixel mid-stun to break another lemming's fall).
 
@@ -121,13 +135,14 @@ Mined across all `164` walkthrough pages in `inspiration/lemmings/lemmings-2-the
   - Notice the rule: **every single early level isolates ONE core interaction and gives a 10%–20% save threshold so experimentation is rewarded, not punished.**
 - **The "Reused Map, Inverted Solution" Masterstroke:**
   - `Fun 4` (*Now use miners and climbers*) comes back as **`Mayhem 20: No added colours or Lemmings`**—same terrain, now **100% save, Release Rate 85, 1 Blocker, 1 Builder, 1 Basher, 2 Miners, 2 Climbers**. You *cannot* explode your Blocker; you must have the Trailblazer build against a wall to turn around and **mine underneath the Blocker to free him**!
-  - `Fun 21` (*From the boundary line*) returns as **`Mayhem 26: The Steel Mines of Kessel`**—zero Bashers, zero Miners, zero Diggers! Only **10 Bombers, 10 Blockers, 10 Builders** to blast your way through terrain.
+  - `Fun 21` (*From the boundary line*) returns as **`Mayhem 26: The Steel Mines of Kessel`**—zero Bashers, zero Miners, zero Diggers! Only **10 Bombers, 10 Blockers, 10 Builders** to blast your way through terrain, and it still demands a **90% save** (90 of 100).
   - **`We all fall down`** repeats **4 times** (once per rank: Fun/Tricky/Taxing/Mayhem) tightening release rate and timing across the exact same staircase cliff.
 
-### 3.2 *Lemmings* (2006 PSP/PS2/PS3) & *Lemmings Revolution* (2000) — Environmental Contraptions
-Later entries kept the classic 8 skills (so players never had to re-learn 51 icons like *Lemmings 2*) and instead moved puzzle variety **into the map itself**:
-- ***Lemmings* (2006):** Introduced **Cloning Machines**, **Teleporters** (preserving direction/momentum), **Switch-Activated Doors**, **Collectible Skill Pickups**, and the **Zoom-Out macro overview button** (essential on handheld screens!).
-- ***Lemmings Revolution* (2000):** Built 103 puzzles around **switchable Laser Gates**, **Gravity/Acid/Water Lemmings**, **Switch-operated Doors**, and **cylindrical wrap-around topology**—proving that **readable level contraptions beat bloated skill bars every time**.
+### 3.2 *Lemmings* (2006 PSP), *Lemmings* (PS3) & *Lemmings Revolution* (2000) — Environmental Contraptions
+Later entries kept the classic 8 skills (so players never had to re-learn ~50 icons like *Lemmings 2*) and instead moved puzzle variety **into the map itself**:
+- ***Lemmings* (2006 PSP):** The corpus documents the **Zoom-Out macro overview** (essential on handheld screens).
+- ***Lemmings* (PS3):** The corpus documents **Teleporters** and **Cloners** here, in its tutorial levels (*My first teleporter*, *Teach me: lights, teleport and cloner*), not in the PSP special levels. Switch-activated doors and collectible skill pickups aren't confirmed in the corpus; check before citing.
+- ***Lemmings Revolution* (2000):** 103 puzzles on **rotating cylindrical levels**, with **switches** and **laser gates**. *(An earlier draft listed "Gravity/Acid/Water Lemmings"; the corpus doesn't support that, and "Gravity's Pull" is a level name.)* The lesson stands: **readable level contraptions beat bloated skill bars**.
 
 ---
 
@@ -142,7 +157,7 @@ Later entries kept the classic 8 skills (so players never had to re-learn 51 ico
 | **5** | **Multi-Entrance Synchronization** | Two or three hatches drop lemmings simultaneously toward lethal gaps; route one hatch to build a safety floor or catch-net for another hatch. | *2 Minutes before midnight* (Holiday '94), *It's all a matter of timing* (ONML Havoc 12) |
 | **6** | **Single-Verb Mastery** | Strip the toolbar down to 1–2 verbs so the player discovers every geometric quirk of that verb (stair spacing, fall-break, turnaround). | *Just dig!* (Fun 1), *It's all a matter of timing* (12 Builders only), *We all fall down* |
 | **7** | **Liquid / Pit Pouring & Stacker Escape** | (*Lemmings 2*) Pour `Filler` / `Glue` / `Sand` to permanently fill a hazard pit or form a walkable slope; trap crowd with `Stacker` and `Jumper` the scout out. | *A mere stone's throw* (L2 Highland 4), Beach & Cavelems Tribes |
-| **8** | **Contraption Amplification** | (*2006* / *Revolution*) Combine a classic skill with a map machine—Clone a modified lemming, shoot through a Teleporter, flip a Switch to kill a Laser Gate. | *Lemmings (2006)* Special levels, *Lemmings Revolution* Switch/Laser Gate stages |
+| **8** | **Contraption Amplification** | (*PS3* / *Revolution*) Combine a classic skill with a map machine—Clone a modified lemming, shoot through a Teleporter, flip a Switch to kill a Laser Gate. | *Lemmings* (PS3) teleporter/cloner levels, *Lemmings Revolution* Switch/Laser Gate stages |
 
 ---
 
@@ -162,13 +177,13 @@ Studying the most-hated levels across `inspiration/lemmings/` exposes four traps
 Comparing *BREACH BOYZ*'s first playable build against this early-*Lemmings* audit explains **exactly** why early playtesting felt confusing and how to elevate *BREACH BOYZ* into a genuinely addictive *Lemmings × Space Orcs* puzzle-arcade game:
 
 ### 6.1 What *BREACH BOYZ* Currently Gets Right
-- **Tight 6-Toy Toolbar** (learned from *Lemmings* 1991's 8 skills vs. *Lemmings 2*'s bloated 51) + **4 Map Contraptions** (learned from *2006* / *Revolution*).
+- **Tight 6-Toy Toolbar** (learned from *Lemmings* 1991's 8 skills vs. *Lemmings 2*'s ~50). *Caveat:* 3 of the 6 (Rokkit, Squig, Burna) are assigned to an individual orc, which is exactly the "jobs" feel the design wants to avoid; Bazooka, Junk-Pour and Purple Paint act on the world and fit the direction better. + **4 Map Contraptions** (learned from the PS3 version and *Revolution*).
 - **Auto `0.25×` Bullet-Time** directly solves *Lemmings 2*'s real-time aiming friction.
 - **Orbital Junk-Pour** cleanly maps *Lemmings 2*'s `Filler` / `Glue Pourer` into a dramatic, one-tap lava-bridging ramp.
 
 ### 6.2 The 5 Biggest Puzzle Gaps to Close in *BREACH BOYZ*
 1. **No "Safe Home" / Crowd-Containment Loop Yet:**
-   - In **55–65% of classic Lemmings levels**, the player's first move is *controlling the flow* (holding the crowd safely while 1 Trailblazer breaches ahead, or letting a safe starting basin hold Boyz between two walls while you pick your moment!).
+   - In roughly **half of classic Lemmings walkthroughs** (containment keywords appear on 155 of 316 *Lemmings* 1991 pages, about 49%), the player's first move is *controlling the flow* (holding the crowd safely while 1 Trailblazer breaches ahead, or letting a safe starting basin hold Boyz between two walls while you pick your moment!).
    - In *BREACH BOYZ* Stage 1 right now, Boyz walk straight off a flat cliff into lava within 4 seconds while you're still looking at the map!
    - **Fix:** Give early stages a **natural safe starting basin or toggleable Drop-Pod Hold / Waaagh-Rally Gate** (or let a low step/wall naturally bounce Boyz back and forth in the starting zone until *you* launch a Rokkit Trailblazer, drop a Junk-Pour ramp, or Burna-breach the starter wall!). That single Lemmings principle immediately eliminates frantic panic and turns every stage into a **readable puzzle**.
 2. **Restore the `Fun 1–6` One-Toy-Per-Stage Onboarding Ladder:**
@@ -177,7 +192,8 @@ Comparing *BREACH BOYZ*'s first playable build against this early-*Lemmings* aud
    - **Fix:** Tier 1 (`S1–S4`) should unlock **1–2 toys per stage** (`S1`: **Junk-Pour + Rokkit** only; `S2`: **Burna + Squig** only; `S3`: **Bazooka** shockwave & bunker-busting; `S4`: full Tier 1 toybox exam!)—just like *Lemmings* `Fun 1–7`!
 3. **Make Every Stage Readable in One Glance (No Blind Off-Screen Goals):**
    - Classic *Holiday Lemmings* (`Frost` / `Flurry`) shines because its best puzzles fit cleanly into **1 to 1.5 screens** where you immediately see Hatch → Obstacle → Exit and think *"Aha! If I bridge there and blast that wall..."*
-   - Keep stages tighter horizontally (`480–580px`) and start stages either briefly zoomed out or framed with the **first obstacle and `CORE ▶` immediately legible**.
+   - Start stages either briefly zoomed out or framed with the **first obstacle and `CORE ▶` immediately legible**.
+   - **Width alone won't fix phones.** The problem on a portrait screen is the *shape*: a wide side-view level leaves most of the screen as sky and shrinks the Boyz. Either design **tall** stages (climbs, shafts, towers) for portrait, or commit to landscape.
 4. **Design Around Dual-Use "Aha!" Moments (Not Just "Blast Everything"):**
    - Every toy in *BREACH BOYZ* already has a killer *Lemmings*-style secondary use—levels should **spotlight** them:
      - **Orbital Junk-Pour**: (a) plug lava, (b) build a walkable ramp up a sheer cliff, (c) squish a Shield Warden through a glass skylight, (d) wall off a hazard to bounce Boyz back into safety!
@@ -186,3 +202,52 @@ Comparing *BREACH BOYZ*'s first playable build against this early-*Lemmings* aud
      - **Purple Paint + Klona-Vat**: (a) slip past Laser Gates, (b) **clone an already-painted or already-primed Squig/Burna Orc**!
 5. **Borrow *Lemmings* (1991)'s "Reused Fortress / Tighter Loadout" Mastery:**
    - Once Tier 1–4 stages feel tight and crisp, an optional **Mayhem / Hard Mode remix** of the exact same 16 fortresses with **stripped toys & higher survivor quotas** gives instant replayability—exactly how `Fun 4` became the legendary `Mayhem 20`!
+
+---
+
+## 7. Gaps This Audit Must Address Before Applying It
+
+### 7.1 Saving vs. Glory: Reconcile the Premise First
+Classic *Lemmings* is about **saving** a quota. *BREACH BOYZ* is about **destroying Reactor Cores** with Boyz who are born to charge and die gloriously; survivors only matter for stars. The audit's main prescription, safe crowd containment first, works *against* that premise unless the quota is reframed. Options:
+- **A breach quota:** N Boyz must *reach* the core chamber (alive or dying in it), so routing still matters.
+- **Survivors for stars only** (today's rule): then containment is optional polish, not the core puzzle.
+
+Decide this before borrowing *Lemmings*' lessons wholesale.
+
+### 7.2 *Attractor* Is the Bait Mechanic
+*Lemmings 2*'s **Attractor** (§2.4, the 4th most-used skill) holds the crowd *non-lethally by pulling it toward a point*. That's the strongest precedent for the "influence the world, not the orc" direction: bait that foolish chargers swerve toward, instead of Blockers or per-orc jobs.
+
+### 7.3 Measured Data on *BREACH BOYZ* Itself
+The sim is deterministic, and every stage now has a recorded winning sequence of toy uses (`tests/fixtures/stage_solutions.ts`, found by search and shrunk to the fewest actions that still win). That gives a measured difficulty curve.
+
+**Fewest actions found to win each stage:**
+
+| Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Actions | 1 | 10 | 1 | ≤4 | ≤3 | ≤4 | 2 | ≤3 | 2 | 1 | 8 | 1 | 1 | 2 | 26 | 31 |
+
+*(≤ marks stages where a later search found a shorter solution than the recorded one. The search only finds upper bounds: real minimums may be lower.)*
+
+What it shows:
+- **No constraint tightening.** The curve jumps around instead of rising steadily as §1 prescribes.
+- **One-tap cheese.** Stages **1, 3, 10, 12 and 13** fall to a **single Orbital Junk-Pour dropped on the core**: its crush damage one-shots Reactor Cores (stage 13 in 3 seconds, stage 10 in 1). Make cores immune to crushing, or give them more HP than one drop deals.
+- **Random toy spam wins stage 14 every time** (5 of 5 seeds).
+
+**Proposal:** treat *fewest winning actions* and *random-spam win rate* as the automatic equivalent of this audit's skill-count tables, and check them whenever a stage changes.
+
+### 7.4 No Release-Rate Equivalent
+Release-rate manipulation appears on **27–54% of pages** depending on the game (§2.2, §2.3), the series' most-used lever. *BREACH BOYZ* has no control over the Drop-Pod's rate. A **pod hold** or **rate dial** would carry it over, and would also give §6.2 #1's "safe start" for free.
+
+### 7.5 Detect the Pixel-Perfect Anti-Pattern Automatically
+Anti-pattern #1 (§5) can be tested: shift every action in a stage's solution by a few frames (±3 frames ≈ ±50 ms, roughly human tap precision) and replay it. A stage that only wins on the exact frame is the punishing kind.
+
+A first pass shows the recorded solutions are brittle: most fail with a shift of just ±2 frames. That partly reflects the search finding machine-precise solutions rather than the stages being unfair. A follow-up search that *requires* ±3-frame tolerance found robust solutions for stages 4, 5, 6, 8 and 10, but **none for stage 2 in 2,000 attempts**, making it the first suspect. Turning this into a real test means recording a tolerant solution per stage and replaying it with shifts.
+
+### 7.6 Keep the Sim Deterministic (Make It a Rule)
+§1's first pillar is a **predictable stream**. The *BREACH BOYZ* sim has no randomness or wall-clock inputs, which is what makes replays and recorded-solution tests possible. Record "no randomness in the sim" as an explicit rule in `GAME.md` or `AGENTS.md` so it stays true.
+
+### 7.7 Unexamined: the Mobile *Lemmings* Games
+The corpus includes ***Lemmings Touch*** (PS Vita, 101 pages) and ***Lemmings: The Puzzle Adventure*** (mobile, 28 pages), both redesigned for touchscreens, but this audit skips them. A short section on what they changed for one-finger play (selection, pausing, camera, level size) is directly relevant to a one-thumb portrait game.
+
+### 7.8 Sources & Licence
+The walkthrough corpus comes from the Lemmings Wiki (Fandom) and StrategyWiki under **CC BY-SA** and stays gitignored under `inspiration/`. If this audit is ever published, add a one-line attribution to those sources.
