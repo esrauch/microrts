@@ -1,324 +1,178 @@
 /**
- * Runtime loader for our Hybrid Retro Pixel-Art Pipeline (`public/art/` + `public/sprites/hd/`):
- * - Painted seamless terrain & biome textures (Volcanic Scrapyard, Gilded Foundry, Void Crater).
- * - Painted 60° 2.5D structures (Orc War-Camp, Base Pads, Scrap Nodes, Directorate & Void structures).
- * - Painted SC1-era raster VFX flipbooks & battle-scar decal sheets (`public/art/retro/vfx/`).
- * - All 16 Space Orc Crusade animated sprite sheets (`public/art/crusade/sprites/`).
+ * Asynchronous image loader for all BREACH BOYZ baked retro pixel art assets:
+ * - 8 4-frame side-view character sprite sheets (`public/art/breach/sprites/`)
+ * - 7 side-view contraption & fortress props (`public/art/breach/props/`)
+ * - 6 32x32 toybox icons (`public/art/breach/icons/`)
+ * - 4 256x144 heavy-metal parallax sky backdrops (`public/art/breach/bg/`)
+ * - Reused biome terrain textures, lava, splash, War-God portrait & sprite VFX sheets
  */
-import { loadSprites, type SpriteBank } from './sprites';
+import type { TierTheme, ToyId } from '../game/types';
 
-export interface VfxArtSheets {
-  /** 4x2 (8-frame) volumetric fiery explosion flipbook */
-  readonly explosion: HTMLImageElement | null;
-  /** 4x2 (8-frame) towering tactical nuclear mushroom cloud flipbook */
-  readonly nuke: HTMLImageElement | null;
-  /** 2x2 (4-frame) horizontal roaring Hellion flamethrower jet flipbook */
-  readonly flamethrower: HTMLImageElement | null;
-  /** 2x2 attack sheet: [0]=ballistic muzzle, [1]=cyan plasma muzzle, [2]=armor sparks, [3]=psionic violet burst */
-  readonly muzzleHit: HTMLImageElement | null;
-  /** 2x2 organic dark billowing smoke puffs */
-  readonly smoke: HTMLImageElement | null;
-  /** 2x2 top-down ground decals: [0]=tank crater, [1]=nuke crater, [2]=burn scorch, [3]=charred wreckage */
-  readonly craters: HTMLImageElement | null;
+export interface BreachArtBank {
+  // Side-view 4-frame animated character sheets
+  orcBoy: HTMLImageElement | null;
+  orcRokkit: HTMLImageElement | null;
+  orcSquig: HTMLImageElement | null;
+  orcBurna: HTMLImageElement | null;
+  dirTrooper: HTMLImageElement | null;
+  dirWarden: HTMLImageElement | null;
+  dirWalker: HTMLImageElement | null;
+  voidMaw: HTMLImageElement | null;
+
+  // Side-view props & contraptions
+  dropPod: HTMLImageElement | null;
+  reactorCore: HTMLImageElement | null;
+  klonaVat: HTMLImageElement | null;
+  tellyporta: HTMLImageElement | null;
+  laserTurret: HTMLImageElement | null;
+  lootCrate: HTMLImageElement | null;
+  junkHeap: HTMLImageElement | null;
+
+  // 4 Heavy-metal parallax backdrops
+  backdrops: Record<TierTheme, HTMLImageElement | null>;
+
+  // Reused terrain textures
+  biomeVolcanic: HTMLImageElement | null;
+  biomeFoundry: HTMLImageElement | null;
+  biomeVoid: HTMLImageElement | null;
+  terrainLava: HTMLImageElement | null;
+
+  // Reused sprite VFX sheets
+  vfxProjectiles: HTMLImageElement | null;
+  vfxRings: HTMLImageElement | null;
+  vfxExplosion: HTMLImageElement | null;
+  vfxNuke: HTMLImageElement | null;
+  vfxFlame: HTMLImageElement | null;
+  vfxMuzzle: HTMLImageElement | null;
+  vfxSmoke: HTMLImageElement | null;
+
+  // Splash & portrait
+  splash: HTMLImageElement | null;
+  portraitWargod: HTMLImageElement | null;
+
+  readyCount: number;
+  totalCount: number;
 }
 
-export interface CrusadeUnitSheets {
-  readonly megaboss: HTMLImageElement | null;
-  readonly kommando: HTMLImageElement | null;
-  readonly scrapmek: HTMLImageElement | null;
-  readonly choppa: HTMLImageElement | null;
-  readonly shoota: HTMLImageElement | null;
-  readonly burna: HTMLImageElement | null;
-  readonly buggy: HTMLImageElement | null;
-  readonly meganob: HTMLImageElement | null;
-  readonly battlewagon: HTMLImageElement | null;
-  readonly grot_turret: HTMLImageElement | null;
-  readonly tin_trooper: HTMLImageElement | null;
-  readonly shield_warden: HTMLImageElement | null;
-  readonly siege_walker: HTMLImageElement | null;
-  readonly recon_drone: HTMLImageElement | null;
-  readonly void_brood: HTMLImageElement | null;
-  readonly void_maw: HTMLImageElement | null;
+const BASE = import.meta.env.BASE_URL || '/';
+
+export function artUrl(rel: string): string {
+  const clean = rel.startsWith('/') ? rel.slice(1) : rel;
+  return `${BASE}${clean}`;
 }
 
-export interface CrusadePadSprites {
-  readonly empty: HTMLImageElement | null;
-  readonly boyz_hut: HTMLImageElement | null;
-  readonly mek_shop: HTMLImageElement | null;
-  readonly waaagh_totem: HTMLImageElement | null;
-  readonly scrap_turret: HTMLImageElement | null;
-}
-
-export interface CrusadeBiomeTextures {
-  readonly volcanic: HTMLImageElement | null;
-  readonly foundry: HTMLImageElement | null;
-  readonly voidCrater: HTMLImageElement | null;
-}
-
-export interface CrusadeArtSprites {
-  readonly orcCamp: HTMLImageElement | null;
-  readonly orcOutpost: HTMLImageElement | null;
-  readonly scrapNode: HTMLImageElement | null;
-  readonly dirBunker: HTMLImageElement | null;
-  readonly dirSensor: HTMLImageElement | null;
-  readonly dirCitadel: HTMLImageElement | null;
-  readonly voidNest: HTMLImageElement | null;
-  readonly voidMaw: HTMLImageElement | null;
-  readonly vfxProjectiles: HTMLImageElement | null;
-  readonly vfxRings: HTMLImageElement | null;
-  readonly pads: CrusadePadSprites;
-  readonly biomes: CrusadeBiomeTextures;
-  readonly sheets: CrusadeUnitSheets;
-}
-
-export interface PaintedArtBank {
-  readonly terrainSteel: HTMLImageElement | null;
-  readonly terrainAsh: HTMLImageElement | null;
-  readonly terrainLava: HTMLImageElement | null;
-  readonly structures: Readonly<Record<string, HTMLImageElement>>;
-  readonly crusade: CrusadeArtSprites;
-  readonly vfx: VfxArtSheets;
-  readonly hdSprites: SpriteBank | null;
-  readonly version: number;
-}
-
-function tryLoadImage(url: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = url;
-  });
-}
-
-export const EMPTY_ART_BANK: PaintedArtBank = {
-  terrainSteel: null,
-  terrainAsh: null,
-  terrainLava: null,
-  structures: {},
-  crusade: {
-    orcCamp: null,
-    orcOutpost: null,
-    scrapNode: null,
-    dirBunker: null,
-    dirSensor: null,
-    dirCitadel: null,
-    voidNest: null,
-    voidMaw: null,
-    vfxProjectiles: null,
-    vfxRings: null,
-    pads: {
-      empty: null,
-      boyz_hut: null,
-      mek_shop: null,
-      waaagh_totem: null,
-      scrap_turret: null,
-    },
-    biomes: {
-      volcanic: null,
-      foundry: null,
-      voidCrater: null,
-    },
-    sheets: {
-      megaboss: null,
-      kommando: null,
-      scrapmek: null,
-      choppa: null,
-      shoota: null,
-      burna: null,
-      buggy: null,
-      meganob: null,
-      battlewagon: null,
-      grot_turret: null,
-      tin_trooper: null,
-      shield_warden: null,
-      siege_walker: null,
-      recon_drone: null,
-      void_brood: null,
-      void_maw: null,
-    },
-  },
-  vfx: {
-    explosion: null,
-    nuke: null,
-    flamethrower: null,
-    muzzleHit: null,
-    smoke: null,
-    craters: null,
-  },
-  hdSprites: null,
-  version: 0,
+export const TOY_ICON_URLS: Record<ToyId, string> = {
+  rokkit: artUrl('art/breach/icons/icon_rokkit.png'),
+  bazooka: artUrl('art/breach/icons/icon_bazooka.png'),
+  squig: artUrl('art/breach/icons/icon_squig.png'),
+  burna: artUrl('art/breach/icons/icon_burna.png'),
+  junk_pour: artUrl('art/breach/icons/icon_junkpour.png'),
+  purple: artUrl('art/breach/icons/icon_purple.png'),
 };
 
-export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
-  const [
-    terrainSteel,
-    terrainAsh,
-    terrainLava,
-    prisonHq,
-    allyHq,
-    bunker,
-    bunkerPlayer,
-    factory,
-    starport,
-    vfxExplosion,
-    vfxNuke,
-    vfxFlamethrower,
-    vfxMuzzleHit,
-    vfxSmoke,
-    vfxCraters,
-    orcCamp,
-    orcOutpost,
-    scrapNode,
-    dirBunker,
-    dirSensor,
-    dirCitadel,
-    voidNest,
-    voidMaw,
-    vfxProjectiles,
-    vfxRings,
-    padEmpty,
-    padBoyzHut,
-    padMekShop,
-    padWaaaghTotem,
-    padScrapTurret,
-    biomeVolcanic,
-    biomeFoundry,
-    biomeVoidCrater,
-    shMegaboss,
-    shKommando,
-    shScrapmek,
-    shChoppa,
-    shShoota,
-    shBurna,
-    shBuggy,
-    shMeganob,
-    shBattlewagon,
-    shGrotTurret,
-    shTrooper,
-    shWarden,
-    shWalker,
-    shDrone,
-    shVoidBrood,
-    shVoidMaw,
-    hdSprites,
-  ] = await Promise.all([
-    tryLoadImage('./art/retro/terrain_steel_deck.png'),
-    tryLoadImage('./art/retro/terrain_volcanic_ash.png'),
-    tryLoadImage('./art/retro/terrain_lava.png'),
-    tryLoadImage('./art/retro/struct_prison_hq.png'),
-    tryLoadImage('./art/retro/struct_ally_hq.png'),
-    tryLoadImage('./art/retro/struct_bunker.png'),
-    tryLoadImage('./art/retro/struct_bunker_player.png'),
-    tryLoadImage('./art/retro/struct_factory.png'),
-    tryLoadImage('./art/retro/struct_starport.png'),
-    tryLoadImage('./art/retro/vfx/vfx_explosion_fire.png'),
-    tryLoadImage('./art/retro/vfx/vfx_nuke_blast.png'),
-    tryLoadImage('./art/retro/vfx/vfx_flamethrower.png'),
-    tryLoadImage('./art/retro/vfx/vfx_muzzle_and_hit.png'),
-    tryLoadImage('./art/retro/vfx/vfx_smoke_plume.png'),
-    tryLoadImage('./art/retro/vfx/vfx_crater_decal.png'),
-    tryLoadImage('./art/crusade/struct_orc_camp.png'),
-    tryLoadImage('./art/crusade/struct_orc_outpost.png'),
-    tryLoadImage('./art/crusade/node_scrap.png'),
-    tryLoadImage('./art/crusade/struct_dir_bunker.png'),
-    tryLoadImage('./art/crusade/struct_dir_sensor.png'),
-    tryLoadImage('./art/crusade/struct_dir_citadel.png'),
-    tryLoadImage('./art/crusade/struct_void_nest.png'),
-    tryLoadImage('./art/crusade/boss_void_maw.png'),
-    tryLoadImage('./art/crusade/vfx_projectiles.png'),
-    tryLoadImage('./art/crusade/vfx_rings.png'),
-    tryLoadImage('./art/crusade/pad_empty.png'),
-    tryLoadImage('./art/crusade/pad_boyz_hut.png'),
-    tryLoadImage('./art/crusade/pad_mek_shop.png'),
-    tryLoadImage('./art/crusade/pad_waaagh_totem.png'),
-    tryLoadImage('./art/crusade/pad_scrap_turret.png'),
-    tryLoadImage('./art/crusade/biomes/biome_volcanic_ground.png'),
-    tryLoadImage('./art/crusade/biomes/biome_foundry_deck.png'),
-    tryLoadImage('./art/crusade/biomes/biome_void_crater.png'),
-    tryLoadImage('./art/crusade/sprites/hero_megaboss.png'),
-    tryLoadImage('./art/crusade/sprites/hero_kommando.png'),
-    tryLoadImage('./art/crusade/sprites/hero_scrapmek.png'),
-    tryLoadImage('./art/crusade/sprites/orc_choppa.png'),
-    tryLoadImage('./art/crusade/sprites/orc_shoota.png'),
-    tryLoadImage('./art/crusade/sprites/orc_burna.png'),
-    tryLoadImage('./art/crusade/sprites/orc_buggy.png'),
-    tryLoadImage('./art/crusade/sprites/orc_meganob.png'),
-    tryLoadImage('./art/crusade/sprites/orc_battlewagon.png'),
-    tryLoadImage('./art/crusade/sprites/orc_grot_turret.png'),
-    tryLoadImage('./art/crusade/sprites/dir_trooper.png'),
-    tryLoadImage('./art/crusade/sprites/dir_warden.png'),
-    tryLoadImage('./art/crusade/sprites/dir_walker.png'),
-    tryLoadImage('./art/crusade/sprites/dir_drone.png'),
-    tryLoadImage('./art/crusade/sprites/void_brood.png'),
-    tryLoadImage('./art/crusade/sprites/boss_void_maw.png'),
-    loadSprites('./sprites/hd').catch(() => null),
-  ]);
+export const SPLASH_URL = artUrl('art/crusade/crusade_splash.png');
+export const WARGOD_PORTRAIT_URL = artUrl('art/crusade/portrait_wargod.png');
 
-  const structures: Record<string, HTMLImageElement> = {};
-  if (prisonHq) structures['prison_hq'] = prisonHq;
-  if (allyHq) structures['ally_hq'] = allyHq;
-  if (bunker) structures['bunker_enemy'] = bunker;
-  if (bunkerPlayer) structures['bunker_player'] = bunkerPlayer;
-  if (factory) structures['factory'] = factory;
-  if (starport) structures['starport'] = starport;
-
-  return {
-    terrainSteel,
-    terrainAsh,
-    terrainLava,
-    structures,
-    crusade: {
-      orcCamp,
-      orcOutpost,
-      scrapNode,
-      dirBunker,
-      dirSensor,
-      dirCitadel,
-      voidNest,
-      voidMaw,
-      vfxProjectiles,
-      vfxRings,
-      pads: {
-        empty: padEmpty,
-        boyz_hut: padBoyzHut,
-        mek_shop: padMekShop,
-        waaagh_totem: padWaaaghTotem,
-        scrap_turret: padScrapTurret,
-      },
-      biomes: {
-        volcanic: biomeVolcanic,
-        foundry: biomeFoundry,
-        voidCrater: biomeVoidCrater,
-      },
-      sheets: {
-        megaboss: shMegaboss,
-        kommando: shKommando,
-        scrapmek: shScrapmek,
-        choppa: shChoppa,
-        shoota: shShoota,
-        burna: shBurna,
-        buggy: shBuggy,
-        meganob: shMeganob,
-        battlewagon: shBattlewagon,
-        grot_turret: shGrotTurret,
-        tin_trooper: shTrooper,
-        shield_warden: shWarden,
-        siege_walker: shWalker,
-        recon_drone: shDrone,
-        void_brood: shVoidBrood,
-        void_maw: shVoidMaw,
-      },
+export function loadBreachArtBank(onUpdate?: () => void): BreachArtBank {
+  const bank: BreachArtBank = {
+    orcBoy: null,
+    orcRokkit: null,
+    orcSquig: null,
+    orcBurna: null,
+    dirTrooper: null,
+    dirWarden: null,
+    dirWalker: null,
+    voidMaw: null,
+    dropPod: null,
+    reactorCore: null,
+    klonaVat: null,
+    tellyporta: null,
+    laserTurret: null,
+    lootCrate: null,
+    junkHeap: null,
+    backdrops: {
+      scrapyard: null,
+      foundry: null,
+      citadel: null,
+      void_maw: null,
     },
-    vfx: {
-      explosion: vfxExplosion,
-      nuke: vfxNuke,
-      flamethrower: vfxFlamethrower,
-      muzzleHit: vfxMuzzleHit,
-      smoke: vfxSmoke,
-      craters: vfxCraters,
-    },
-    hdSprites,
-    version: 2,
+    biomeVolcanic: null,
+    biomeFoundry: null,
+    biomeVoid: null,
+    terrainLava: null,
+    vfxProjectiles: null,
+    vfxRings: null,
+    vfxExplosion: null,
+    vfxNuke: null,
+    vfxFlame: null,
+    vfxMuzzle: null,
+    vfxSmoke: null,
+    splash: null,
+    portraitWargod: null,
+    readyCount: 0,
+    totalCount: 0,
   };
+
+  if (typeof Image === 'undefined') return bank;
+
+  const load = (relPath: string, assign: (img: HTMLImageElement) => void): void => {
+    bank.totalCount += 1;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      assign(img);
+      bank.readyCount += 1;
+      onUpdate?.();
+    };
+    img.onerror = () => {
+      bank.readyCount += 1;
+    };
+    img.src = artUrl(relPath);
+  };
+
+  // Side-view animated unit sheets
+  load('art/breach/sprites/side_orc_boy.png', (i) => (bank.orcBoy = i));
+  load('art/breach/sprites/side_orc_rokkit.png', (i) => (bank.orcRokkit = i));
+  load('art/breach/sprites/side_orc_squig.png', (i) => (bank.orcSquig = i));
+  load('art/breach/sprites/side_orc_burna.png', (i) => (bank.orcBurna = i));
+  load('art/breach/sprites/side_dir_trooper.png', (i) => (bank.dirTrooper = i));
+  load('art/breach/sprites/side_dir_warden.png', (i) => (bank.dirWarden = i));
+  load('art/breach/sprites/side_dir_walker.png', (i) => (bank.dirWalker = i));
+  load('art/breach/sprites/side_void_maw.png', (i) => (bank.voidMaw = i));
+
+  // Side-view props & contraptions
+  load('art/breach/props/drop_pod.png', (i) => (bank.dropPod = i));
+  load('art/breach/props/reactor_core.png', (i) => (bank.reactorCore = i));
+  load('art/breach/props/klona_vat.png', (i) => (bank.klonaVat = i));
+  load('art/breach/props/tellyporta.png', (i) => (bank.tellyporta = i));
+  load('art/breach/props/laser_turret.png', (i) => (bank.laserTurret = i));
+  load('art/breach/props/loot_crate.png', (i) => (bank.lootCrate = i));
+  load('art/breach/props/junk_heap.png', (i) => (bank.junkHeap = i));
+
+  // Heavy-metal parallax backdrops
+  load('art/breach/bg/bg_scrapyard.png', (i) => (bank.backdrops.scrapyard = i));
+  load('art/breach/bg/bg_foundry.png', (i) => (bank.backdrops.foundry = i));
+  load('art/breach/bg/bg_citadel.png', (i) => (bank.backdrops.citadel = i));
+  load('art/breach/bg/bg_void_maw.png', (i) => (bank.backdrops.void_maw = i));
+
+  // Reused biome terrain textures & lava
+  load('art/crusade/biomes/biome_volcanic_ground.png', (i) => (bank.biomeVolcanic = i));
+  load('art/crusade/biomes/biome_foundry_deck.png', (i) => (bank.biomeFoundry = i));
+  load('art/crusade/biomes/biome_void_crater.png', (i) => (bank.biomeVoid = i));
+  load('art/retro/terrain_lava.png', (i) => (bank.terrainLava = i));
+
+  // Reused sprite VFX sheets
+  load('art/crusade/vfx_projectiles.png', (i) => (bank.vfxProjectiles = i));
+  load('art/crusade/vfx_rings.png', (i) => (bank.vfxRings = i));
+  load('art/retro/vfx/vfx_explosion_fire.png', (i) => (bank.vfxExplosion = i));
+  load('art/retro/vfx/vfx_nuke_blast.png', (i) => (bank.vfxNuke = i));
+  load('art/retro/vfx/vfx_flamethrower.png', (i) => (bank.vfxFlame = i));
+  load('art/retro/vfx/vfx_muzzle_and_hit.png', (i) => (bank.vfxMuzzle = i));
+  load('art/retro/vfx/vfx_smoke_plume.png', (i) => (bank.vfxSmoke = i));
+
+  // Splash & portrait
+  load('art/crusade/crusade_splash.png', (i) => (bank.splash = i));
+  load('art/crusade/portrait_wargod.png', (i) => (bank.portraitWargod = i));
+
+  return bank;
 }
