@@ -7,7 +7,7 @@
  * - 1-3 Star Victory & War-God Wipeout Roast modals
  */
 import { getTotalStars, isStageUnlocked, isTierUnlocked } from '../game/progress';
-import { getLivingOrcCount, getObjectiveHpRatio } from '../game/sim';
+import { getLivingOrcCount, getObjectiveHpRatio, getTimeLimitSec } from '../game/sim';
 import { STAGES, TIERS } from '../game/stages';
 import {
   TOY_META,
@@ -705,7 +705,9 @@ export function createBreachHud(root: HTMLElement, cb: HudCallbacks): BreachHud 
 
   return {
     sync(state: GameState, progress: BreachProgress, view: HudViewState): void {
-      stageBadge.textContent = `T${state.stage.tier}·S${state.stage.id}`;
+      const left = Math.max(0, Math.ceil(getTimeLimitSec(state.stage) - state.time));
+      stageBadge.textContent = `S${state.stage.id}·${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      stageBadge.style.color = left <= 20 ? '#f87171' : '';
       const alive = getLivingOrcCount(state);
       const totalAvail = state.orcsRemainingInPod + alive;
       orcsEl.textContent = `BOYZ ${totalAvail}/${state.stage.totalOrcs}`;

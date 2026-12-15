@@ -249,6 +249,13 @@ export function createStageState(stage: StageSpec): GameState {
   return state;
 }
 
+/** Orcs that just bounce between walls never die, so every stage has a time limit. */
+export const DEFAULT_TIME_LIMIT_PAR_MUL = 2.5;
+
+export function getTimeLimitSec(stage: StageSpec): number {
+  return stage.timeLimitSec ?? Math.round(stage.parTimeSec * DEFAULT_TIME_LIMIT_PAR_MUL);
+}
+
 export function isObjectiveEnemy(enemy: EnemyEntity): boolean {
   return enemy.kind === 'reactor_core' || enemy.kind === 'void_maw';
 }
@@ -465,6 +472,11 @@ export function damageEnemy(
   source: 'choppa' | 'explosion' | 'burna' | 'junk' | 'stalactite',
 ): void {
   if (!enemy.alive) return;
+  // The Void-Maw's hide shrugs off plain choppa swings: it has to be crushed or blown up.
+  if (enemy.kind === 'void_maw' && source === 'choppa') {
+    enemy.hitFlash = 0.08;
+    return;
+  }
   enemy.hp -= amount;
   enemy.hitFlash = 0.16;
   pushVfx(state, 'muzzle_spark', enemy.x, enemy.y - enemy.height * 0.5, 0.25);
@@ -1786,15 +1798,17 @@ function finalizeOutcome(state: GameState): void {
     return;
   }
 
-  if (
+  const wipedOut =
     state.orcsRemainingInPod <= 0 &&
     getLivingOrcCount(state) === 0 &&
-    state.projectiles.length === 0
-  ) {
+    state.projectiles.length === 0;
+  const timedOut = state.time >= getTimeLimitSec(state.stage);
+  if (wipedOut || timedOut) {
     state.phase = 'defeat';
-    const quip =
-      DEFEAT_QUIPS[(state.stage.id - 1) % DEFEAT_QUIPS.length] ??
-      'TOTAL WIPEOUT!! DROP MORE BOYZ!!';
+    const quip = timedOut
+      ? 'DA WAR-GOD GOT BORED!! TOO SLOW, BOYZ!!'
+      : (DEFEAT_QUIPS[(state.stage.id - 1) % DEFEAT_QUIPS.length] ??
+        'TOTAL WIPEOUT!! DROP MORE BOYZ!!');
     state.result = {
       stageId: state.stage.id,
       victory: false,

@@ -333,6 +333,8 @@ export interface StageSpec {
   spawnInterval: number;
   parSurvivors: number;
   parTimeSec: number;
+  /** Seconds before the War-God loses patience and the stage is lost (default: see `getTimeLimitSec`). */
+  timeLimitSec?: number;
   toys: Record<ToyId, number>;
   wargodTip: string;
   terrain: TerrainShape[];

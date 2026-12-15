@@ -445,7 +445,8 @@ export const STAGES: readonly StageSpec[] = [
       { kind: 'reactor_core', x: 582, y: 215, dir: -1, hp: 130 },
     ],
     contraptions: [
-      { kind: 'tellyporta', x: 242, y: 215, linkId: 'A' },
+      // Portal A hangs in the air: walking Boyz pass under it, only a Rokkit reaches it.
+      { kind: 'tellyporta', x: 250, y: 160, linkId: 'A' },
       { kind: 'tellyporta', x: 356, y: 130, linkId: 'A', vx: 135, vy: -30 },
       { kind: 'loot_crate', x: 528, y: 130, rewardToy: 'rokkit', rewardCount: 2 },
     ],
