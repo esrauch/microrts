@@ -91,7 +91,6 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
     damage: 34,
     attackCooldown: 0.72,
     permaCloak: false,
-    unlockCost: 0,
     abilities: [
       {
         slot: 0,
@@ -162,7 +161,6 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
     damage: 26,
     attackCooldown: 0.78,
     permaCloak: true,
-    unlockCost: 0,
     abilities: [
       {
         slot: 0,
@@ -233,7 +231,6 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
     damage: 24,
     attackCooldown: 0.74,
     permaCloak: false,
-    unlockCost: 150,
     abilities: [
       {
         slot: 0,
@@ -570,7 +567,6 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     damage: 17,
     attackCooldown: 0.78,
     radius: 0.48,
-    unlockCost: 0,
   },
   {
     kind: 'shoota',
@@ -592,7 +588,6 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     damage: 14,
     attackCooldown: 0.72,
     radius: 0.46,
-    unlockCost: 0,
   },
   {
     kind: 'burna',
@@ -614,7 +609,6 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     damage: 24,
     attackCooldown: 0.84,
     radius: 0.48,
-    unlockCost: 100,
   },
   {
     kind: 'buggy',
@@ -636,7 +630,6 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     damage: 22,
     attackCooldown: 0.68,
     radius: 0.72,
-    unlockCost: 160,
   },
   {
     kind: 'meganob',
@@ -658,7 +651,6 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     damage: 42,
     attackCooldown: 0.92,
     radius: 0.62,
-    unlockCost: 220,
   },
   {
     kind: 'battlewagon',
@@ -680,7 +672,6 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     damage: 54,
     attackCooldown: 1.45,
     radius: 0.96,
-    unlockCost: 280,
   },
 ];
 
@@ -769,13 +760,13 @@ export const WARGOD_LINES = {
     'BEHOLD DA VOID-MAW LEVIATHAN!! HOLD YER SCRAP NODES, DODGE DA GLOWY CIRCLES, AN’ KRUMP IT!!',
   ],
   victory: [
-    'CRUSADE CHAMPION!! GREATEST SHOW IN DA GALAXY!! NEXT TIER UNLOCKED — EVEN BIGGER EXPLOSIONS!!',
+    'CRUSADE CHAMPION!! GREATEST SHOW IN DA GALAXY!! DROP BACK IN FER EVEN BIGGER EXPLOSIONS!!',
   ],
   deathRoasts: [
-    'OHHH! BASE SMASHED FLAT AS A PANCAKE! BANKIN’ YER GLORY — GET BACK IN A FRESH BODY!',
-    'DA WAR-CAMP WENT KABOOM!! MY SHOW NEEDS RATINGS — SOUL RE-DEPLOYED TO DA ALTAR!',
+    'OHHH! BASE SMASHED FLAT AS A PANCAKE! GET BACK IN A FRESH BODY AN’ DO IT AGAIN!',
+    'DA WAR-CAMP WENT KABOOM!! MY SHOW NEEDS RATINGS — SOUL RE-DROPPED TO DA FRONT LINE!',
     'TIN-CANS GOT LUCKY! SEVEN OUTTA TEN FOR STYLE, ZERO FOR BASE DEFENSE!',
-    'GLORIOUS SPLAT!! TAKE YER GLORY TO DA ALTAR AN’ COME BACK EVEN LOUDER!',
+    'GLORIOUS SPLAT!! SHAKE IT OFF AN’ COME BACK EVEN LOUDER!',
   ],
 } as const;
 

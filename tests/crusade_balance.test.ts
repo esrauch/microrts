@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultCrusadeMeta } from '../src/game/crusade_meta';
 import {
   buildOnBasePad,
   castHeroAbility,
@@ -17,10 +16,9 @@ import {
 
 describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
   it('Iron Directorate AI harvests Scrap, escalates tech, produces squads & pushes passive players', () => {
-    const meta = createDefaultCrusadeMeta();
-    const run = createCrusadeRun(meta, 5555);
-    selectCrusadeHero(run, meta, 0);
-    enterCrusadeMission(run, meta, 2); // M3: Hold da Scrap-Fort (active siege AI)
+    const run = createCrusadeRun(5555);
+    selectCrusadeHero(run, 0);
+    enterCrusadeMission(run, 2); // M3: Hold da Scrap-Fort (active siege AI)
 
     const hq = getWarCampHq(run)!;
     const startHqHp = hq.hp;
@@ -29,7 +27,7 @@ describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
 
     // Simulate 140s with ZERO player commands (passive player)
     for (let i = 0; i < 2800; i++) {
-      stepCrusade(run, meta, 0.05);
+      stepCrusade(run, 0.05);
       if (run.ai.techTier >= 2 || run.ai.scrap > startAiScrap + 30) {
         aiProducedOrEscalated = true;
       }
@@ -47,10 +45,8 @@ describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
   });
 
   it('active macro + node capture + Hero ability bot clears Mission 1 reliably', () => {
-    const meta = createDefaultCrusadeMeta();
-    meta.unlockedWarband = ['choppa', 'shoota', 'burna', 'buggy'];
-    const run = createCrusadeRun(meta, 7777);
-    selectCrusadeHero(run, meta, 0);
+    const run = createCrusadeRun(7777);
+    selectCrusadeHero(run, 0);
 
     // Simple bounded RTS bot: build Totem, queue Choppas/Shootas, push north using abilities
     for (let tick = 0; tick < 3600; tick++) {
@@ -60,12 +56,12 @@ describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
         // Macro: build a Waaagh! Totem on first open pad, upgrade HQ if affordable, train Boyz
         const emptyPad = run.basePads.find((p) => p.team === 'player' && p.kind === 'empty');
         if (emptyPad && run.scrap >= 55) {
-          buildOnBasePad(run, meta, emptyPad.id, 'waaagh_totem');
+          buildOnBasePad(run, emptyPad.id, 'waaagh_totem');
         }
         if (run.hqTier === 1 && run.scrap >= 110 && run.fury >= 45) {
           startHqTierUpgrade(run);
         }
-        queueUnitTraining(run, meta, tick % 80 === 0 ? 'shoota' : 'choppa');
+        queueUnitTraining(run, tick % 80 === 0 ? 'shoota' : 'choppa');
       }
 
       if (tick % 25 === 0) {
@@ -82,17 +78,17 @@ describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
         if (hero && targetEnemy) {
           const d = Math.hypot(hero.pos.x - targetEnemy.pos.x, hero.pos.y - targetEnemy.pos.y);
           if (d <= 3.2) {
-            castHeroAbility(run, meta, 0, targetEnemy.pos);
-            castHeroAbility(run, meta, 2, targetEnemy.pos);
+            castHeroAbility(run, 0, targetEnemy.pos);
+            castHeroAbility(run, 2, targetEnemy.pos);
           }
           if (d <= 8) {
-            castHeroAbility(run, meta, 1);
-            castHeroAbility(run, meta, 4, targetEnemy.pos);
+            castHeroAbility(run, 1);
+            castHeroAbility(run, 4, targetEnemy.pos);
           }
         }
       }
 
-      stepCrusade(run, meta, 0.05);
+      stepCrusade(run, 0.05);
     }
 
     // Active bot must clear Mission 1 into Intermission!

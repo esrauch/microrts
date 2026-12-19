@@ -1,18 +1,18 @@
-# microrts: Tech Upgrades, Quirks, Blessings & Altar Meta
+# microrts: In-Mission Tech, Quirks & War-God Blessings
 
 Progression design for the **Space Orc Crusade** Territory & Socket-Base
 Roguelite RTS (aligned with [GAME.md](GAME.md) and [ART.md](ART.md)).
 
-Progression spans **four distinct layers** — tactical in-mission RTS tech plus
-three roguelite Crusade layers:
+All **3 Hero classes** (`Mega-Boss`, `Purple Kommando`, `Scrap-Mek`) and all
+**6 Orc Warband units** (`T1 → T3`) are unlocked from run 1 — there is **no
+meta currency or between-run upgrade grind**. Progression happens purely inside
+each Crusade across **three layers**:
 1. **In-Mission Mek-Shop Tech Upgrades** — researched per mission with
    **Scrap ⚙ + Waaagh! Fury 🔥** once you build a `T2` Mek-Shop.
 2. **Per-Run Reincarnation Draft** — pick 1 of 3 freshly reincarnated Heroes
    (Class + hilarious Upside/Downside Quirk).
 3. **In-Run War-God Blessings** — offered at all **4 Intermissions** across the
-   5-Mission Crusade to bend how your base, economy, and squads play.
-4. **Permanent Reincarnation Altar Meta** — spend banked **Glory** between runs
-   to unlock Hero classes, T2/T3 army units, Altar perks, and tier-capped favor.
+   5-Act Crusade to bend how your base, economy, and squads play.
 
 ---
 
@@ -70,34 +70,3 @@ boost) before auto-saving your Crusade. Blessings visibly alter RTS tactics:
   (instead of `+6`) and unit train queues run `25%` faster.
 - **Loot-Happy Grots**: Capturing a Scrap Node or destroying an enemy building
   immediately awards a `+20🔥` Waaagh! Fury burst!
-
----
-
-## 4. Permanent Reincarnation Altar Meta (Glory Currency)
-
-Whether you conquer all **5 Crusade missions** (full Glory jackpot + next
-Crusade Tier unlock) or lose your HQ / splat on Mission 2 (salvaged Glory +
-War-God roast), Glory persists in `localStorage` at the **Reincarnation Altar**:
-
-### Class & Unit Tech Unlocks
-- **Mega-Boss** (`Unlocked at start`) + **Choppa Boyz**, **Shoota Boyz**, and
-  all 4 Base Pads (`Boyz Hut`, `Mek-Shop`, `Waaagh! Totem`, `Scrap-Turret`)
-- **Purple Kommando** (`Unlocked at start` — stealth/scouting/hijack hero!)
-- **Burna Boyz** (`100 Glory` — `T2` pyro swarm & bunker melters)
-- **Scrap-Mek** (`150 Glory` or first Crusade win — builder/repair/Tesla hero)
-- **Scrap Buggy** (`160 Glory` — `T2` fast fire-on-the-move raider)
-- **Mega-Nobz** (`220 Glory` — `T3` elite armored anti-walker shock-troops)
-- **Kustom Battle-Wagon** (`280 Glory` — `T3` spiked Orc lobba siege tank)
-
-### Bounded Altar Perks (*Tactics Stay King*)
-- **Reincarnation Rerolls** (`Lv 0→2`): `+1` Hero Draft reroll per run.
-- **Base Pop Cap Bonus** (`Lv 0→2`): Raises starting War-Camp Pop Cap
-  (`10 → 12 → 14`) before adding Waaagh! Totems.
-- **Starting Scrap Stash** (`Lv 0→3`): Begin each mission with bonus Scrap
-  (`+25 / +50 / +75⚙`) for a faster opening Base Pad or early scout squad.
-- **Glory Salvage** (`Lv 0→3`): Keep more Glory on failed Crusades
-  (`40% → 55% → 70%`).
-- **War-God Favor (Tier-Capped Gear)**: Small tactical perks (faster Hero
-  War-Camp rez, wider Outpost vision, faster Calldown cooldown) capped per
-  Crusade Tier so real RTS scouting, macro, counters, and micro always decide
-  victory.

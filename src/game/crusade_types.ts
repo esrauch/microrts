@@ -19,7 +19,7 @@ export interface CrusadeMap {
 type Vec2 = CrusadePos;
 type GameMap = CrusadeMap;
 
-export type CrusadePhase = 'draft' | 'playing' | 'intermission' | 'altar' | 'victory' | 'defeat';
+export type CrusadePhase = 'draft' | 'playing' | 'intermission' | 'victory' | 'defeat';
 
 /**
  * 0..4: Classic Crusade Acts 1..5 (Branch A)
@@ -115,7 +115,6 @@ export interface HeroClassSpec {
   readonly damage: number;
   readonly attackCooldown: number;
   readonly permaCloak: boolean;
-  readonly unlockCost: number;
   readonly abilities: readonly [
     HeroAbilitySpec,
     HeroAbilitySpec,
@@ -188,7 +187,6 @@ export interface WarbandReinforceSpec {
   readonly damage: number;
   readonly attackCooldown: number;
   readonly radius: number;
-  readonly unlockCost: number;
 }
 
 export interface BasePadSpec {
@@ -543,23 +541,6 @@ export interface CrusadeMissionBlueprint {
   readonly duel?: CrusadeDuelState | undefined;
 }
 
-export interface CrusadeMetaState {
-  glory: number;
-  unlockedClasses: HeroClassId[];
-  unlockedWarband: TrainableUnitKind[];
-  rerollsLevel: number;
-  popCapLevel: number;
-  startScrapLevel: number;
-  salvageLevel: number;
-  favorLevel: number;
-  highestTier: number;
-  selectedTier: number;
-  muted: boolean;
-  totalRuns: number;
-  totalWins: number;
-  totalDeaths: number;
-}
-
 export interface CrusadeSaveCheckpoint {
   readonly seed: number;
   readonly tier: number;
@@ -567,7 +548,6 @@ export interface CrusadeSaveCheckpoint {
   readonly missionIndex: CrusadeMissionIndex;
   readonly heroCandidate: RolledHeroCandidate;
   readonly blessings: BlessingId[];
-  readonly gloryPot: number;
   readonly totalTime: number;
   readonly kills: number;
   readonly outpostsCaptured: number;
@@ -601,8 +581,6 @@ export interface CrusadeRunState {
   blessings: BlessingId[];
   intermissionOffer: BlessingId[];
 
-  gloryPot: number;
-  bankedGlory: number;
   scrap: number;
   scrapFrac: number;
   fury: number;

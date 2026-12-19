@@ -1,12 +1,7 @@
 /**
  * Interactive Browser Controller for Space Orc Crusade (Canvas + Hybrid Input + Minimap + HUD + Audio).
  */
-import {
-  buyAltarUpgrade,
-  loadCrusadeMeta,
-  saveCrusadeMeta,
-  type AltarUpgradeId,
-} from '../game/crusade_meta';
+import { loadAudioMuted, saveAudioMuted } from '../game/crusade_meta';
 import {
   buildOnBasePad,
   castHeroAbility,
@@ -33,7 +28,6 @@ import {
   stepCrusade,
 } from '../game/crusade_sim';
 import type {
-  CrusadeMetaState,
   CrusadeMissionIndex,
   CrusadeRunState,
   CrusadeSpellSlot,
@@ -64,9 +58,9 @@ export function mountSpaceOrcCrusade(
   getArt: () => PaintedArtBank,
   onOpenArchives: () => void,
 ): CrusadeAppController {
-  const meta: CrusadeMetaState = loadCrusadeMeta();
-  const audio = createCrusadeAudio(meta.muted);
-  let run: CrusadeRunState = createCrusadeRun(meta);
+  let muted = loadAudioMuted();
+  const audio = createCrusadeAudio(muted);
+  let run: CrusadeRunState = createCrusadeRun();
   let cam = createCrusadeCamera(run);
 
   let armedSpell: CrusadeSpellSlot | null = null;
@@ -86,7 +80,6 @@ export function mountSpaceOrcCrusade(
   let lastDragY = 0;
   let dragBoxScreen: { x0: number; y0: number; x1: number; y1: number } | null = null;
 
-  let prevPhaseBeforeAltar: CrusadeRunState['phase'] = 'draft';
   let rafId = 0;
   let destroyed = false;
 
@@ -100,7 +93,7 @@ export function mountSpaceOrcCrusade(
 
   const hud = createCrusadeHud(hudRoot, {
     getRun: () => run,
-    getMeta: () => meta,
+    isMuted: () => muted,
     getArmedSpell: () => armedSpell,
     isArmingRally: () => armingRally,
     isArmingAttackMove: () => armingAttackMove,
@@ -113,7 +106,7 @@ export function mountSpaceOrcCrusade(
     },
     onSelectHero(idx): void {
       audio.unlock();
-      selectCrusadeHero(run, meta, idx);
+      selectCrusadeHero(run, idx);
       cam = createCrusadeCamera(run);
       resetUiModes();
       cameraFree = false;
@@ -126,53 +119,30 @@ export function mountSpaceOrcCrusade(
     },
     onResumeCheckpoint(snap): void {
       audio.unlock();
-      run = resumeCrusadeFromCheckpoint(meta, snap);
+      run = resumeCrusadeFromCheckpoint(snap);
       cam = createCrusadeCamera(run);
       resetUiModes();
       cameraFree = false;
     },
     onRerollDraft(): void {
       audio.unlock();
-      rerollCrusadeDraft(run, meta);
-    },
-    onOpenAltar(): void {
-      audio.unlock();
-      if (run.phase !== 'altar') prevPhaseBeforeAltar = run.phase;
-      run.phase = 'altar';
-    },
-    onCloseAltar(): void {
-      if (prevPhaseBeforeAltar === 'victory' || prevPhaseBeforeAltar === 'defeat') {
-        run = createCrusadeRun(meta);
-        cam = createCrusadeCamera(run);
-      } else {
-        run.phase = 'draft';
-      }
-    },
-    onBuyAltarUpgrade(id: AltarUpgradeId): void {
-      audio.unlock();
-      buyAltarUpgrade(meta, id);
-    },
-    onSelectTier(t: number): void {
-      meta.selectedTier = Math.max(0, Math.min(meta.highestTier, t));
-      saveCrusadeMeta(meta);
-      run = createCrusadeRun(meta);
-      cam = createCrusadeCamera(run);
+      rerollCrusadeDraft(run);
     },
     onPickBlessing(idx: number): void {
       audio.unlock();
-      pickCrusadeBlessing(run, meta, idx);
+      pickCrusadeBlessing(run, idx);
       cam = createCrusadeCamera(run);
       resetUiModes();
     },
     onPatchUp(): void {
       audio.unlock();
-      patchUpAtIntermission(run, meta);
+      patchUpAtIntermission(run);
       cam = createCrusadeCamera(run);
       resetUiModes();
     },
     onStartNewCrusade(): void {
       audio.unlock();
-      run = createCrusadeRun(meta);
+      run = createCrusadeRun();
       cam = createCrusadeCamera(run);
       resetUiModes();
       cameraFree = false;
@@ -185,7 +155,7 @@ export function mountSpaceOrcCrusade(
       armingAttackMove = false;
       selectedPadId = null;
       if (spec.targeting === 'instant') {
-        castHeroAbility(run, meta, slot);
+        castHeroAbility(run, slot);
         armedSpell = null;
       } else {
         armedSpell = armedSpell === slot ? null : slot;
@@ -221,7 +191,7 @@ export function mountSpaceOrcCrusade(
     },
     onTrainUnit(kind): void {
       audio.unlock();
-      queueUnitTraining(run, meta, kind);
+      queueUnitTraining(run, kind);
     },
     onUpgradeHqTier(): void {
       audio.unlock();
@@ -233,7 +203,7 @@ export function mountSpaceOrcCrusade(
     },
     onBuildPad(padId, kind): void {
       audio.unlock();
-      if (buildOnBasePad(run, meta, padId, kind)) {
+      if (buildOnBasePad(run, padId, kind)) {
         selectedPadId = null;
       }
     },
@@ -243,7 +213,7 @@ export function mountSpaceOrcCrusade(
     },
     onSalvagePad(padId): void {
       audio.unlock();
-      if (salvageBasePad(run, meta, padId)) {
+      if (salvageBasePad(run, padId)) {
         selectedPadId = null;
       }
     },
@@ -251,9 +221,9 @@ export function mountSpaceOrcCrusade(
       selectedPadId = null;
     },
     onToggleMute(): void {
-      meta.muted = !meta.muted;
-      audio.setMuted(meta.muted);
-      saveCrusadeMeta(meta);
+      muted = !muted;
+      audio.setMuted(muted);
+      saveAudioMuted(muted);
     },
     onSnapCamera(): void {
       cameraFree = false;
@@ -313,7 +283,7 @@ export function mountSpaceOrcCrusade(
     }
 
     if (armedSpell !== null) {
-      castHeroAbility(run, meta, armedSpell, world);
+      castHeroAbility(run, armedSpell, world);
       armedSpell = null;
       return;
     }
@@ -402,7 +372,7 @@ export function mountSpaceOrcCrusade(
       armingAttackMove = false;
       selectedPadId = null;
       if (spec.targeting === 'instant') {
-        castHeroAbility(run, meta, slot);
+        castHeroAbility(run, slot);
         armedSpell = null;
       } else {
         armedSpell = armedSpell === slot ? null : slot;
@@ -423,9 +393,9 @@ export function mountSpaceOrcCrusade(
     } else if (k === 'b') {
       dockMode = dockMode === 'combat' ? 'base' : 'combat';
     } else if (k === 'm') {
-      meta.muted = !meta.muted;
-      audio.setMuted(meta.muted);
-      saveCrusadeMeta(meta);
+      muted = !muted;
+      audio.setMuted(muted);
+      saveAudioMuted(muted);
     } else if (k === ' ') {
       e.preventDefault();
       cameraFree = false;
@@ -444,16 +414,16 @@ export function mountSpaceOrcCrusade(
     getRun: () => run,
     startMission: (missionIndex: CrusadeMissionIndex) => {
       if (!run.heroCandidate) {
-        selectCrusadeHero(run, meta, 0, missionIndex);
+        selectCrusadeHero(run, 0, missionIndex);
       } else {
-        enterCrusadeMission(run, meta, missionIndex);
+        enterCrusadeMission(run, missionIndex);
       }
       cam = createCrusadeCamera(run);
       resetUiModes();
       cameraFree = false;
     },
     step: (dt: number, steps = 1) => {
-      for (let i = 0; i < steps; i++) stepCrusade(run, meta, dt);
+      for (let i = 0; i < steps; i++) stepCrusade(run, dt);
     },
   };
 
@@ -463,7 +433,7 @@ export function mountSpaceOrcCrusade(
     const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
     lastTs = ts;
 
-    stepCrusade(run, meta, dt);
+    stepCrusade(run, dt);
     if (run.audioEvents.length > 0) {
       audio.drain(run.audioEvents);
     }

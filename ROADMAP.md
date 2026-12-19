@@ -11,8 +11,7 @@ pixel art** (see [GAME.md](GAME.md), [ART.md](ART.md), [UPGRADES.md](UPGRADES.md
 
 ### M0: Docs & Space Orc Crusade Vertical Slice (Done)
 - Locked in the Space Orc Crusade theme, heavy-metal retro pixel art bible,
-  Reincarnation Draft (3 Hero Classes × 6 Quirks), War-God Announcer, and
-  persistent Reincarnation Altar (`localStorage`).
+  Reincarnation Draft (3 Hero Classes × 6 Quirks), and War-God Announcer.
 - Shipped playable 3-mission vertical slice (`src/game/crusade_*.ts`,
   `src/render/crusade_canvas.ts`, `src/ui/crusade_*.ts`) while preserving the 4
   legacy SC2 missions under `?legacy=1` / **Archives**.

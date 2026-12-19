@@ -12,8 +12,9 @@ every battle like a cosmic pro-wrestling announcer. Capture **Scrap Nodes**,
 build **Base Pads**, fuel your **Waaagh! Fury** through nonstop brawling to
 tech from `T1 → T3`, and command both your Hero and multi-squad Orc army
 against a real **Iron Directorate AI Commander** and the **Void-Maw
-Leviathan**. When your Crusade falls, the War-God roasts your splat, banks your
-**Glory**, and **reincarnates your soul** into a fresh, quirky Space Orc Hero.
+Leviathan**. All 3 Hero classes and all 6 Orc units (`T1 → T3`) are unlocked
+immediately — when your Crusade falls, the War-God roasts your splat and drops
+your soul straight into a fresh, quirky Space Orc Hero.
 
 ---
 
@@ -62,8 +63,8 @@ Leviathan**. When your Crusade falls, the War-God roasts your splat, banks your
      HQ** still stands, Da War-God mocks you and drops a fresh body at HQ after
      a `15s` timer (draining Scrap and resetting your Fury streak) while your
      army holds the line. Losing your **War-Camp HQ** — or losing your Hero on
-     **Mission 2's forward stealth raid (no HQ)** — ends the Crusade, pays out
-     **Glory**, and opens the **Reincarnation Altar** + fresh **3-Hero Draft**.
+     **Mission 2's forward stealth raid (no HQ)** — ends the Crusade and drops
+     you straight back into a fresh **3-Hero Draft**.
 6. **Real Tactical Iron Directorate AI Commander**:
    - In base missions (`M1`, `M3`, `M4`), the Iron Directorate runs an active
      AI commander that collects its own Scrap from owned nodes, trains balanced
@@ -112,8 +113,7 @@ Convoys**, and **`P3` Multi-Lock & Tug-of-War Zones**.
 Clearing Acts 1–4 triggers a **War-God Intermission** (pick 1 of 3
 game-bending **War-God Blessings**, choose Branch A or B for the next Act, and
 auto-save Crusade progress to `localStorage`). Clearing Act 5A or 5B wins the
-Crusade, pays a massive Glory jackpot, and unlocks the next **Crusade Tier**
-(smarter/faster AI escalation, deadlier elites, bigger Glory payouts).
+Crusade!
 
 ---
 
