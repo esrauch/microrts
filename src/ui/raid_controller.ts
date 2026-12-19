@@ -14,6 +14,7 @@ import {
   commandFocusEnemy,
   commandHealerTarget,
   commandMoveHero,
+  continueEndlessLoop,
   createRaidRun,
   getSmartSkillTarget,
   proceedToNextBoss,
@@ -24,6 +25,7 @@ import {
   stepRaid,
 } from '../game/raid_sim';
 import type {
+  BossIndex,
   ForgeUpgradeId,
   HeroId,
   RaidRunState,
@@ -108,7 +110,10 @@ export function mountIronVanguard(
     if (bestId !== null) return bestId;
     if (
       run.boss.hp > 0 &&
-      Math.hypot(run.boss.pos.x - w.x, run.boss.pos.y - w.y) <= run.boss.radius + pad
+      (Math.hypot(run.boss.pos.x - w.x, run.boss.pos.y - w.y) <= run.boss.radius + pad ||
+        (run.boss.twin &&
+          Math.hypot(run.boss.twin.pos.x - w.x, run.boss.twin.pos.y - w.y) <=
+            run.boss.twin.radius + pad))
     ) {
       return run.boss.id;
     }
@@ -238,12 +243,19 @@ export function mountIronVanguard(
       dragHeroId = null;
       startNewRun(run);
     },
-    onStartPractice(bossIndex: 0 | 1): void {
+    onStartPractice(bossIndex: BossIndex): void {
       audio.unlock();
       armedSkillId = null;
       selectedHeroId = null;
       dragHeroId = null;
       startPracticeBoss(run, bossIndex);
+    },
+    onContinueEndless(): void {
+      audio.unlock();
+      armedSkillId = null;
+      selectedHeroId = null;
+      dragHeroId = null;
+      continueEndlessLoop(run);
     },
     onBackToTitle(): void {
       armedSkillId = null;
@@ -358,6 +370,14 @@ export function mountIronVanguard(
     }
   };
 
+  const onPointerCancel = (e: PointerEvent): void => {
+    if (!dragHeroId || e.pointerId !== activePointerId) return;
+    dragHeroId = null;
+    dragWorld = null;
+    dragStartScreen = null;
+    activePointerId = null;
+  };
+
   const onPointerUp = (e: PointerEvent): void => {
     if (!dragHeroId || e.pointerId !== activePointerId) return;
     const w = getArenaPosFromEvent(e);
@@ -381,9 +401,21 @@ export function mountIronVanguard(
       return;
     }
 
+    // Releasing drag outside the arena cancels cleanly instead of sending hero to the wall!
+    if (!isInsideArena(w)) {
+      selectedHeroId = null;
+      return;
+    }
+
     // Pure Battleheart Drag release -> issue order for dragged hero & clear selection!
     issueHeroOrder(heroId, w);
     selectedHeroId = null;
+  };
+
+  const toggleAliveHeroSelect = (id: HeroId): void => {
+    const h = run.heroes.find((x) => x.id === id);
+    if (!h || !h.alive) return;
+    selectedHeroId = selectedHeroId === id ? null : id;
   };
 
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -400,13 +432,13 @@ export function mountIronVanguard(
       armedSkillId = null;
       selectedHeroId = null;
     } else if (k === '1') {
-      selectedHeroId = selectedHeroId === 'tank' ? null : 'tank';
+      toggleAliveHeroSelect('tank');
     } else if (k === '2') {
-      selectedHeroId = selectedHeroId === 'healer' ? null : 'healer';
+      toggleAliveHeroSelect('healer');
     } else if (k === '3') {
-      selectedHeroId = selectedHeroId === 'wizard' ? null : 'wizard';
+      toggleAliveHeroSelect('wizard');
     } else if (k === '4') {
-      selectedHeroId = selectedHeroId === 'rogue' ? null : 'rogue';
+      toggleAliveHeroSelect('rogue');
     } else if (k === 'q') {
       handlePressSkill('war_cry');
     } else if (k === 'w') {
@@ -431,7 +463,7 @@ export function mountIronVanguard(
   canvas.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
-  window.addEventListener('pointercancel', onPointerUp);
+  window.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('contextmenu', onContextMenu);
   window.addEventListener('keydown', onKeyDown);
 
@@ -442,7 +474,7 @@ export function mountIronVanguard(
       armedSkillId = null;
       startNewRun(run);
     },
-    startPractice: (idx: 0 | 1) => {
+    startPractice: (idx: BossIndex) => {
       armedSkillId = null;
       startPracticeBoss(run, idx);
     },
@@ -468,6 +500,10 @@ export function mountIronVanguard(
 
     stepRaid(run, dt);
     if (run.audioEvents.length > 0) audio.drain(run.audioEvents);
+    if (selectedHeroId) {
+      const sel = run.heroes.find((h) => h.id === selectedHeroId);
+      if (!sel || !sel.alive) selectedHeroId = null;
+    }
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const vw = window.innerWidth;
@@ -513,7 +549,7 @@ export function mountIronVanguard(
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
       canvas.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('keydown', onKeyDown);
       hud.destroy();

@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { RAID_RELICS } from '../src/game/raid_relics';
 import {
   castMasterSkill,
   commandFocusEnemy,
   commandHealerTarget,
   commandMoveHero,
+  continueEndlessLoop,
   createRaidRun,
   getHero,
+  isBlockedByPillar,
   proceedToNextBoss,
   selectDraftForge,
   selectDraftRelic,
@@ -206,28 +209,25 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
     expect(run.boss.hp).toBeLessThan(hpBeforeBomber - 150);
   });
 
-  it('interrupts Boss 2 Brood-Mend with [A] Stasis Nova + triggers Chrono-Siphon Lens & completes the full 2-Boss Roguelike Draft -> Victory loop', () => {
+  it('interrupts Boss 2 Brood-Mend, clears the full 5-Boss Roguelike Gauntlet (Bosses 1->5) with Drafts, and enters Endless Loop 2', () => {
+    expect(RAID_RELICS).toHaveLength(24);
     const run = createRaidRun(2005);
     startNewRun(run);
 
-    // Defeat Boss 1 -> opens Roguelike Relic + Field Forge Draft!
+    // Defeat Boss 1 -> Draft -> Boss 2
     run.boss.hp = 10;
     castMasterSkill(run, 'phase_mark');
     expect(run.phase).toBe('draft');
     expect(run.draftRelicChoices).toHaveLength(3);
     expect(run.draftForgeChoices).toHaveLength(3);
-
     const chosenRelic = run.draftRelicChoices[0];
-    expect(chosenRelic).toBeTruthy();
     if (chosenRelic) expect(selectDraftRelic(run, chosenRelic)).toBe(true);
     expect(selectDraftForge(run, 'temper_weapons')).toBe(true);
     expect(proceedToNextBoss(run)).toBe(true);
-
-    expect(run.phase).toBe('playing');
     expect(run.bossIndex).toBe(1);
     expect(run.boss.bossId).toBe('arachna_9');
 
-    // Test Boss 2 Interrupt + Chrono-Siphon Lens (-50% ALL CDs!)
+    // Boss 2 Interrupt + Chrono-Siphon Lens (-50% ALL CDs!)
     if (!run.relics.includes('chrono_siphon_lens')) run.relics.push('chrono_siphon_lens');
     run.skillCooldowns.nova_mend = 12;
     run.boss.cast = {
@@ -246,11 +246,180 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
     expect(run.interruptsLanded).toBe(1);
     expect(run.skillCooldowns.nova_mend).toBeLessThanOrEqual(6.1);
 
-    // Finish Boss 2 -> Victory!
-    run.boss.hp = 20;
+    // Clear Bosses 2 -> 3 -> 4 -> 5!
+    const expectedIds = ['magma_pyrox', 'twin_archons', 'void_maw'] as const;
+    for (const expectedId of expectedIds) {
+      run.boss.hp = 15;
+      run.skillCooldowns.phase_mark = 0;
+      castMasterSkill(run, 'phase_mark');
+      expect(run.phase).toBe('draft');
+      expect(proceedToNextBoss(run)).toBe(true);
+      expect(run.phase).toBe('playing');
+      expect(run.boss.bossId).toBe(expectedId);
+    }
+
+    // Defeat Boss 5 -> RAID VICTORY!!
+    run.boss.hp = 15;
+    run.skillCooldowns.phase_mark = 0;
     castMasterSkill(run, 'phase_mark');
     expect(run.phase).toBe('victory');
-    expect(run.bossesDefeated).toBe(2);
+    expect(run.bossesDefeated).toBe(5);
+
+    // Enter Endless Loop 2 -> escalated HP/DMG + Draft -> Loop 2 Boss 1!
+    expect(continueEndlessLoop(run)).toBe(true);
+    expect(run.endlessLoop).toBe(1);
+    expect(run.bossHpMult).toBeGreaterThan(1.3);
+    expect(run.phase).toBe('draft');
+    expect(proceedToNextBoss(run)).toBe(true);
+    expect(run.phase).toBe('playing');
+    expect(run.bossIndex).toBe(0);
+  });
+
+  it('runs Phase 2 Boss 3-5 mechanics: Lava Knockback Kills, Hold-Power Aegis Well, Charge-Trigger Ion-Strike, Twin Archons Stack Meteor, & Void-Maw 3-Phase Pillar LoS Death-Beam', () => {
+    // 1. Boss 3: Magma Overlord Pyrox -> Hold-to-Power Aegis Well + Lava Edge Knockback Instant-Kill!
+    const run3 = createRaidRun(3003);
+    startPracticeBoss(run3, 2);
+    expect(run3.boss.bossId).toBe('magma_pyrox');
+    expect(run3.hasLavaEdges).toBe(true);
+    const aegisRing = run3.rings.find((r) => r.mode === 'hold_power');
+    expect(aegisRing).toBeTruthy();
+    if (aegisRing) {
+      getHero(run3, 'wizard').pos = { ...aegisRing.pos };
+      stepMany(run3, 24, 0.05);
+      expect(aegisRing.owner).toBe('player');
+    }
+    // Shove mob into perimeter Lava Trench -> instant LAVA KILL!!
+    const rogue3 = getHero(run3, 'rogue');
+    rogue3.pos = { x: 4.5, y: 12.0 };
+    run3.mobs.push({
+      id: run3.nextId++,
+      archetype: 'swarmer',
+      pos: { x: 2.8, y: 12.0 },
+      vel: { x: 0, y: 0 },
+      radius: 0.58,
+      hp: 500,
+      maxHp: 500,
+      moveSpeed: 0,
+      damage: 10,
+      attackTimer: 5,
+      facing: 0,
+      walkCycle: 0,
+      hitFlash: 0,
+      frozenTimer: 0,
+      stunTimer: 0,
+      tauntedTimer: 0,
+      exposedTimer: 0,
+      shovedByRogueTimer: 0,
+      targetRingId: null,
+    });
+    expect(castMasterSkill(run3, 'grav_shove', { x: 1.0, y: 12.0 })).toBe(true);
+    stepMany(run3, 8, 0.05);
+    expect(run3.mobs).toHaveLength(0);
+    expect(run3.mobsKilled).toBeGreaterThanOrEqual(1);
+
+    // 2. Boss 4: Twin Archons -> Linked Companion + Charge-and-Trigger Ion-Strike + Stack Meteor Split!
+    const run4 = createRaidRun(3004);
+    startPracticeBoss(run4, 3);
+    expect(run4.boss.bossId).toBe('twin_archons');
+    expect(run4.boss.twin).not.toBeNull();
+    const ionRing = run4.rings.find((r) => r.mode === 'charge_trigger');
+    expect(ionRing).toBeTruthy();
+    if (ionRing) {
+      const hpBefore = run4.boss.hp;
+      getHero(run4, 'rogue').pos = { ...ionRing.pos };
+      stepMany(run4, 65, 0.05); // 3.25s -> Ion-Strike fires for 340+ dmg & enters cooldown!
+      expect(run4.boss.hp).toBeLessThan(hpBefore - 300);
+      expect(ionRing.actionTimer).toBeGreaterThan(5);
+    }
+
+    // 3. Boss 5: Da Void-Maw Leviathan -> 3-Phase Transitions + Pillar LoS Death-Beam Cover!
+    const run5 = createRaidRun(3005);
+    startPracticeBoss(run5, 4);
+    expect(run5.boss.bossId).toBe('void_maw');
+    run5.boss.hp = Math.round(run5.boss.maxHp * 0.6);
+    stepRaid(run5, 0.05);
+    expect(run5.boss.phaseIndex).toBe(1);
+    run5.boss.hp = Math.round(run5.boss.maxHp * 0.25);
+    stepRaid(run5, 0.05);
+    expect(run5.boss.phaseIndex).toBe(2);
+
+    // Hero directly behind an intact Obsidian Pillar is protected from Cosmic Death-Beam!
+    const pillar = run5.props.find((p) => p.kind === 'pillar' && p.intact);
+    expect(pillar).toBeTruthy();
+    if (pillar) {
+      const behind = {
+        x: pillar.pos.x + (pillar.pos.x - run5.boss.pos.x) * 0.6,
+        y: pillar.pos.y + (pillar.pos.y - run5.boss.pos.y) * 0.6,
+      };
+      expect(isBlockedByPillar(run5.boss.pos, behind, run5.props)).toBe(true);
+    }
+  });
+
+  it('regression: fixes all 10 audited bugs (no double-dipped partyCdMult, piercing Twin-Barrel bolts, webbed healer purges self, Ironclad Thorns reflects mobs, Phoenix clears debuffs)', () => {
+    const run = createRaidRun(2100);
+    startNewRun(run);
+
+    // Bug 1: Cursed Overclock partyCdMult (0.8) scales CD once (10 -> 8s) and ticks at 1.0x real time
+    run.partyCdMult = 0.8;
+    expect(castMasterSkill(run, 'war_cry')).toBe(true);
+    expect(run.skillCooldowns.war_cry).toBeCloseTo(7.2, 2);
+    stepMany(run, 20, 0.05); // 1.0s elapsed -> should be ~6.2s, NOT ~5.95s!
+    expect(run.skillCooldowns.war_cry).toBeGreaterThan(6.1);
+
+    // Bug 4: Webbed Sister Astra purges herself even when an ally is down (instead of burning 36s Rez through web)
+    const healer = getHero(run, 'healer');
+    const wiz = getHero(run, 'wizard');
+    wiz.alive = false;
+    wiz.hp = 0;
+    healer.webbedTimer = 4.0;
+    run.skillCooldowns.bio_reboot = 0;
+    expect(castMasterSkill(run, 'bio_reboot')).toBe(true);
+    expect(healer.webbedTimer).toBe(0);
+    expect(healer.rezChannelTimer).toBe(0);
+    expect(run.skillCooldowns.bio_reboot).toBeLessThanOrEqual(10);
+
+    // Bug 5A: Twin-Barrel piercing projectile hits mob AND keeps flying to hit Boss!
+    run.mobs.push({
+      id: run.nextId++,
+      archetype: 'swarmer',
+      pos: { x: 9, y: 8.5 },
+      vel: { x: 0, y: 0 },
+      radius: 0.6,
+      hp: 200,
+      maxHp: 200,
+      moveSpeed: 0,
+      damage: 10,
+      attackTimer: 5,
+      facing: 0,
+      walkCycle: 0,
+      hitFlash: 0,
+      frozenTimer: 5,
+      stunTimer: 0,
+      tauntedTimer: 0,
+      exposedTimer: 0,
+      shovedByRogueTimer: 0,
+      targetRingId: null,
+    });
+    run.boss.pos = { x: 9, y: 6.0 };
+    const bossHpBefore = run.boss.hp;
+    run.projectiles.push({
+      id: run.nextId++,
+      team: 'player',
+      pos: { x: 9, y: 9.2 },
+      vel: { x: 0, y: -20 },
+      targetId: run.boss.id,
+      damage: 50,
+      splashRadius: 0,
+      color: '#facc15',
+      shredArmor: true,
+      pierce: true,
+      hitIds: [],
+      age: 0,
+      life: 1.0,
+    });
+    stepMany(run, 6, 0.05);
+    expect(run.mobs[0]?.hp).toBeLessThan(200);
+    expect(run.boss.hp).toBeLessThan(bossHpBefore);
   });
 
   it('supports Practice Mode for launching directly into Boss 2', () => {

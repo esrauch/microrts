@@ -161,11 +161,13 @@ function drawArenaFloor(
     ctx.restore();
   }
 
-  // Main Arena Deck
+  // Main Arena Deck (supports volcanic_scrap, gilded_foundry, and void_crater!)
   const floorTex =
     run.biome === 'gilded_foundry'
       ? (art.crusade.biomes.foundry ?? art.terrainSteel)
-      : (art.crusade.biomes.volcanic ?? art.terrainAsh);
+      : run.biome === 'void_crater'
+        ? (art.crusade.biomes.voidCrater ?? art.terrainAsh)
+        : (art.crusade.biomes.volcanic ?? art.terrainAsh);
 
   ctx.save();
   ctx.beginPath();
@@ -200,8 +202,25 @@ function drawArenaFloor(
   }
   ctx.restore();
 
-  // Heavy-Metal Iron Border Frame around the Arena
-  ctx.strokeStyle = run.biome === 'gilded_foundry' ? '#ca8a04' : '#ea580c';
+  // Heavy-Metal Iron Border Frame (+ Glowing Lava / Void Trench Hazard Rim on Boss 3 & 5!)
+  if (run.hasLavaEdges) {
+    const rimPulse = 0.5 + 0.35 * Math.sin(run.elapsed * 5);
+    const rimCol =
+      run.biome === 'void_crater'
+        ? `rgba(168, 85, 247, ${rimPulse.toFixed(2)})`
+        : `rgba(249, 115, 22, ${rimPulse.toFixed(2)})`;
+    ctx.save();
+    ctx.strokeStyle = rimCol;
+    ctx.lineWidth = Math.max(8, Math.round(tilePx * 0.45));
+    ctx.strokeRect(offsetX + 4, offsetY + 4, aw - 8, ah - 8);
+    ctx.restore();
+  }
+  ctx.strokeStyle =
+    run.biome === 'gilded_foundry'
+      ? '#ca8a04'
+      : run.biome === 'void_crater'
+        ? '#a855f7'
+        : '#ea580c';
   ctx.lineWidth = 3;
   ctx.strokeRect(offsetX, offsetY, aw, ah);
 }
@@ -249,13 +268,21 @@ function drawControlRing(
   const r = ring.radius * vp.tilePx;
   const col = ring.contested
     ? '#ef4444'
-    : ring.owner === 'player'
-      ? ring.kind === 'war_gate'
-        ? '#4ade80'
-        : ring.kind === 'rail_turret'
+    : ring.mode === 'charge_trigger'
+      ? ring.actionTimer > 0
+        ? '#64748b'
+        : '#38bdf8'
+      : ring.mode === 'hold_power'
+        ? ring.owner === 'player'
           ? '#facc15'
           : '#38bdf8'
-      : '#94a3b8';
+        : ring.owner === 'player'
+          ? ring.kind === 'war_gate'
+            ? '#4ade80'
+            : ring.kind === 'rail_turret'
+              ? '#facc15'
+              : '#38bdf8'
+          : '#94a3b8';
 
   ctx.save();
   // Soft inner fill
@@ -316,16 +343,23 @@ function drawControlRing(
 
   // Center Bespoke Socket-RTS Structure Sprite (`art.raid.props` Row 1: col 0 War-Gate, col 1 Turret, col 2 Chrono-Shrine)
   if (art.raid.props) {
-    const propCol = ring.kind === 'war_gate' ? 0 : ring.kind === 'rail_turret' ? 1 : 2;
+    const propCol =
+      ring.kind === 'war_gate'
+        ? 0
+        : ring.kind === 'rail_turret' || ring.kind === 'ion_strike'
+          ? 1
+          : 2;
     const sz = vp.tilePx * (ring.kind === 'war_gate' ? 2.25 : 2.05);
     const hoverBob =
-      ring.kind === 'overclock'
+      ring.kind === 'overclock' || ring.kind === 'aegis_well'
         ? Math.sin(time * 3.8 + ring.id) * 3.5
         : ring.owner === 'player'
           ? Math.sin(time * 4.5 + ring.id) * 1.2
           : 0;
+    const isLit =
+      ring.owner === 'player' || (ring.mode === 'charge_trigger' && ring.actionTimer <= 0);
     drawGridCell(ctx, art.raid.props, 4, 2, propCol, 1, s.x, s.y - 5 + hoverBob, sz, sz, {
-      alpha: ring.owner === 'player' ? 0.98 : 0.56,
+      alpha: isLit ? 0.98 : 0.48,
     });
   } else {
     const pulse = 0.65 + 0.3 * Math.sin(time * 6 + ring.id);
@@ -340,9 +374,17 @@ function drawControlRing(
   // Crisp Ring Label Pill (clamped inside arena horizontal bounds so edge rings never clip!)
   const lbl = ring.contested
     ? 'CONTESTED!'
-    : ring.owner === 'player'
-      ? `★ ${ring.label}`
-      : `HOLD: ${ring.label}`;
+    : ring.mode === 'charge_trigger'
+      ? ring.actionTimer > 0
+        ? `RELOAD ${Math.ceil(ring.actionTimer)}s`
+        : `⚡ ${ring.label}`
+      : ring.mode === 'hold_power'
+        ? ring.owner === 'player'
+          ? `★ ${ring.label}`
+          : `STAND: ${ring.label}`
+        : ring.owner === 'player'
+          ? `★ ${ring.label}`
+          : `HOLD: ${ring.label}`;
   const fontPx = Math.max(8, Math.round(vp.tilePx * 0.31));
   ctx.font = `900 ${fontPx}px ui-monospace, monospace`;
   ctx.textAlign = 'center';
@@ -442,12 +484,23 @@ function drawProp(
   }
 }
 
-function drawTelegraph(ctx: CanvasRenderingContext2D, vp: RaidViewport, t: ArenaTelegraph): void {
+function drawTelegraph(
+  ctx: CanvasRenderingContext2D,
+  vp: RaidViewport,
+  t: ArenaTelegraph,
+  props: readonly ArenaProp[],
+  time: number,
+): void {
   const frac = Math.min(1, t.age / Math.max(0.01, t.duration));
   const s = arenaToScreen(vp, t.pos);
   const rad = t.radius * vp.tilePx;
 
   ctx.save();
+  // Clip telegraphs cleanly inside the portrait arena bounds
+  ctx.beginPath();
+  ctx.rect(vp.offsetX, vp.offsetY, ARENA_W * vp.tilePx, ARENA_H * vp.tilePx);
+  ctx.clip();
+
   if (t.kind === 'acid_pool' || t.kind === 'burn_zone') {
     const fade = frac > 0.8 ? (1 - frac) / 0.2 : 1;
     ctx.globalAlpha = 0.42 * fade;
@@ -459,6 +512,132 @@ function drawTelegraph(ctx: CanvasRenderingContext2D, vp: RaidViewport, t: Arena
     ctx.strokeStyle = t.kind === 'acid_pool' ? '#bef264' : '#fef08a';
     ctx.lineWidth = 2;
     ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (t.kind === 'donut' && t.innerRadius !== undefined) {
+    const innerR = t.innerRadius * vp.tilePx;
+    // Outer danger band using even-odd cutout so safe inner eye is unmistakable!
+    ctx.fillStyle = t.color === '#a855f7' ? 'rgba(168, 85, 247, 0.2)' : 'rgba(249, 115, 22, 0.2)';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
+    ctx.arc(s.x, s.y, innerR, 0, Math.PI * 2, true);
+    ctx.fill('evenodd');
+    // Expanding fill wave from innerRadius -> outerRadius
+    const fillR = innerR + (rad - innerR) * frac;
+    ctx.fillStyle = t.color === '#a855f7' ? 'rgba(168, 85, 247, 0.34)' : 'rgba(249, 115, 22, 0.34)';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, fillR, 0, Math.PI * 2);
+    ctx.arc(s.x, s.y, innerR, 0, Math.PI * 2, true);
+    ctx.fill('evenodd');
+    // Crisp green SAFE EYE ring!
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, innerR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  if (t.kind === 'band' && t.bandXMin !== undefined && t.bandXMax !== undefined) {
+    const x0 = vp.offsetX + t.bandXMin * vp.tilePx;
+    const bw = (t.bandXMax - t.bandXMin) * vp.tilePx;
+    const ah = ARENA_H * vp.tilePx;
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.2)';
+    ctx.fillRect(x0, vp.offsetY, bw, ah);
+    // Rising magma fill progress
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.38)';
+    const fh = ah * frac;
+    ctx.fillRect(x0, vp.offsetY + ah - fh, bw, fh);
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(x0 + 1, vp.offsetY + 1, bw - 2, ah - 2);
+    ctx.restore();
+    return;
+  }
+
+  if (t.kind === 'stack_circle') {
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.2)';
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Shrinking convergence ring + 4 animated inward arrows!
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, Math.max(4, rad * (1 - frac)), 0, Math.PI * 2);
+    ctx.stroke();
+    const arrowOffset = rad * (0.85 - ((time * 1.4) % 0.4));
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2 + Math.PI / 4;
+      const ax = s.x + Math.cos(ang) * arrowOffset;
+      const ay = s.y + Math.sin(ang) * arrowOffset;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang + Math.PI);
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.lineTo(-4, -5);
+      ctx.lineTo(-4, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '900 11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('STACK 2+!!', s.x, s.y - rad - 5);
+    ctx.restore();
+    return;
+  }
+
+  if (t.kind === 'los_beam') {
+    // Cosmic Death-Beam danger wash across arena + EMERALD SAFE SHADOW CONES behind intact Pillars!
+    ctx.fillStyle = `rgba(168, 85, 247, ${(0.14 + frac * 0.28).toFixed(2)})`;
+    ctx.fillRect(vp.offsetX, vp.offsetY, ARENA_W * vp.tilePx, ARENA_H * vp.tilePx);
+    // Project clear emerald SAFE SHADOW behind each intact Obsidian Pillar!
+    for (const p of props) {
+      if (!p.intact || p.kind !== 'pillar') continue;
+      const ps = arenaToScreen(vp, p.pos);
+      const dx = ps.x - s.x;
+      const dy = ps.y - s.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 8) continue;
+      const baseAng = Math.atan2(dy, dx);
+      const halfSpread = Math.asin(Math.min(0.95, ((p.radius + 0.35) * vp.tilePx) / d));
+      const far = ARENA_H * vp.tilePx * 1.5;
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.34)';
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(
+        ps.x + Math.cos(baseAng - Math.PI / 2) * p.radius * vp.tilePx,
+        ps.y + Math.sin(baseAng - Math.PI / 2) * p.radius * vp.tilePx,
+      );
+      ctx.lineTo(
+        s.x + Math.cos(baseAng - halfSpread) * far,
+        s.y + Math.sin(baseAng - halfSpread) * far,
+      );
+      ctx.lineTo(
+        s.x + Math.cos(baseAng + halfSpread) * far,
+        s.y + Math.sin(baseAng + halfSpread) * far,
+      );
+      ctx.lineTo(
+        ps.x + Math.cos(baseAng + Math.PI / 2) * p.radius * vp.tilePx,
+        ps.y + Math.sin(baseAng + Math.PI / 2) * p.radius * vp.tilePx,
+      );
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
     return;
   }
@@ -592,7 +771,7 @@ export function renderRaidFrame(
 
   // 3. Geometric Telegraphs & Persistent Pools
   for (const t of run.telegraphs) {
-    drawTelegraph(ctx, vp, t);
+    drawTelegraph(ctx, vp, t, run.props, run.elapsed);
   }
 
   // 4. Hero Destination Markers & Active Drag-Tether Preview Lines (Battleheart Feel!)
@@ -1120,7 +1299,13 @@ export function renderRaidFrame(
           ctx.restore();
         }
 
-        const bossRow = b.bossId === 'arachna_9' ? 1 : 0;
+        const bossSheet =
+          b.bossId === 'magma_pyrox' || b.bossId === 'void_maw'
+            ? art.raid.bosses2
+            : b.bossId === 'twin_archons'
+              ? art.raid.bosses3
+              : art.raid.bosses;
+        const bossRow = b.bossId === 'arachna_9' || b.bossId === 'void_maw' ? 1 : 0;
         const bossCol =
           b.staggerTimer > 0 || b.charging
             ? 3
@@ -1136,10 +1321,10 @@ export function renderRaidFrame(
               ? Math.sin(run.elapsed * 22) * 3
               : Math.sin(run.elapsed * 3.2) * 2.5;
 
-        if (art.raid.bosses) {
+        if (bossSheet) {
           drawGridCell(
             ctx,
-            art.raid.bosses,
+            bossSheet,
             4,
             2,
             bossCol,
@@ -1170,16 +1355,88 @@ export function renderRaidFrame(
                 ? 'TAUNTED -> GRIMGOR'
                 : '';
         if (tag) {
-          ctx.fillStyle = 'rgba(5, 6, 12, 0.9)';
-          ctx.fillRect(s.x - 66, s.y - sz * 0.64, 132, 14);
-          ctx.fillStyle =
-            b.staggerTimer > 0 ? '#facc15' : b.exposedTimer > 0 ? '#38bdf8' : '#f97316';
           ctx.font = '900 10px ui-monospace, monospace';
           ctx.textAlign = 'center';
-          ctx.fillText(tag, s.x, s.y - sz * 0.64 + 10);
+          const tw = ctx.measureText(tag).width + 14;
+          const minTx = vp.offsetX + tw * 0.5 + 4;
+          const maxTx = vp.offsetX + ARENA_W * vp.tilePx - tw * 0.5 - 4;
+          const tx = Math.max(minTx, Math.min(maxTx, s.x));
+          ctx.fillStyle = 'rgba(5, 6, 12, 0.9)';
+          ctx.fillRect(tx - tw * 0.5, s.y - sz * 0.64, tw, 14);
+          ctx.fillStyle =
+            b.staggerTimer > 0 ? '#facc15' : b.exposedTimer > 0 ? '#38bdf8' : '#f97316';
+          ctx.fillText(tag, tx, s.y - sz * 0.64 + 10);
         }
       },
     });
+
+    // Boss 4: Linked Twin Companion (VOID ARCHON!) + Soul-Link Tether
+    if (b.twin) {
+      const tw = b.twin;
+      items.push({
+        y: tw.pos.y,
+        draw: () => {
+          const ts = arenaToScreen(vp, tw.pos);
+          const bs = arenaToScreen(vp, b.pos);
+          const sz = vp.tilePx * 4.35;
+
+          // Crackling Golden-Violet Soul-Link Tether between Solar & Void Archons
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(bs.x, bs.y - vp.tilePx * 0.6);
+          ctx.lineTo(ts.x, ts.y - vp.tilePx * 0.6);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          ctx.fillStyle = 'rgba(5, 6, 10, 0.62)';
+          ctx.beginPath();
+          ctx.ellipse(
+            ts.x,
+            ts.y + vp.tilePx * 0.4,
+            vp.tilePx * 1.65,
+            vp.tilePx * 0.78,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+
+          const col =
+            b.staggerTimer > 0
+              ? 3
+              : tw.casting
+                ? 2
+                : Math.floor(tw.walkCycle * 1.15 + run.elapsed * 1.6) % 2;
+          const hover = Math.sin(run.elapsed * 3.5 + 1.8) * 3.2;
+          if (art.raid.bosses3) {
+            drawGridCell(
+              ctx,
+              art.raid.bosses3,
+              4,
+              2,
+              col,
+              1,
+              ts.x,
+              ts.y - sz * 0.24 + hover,
+              sz,
+              sz,
+              {
+                flipX: Math.cos(tw.facing) > 0.45,
+                bright: tw.hitFlash > 0,
+              },
+            );
+          } else {
+            ctx.fillStyle = '#7c3aed';
+            ctx.fillRect(ts.x - 28, ts.y - 44, 56, 56);
+          }
+        },
+      });
+    }
   }
 
   items.sort((a, c) => a.y - c.y);

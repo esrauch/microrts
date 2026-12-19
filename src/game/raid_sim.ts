@@ -5,11 +5,12 @@
  * Strictly zero Canvas/DOM/WebAudio dependencies so it runs deterministically
  * in Vitest and cleanly drives any renderer.
  */
-import { ARENA_H, ARENA_W, buildBossEncounter } from './raid_bosses';
+import { ARENA_H, ARENA_W, buildBossEncounter, TOTAL_BOSSES } from './raid_bosses';
 import { FORGE_UPGRADES, MASTER_SKILLS, RAID_RELICS, SKILL_MAP } from './raid_relics';
 import type {
   ArenaProp,
   ArenaTelegraph,
+  BossIndex,
   BossState,
   ControlRing,
   ForgeUpgradeId,
@@ -234,10 +235,11 @@ function makeMaxCooldownRecord(): Record<SkillId, number> {
   };
 }
 
-function loadBossIntoRun(run: RaidRunState, bossIndex: 0 | 1): void {
+function loadBossIntoRun(run: RaidRunState, bossIndex: BossIndex): void {
   run.bossIndex = bossIndex;
   const built = buildBossEncounter(bossIndex, run.bossHpMult, () => run.nextId++);
   run.biome = built.meta.biome;
+  run.hasLavaEdges = built.meta.hasLavaEdges;
   run.boss = built.boss;
   run.rings = built.rings;
   run.props = built.props;
@@ -253,7 +255,9 @@ function loadBossIntoRun(run: RaidRunState, bossIndex: 0 | 1): void {
   run.skillCooldowns = makeCooldownRecord();
   run.skillMaxCooldowns = makeMaxCooldownRecord();
   run.elapsed = 0;
-  pushBanner(run, `${built.meta.name} — ${built.meta.briefing}`, '#facc15', 5.2);
+  run.warCryBuffTimer = 0;
+  const loopPrefix = run.endlessLoop > 0 ? `[LOOP ${run.endlessLoop + 1}] ` : '';
+  pushBanner(run, `${loopPrefix}${built.meta.name} — ${built.meta.briefing}`, '#facc15', 5.2);
 }
 
 export function createRaidRun(seed = 1981): RaidRunState {
@@ -265,11 +269,15 @@ export function createRaidRun(seed = 1981): RaidRunState {
     phase: 'title',
     practiceMode: false,
     bossIndex: 0,
+    endlessLoop: 0,
+    hasLavaEdges: placeholder.meta.hasLavaEdges,
     biome: placeholder.meta.biome,
     arenaW: ARENA_W,
     arenaH: ARENA_H,
     elapsed: 0,
     totalRunElapsed: 0,
+    skillsCastCount: 0,
+    warCryBuffTimer: 0,
     heroes: makeInitialHeroes(1),
     skillCooldowns: makeCooldownRecord(),
     skillMaxCooldowns: makeMaxCooldownRecord(),
@@ -295,6 +303,7 @@ export function createRaidRun(seed = 1981): RaidRunState {
     partyHpMult: 1,
     partyCdMult: 1,
     bossHpMult: 1,
+    bossDmgMult: 1,
     shakeIntensity: 0,
     bannerText: '',
     bannerColor: '#facc15',
@@ -316,12 +325,16 @@ export function startNewRun(run: RaidRunState): void {
   run.rngState = (run.seed + Math.floor(run.totalRunElapsed * 100) + 17) | 0;
   run.nextId = 10;
   run.practiceMode = false;
+  run.endlessLoop = 0;
   run.relics = [];
   run.partyDmgMult = 1;
   run.partyHpMult = 1;
   run.partyCdMult = 1;
   run.bossHpMult = 1;
+  run.bossDmgMult = 1;
   run.totalRunElapsed = 0;
+  run.skillsCastCount = 0;
+  run.warCryBuffTimer = 0;
   run.bossesDefeated = 0;
   run.mobsKilled = 0;
   run.interruptsLanded = 0;
@@ -336,17 +349,31 @@ export function startNewRun(run: RaidRunState): void {
   run.phase = 'playing';
 }
 
-export function startPracticeBoss(run: RaidRunState, bossIndex: 0 | 1): void {
+export function startPracticeBoss(run: RaidRunState, bossIndex: BossIndex): void {
   startNewRun(run);
   run.practiceMode = true;
-  if (bossIndex === 1) {
-    // Give 1 starter relic + forged weapons so Boss 2 practice feels tuned!
-    run.relics = ['drop_pod_overdrive'];
-    run.partyDmgMult = 1.18;
-    run.partyHpMult = 1.15;
+  const starterRelics: readonly RelicId[] = [
+    'drop_pod_overdrive',
+    'spiked_war_horn',
+    'chrono_siphon_lens',
+    'twin_comet_rift',
+  ];
+  if (bossIndex >= 1) {
+    run.relics = starterRelics.slice(0, bossIndex);
+    run.partyDmgMult = 1 + bossIndex * 0.16;
+    run.partyHpMult = 1 + bossIndex * 0.14;
   }
   loadBossIntoRun(run, bossIndex);
   run.phase = 'playing';
+}
+
+export function continueEndlessLoop(run: RaidRunState): boolean {
+  if (run.phase !== 'victory' || run.practiceMode) return false;
+  run.endlessLoop += 1;
+  run.bossHpMult *= 1.35;
+  run.bossDmgMult *= 1.15;
+  openDraftScreen(run);
+  return true;
 }
 
 // =============================================================================
@@ -404,7 +431,9 @@ export function proceedToNextBoss(run: RaidRunState): boolean {
   if (!run.pickedForgeInDraft && run.draftForgeChoices[0]) {
     selectDraftForge(run, run.draftForgeChoices[0]);
   }
-  loadBossIntoRun(run, 1);
+  const nextIndex: BossIndex =
+    run.bossIndex + 1 < TOTAL_BOSSES ? ((run.bossIndex + 1) as BossIndex) : 0;
+  loadBossIntoRun(run, nextIndex);
   run.phase = 'playing';
   return true;
 }
@@ -454,7 +483,7 @@ export function commandHealerTarget(run: RaidRunState, allyId: HeroId): void {
 // =============================================================================
 
 function getOverclockCdRate(run: RaidRunState): number {
-  let rate = 1 / run.partyCdMult;
+  let rate = 1;
   // Overclock Beacon Control Ring
   if (run.rings.some((r) => r.kind === 'overclock' && r.owner === 'player')) {
     rate *= 1.3;
@@ -473,6 +502,14 @@ function getOverclockCdRate(run: RaidRunState): number {
   return rate;
 }
 
+function getEffectivePartyDmgMult(run: RaidRunState): number {
+  let mult = run.partyDmgMult;
+  if (run.rings.some((r) => r.kind === 'aegis_well' && r.owner === 'player')) {
+    mult *= 1.22;
+  }
+  return mult;
+}
+
 function getPartyHasteMult(run: RaidRunState): number {
   let haste = 1;
   if (hasRelic(run, 'banner_of_da_swarm')) {
@@ -481,12 +518,64 @@ function getPartyHasteMult(run: RaidRunState): number {
   if (run.rings.some((r) => r.kind === 'overclock' && r.owner === 'player')) {
     haste *= 1.15;
   }
+  if (hasRelic(run, 'chrono_haste_field')) {
+    const inPowerRing = run.rings.some(
+      (r) =>
+        (r.mode === 'hold_power' || r.mode === 'charge_trigger') &&
+        run.heroes.some((h) => h.alive && dist(h.pos, r.pos) <= r.radius),
+    );
+    if (inPowerRing) haste *= 1.25;
+  }
   return haste;
 }
 
-function healHero(run: RaidRunState, target: HeroState, amount: number, canArc = true): void {
+function getHeroMoveMult(run: RaidRunState, h: HeroState): number {
+  let mult = 1;
+  if (h.id === 'tank' && run.warCryBuffTimer > 0 && hasRelic(run, 'juggernaut_charge')) {
+    mult *= 1.35;
+  }
+  if (hasRelic(run, 'chrono_haste_field')) {
+    const inPowerRing = run.rings.some(
+      (r) =>
+        (r.mode === 'hold_power' || r.mode === 'charge_trigger') &&
+        run.heroes.some((ally) => ally.alive && dist(ally.pos, r.pos) <= r.radius),
+    );
+    if (inPowerRing) mult *= 1.25;
+  }
+  return mult;
+}
+
+export function isBlockedByPillar(
+  origin: Vec2,
+  target: Vec2,
+  props: readonly ArenaProp[],
+): boolean {
+  const vx = target.x - origin.x;
+  const vy = target.y - origin.y;
+  const segLenSq = vx * vx + vy * vy;
+  if (segLenSq < 0.01) return false;
+  for (const p of props) {
+    if (!p.intact || p.kind !== 'pillar') continue;
+    const t = clamp(((p.pos.x - origin.x) * vx + (p.pos.y - origin.y) * vy) / segLenSq, 0, 1);
+    if (t <= 0.05 || t >= 0.98) continue;
+    const cx = origin.x + vx * t;
+    const cy = origin.y + vy * t;
+    if (Math.hypot(p.pos.x - cx, p.pos.y - cy) <= p.radius + 0.35) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function healHero(
+  run: RaidRunState,
+  target: HeroState,
+  amount: number,
+  canArc = true,
+  scaleByPartyMult = true,
+): void {
   if (!target.alive) return;
-  const scaled = Math.round(amount * run.partyDmgMult);
+  const scaled = scaleByPartyMult ? Math.round(amount * run.partyDmgMult) : Math.round(amount);
   const missing = Math.max(0, target.maxHp - target.hp);
   const actual = Math.min(missing, scaled);
   const overheal = scaled - actual;
@@ -523,12 +612,21 @@ function damageHero(
   hero: HeroState,
   rawDamage: number,
   sourceIsBoss: boolean,
+  sourceMob?: TrashMob,
 ): void {
-  if (!hero.alive || hero.invulnTimer > 0) return;
+  if (run.phase !== 'playing' || !hero.alive || hero.invulnTimer > 0) return;
 
-  const dr = hero.bulwarkTimer > 0 ? Math.min(0.88, hero.armor + 0.62) : hero.armor;
-  let dmg = Math.max(4, Math.round(rawDamage * (1 - dr)));
-  const blocked = Math.max(0, Math.round(rawDamage) - dmg);
+  let dr = hero.bulwarkTimer > 0 ? Math.min(0.88, hero.armor + 0.62) : hero.armor;
+  // Sanctuary Beam relic: Sister Astra's active heal beam target takes 18% less damage!
+  if (hasRelic(run, 'sanctuary_beam')) {
+    const healer = getHero(run, 'healer');
+    if (healer.alive && healer.healBeamTargetId === hero.id) {
+      dr = Math.min(0.9, dr + 0.18);
+    }
+  }
+  const scaledRaw = sourceIsBoss ? rawDamage * run.bossDmgMult : rawDamage;
+  let dmg = Math.max(4, Math.round(scaledRaw * (1 - dr)));
+  const blocked = Math.max(0, Math.round(scaledRaw) - dmg);
 
   // Ironclad Thorns relic: reflect 150% of blocked damage back during Bulwark!
   if (hero.bulwarkTimer > 0 && blocked > 0 && hasRelic(run, 'ironclad_thorns')) {
@@ -536,6 +634,9 @@ function damageHero(
     if (sourceIsBoss) {
       damageBoss(run, reflect, hero.id);
       pushFloatText(run, run.boss.pos, `THORNS -${reflect}!`, '#f97316');
+    } else if (sourceMob && sourceMob.hp > 0) {
+      damageMob(run, sourceMob, reflect, hero.id);
+      pushFloatText(run, sourceMob.pos, `THORNS -${reflect}!`, '#f97316');
     }
   }
 
@@ -552,11 +653,14 @@ function damageHero(
   }
 
   if (hero.hp <= 0) {
-    // Phoenix Defib Core relic: auto-revive once per boss!
+    // Phoenix Defib Core relic: auto-revive once per boss in a stunning shockwave + clear debuffs!
     if (hasRelic(run, 'phoenix_defib_core') && !hero.phoenixUsed) {
       hero.phoenixUsed = true;
       hero.hp = Math.round(hero.maxHp * 0.5);
       hero.invulnTimer = 2.0;
+      hero.webbedTimer = 0;
+      hero.bombTimer = 0;
+      hero.acidTimer = 0;
       pushVfx(run, {
         kind: 'ring_burst',
         pos: { ...hero.pos },
@@ -564,6 +668,12 @@ function damageHero(
         color: '#facc15',
         duration: 0.45,
       });
+      for (const m of run.mobs) {
+        if (m.hp > 0 && dist(hero.pos, m.pos) <= 4.0) {
+          m.stunTimer = Math.max(m.stunTimer, 1.5);
+          damageMob(run, m, 75, hero.id);
+        }
+      }
       pushFloatText(run, hero.pos, 'PHOENIX DEFIB!!', '#facc15');
       emitAudio(run, 'rez');
       return;
@@ -589,12 +699,15 @@ function damageHero(
 
 function damageBoss(run: RaidRunState, rawDamage: number, sourceHeroId?: HeroId): void {
   const b = run.boss;
-  if (b.hp <= 0) return;
+  if (run.phase !== 'playing' || b.hp <= 0) return;
 
   let mult = 1;
   if (b.exposedTimer > 0) mult *= 1.5;
   if (b.armorShredTimer > 0) mult *= 1.25;
-  if (b.staggerTimer > 0) mult *= b.staggerDmgMult;
+  if (b.staggerTimer > 0) {
+    mult *= b.staggerDmgMult;
+    if (hasRelic(run, 'titan_slayer_core')) mult *= 1.35;
+  }
 
   const dmg = Math.max(1, Math.round(rawDamage * mult));
   b.hp = Math.max(0, b.hp - dmg);
@@ -603,10 +716,10 @@ function damageBoss(run: RaidRunState, rawDamage: number, sourceHeroId?: HeroId)
   if (sourceHeroId) {
     const threatMult = sourceHeroId === 'tank' ? 3.6 : 1.0;
     b.threat[sourceHeroId] = (b.threat[sourceHeroId] ?? 0) + dmg * threatMult;
-    // Vampiric Expose relic
+    // Vampiric Expose relic (dmg is already scaled by partyDmgMult -> don't double-scale!)
     if (b.exposedTimer > 0 && hasRelic(run, 'vampiric_expose')) {
       const attacker = getHero(run, sourceHeroId);
-      healHero(run, attacker, Math.round(dmg * 0.18), false);
+      healHero(run, attacker, Math.round(dmg * 0.18), false, false);
     }
   }
 
@@ -637,7 +750,7 @@ function damageMob(
   mob.hitFlash = 0.16;
 
   if (sourceHeroId && mob.exposedTimer > 0 && hasRelic(run, 'vampiric_expose')) {
-    healHero(run, getHero(run, sourceHeroId), Math.round(dmg * 0.18), false);
+    healHero(run, getHero(run, sourceHeroId), Math.round(dmg * 0.18), false, false);
   }
 
   if (mob.hp <= 0) {
@@ -695,7 +808,8 @@ function detonateVolatileBomber(
 export function detonatePlasmaCoil(run: RaidRunState, prop: ArenaProp): void {
   if (!prop.intact || prop.kind !== 'plasma_coil') return;
   prop.intact = false;
-  prop.respawnTimer = 18.0;
+  const hasChainCap = hasRelic(run, 'chain_coil_capacitor');
+  prop.respawnTimer = hasChainCap ? 9.0 : 18.0;
   run.coilsDetonated += 1;
   emitAudio(run, 'coil_boom');
   pushShake(run, 12);
@@ -710,10 +824,24 @@ export function detonatePlasmaCoil(run: RaidRunState, prop: ArenaProp): void {
   spawnParticles(run, prop.pos, 22, '#38bdf8', '#fef08a', 4, 14, 2, 5, 0.25, 0.65, true);
   pushFloatText(run, prop.pos, 'COIL DETONATED!!', '#38bdf8');
 
-  if (dist(prop.pos, run.boss.pos) <= 4.3 + run.boss.radius) {
+  const hitBossDirect =
+    dist(prop.pos, run.boss.pos) <= 4.3 + run.boss.radius ||
+    Boolean(run.boss.twin && dist(prop.pos, run.boss.twin.pos) <= 4.3 + run.boss.twin.radius);
+  if (hitBossDirect) {
     run.boss.armorShredTimer = Math.max(run.boss.armorShredTimer, 6.0);
     damageBoss(run, 240, 'wizard');
     pushFloatText(run, run.boss.pos, 'ARMOR SHRED -240!', '#38bdf8');
+  }
+  if (hasChainCap && run.boss.hp > 0) {
+    pushVfx(run, {
+      kind: 'lightning',
+      pos: { ...prop.pos },
+      targetPos: { ...run.boss.pos },
+      color: '#38bdf8',
+      duration: 0.32,
+    });
+    damageBoss(run, 140, 'wizard');
+    pushFloatText(run, run.boss.pos, 'CHAIN COIL -140!', '#38bdf8');
   }
   for (const m of run.mobs) {
     if (m.hp > 0 && dist(prop.pos, m.pos) <= 4.4) {
@@ -734,17 +862,19 @@ function handleBossDefeated(run: RaidRunState): void {
     duration: 0.8,
   });
 
-  if (run.practiceMode || run.bossIndex >= 1) {
+  if (run.practiceMode) {
     run.phase = 'victory';
-    pushBanner(
-      run,
-      run.practiceMode
-        ? `${run.boss.name} DEFEATED!!`
-        : 'BOSS RUSH CONQUERED!! IRON VANGUARD VICTORIOUS!!',
-      '#4ade80',
-      8,
-    );
+    pushBanner(run, `${run.boss.name} DEFEATED!!`, '#4ade80', 8);
+  } else if (run.bossIndex < TOTAL_BOSSES - 1) {
+    openDraftScreen(run);
+  } else if (run.endlessLoop === 0) {
+    run.phase = 'victory';
+    pushBanner(run, '5-BOSS GAUNTLET CONQUERED!! ENTER ENDLESS LOOP 2?!', '#4ade80', 8);
   } else {
+    // Endless loop victory -> immediately draft & cycle to next escalated loop!
+    run.endlessLoop += 1;
+    run.bossHpMult *= 1.35;
+    run.bossDmgMult *= 1.15;
     openDraftScreen(run);
   }
 }
@@ -766,7 +896,14 @@ function findNearestEnemy(
   }
   const bd = dist(from, run.boss.pos) - run.boss.radius * 0.5;
   if (run.boss.hp > 0 && bd < bestDist) {
+    bestDist = bd;
     result = { pos: run.boss.pos, isBoss: true, mob: null };
+  }
+  if (run.boss.hp > 0 && run.boss.twin) {
+    const td = dist(from, run.boss.twin.pos) - run.boss.twin.radius * 0.5;
+    if (td < bestDist) {
+      result = { pos: run.boss.twin.pos, isBoss: true, mob: null };
+    }
   }
   return result;
 }
@@ -855,7 +992,18 @@ export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?:
     const scaled = sec * run.partyCdMult;
     run.skillCooldowns[skillId] = scaled;
     run.skillMaxCooldowns[skillId] = scaled;
+    run.skillsCastCount += 1;
+    // Quantum Reset relic: every 3rd skill cast cuts ALL other active CDs by 2.0s!
+    if (hasRelic(run, 'quantum_reset') && run.skillsCastCount % 3 === 0) {
+      for (const s of MASTER_SKILLS) {
+        if (s.id !== skillId && run.skillCooldowns[s.id] > 0) {
+          run.skillCooldowns[s.id] = Math.max(0, run.skillCooldowns[s.id] - 2.0);
+        }
+      }
+      pushFloatText(run, hero.pos, 'QUANTUM RESET (-2s)!!', '#38bdf8');
+    }
   };
+  const dmgMult = getEffectivePartyDmgMult(run);
 
   hero.animTimer = 0.45;
 
@@ -893,6 +1041,9 @@ export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?:
         applyShield(ally, Math.round(ally.maxHp * 0.22), 4.0);
       }
     }
+    if (hasRelic(run, 'juggernaut_charge')) {
+      run.warCryBuffTimer = 5.0;
+    }
     return true;
   }
 
@@ -909,6 +1060,36 @@ export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?:
       color: '#facc15',
       duration: 0.45,
     });
+    if (hasRelic(run, 'molten_bulwark')) {
+      const novaDmg = Math.round(130 * dmgMult);
+      pushVfx(run, {
+        kind: 'explosion',
+        pos: { ...hero.pos },
+        radius: 4.2,
+        color: '#f97316',
+        duration: 0.45,
+      });
+      if (dist(hero.pos, run.boss.pos) <= 4.2 + run.boss.radius) {
+        damageBoss(run, novaDmg, 'tank');
+      }
+      for (const m of run.mobs) {
+        if (m.hp > 0 && dist(hero.pos, m.pos) <= 4.2 + m.radius) {
+          damageMob(run, m, novaDmg, 'tank');
+        }
+      }
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'player',
+        kind: 'burn_zone',
+        pos: { ...hero.pos },
+        radius: 3.6,
+        damage: Math.round(28 * dmgMult),
+        color: '#f97316',
+        age: 0,
+        duration: 3.0,
+        tickTimer: 0.4,
+      });
+    }
     pushFloatText(run, hero.pos, 'IRON BULWARK (+75% DR)!', '#facc15');
     return true;
   }
@@ -936,14 +1117,15 @@ export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?:
     return true;
   }
 
-  // [R] HEALER: BIO-REBOOT (Rez fallen ally 36s CD) OR PURGE SURGE (10s CD if all alive!)
+  // [R] HEALER: BIO-REBOOT (Rez fallen ally 36s CD) OR PURGE SURGE (10s CD if all alive or self-webbed!)
   if (skillId === 'bio_reboot') {
-    const fallen = run.heroes.find((h) => !h.alive);
+    const fallen = hero.webbedTimer > 0 ? undefined : run.heroes.find((h) => !h.alive);
     if (fallen) {
       setCd(36);
       hero.rezChannelTimer = 1.8;
       hero.rezTargetHeroId = fallen.id;
       hero.moveTarget = null;
+      hero.healBeamTargetId = null;
       emitAudio(run, 'rez');
       pushFloatText(run, hero.pos, `REBOOTING ${fallen.name}...`, '#4ade80');
       return true;
@@ -958,6 +1140,9 @@ export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?:
       ally.bombTimer = 0;
       ally.acidTimer = 0;
       applyShield(ally, 45, 2.5);
+      if (hasRelic(run, 'purifying_nova')) {
+        healHero(run, ally, 95, true);
+      }
     }
     pushVfx(run, {
       kind: 'ring_burst',
@@ -984,11 +1169,19 @@ export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?:
     });
 
     // Freeze nearby trash mobs around BOTH the Boss AND the Wizard!
+    const hasSingularity = hasRelic(run, 'singularity_nova');
     for (const m of run.mobs) {
       if (m.hp <= 0) continue;
       if (dist(m.pos, center) <= spec.radius + 1.0 || dist(m.pos, hero.pos) <= 4.5) {
         m.frozenTimer = 3.5;
-        damageMob(run, m, Math.round(45 * run.partyDmgMult), 'wizard');
+        if (hasSingularity) {
+          // Vacuum adds tightly into a juicy Meteor cluster + EXPOSED!
+          m.pos.x += (center.x - m.pos.x) * 0.6;
+          m.pos.y += (center.y - m.pos.y) * 0.6;
+          m.pos = clampArenaPos(m.pos);
+          m.exposedTimer = Math.max(m.exposedTimer, 4.0);
+        }
+        damageMob(run, m, Math.round(45 * dmgMult), 'wizard');
       }
     }
 
@@ -1073,14 +1266,23 @@ export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?:
       color: '#38bdf8',
       duration: 0.35,
     });
+    const hasShadowClone = hasRelic(run, 'shadow_clone_mark');
+    const markDmg = Math.round((hasShadowClone ? 170 : 85) * dmgMult);
     if (focusMob) {
       focusMob.exposedTimer = Math.max(focusMob.exposedTimer, 6.5);
-      damageMob(run, focusMob, Math.round(85 * run.partyDmgMult), 'rogue');
+      damageMob(run, focusMob, markDmg, 'rogue');
       pushFloatText(run, focusMob.pos, 'EXPOSED (+50% DMG)!!', '#38bdf8');
     } else {
       run.boss.exposedTimer = Math.max(run.boss.exposedTimer, 6.5);
-      damageBoss(run, Math.round(85 * run.partyDmgMult), 'rogue');
+      damageBoss(run, markDmg, 'rogue');
       pushFloatText(run, run.boss.pos, 'EXPOSED (+50% DMG)!!', '#38bdf8');
+    }
+    if (hasShadowClone) {
+      for (const m of run.mobs) {
+        if (m.hp > 0 && m.id !== focusMob?.id && dist(targetPos, m.pos) <= 3.4) {
+          damageMob(run, m, Math.round(95 * dmgMult), 'rogue');
+        }
+      }
     }
     return true;
   }
@@ -1146,6 +1348,10 @@ function triggerMeteorImpact(run: RaidRunState, pos: Vec2, radius: number, damag
   spawnParticles(run, pos, 24, '#f97316', '#c084fc', 4, 15, 2.5, 5.5, 0.25, 0.7, true);
 
   if (dist(pos, run.boss.pos) <= radius + run.boss.radius) {
+    damageBoss(run, damage, 'wizard');
+  }
+  if (run.boss.twin && dist(pos, run.boss.twin.pos) <= radius + run.boss.twin.radius) {
+    run.boss.twin.hitFlash = 0.16;
     damageBoss(run, damage, 'wizard');
   }
   for (const m of run.mobs) {
@@ -1219,11 +1425,26 @@ function spawnBossAddWave(run: RaidRunState): void {
     spawnMob(run, 'swarmer', { x: 15.6, y: 3.0 });
     spawnMob(run, 'ring_breaker', { x: 9.0, y: 2.4 });
     pushBanner(run, 'TRASH WAVE!! PEEL SWARMERS & STOP DA RING-BREAKER!', '#f97316', 3.0);
-  } else {
+  } else if (run.boss.bossId === 'arachna_9') {
     spawnMob(run, 'swarmer', { x: 2.6, y: 3.2 });
     spawnMob(run, 'volatile_bomber', { x: 9.0, y: 2.5 });
     spawnMob(run, 'ring_breaker', { x: 15.4, y: 3.2 });
     pushBanner(run, 'BROOD WAVE!! SHOVE DA VOLATILE BOMBER INTO ARACHNA!', '#f472b6', 3.2);
+  } else if (run.boss.bossId === 'magma_pyrox') {
+    spawnMob(run, 'volatile_bomber', { x: 3.0, y: 3.0 });
+    spawnMob(run, 'volatile_bomber', { x: 15.0, y: 3.0 });
+    spawnMob(run, 'ring_breaker', { x: 9.0, y: 2.5 });
+    pushBanner(run, 'MAGMA IMP WAVE!! SHOVE ADDS INTO LAVA OR PYROX WITH [F]!', '#f97316', 3.2);
+  } else if (run.boss.bossId === 'twin_archons') {
+    spawnMob(run, 'swarmer', { x: 2.6, y: 3.2 });
+    spawnMob(run, 'ring_breaker', { x: 9.0, y: 2.4 });
+    spawnMob(run, 'ring_breaker', { x: 15.4, y: 3.2 });
+    pushBanner(run, 'ASTRAL WAVE!! PROTECT YOUR RINGS & CHARGE ION-STRIKE!', '#facc15', 3.2);
+  } else {
+    spawnMob(run, 'swarmer', { x: 2.4, y: 3.0 });
+    spawnMob(run, 'volatile_bomber', { x: 9.0, y: 2.4 });
+    spawnMob(run, 'ring_breaker', { x: 15.6, y: 3.0 });
+    pushBanner(run, 'VOID SWARM!! SHOVE BOMBERS INTO DA VOID-MAW OR OFF DA EDGE!', '#a855f7', 3.2);
   }
 }
 
@@ -1338,68 +1559,380 @@ function triggerNextBossAbility(run: RaidRunState, target: HeroState): void {
   }
 
   // Boss 2: Brood-Matrix Arachna-9
-  const step = b.scriptStep % 4;
-  if (step === 1) {
-    // LIVING BOMB on a random non-tank hero (or tank if alone)!
-    const nonTanks = run.heroes.filter((h) => h.alive && h.id !== 'tank');
-    const pool = nonTanks.length > 0 ? nonTanks : run.heroes.filter((h) => h.alive);
-    const victim = pool[Math.floor(nextRand(run) * pool.length)];
-    if (victim) {
-      victim.bombTimer = 3.2;
-      victim.bombRadius = 3.2;
-      pushBanner(
-        run,
-        `LIVING BOMB ON ${victim.name}!! DRAG THEM AWAY OR [R] PURGE!`,
-        '#f472b6',
-        3.2,
-      );
+  if (b.bossId === 'arachna_9') {
+    const step = b.scriptStep % 4;
+    if (step === 1) {
+      // LIVING BOMB on a random non-tank hero (or tank if alone)!
+      const nonTanks = run.heroes.filter((h) => h.alive && h.id !== 'tank');
+      const pool = nonTanks.length > 0 ? nonTanks : run.heroes.filter((h) => h.alive);
+      const victim = pool[Math.floor(nextRand(run) * pool.length)];
+      if (victim) {
+        victim.bombTimer = 3.2;
+        victim.bombRadius = 3.2;
+        pushBanner(
+          run,
+          `LIVING BOMB ON ${victim.name}!! DRAG THEM AWAY OR [R] PURGE!`,
+          '#f472b6',
+          3.2,
+        );
+      }
+      b.abilityCd = 4.2;
+    } else if (step === 2) {
+      // ACID VOLLEY (3 telegraphed pools!)
+      const living = run.heroes.filter((h) => h.alive);
+      for (let i = 0; i < Math.min(3, living.length); i++) {
+        const h = living[i];
+        if (!h) continue;
+        run.telegraphs.push({
+          id: run.nextId++,
+          team: 'enemy',
+          kind: 'circle',
+          pos: { ...h.pos },
+          radius: 2.7,
+          damage: 95,
+          color: '#a3e635',
+          leaveAcid: true,
+          age: 0,
+          duration: 2.0,
+        });
+      }
+      pushBanner(run, 'ACID VOLLEY!! DRAG HEROES OUT OF THE GREEN CIRCLES!', '#a3e635', 2.6);
+      b.abilityCd = 4.8;
+    } else if (step === 3) {
+      // CYBER-WEB SNARE on random hero -> [R] PURGE!
+      const living = run.heroes.filter((h) => h.alive);
+      const victim = living[Math.floor(nextRand(run) * living.length)];
+      if (victim) {
+        victim.webbedTimer = 4.5;
+        pushFloatText(run, victim.pos, 'CYBER-WEBBED!!', '#e879f9');
+        pushBanner(run, `${victim.name} WEBBED!! HIT [R] PURGE TO FREE THEM!`, '#e879f9', 3.0);
+      }
+      b.abilityCd = 4.2;
+    } else {
+      // INTERRUPTIBLE BROOD-MEND CHANNEL! Hit [A] STASIS NOVA!
+      b.cast = {
+        id: `mend_${b.scriptStep}`,
+        name: 'BROOD-MEND (INTERRUPT [A]!)',
+        kind: 'brood_mend',
+        interruptible: true,
+        elapsed: 0,
+        duration: 2.7,
+        targetHeroId: null,
+        targetPos: { ...b.pos },
+        angle: b.facing,
+      };
+      pushBanner(run, 'ARACHNA HEALING!! HIT [A] STASIS NOVA TO INTERRUPT!', '#38bdf8', 2.8);
     }
-    b.abilityCd = 4.2;
-  } else if (step === 2) {
-    // ACID VOLLEY (3 telegraphed pools -> Empty-Ground Move All!)
-    const living = run.heroes.filter((h) => h.alive);
-    for (let i = 0; i < Math.min(3, living.length); i++) {
-      const h = living[i];
-      if (!h) continue;
+    return;
+  }
+
+  // Boss 3: Magma Overlord Pyrox (Wrath Knockback+Threat Wipe, 3-Band Safety Dance, Tank-Buster, Donut!)
+  if (b.bossId === 'magma_pyrox') {
+    const step = b.scriptStep % 4;
+    if (step === 1) {
+      b.cast = {
+        id: `wrath_${b.scriptStep}`,
+        name: 'WRATH OF PYROX (KNOCKBACK + THREAT WIPE!)',
+        kind: 'wrath_knockback',
+        interruptible: false,
+        elapsed: 0,
+        duration: 1.9,
+        targetHeroId: target.id,
+        targetPos: { ...b.pos },
+        angle: b.facing,
+      };
       run.telegraphs.push({
         id: run.nextId++,
         team: 'enemy',
         kind: 'circle',
-        pos: { ...h.pos },
-        radius: 2.7,
-        damage: 95,
-        color: '#a3e635',
-        leaveAcid: true,
+        pos: { ...b.pos },
+        radius: 5.5,
+        damage: 0, // Resolved in finishBossCast with knockback + threat wipe
+        color: '#f97316',
+        age: 0,
+        duration: 1.9,
+      });
+      pushBanner(run, 'WRATH OF PYROX!! POP [W] BULWARK OR RE-TAUNT WITH [Q]!', '#f97316', 2.5);
+    } else if (step === 2) {
+      // Heigan 3-Band Safety Dance: 2 of 3 vertical 6-tile bands erupt, leaving 1 safe lane!
+      const safeLane = Math.floor(b.scriptStep / 4) % 3;
+      for (let lane = 0; lane < 3; lane++) {
+        if (lane === safeLane) continue;
+        run.telegraphs.push({
+          id: run.nextId++,
+          team: 'enemy',
+          kind: 'band',
+          pos: { x: lane * 6 + 3, y: ARENA_H * 0.5 },
+          radius: 3,
+          bandXMin: lane * 6,
+          bandXMax: (lane + 1) * 6,
+          damage: 135,
+          color: '#f97316',
+          age: 0,
+          duration: 2.35,
+        });
+      }
+      const laneName = safeLane === 0 ? 'LEFT' : safeLane === 1 ? 'CENTER' : 'RIGHT';
+      pushBanner(run, `MAGMA SAFETY DANCE!! DRAG HEROES TO SAFE ${laneName} LANE!`, '#facc15', 2.8);
+      b.abilityCd = 4.6;
+    } else if (step === 3) {
+      b.cast = {
+        id: `sulfuras_${b.scriptStep}`,
+        name: 'SULFURAS SLAM (TANK-BUSTER!)',
+        kind: 'tank_buster',
+        interruptible: false,
+        elapsed: 0,
+        duration: 2.1,
+        targetHeroId: target.id,
+        targetPos: { ...target.pos },
+        angle: Math.atan2(target.pos.y - b.pos.y, target.pos.x - b.pos.x),
+      };
+      pushBanner(run, 'SULFURAS TANK-BUSTER!! POP [W] IRON BULWARK!', '#ef4444', 2.4);
+    } else {
+      // Molten Donut Ring (Safe INSIDE innerRadius 3.5 around Pyrox!)
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'donut',
+        pos: { ...b.pos },
+        innerRadius: 3.5,
+        radius: 13.5,
+        damage: 130,
+        color: '#f97316',
+        age: 0,
+        duration: 2.3,
+      });
+      pushBanner(run, 'MOLTEN DONUT RING!! STEP INSIDE PYROX EYE TO DODGE!', '#facc15', 2.6);
+      b.abilityCd = 4.8;
+    }
+    return;
+  }
+
+  // Boss 4: Twin Archons: Solar & Void!
+  if (b.bossId === 'twin_archons') {
+    const step = b.scriptStep % 4;
+    if (step === 1) {
+      b.cast = {
+        id: `radheal_${b.scriptStep}`,
+        name: 'RADIANT HEAL (INTERRUPT [A]!)',
+        kind: 'radiant_heal',
+        interruptible: true,
+        elapsed: 0,
+        duration: 2.6,
+        targetHeroId: null,
+        targetPos: { ...b.pos },
+        angle: b.facing,
+      };
+      pushBanner(run, 'SOLAR ARCHON HEALING!! INTERRUPT WITH [A] STASIS NOVA!', '#38bdf8', 2.8);
+    } else if (step === 2) {
+      // Stack Meteor (Gold inward-arrow circle on 1 hero -> drag 2+ heroes together to split!)
+      const living = run.heroes.filter((h) => h.alive);
+      const victim = living[Math.floor(nextRand(run) * living.length)] ?? target;
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'stack_circle',
+        pos: { ...victim.pos },
+        radius: 3.3,
+        targetHeroId: victim.id,
+        minStack: 2,
+        damage: 250,
+        color: '#facc15',
+        age: 0,
+        duration: 2.55,
+      });
+      pushBanner(
+        run,
+        `SOLAR STACK METEOR ON ${victim.name}!! GROUP 2+ HEROES INSIDE TO SPLIT!`,
+        '#facc15',
+        2.9,
+      );
+      b.abilityCd = 4.8;
+    } else if (step === 3) {
+      // Void Donut Ring centered on Void Archon!
+      const voidPos = b.twin ? b.twin.pos : b.pos;
+      if (b.twin) b.twin.casting = true;
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'donut',
+        pos: { ...voidPos },
+        innerRadius: 3.3,
+        radius: 12.0,
+        damage: 135,
+        color: '#a855f7',
+        age: 0,
+        duration: 2.3,
+      });
+      pushBanner(run, 'VOID DONUT RING!! STEP INSIDE VOID ARCHON RING TO DODGE!', '#c084fc', 2.7);
+      b.abilityCd = 4.6;
+    } else {
+      // Solar Cone Cleave + Void Targeted Circles
+      const ang = Math.atan2(target.pos.y - b.pos.y, target.pos.x - b.pos.x);
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'cone',
+        pos: { ...b.pos },
+        radius: 7.2,
+        angle: ang,
+        coneHalfAngle: 0.56,
+        damage: 115,
+        color: '#facc15',
         age: 0,
         duration: 2.0,
       });
+      const living = run.heroes.filter((h) => h.alive);
+      for (let i = 0; i < Math.min(2, living.length); i++) {
+        const h = living[living.length - 1 - i];
+        if (!h) continue;
+        run.telegraphs.push({
+          id: run.nextId++,
+          team: 'enemy',
+          kind: 'circle',
+          pos: { ...h.pos },
+          radius: 2.6,
+          damage: 105,
+          color: '#a855f7',
+          age: 0,
+          duration: 2.0,
+        });
+      }
+      pushBanner(run, 'TWIN BARRAGE!! DODGE SOLAR CONE & VOID BLASTS!', '#facc15', 2.5);
+      b.abilityCd = 4.6;
     }
-    pushBanner(run, 'ACID VOLLEY!! TAP EMPTY GROUND TO MOVE PARTY OUT!', '#a3e635', 2.6);
-    b.abilityCd = 4.8;
-  } else if (step === 3) {
-    // CYBER-WEB SNARE on random hero -> [R] PURGE!
-    const living = run.heroes.filter((h) => h.alive);
-    const victim = living[Math.floor(nextRand(run) * living.length)];
-    if (victim) {
-      victim.webbedTimer = 4.5;
-      pushFloatText(run, victim.pos, 'CYBER-WEBBED!!', '#e879f9');
-      pushBanner(run, `${victim.name} WEBBED!! HIT [R] PURGE TO FREE THEM!`, '#e879f9', 3.0);
-    }
-    b.abilityCd = 4.2;
-  } else {
-    // INTERRUPTIBLE BROOD-MEND CHANNEL! Hit [A] STASIS NOVA!
+    return;
+  }
+
+  // Boss 5: Da Void-Maw Leviathan (3-Phase Raid Finale!)
+  const pIdx = b.phaseIndex;
+  const step = b.scriptStep % 4;
+  const cdScale = pIdx >= 2 ? 0.78 : 1.0;
+
+  if (pIdx >= 1 && step === 1) {
+    // PHASE 2 & 3 SIGNATURE: PILLAR LoS COSMIC DEATH-BEAM!
     b.cast = {
-      id: `mend_${b.scriptStep}`,
-      name: 'BROOD-MEND (INTERRUPT [A]!)',
-      kind: 'brood_mend',
-      interruptible: true,
+      id: `deathbeam_${b.scriptStep}`,
+      name: 'COSMIC DEATH-BEAM (HIDE BEHIND PILLARS!)',
+      kind: 'pillar_death_beam',
+      interruptible: false,
       elapsed: 0,
-      duration: 2.7,
+      duration: 2.6,
       targetHeroId: null,
       targetPos: { ...b.pos },
-      angle: b.facing,
+      angle: Math.PI / 2,
     };
-    pushBanner(run, 'ARACHNA HEALING!! HIT [A] STASIS NOVA TO INTERRUPT!', '#38bdf8', 2.8);
+    run.telegraphs.push({
+      id: run.nextId++,
+      team: 'enemy',
+      kind: 'los_beam',
+      pos: { ...b.pos },
+      radius: 24,
+      damage: 195,
+      color: '#c084fc',
+      age: 0,
+      duration: 2.6,
+    });
+    pushBanner(run, 'COSMIC DEATH-BEAM!! HIDE HEROES BEHIND OBSIDIAN PILLARS!!', '#c084fc', 3.0);
+    return;
+  }
+
+  if (step === 2) {
+    if (pIdx >= 1) {
+      // Interruptible Void-Siphon Heal!
+      b.cast = {
+        id: `voidmend_${b.scriptStep}`,
+        name: 'VOID SIPHON (INTERRUPT [A]!)',
+        kind: 'brood_mend',
+        interruptible: true,
+        elapsed: 0,
+        duration: 2.5,
+        targetHeroId: null,
+        targetPos: { ...b.pos },
+        angle: b.facing,
+      };
+      pushBanner(run, 'VOID-MAW SIPHONING!! HIT [A] STASIS NOVA TO INTERRUPT!', '#38bdf8', 2.8);
+    } else {
+      // Phase 1 Living Bomb!
+      const nonTanks = run.heroes.filter((h) => h.alive && h.id !== 'tank');
+      const pool = nonTanks.length > 0 ? nonTanks : run.heroes.filter((h) => h.alive);
+      const victim = pool[Math.floor(nextRand(run) * pool.length)];
+      if (victim) {
+        victim.bombTimer = 3.1;
+        victim.bombRadius = 3.2;
+        pushBanner(run, `VOID BOMB ON ${victim.name}!! DRAG AWAY OR [R] PURGE!`, '#f472b6', 3.0);
+      }
+      b.abilityCd = 4.2 * cdScale;
+    }
+  } else if (step === 3) {
+    if (pIdx >= 2) {
+      // Phase 3 Cosmic Enrage: Stack Meteor + Donut!
+      const living = run.heroes.filter((h) => h.alive);
+      const victim = living[Math.floor(nextRand(run) * living.length)] ?? target;
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'stack_circle',
+        pos: { ...victim.pos },
+        radius: 3.3,
+        targetHeroId: victim.id,
+        minStack: 2,
+        damage: 260,
+        color: '#facc15',
+        age: 0,
+        duration: 2.4,
+      });
+      pushBanner(run, `VOID STACK METEOR ON ${victim.name}!! GROUP 2+ HEROES!`, '#facc15', 2.6);
+      b.abilityCd = 4.2 * cdScale;
+    } else {
+      // Tank-Buster!
+      b.cast = {
+        id: `mawbuster_${b.scriptStep}`,
+        name: 'ABYSSAL CHOMP (TANK-BUSTER!)',
+        kind: 'tank_buster',
+        interruptible: false,
+        elapsed: 0,
+        duration: 2.0,
+        targetHeroId: target.id,
+        targetPos: { ...target.pos },
+        angle: Math.atan2(target.pos.y - b.pos.y, target.pos.x - b.pos.x),
+      };
+      pushBanner(run, 'ABYSSAL TANK-BUSTER!! POP [W] IRON BULWARK!', '#ef4444', 2.4);
+    }
+  } else {
+    // Frontal Void Breath Cone (Phase 1) OR Void Donut (Phase 2/3)
+    if (pIdx === 0) {
+      const ang = Math.atan2(target.pos.y - b.pos.y, target.pos.x - b.pos.x);
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'cone',
+        pos: { ...b.pos },
+        radius: 7.5,
+        angle: ang,
+        coneHalfAngle: 0.6,
+        damage: 125,
+        color: '#a855f7',
+        age: 0,
+        duration: 1.95,
+      });
+      pushBanner(run, 'VOID BREATH CONE!! KEEP GRIMGOR FACING AWAY!', '#c084fc', 2.4);
+    } else {
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'donut',
+        pos: { ...b.pos },
+        innerRadius: 3.8,
+        radius: 14.5,
+        damage: 145,
+        color: '#a855f7',
+        age: 0,
+        duration: 2.25,
+      });
+      pushBanner(run, 'SINGULARITY DONUT!! STEP INSIDE VOID-MAW RING!', '#c084fc', 2.5);
+    }
+    b.abilityCd = 4.5 * cdScale;
   }
 }
 
@@ -1462,11 +1995,45 @@ function finishBossCast(run: RaidRunState): void {
       f.hitFlash = 0.18;
     }
     b.abilityCd = 5.0;
-  } else if (cast.kind === 'brood_mend') {
-    const healAmt = Math.round(b.maxHp * 0.12);
+  } else if (cast.kind === 'brood_mend' || cast.kind === 'radiant_heal') {
+    const healAmt = Math.round(b.maxHp * 0.11);
     b.hp = Math.min(b.maxHp, b.hp + healAmt);
     pushFloatText(run, b.pos, `HEALED +${healAmt}!`, '#a3e635');
     b.abilityCd = 4.8;
+  } else if (cast.kind === 'wrath_knockback') {
+    emitAudio(run, 'boss_slam');
+    pushShake(run, 13);
+    pushVfx(run, {
+      kind: 'ring_burst',
+      pos: { ...b.pos },
+      radius: 5.5,
+      color: '#f97316',
+      duration: 0.45,
+    });
+    // Wipe threat so Tank must snap aggro back with [Q] War Cry!
+    b.threat = { tank: 15, healer: 45, wizard: 45, rogue: 45 };
+    b.tauntedTimer = 0;
+    for (const h of run.heroes) {
+      if (!h.alive || dist(b.pos, h.pos) > 5.5) continue;
+      damageHero(run, h, 95, true);
+      if (h.bulwarkTimer <= 0) {
+        const ang = Math.atan2(h.pos.y - b.pos.y, h.pos.x - b.pos.x);
+        h.pos = clampArenaPos({
+          x: h.pos.x + Math.cos(ang) * 3.6,
+          y: h.pos.y + Math.sin(ang) * 3.6,
+        });
+        pushOutOfPillars(h.pos, h.radius, run.props);
+        h.moveTarget = null;
+      } else {
+        pushFloatText(run, h.pos, 'BULWARK RESIST!', '#facc15');
+      }
+    }
+    b.abilityCd = 4.4;
+  } else if (cast.kind === 'pillar_death_beam') {
+    emitAudio(run, 'coil_boom');
+    pushShake(run, 15);
+    // Damage & LoS check handled by accompanying los_beam telegraph!
+    b.abilityCd = b.phaseIndex >= 2 ? 3.8 : 4.6;
   }
 }
 
@@ -1477,6 +2044,9 @@ function finishBossCast(run: RaidRunState): void {
 function stepControlRings(run: RaidRunState, dt: number): void {
   const dropPod = hasRelic(run, 'drop_pod_overdrive');
   const twinBarrel = hasRelic(run, 'twin_barrel_socket');
+  const overcharge = hasRelic(run, 'turret_overcharge');
+  const artillery = hasRelic(run, 'scrap_artillery');
+  const dmgMult = getEffectivePartyDmgMult(run);
 
   for (const ring of run.rings) {
     const heroInside = run.heroes.some((h) => h.alive && dist(h.pos, ring.pos) <= ring.radius);
@@ -1486,6 +2056,94 @@ function stepControlRings(run: RaidRunState, dt: number): void {
     );
     ring.contested = heroInside && breakerInside;
 
+    if (ring.mode === 'charge_trigger') {
+      // CHARGE-AND-TRIGGER RING (e.g., Ion-Strike Orbital Cannon!)
+      if (ring.actionTimer > 0) {
+        ring.actionTimer = Math.max(0, ring.actionTimer - dt * (overcharge ? 1.35 : 1));
+        ring.owner = 'neutral';
+        ring.progress = 0;
+        continue;
+      }
+      if (heroInside && !breakerInside) {
+        const chargeRate = (overcharge ? 1.35 : 1) / 3.0;
+        ring.progress = clamp(ring.progress + chargeRate * dt, 0, 1);
+        if (ring.progress >= 1 && run.boss.hp > 0) {
+          ring.progress = 0;
+          ring.actionTimer = 10.0;
+          run.ringsCaptured += 1;
+          const strikeDmg = Math.round((overcharge ? 442 : 340) * dmgMult);
+          emitAudio(run, 'coil_boom');
+          pushShake(run, 14);
+          pushVfx(run, {
+            kind: 'lightning',
+            pos: { ...ring.pos },
+            targetPos: { ...run.boss.pos },
+            color: '#38bdf8',
+            duration: 0.45,
+          });
+          pushVfx(run, {
+            kind: 'explosion',
+            pos: { ...run.boss.pos },
+            radius: 4.0,
+            color: '#38bdf8',
+            duration: 0.55,
+          });
+          pushDecal(run, 'crater', run.boss.pos.x, run.boss.pos.y, 2.2);
+          spawnParticles(
+            run,
+            run.boss.pos,
+            26,
+            '#38bdf8',
+            '#fef08a',
+            4,
+            14,
+            2.5,
+            5,
+            0.25,
+            0.7,
+            true,
+          );
+          run.boss.armorShredTimer = Math.max(run.boss.armorShredTimer, 5.0);
+          damageBoss(run, strikeDmg, 'wizard');
+          pushFloatText(run, run.boss.pos, `ION-STRIKE -${strikeDmg}!!`, '#38bdf8');
+          for (const h of run.heroes) {
+            if (h.alive && dist(h.pos, ring.pos) <= ring.radius) {
+              h.holdTimer = Math.max(h.holdTimer, 2.5);
+            }
+          }
+        }
+      } else {
+        ring.progress = Math.max(0, ring.progress - 0.15 * dt);
+      }
+      continue;
+    }
+
+    if (ring.mode === 'hold_power') {
+      // HOLD-TO-POWER RING (e.g., Aegis Power Well: +22% Party DMG & Party Regen while held!)
+      if (heroInside && !breakerInside) {
+        ring.progress = clamp(ring.progress + 1.25 * dt, 0, 1);
+        if (ring.progress >= 0.95) {
+          if (ring.owner !== 'player') {
+            ring.owner = 'player';
+            run.ringsCaptured += 1;
+            emitAudio(run, 'ring_captured');
+            pushFloatText(run, ring.pos, `${ring.label} ACTIVE!!`, '#38bdf8');
+          }
+          ring.actionTimer -= dt;
+          if (ring.actionTimer <= 0) {
+            ring.actionTimer = 1.0;
+            for (const ally of run.heroes) {
+              if (ally.alive) healHero(run, ally, 18, false, false);
+            }
+          }
+        }
+      } else {
+        ring.progress = Math.max(0, ring.progress - 1.2 * dt);
+        if (ring.progress < 0.2) ring.owner = 'neutral';
+      }
+      continue;
+    }
+
     if (ring.mode === 'capture_defend') {
       if (heroInside && !breakerInside) {
         const capRate = ring.kind === 'war_gate' && dropPod ? 1 / 1.75 : 1 / 3.5;
@@ -1494,6 +2152,7 @@ function stepControlRings(run: RaidRunState, dt: number): void {
         if (ring.progress >= 1 && prev !== 'player') {
           ring.owner = 'player';
           ring.actionTimer = 0.4; // Immediate payoff on capture!
+          ring.secondaryTimer = 2.0;
           run.ringsCaptured += 1;
           // Give heroes who finished capping a 2.5s hold grace period before melee returns to boss
           for (const h of run.heroes) {
@@ -1555,13 +2214,32 @@ function stepControlRings(run: RaidRunState, dt: number): void {
           pushFloatText(run, ring.pos, dropPod ? '+2 BRUISERS!' : '+2 SCRAP BOYZ!', '#4ade80');
         }
       }
+      // Scrap Artillery relic: captured War-Gate lobs an explosive Scrap Mortar every 6s!
+      if (artillery && run.boss.hp > 0) {
+        ring.secondaryTimer = (ring.secondaryTimer ?? 5.5) - dt;
+        if (ring.secondaryTimer <= 0) {
+          ring.secondaryTimer = 6.0;
+          const mortarDmg = Math.round(120 * dmgMult);
+          pushVfx(run, {
+            kind: 'explosion',
+            pos: { ...run.boss.pos },
+            radius: 3.0,
+            color: '#facc15',
+            duration: 0.45,
+          });
+          pushDecal(run, 'crater', run.boss.pos.x, run.boss.pos.y, 1.5);
+          damageBoss(run, mortarDmg, 'tank');
+          pushFloatText(run, run.boss.pos, `MORTAR -${mortarDmg}!`, '#facc15');
+        }
+      }
     } else if (ring.kind === 'rail_turret') {
-      ring.actionTimer -= dt;
+      ring.actionTimer -= dt * (overcharge ? 1.35 : 1);
       if (ring.actionTimer <= 0) {
         ring.actionTimer = 1.35;
         const target = findNearestEnemy(run, ring.pos, 22);
         if (target) {
           const shots = twinBarrel ? 2 : 1;
+          const baseBoltDmg = overcharge ? 55 : 42;
           for (let s = 0; s < shots; s++) {
             const ang =
               Math.atan2(target.pos.y - ring.pos.y, target.pos.x - ring.pos.x) +
@@ -1572,10 +2250,12 @@ function stepControlRings(run: RaidRunState, dt: number): void {
               pos: { ...ring.pos },
               vel: { x: Math.cos(ang) * 18, y: Math.sin(ang) * 18 },
               targetId: target.isBoss ? run.boss.id : (target.mob?.id ?? null),
-              damage: Math.round(42 * run.partyDmgMult),
+              damage: Math.round(baseBoltDmg * dmgMult),
               splashRadius: 0,
               color: '#facc15',
               shredArmor: twinBarrel,
+              pierce: twinBarrel,
+              hitIds: twinBarrel ? [] : undefined,
               age: 0,
               life: 1.6,
             });
@@ -1598,6 +2278,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
 
   run.shakeIntensity = Math.max(0, run.shakeIntensity - 32 * rawDt);
   if (run.bannerTimer > 0) run.bannerTimer = Math.max(0, run.bannerTimer - rawDt);
+  if (run.warCryBuffTimer > 0) run.warCryBuffTimer = Math.max(0, run.warCryBuffTimer - rawDt);
 
   // 1. Tick Master Action Bar Cooldowns (modified by Overclock Ring / Relics!)
   const cdRate = getOverclockCdRate(run);
@@ -1660,15 +2341,23 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       }
     }
 
+    // Webbed heroes cannot act, move, or channel Rez until freed!
+    if (h.webbedTimer > 0) {
+      h.healBeamTargetId = null;
+      continue;
+    }
+
     // Healer Rez Channel
     if (h.rezChannelTimer > 0 && h.rezTargetHeroId) {
+      h.healBeamTargetId = null;
       h.rezChannelTimer = Math.max(0, h.rezChannelTimer - rawDt);
       if (h.rezChannelTimer === 0) {
         const target = getHero(run, h.rezTargetHeroId);
         h.rezTargetHeroId = null;
         if (!target.alive) {
           target.alive = true;
-          target.hp = Math.round(target.maxHp * 0.65);
+          const revFrac = hasRelic(run, 'purifying_nova') ? 1.0 : 0.65;
+          target.hp = Math.round(target.maxHp * revFrac);
           target.invulnTimer = 2.5;
           emitAudio(run, 'aoe_heal');
           pushVfx(run, {
@@ -1684,11 +2373,6 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       continue;
     }
 
-    if (h.webbedTimer > 0) {
-      h.healBeamTargetId = null;
-      continue;
-    }
-
     // Movement toward drag destination
     let moving = false;
     if (h.moveTarget) {
@@ -1700,7 +2384,8 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         // Start the full 2.5s post-drag hold-out grace period upon arrival
         h.holdTimer = 2.5;
       } else {
-        const step = Math.min(d, h.moveSpeed * rawDt);
+        const effMove = h.moveSpeed * getHeroMoveMult(run, h);
+        const step = Math.min(d, effMove * rawDt);
         h.facing = Math.atan2(h.moveTarget.y - h.pos.y, h.moveTarget.x - h.pos.x);
         h.pos.x += Math.cos(h.facing) * step;
         h.pos.y += Math.sin(h.facing) * step;
@@ -1710,9 +2395,13 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       }
     }
 
-    // Hold inside uncaptured Control Ring until captured; otherwise tick down 2.5s hold-out grace timer
+    // Hold inside uncaptured Control Ring or active Charge/Hold Ring until done; otherwise tick 2.5s grace!
     const capturingRing = run.rings.some(
-      (r) => r.owner !== 'player' && dist(h.pos, r.pos) <= r.radius,
+      (r) =>
+        dist(h.pos, r.pos) <= r.radius &&
+        ((r.mode === 'capture_defend' && r.owner !== 'player') ||
+          (r.mode === 'charge_trigger' && r.actionTimer <= 0) ||
+          r.mode === 'hold_power'),
     );
     if (!moving && !capturingRing && h.holdTimer > 0) {
       h.holdTimer = Math.max(0, h.holdTimer - rawDt);
@@ -1777,9 +2466,9 @@ export function stepRaid(run: RaidRunState, dt: number): void {
           }
         }
       }
-      h.healBeamTargetId = healTarget ? healTarget.id : null;
+      h.healBeamTargetId = !moving && healTarget ? healTarget.id : null;
       if (healTarget && !moving && h.attackTimer <= 0) {
-        h.attackTimer = h.attackCd;
+        h.attackTimer = hasRelic(run, 'sanctuary_beam') ? h.attackCd * 0.75 : h.attackCd;
         h.animTimer = Math.max(h.animTimer, 0.28);
         h.facing = Math.atan2(healTarget.pos.y - h.pos.y, healTarget.pos.x - h.pos.x);
         const ocBoost = run.rings.some((r) => r.kind === 'overclock' && r.owner === 'player')
@@ -1827,7 +2516,11 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         h.lungeTimer = 0.16;
         h.animTimer = Math.max(h.animTimer, 0.24);
         h.facing = Math.atan2(targetPos.y - h.pos.y, targetPos.x - h.pos.x);
-        const dmg = Math.round(h.attackDmg * run.partyDmgMult);
+        const juggMult =
+          h.id === 'tank' && run.warCryBuffTimer > 0 && hasRelic(run, 'juggernaut_charge')
+            ? 1.4
+            : 1;
+        const dmg = Math.round(h.attackDmg * getEffectivePartyDmgMult(run) * juggMult);
         if (h.id === 'wizard') {
           run.projectiles.push({
             id: run.nextId++,
@@ -1861,6 +2554,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       }
     }
   }
+  if (run.phase !== 'playing') return;
 
   // Gentle Hero-Hero separation so heroes never stack pixel-for-pixel (easier individual thumb grabs!)
   for (let i = 0; i < run.heroes.length; i++) {
@@ -1890,13 +2584,69 @@ export function stepRaid(run: RaidRunState, dt: number): void {
     }
   }
 
-  // 5. Step Boss (Movement, Auto-Melee, Cast Bar, Bull-Charge Pillar Crash, Add Waves!)
+  // 5. Step Boss (Movement, Auto-Melee, Phase Transitions, Twin Archon Companion, Cast Bar, Bull-Charge!)
   const boss: BossState = run.boss;
   if (boss.hp > 0 && run.phase === 'playing') {
     if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - rawDt);
     if (boss.armorShredTimer > 0) boss.armorShredTimer = Math.max(0, boss.armorShredTimer - rawDt);
     if (boss.exposedTimer > 0) boss.exposedTimer = Math.max(0, boss.exposedTimer - rawDt);
     if (boss.tauntedTimer > 0) boss.tauntedTimer = Math.max(0, boss.tauntedTimer - rawDt);
+
+    // Boss 5: Da Void-Maw Leviathan 3-Phase Raid Transitions (65% -> Phase 2, 30% -> Phase 3!)
+    if (boss.bossId === 'void_maw') {
+      const hpFrac = boss.hp / Math.max(1, boss.maxHp);
+      if (boss.phaseIndex === 0 && hpFrac <= 0.65) {
+        boss.phaseIndex = 1;
+        boss.abilityCd = Math.min(boss.abilityCd, 1.2);
+        pushShake(run, 14);
+        pushBanner(
+          run,
+          'PHASE 2!! VOID-MAW CHARGING COSMIC DEATH-BEAM — HIDE BEHIND PILLARS!!',
+          '#c084fc',
+          4.2,
+        );
+      } else if (boss.phaseIndex === 1 && hpFrac <= 0.3) {
+        boss.phaseIndex = 2;
+        boss.abilityCd = Math.min(boss.abilityCd, 1.0);
+        pushShake(run, 16);
+        pushBanner(
+          run,
+          'PHASE 3 COSMIC ENRAGE!! OVERLAPPING DONUTS & STACK METEORS!!',
+          '#ef4444',
+          4.5,
+        );
+      }
+    }
+
+    // Boss 4: Linked Twin Companion (Void Archon!) patrols & attacks alongside Solar Archon
+    if (boss.twin) {
+      const tw = boss.twin;
+      if (tw.hitFlash > 0) tw.hitFlash = Math.max(0, tw.hitFlash - rawDt);
+      if (boss.staggerTimer <= 0) {
+        const twinTarget =
+          run.heroes.find((h) => h.alive && h.id === 'rogue') ??
+          run.heroes.find((h) => h.alive && h.id === 'wizard') ??
+          pickBossTarget(run);
+        if (twinTarget) {
+          const td = dist(tw.pos, twinTarget.pos);
+          tw.facing = Math.atan2(twinTarget.pos.y - tw.pos.y, twinTarget.pos.x - tw.pos.x);
+          if (td > tw.radius + twinTarget.radius + 1.2) {
+            const tStep = 1.9 * rawDt;
+            tw.pos.x += Math.cos(tw.facing) * tStep;
+            tw.pos.y += Math.sin(tw.facing) * tStep;
+            tw.walkCycle += tStep;
+            tw.pos = clampArenaPos(tw.pos);
+          } else {
+            tw.attackTimer -= rawDt;
+            if (tw.attackTimer <= 0) {
+              tw.attackTimer = 1.85;
+              tw.casting = false;
+              damageHero(run, twinTarget, 38, true);
+            }
+          }
+        }
+      }
+    }
 
     if (boss.staggerTimer > 0) {
       boss.staggerTimer = Math.max(0, boss.staggerTimer - rawDt);
@@ -1987,6 +2737,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       }
     }
   }
+  if (run.phase !== 'playing') return;
 
   // 6. Step Trash Mobs (Swarmers, Ring-Breakers, Volatile Bombers + Grav-Shove Pinball Physics!)
   for (let i = run.mobs.length - 1; i >= 0; i--) {
@@ -2034,12 +2785,34 @@ export function stepRaid(run: RaidRunState, dt: number): void {
             }
           }
         }
-        if (
-          m.pos.x <= 1.5 ||
-          m.pos.x >= ARENA_W - 1.5 ||
-          m.pos.y <= 1.6 ||
-          m.pos.y >= ARENA_H - 1.5
-        ) {
+        const hitEdge =
+          m.pos.x <= 1.65 ||
+          m.pos.x >= ARENA_W - 1.65 ||
+          m.pos.y <= 1.75 ||
+          m.pos.y >= ARENA_H - 1.65;
+        if (hitEdge && run.hasLavaEdges) {
+          // Perimeter Lava / Void Trench Knockback Instant-Kill (Boss 3 & Boss 5)!
+          m.hp = 0;
+          run.mobsKilled += 1;
+          emitAudio(run, 'coil_boom');
+          pushVfx(run, {
+            kind: 'explosion',
+            pos: { ...m.pos },
+            radius: 2.2,
+            color: run.biome === 'void_crater' ? '#a855f7' : '#f97316',
+            duration: 0.45,
+          });
+          spawnParticles(run, m.pos, 16, '#f97316', '#facc15', 3, 11, 2, 4.5, 0.2, 0.55, true);
+          pushFloatText(
+            run,
+            m.pos,
+            run.biome === 'void_crater' ? 'VOID DROP KILL!!' : 'LAVA KNOCKBACK KILL!!',
+            '#facc15',
+          );
+          run.mobs.splice(i, 1);
+          continue;
+        }
+        if (hitEdge) {
           hitHardObstacle = true;
         }
         if (hitHardObstacle && hasRelic(run, 'pinball_reactor')) {
@@ -2082,17 +2855,27 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         attackFriendly = null;
       }
     } else if (m.archetype === 'ring_breaker') {
-      const targetRing: ControlRing | null =
-        run.rings.find((r) => r.owner === 'player') ??
-        run.rings.find((r) => r.id === m.targetRingId) ??
-        run.rings[0] ??
-        null;
-      if (targetRing) {
-        goalPos = targetRing.pos;
-        const dRing = dist(m.pos, targetRing.pos);
-        if (dRing <= targetRing.radius * 0.7) {
-          // Hold inside ring to drain it!
+      const playerRing: ControlRing | null = run.rings.find((r) => r.owner === 'player') ?? null;
+      const contestingHero =
+        run.heroes.find((h) => h.alive && dist(m.pos, h.pos) <= m.radius + h.radius + 1.8) ?? null;
+      if (contestingHero) {
+        attackHero = contestingHero;
+        goalPos = contestingHero.pos;
+      } else if (playerRing) {
+        goalPos = playerRing.pos;
+        if (dist(m.pos, playerRing.pos) <= playerRing.radius * 0.7) {
+          // Hold inside player ring to drain it!
           goalPos = null;
+        }
+      } else {
+        // No player-owned ring to drain -> march on nearest living hero!
+        const nearestHero =
+          run.heroes
+            .filter((h) => h.alive)
+            .sort((a, b) => dist(m.pos, a.pos) - dist(m.pos, b.pos))[0] ?? null;
+        if (nearestHero) {
+          attackHero = nearestHero;
+          goalPos = nearestHero.pos;
         }
       }
     } else {
@@ -2128,7 +2911,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       m.attackTimer -= rawDt;
       if (m.attackTimer <= 0) {
         m.attackTimer = 1.1;
-        damageHero(run, attackHero, m.damage, false);
+        damageHero(run, attackHero, m.damage, false, m);
       }
     } else if (goalPos) {
       const ang = Math.atan2(goalPos.y - m.pos.y, goalPos.x - m.pos.x);
@@ -2139,6 +2922,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       m.pos = clampArenaPos(m.pos);
     }
   }
+  if (run.phase !== 'playing') return;
 
   // 7. Step Friendly Socket-RTS Ring Troops (Scrap Boyz / Armored Bruisers!)
   for (let i = run.friendlies.length - 1; i >= 0; i--) {
@@ -2185,12 +2969,22 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       }
     }
   }
+  if (run.phase !== 'playing') return;
 
   // 8. Step Telegraphs & Persistent Pools (Acid / Burn Zones)
   for (let i = run.telegraphs.length - 1; i >= 0; i--) {
     const t: ArenaTelegraph | undefined = run.telegraphs[i];
     if (!t) continue;
     t.age += rawDt;
+
+    // Stack Meteor circle tracks its target hero live!
+    if (t.kind === 'stack_circle' && t.targetHeroId) {
+      const th = getHero(run, t.targetHeroId);
+      if (th.alive) {
+        t.pos.x = th.pos.x;
+        t.pos.y = th.pos.y;
+      }
+    }
 
     if (t.kind === 'acid_pool' || t.kind === 'burn_zone') {
       t.tickTimer = (t.tickTimer ?? 0.45) - rawDt;
@@ -2265,11 +3059,80 @@ export function stepRaid(run: RaidRunState, dt: number): void {
               f.hitFlash = 0.16;
             }
           }
+        } else if (t.kind === 'donut' && t.innerRadius !== undefined) {
+          pushShake(run, 10);
+          pushVfx(run, {
+            kind: 'ring_burst',
+            pos: { ...t.pos },
+            radius: t.radius,
+            color: t.color,
+            duration: 0.45,
+          });
+          for (const h of run.heroes) {
+            if (!h.alive) continue;
+            const d = dist(t.pos, h.pos);
+            if (d >= t.innerRadius && d <= t.radius) {
+              damageHero(run, h, t.damage, true);
+            }
+          }
+          for (const f of run.friendlies) {
+            const d = dist(t.pos, f.pos);
+            if (d >= t.innerRadius && d <= t.radius) f.hp -= Math.round(t.damage * 0.55);
+          }
+        } else if (t.kind === 'band' && t.bandXMin !== undefined && t.bandXMax !== undefined) {
+          pushShake(run, 9);
+          for (const h of run.heroes) {
+            if (h.alive && h.pos.x >= t.bandXMin && h.pos.x <= t.bandXMax) {
+              damageHero(run, h, t.damage, true);
+            }
+          }
+          for (const f of run.friendlies) {
+            if (f.pos.x >= t.bandXMin && f.pos.x <= t.bandXMax) {
+              f.hp -= Math.round(t.damage * 0.6);
+            }
+          }
+        } else if (t.kind === 'stack_circle') {
+          const soaked = run.heroes.filter((h) => h.alive && dist(t.pos, h.pos) <= t.radius);
+          const count = Math.max(1, soaked.length);
+          const perHeroDmg = Math.round(t.damage / count);
+          pushShake(run, count >= (t.minStack ?? 2) ? 6 : 13);
+          pushVfx(run, {
+            kind: 'explosion',
+            pos: { ...t.pos },
+            radius: t.radius,
+            color: '#facc15',
+            duration: 0.45,
+          });
+          for (const h of soaked) {
+            damageHero(run, h, perHeroDmg, true);
+          }
+          if (count >= (t.minStack ?? 2)) {
+            pushFloatText(run, t.pos, `SPLIT x${count} (-${perHeroDmg})!`, '#4ade80');
+          } else {
+            pushFloatText(run, t.pos, `UNSTACKED -${perHeroDmg}!!`, '#ef4444');
+          }
+        } else if (t.kind === 'los_beam') {
+          pushVfx(run, {
+            kind: 'ring_burst',
+            pos: { ...t.pos },
+            radius: 18,
+            color: '#c084fc',
+            duration: 0.5,
+          });
+          for (const h of run.heroes) {
+            if (!h.alive) continue;
+            if (isBlockedByPillar(t.pos, h.pos, run.props)) {
+              pushFloatText(run, h.pos, 'PILLAR BLOCKED!', '#4ade80');
+            } else {
+              damageHero(run, h, t.damage, true);
+            }
+          }
         }
       }
       run.telegraphs.splice(i, 1);
     }
   }
+  if (run.phase !== 'playing') return;
 
   // 9. Step Pending Twin-Comet Impacts
   for (let i = run.pendingComets.length - 1; i >= 0; i--) {
@@ -2281,9 +3144,11 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       run.pendingComets.splice(i, 1);
     }
   }
+  if (run.phase !== 'playing') return;
 
   // 10. Step Projectiles (Wizard Void-Bolts & Rail-Turret Plasma Bolts!)
   for (let i = run.projectiles.length - 1; i >= 0; i--) {
+    if (run.phase !== 'playing') return;
     const pr = run.projectiles[i];
     if (!pr) continue;
     pr.age += rawDt;
@@ -2297,17 +3162,30 @@ export function stepRaid(run: RaidRunState, dt: number): void {
     let hit = false;
     let directHitMobId: number | null = null;
     if (pr.team === 'player') {
-      if (run.boss.hp > 0 && dist(pr.pos, run.boss.pos) <= run.boss.radius + 0.4) {
+      const hitSet = pr.hitIds;
+      const bossHitBefore = Boolean(hitSet?.includes(run.boss.id));
+      const hitMainBoss =
+        !bossHitBefore && run.boss.hp > 0 && dist(pr.pos, run.boss.pos) <= run.boss.radius + 0.4;
+      const hitTwinBoss =
+        !bossHitBefore &&
+        run.boss.hp > 0 &&
+        Boolean(run.boss.twin && dist(pr.pos, run.boss.twin.pos) <= run.boss.twin.radius + 0.4);
+      if (hitMainBoss || hitTwinBoss) {
         if (pr.shredArmor) run.boss.armorShredTimer = Math.max(run.boss.armorShredTimer, 4.0);
+        if (hitTwinBoss && run.boss.twin) run.boss.twin.hitFlash = 0.14;
+        hitSet?.push(run.boss.id);
         damageBoss(run, pr.damage, pr.sourceHeroId);
         hit = true;
-      } else {
+      }
+      if (!hit || pr.pierce) {
         for (const m of run.mobs) {
-          if (m.hp > 0 && dist(pr.pos, m.pos) <= m.radius + 0.45) {
+          if (m.hp <= 0 || hitSet?.includes(m.id)) continue;
+          if (dist(pr.pos, m.pos) <= m.radius + 0.45) {
+            hitSet?.push(m.id);
             damageMob(run, m, pr.damage, pr.sourceHeroId);
             directHitMobId = m.id;
             hit = true;
-            break;
+            if (!pr.pierce) break;
           }
         }
       }
@@ -2319,7 +3197,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         }
       }
     }
-    if (hit) run.projectiles.splice(i, 1);
+    if (hit && !pr.pierce) run.projectiles.splice(i, 1);
   }
 
   // 11. Step 2.5D Physics Particles & Age VFX

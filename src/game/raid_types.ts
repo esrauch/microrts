@@ -50,7 +50,19 @@ export type RelicId =
   | 'phase_capacitor'
   | 'pinball_reactor'
   | 'vampiric_expose'
-  | 'twin_comet_rift';
+  | 'twin_comet_rift'
+  | 'juggernaut_charge'
+  | 'molten_bulwark'
+  | 'sanctuary_beam'
+  | 'purifying_nova'
+  | 'scrap_artillery'
+  | 'turret_overcharge'
+  | 'quantum_reset'
+  | 'chrono_haste_field'
+  | 'singularity_nova'
+  | 'shadow_clone_mark'
+  | 'chain_coil_capacitor'
+  | 'titan_slayer_core';
 
 export interface RelicSpec {
   readonly id: RelicId;
@@ -109,19 +121,43 @@ export interface HeroState {
   healBeamTargetId: HeroId | null; // Visual emerald beam target
 }
 
-export type BossId = 'scrap_colossus' | 'arachna_9';
+export type BossIndex = 0 | 1 | 2 | 3 | 4;
+export type BossId = 'scrap_colossus' | 'arachna_9' | 'magma_pyrox' | 'twin_archons' | 'void_maw';
 
 export interface BossCastState {
   readonly id: string;
   readonly name: string;
   readonly kind:
-    'tank_buster' | 'cleave' | 'bull_charge' | 'quake_stomp' | 'brood_mend' | 'acid_volley';
+    | 'tank_buster'
+    | 'cleave'
+    | 'bull_charge'
+    | 'quake_stomp'
+    | 'brood_mend'
+    | 'acid_volley'
+    | 'wrath_knockback'
+    | 'magma_dance'
+    | 'radiant_heal'
+    | 'stack_meteor'
+    | 'void_donut'
+    | 'void_breath'
+    | 'pillar_death_beam';
   readonly interruptible: boolean;
   elapsed: number;
   duration: number;
   targetHeroId: HeroId | null;
   targetPos: Vec2;
   angle: number;
+}
+
+export interface TwinBossCompanion {
+  readonly name: string;
+  pos: Vec2;
+  radius: number;
+  facing: number;
+  walkCycle: number;
+  hitFlash: number;
+  attackTimer: number;
+  casting: boolean;
 }
 
 export interface BossState {
@@ -150,6 +186,8 @@ export interface BossState {
   scriptStep: number;
   addWaveTimer: number;
   cast: BossCastState | null;
+  // Linked companion boss (Boss 4: Twin Archons — Void Archon!)
+  twin: TwinBossCompanion | null;
   // Active charge motion (Boss 1 Bull-Charge)
   charging: boolean;
   chargeDir: Vec2;
@@ -200,7 +238,8 @@ export interface FriendlyUnit {
 }
 
 export type ControlRingMode = 'capture_defend' | 'charge_trigger' | 'hold_power';
-export type ControlRingKind = 'war_gate' | 'rail_turret' | 'overclock';
+export type ControlRingKind =
+  'war_gate' | 'rail_turret' | 'overclock' | 'ion_strike' | 'aegis_well';
 
 export interface ControlRing {
   readonly id: number;
@@ -212,7 +251,8 @@ export interface ControlRing {
   owner: 'neutral' | 'player';
   contested: boolean;
   progress: number; // 0..1
-  actionTimer: number; // spawn wave timer / turret shot timer
+  actionTimer: number; // spawn wave timer / turret shot timer / charge_trigger cooldown
+  secondaryTimer?: number;
 }
 
 export type ArenaPropKind = 'pillar' | 'plasma_coil';
@@ -227,7 +267,16 @@ export interface ArenaProp {
   hitFlash: number;
 }
 
-export type TelegraphKind = 'circle' | 'cone' | 'line' | 'acid_pool' | 'burn_zone';
+export type TelegraphKind =
+  | 'circle'
+  | 'cone'
+  | 'line'
+  | 'acid_pool'
+  | 'burn_zone'
+  | 'donut'
+  | 'band'
+  | 'stack_circle'
+  | 'los_beam';
 
 export interface ArenaTelegraph {
   readonly id: number;
@@ -235,6 +284,11 @@ export interface ArenaTelegraph {
   readonly kind: TelegraphKind;
   readonly pos: Vec2;
   readonly radius: number;
+  readonly innerRadius?: number;
+  readonly bandXMin?: number;
+  readonly bandXMax?: number;
+  readonly targetHeroId?: HeroId;
+  readonly minStack?: number;
   readonly angle?: number;
   readonly coneHalfAngle?: number;
   readonly endPos?: Vec2;
@@ -257,6 +311,8 @@ export interface RaidProjectile {
   readonly splashRadius: number;
   readonly color: string;
   readonly shredArmor?: boolean;
+  readonly pierce?: boolean;
+  readonly hitIds?: number[] | undefined;
   readonly sourceHeroId?: HeroId;
   age: number;
   life: number;
@@ -334,12 +390,16 @@ export interface RaidRunState {
   nextId: number;
   phase: RaidPhase;
   practiceMode: boolean;
-  bossIndex: 0 | 1; // Vertical Slice: 0 = Scrap-Colossus, 1 = Arachna-9
+  bossIndex: BossIndex; // 5-Boss Gauntlet: 0..4
+  endlessLoop: number; // 0 = Main 5-Boss Run, 1+ = Endless Escalation Loop!
+  hasLavaEdges: boolean; // Boss 3 & 5: Grav-Shove mobs into perimeter Lava/Void Trench = INSTANT KILL!
   biome: RaidBiome;
   arenaW: number;
   arenaH: number;
   elapsed: number;
   totalRunElapsed: number;
+  skillsCastCount: number; // Quantum Reset relic counter
+  warCryBuffTimer: number; // Juggernaut Charge relic buff timer on Tank
   // 4-Hero Party & Unified 8-Button Master Action Bar
   heroes: HeroState[];
   skillCooldowns: Record<SkillId, number>;
@@ -368,6 +428,7 @@ export interface RaidRunState {
   partyHpMult: number;
   partyCdMult: number;
   bossHpMult: number;
+  bossDmgMult: number;
   // Juice & Encounter Callouts
   shakeIntensity: number;
   bannerText: string;

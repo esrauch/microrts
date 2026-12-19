@@ -125,6 +125,22 @@ if __name__ == "__main__":
     bake_grid("zoltar_vex9_spritesheet_1797699252426.jpg", "raid_heroes_2.png", 4, 2, 128, 128)
     bake_grid("boss_sprite_sheet_4x2_v2_1797699275890.jpg", "raid_bosses.png", 4, 2, 192, 192)
     bake_grid(
+        "boss_spritesheet_pyrox_voidmaw_v2_1797721039232.jpg",
+        "raid_bosses_2.png",
+        4,
+        2,
+        192,
+        192,
+    )
+    bake_grid(
+        "archon_spritesheet_1797721020037.jpg",
+        "raid_bosses_3.png",
+        4,
+        2,
+        192,
+        192,
+    )
+    bake_grid(
         "arena_props_spritesheet_1797699252952.jpg",
         "raid_props.png",
         4,

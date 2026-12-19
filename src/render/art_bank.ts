@@ -84,6 +84,8 @@ export interface RaidArtSheets {
   readonly heroes1: HTMLImageElement | null;
   readonly heroes2: HTMLImageElement | null;
   readonly bosses: HTMLImageElement | null;
+  readonly bosses2: HTMLImageElement | null;
+  readonly bosses3: HTMLImageElement | null;
   readonly props: HTMLImageElement | null;
   readonly splash: HTMLImageElement | null;
 }
@@ -177,6 +179,8 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     heroes1: null,
     heroes2: null,
     bosses: null,
+    bosses2: null,
+    bosses3: null,
     props: null,
     splash: null,
   },
@@ -244,6 +248,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     raidHeroes1,
     raidHeroes2,
     raidBosses,
+    raidBosses2,
+    raidBosses3,
     raidProps,
     raidSplash,
     hdSprites,
@@ -306,6 +312,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/raid/raid_heroes_1.png'),
     tryLoadImage('./art/raid/raid_heroes_2.png'),
     tryLoadImage('./art/raid/raid_bosses.png'),
+    tryLoadImage('./art/raid/raid_bosses_2.png'),
+    tryLoadImage('./art/raid/raid_bosses_3.png'),
     tryLoadImage('./art/raid/raid_props.png'),
     tryLoadImage('./art/raid/raid_splash.png'),
     loadSprites('./sprites/hd').catch(() => null),
@@ -386,6 +394,8 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       heroes1: raidHeroes1,
       heroes2: raidHeroes2,
       bosses: raidBosses,
+      bosses2: raidBosses2,
+      bosses3: raidBosses3,
       props: raidProps,
       splash: raidSplash,
     },

@@ -7,9 +7,16 @@
  *   with Armed Tap->Target state on [S] Meteor Rift & [F] Grav-Shove, plus dynamic [R] REZ/PURGE!
  * - Between-Boss Roguelike Relic Draft (1 of 3) + Field Forge (1 of 3) Overlay
  */
-import { RAID_BOSSES } from '../game/raid_bosses';
+import { RAID_BOSSES, TOTAL_BOSSES } from '../game/raid_bosses';
 import { FORGE_MAP, MASTER_SKILLS, RELIC_MAP } from '../game/raid_relics';
-import type { ForgeUpgradeId, HeroId, RaidRunState, RelicId, SkillId } from '../game/raid_types';
+import type {
+  BossIndex,
+  ForgeUpgradeId,
+  HeroId,
+  RaidRunState,
+  RelicId,
+  SkillId,
+} from '../game/raid_types';
 
 export interface RaidHudCallbacks {
   getRun(): RaidRunState;
@@ -17,7 +24,8 @@ export interface RaidHudCallbacks {
   getSelectedHero(): HeroId | null;
   isMuted(): boolean;
   onStartNewRun(): void;
-  onStartPractice(bossIndex: 0 | 1): void;
+  onStartPractice(bossIndex: BossIndex): void;
+  onContinueEndless(): void;
   onBackToTitle(): void;
   onToggleMute(): void;
   onSelectHeroFrame(heroId: HeroId): void;
@@ -93,8 +101,8 @@ function injectStyles(): void {
     .rd-title { font-size: clamp(26px, 6vw, 44px); font-weight: 900; letter-spacing: 0.06em; color: #facc15; text-shadow: 3px 3px 0 #991b1b, 5px 5px 0 #000; margin: 0 0 4px; line-height: 1.05; }
     .rd-sub { font-size: 11.5px; font-weight: 800; color: #4ade80; letter-spacing: 0.07em; margin-bottom: 12px; text-transform: uppercase; }
     .rd-go { width: 100%; padding: 12px; font-size: 17px; font-weight: 900; letter-spacing: 0.07em; color: #05070a; background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%); border: 3px solid #fef08a; box-shadow: 0 4px 0 #000; }
-    .rd-practice-row { display: flex; gap: 8px; margin-top: 8px; }
-    .rd-sec-btn { flex: 1; padding: 9px 8px; font-size: 11.5px; font-weight: 900; background: #161426; color: #f8fafc; border: 2px solid #64748b; }
+    .rd-practice-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .rd-sec-btn { flex: 1 1 30%; min-width: 112px; padding: 7px 6px; font-size: 10.5px; font-weight: 900; background: #161426; color: #f8fafc; border: 2px solid #64748b; }
     .rd-sec-btn:hover { border-color: #facc15; color: #facc15; }
     .rd-hint { margin-top: 11px; font-size: 10.5px; color: #cbd5e1; line-height: 1.48; text-align: left; background: rgba(20, 18, 32, 0.85); border: 1.5px solid #334155; padding: 8px 10px; }
     .rd-draft-sec { font-size: 11px; font-weight: 900; color: #facc15; text-align: left; margin: 10px 0 5px; letter-spacing: 0.06em; }
@@ -225,11 +233,13 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
       <img class="rd-splash" src="./art/raid/raid_splash.png" alt="" />
       <div class="rd-card">
         <h1 class="rd-title">IRON VANGUARD</h1>
-        <div class="rd-sub">PURE REAL-TIME 4-HERO SCI-FANTASY PARTY BOSS RUSH</div>
-        <button class="rd-go" data-action="start-run">START 2-BOSS ROGUELIKE RUSH!!</button>
+        <div class="rd-sub">PURE REAL-TIME 4-HERO SCI-FANTASY 5-BOSS ROGUELIKE GAUNTLET</div>
+        <button class="rd-go" data-action="start-run">START 5-BOSS ROGUELIKE GAUNTLET!!</button>
         <div class="rd-practice-row">
-          <button class="rd-sec-btn" data-practice="0">PRACTICE: 1. ${RAID_BOSSES[0]?.name ?? 'COLOSSUS'}</button>
-          <button class="rd-sec-btn" data-practice="1">PRACTICE: 2. ${RAID_BOSSES[1]?.name ?? 'ARACHNA-9'}</button>
+          ${RAID_BOSSES.map(
+            (b) =>
+              `<button class="rd-sec-btn" data-practice="${b.index}">PRACTICE ${b.index + 1}: ${b.name.split(':')[0]?.replace('IRON ', '').replace('BROOD-MATRIX ', '').replace('MAGMA OVERLORD ', '').replace('DA ', '') ?? b.name}</button>`,
+          ).join('')}
         </div>
         <div class="rd-hint">
           <b>PURE REAL-TIME BATTLEHEART CONTROLS (NO PAUSE):</b><br/>
@@ -241,18 +251,26 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
     `;
     overlay.querySelector('[data-action="start-run"]')?.addEventListener('click', cb.onStartNewRun);
     overlay.querySelectorAll<HTMLButtonElement>('[data-practice]').forEach((b) => {
-      b.addEventListener('click', () => cb.onStartPractice(Number(b.dataset['practice']) as 0 | 1));
+      b.addEventListener('click', () =>
+        cb.onStartPractice(Number(b.dataset['practice']) as BossIndex),
+      );
     });
   };
 
   const renderDraft = (run: RaidRunState): void => {
     overlay.style.display = 'flex';
-    const nextBoss = RAID_BOSSES[1];
+    const nextIdx: BossIndex =
+      run.bossIndex + 1 < TOTAL_BOSSES ? ((run.bossIndex + 1) as BossIndex) : 0;
+    const nextBoss = RAID_BOSSES[nextIdx];
+    const nextLabel =
+      nextIdx === 0
+        ? `ENTER ENDLESS LOOP ${run.endlessLoop + 1}: ${nextBoss?.name ?? 'COLOSSUS'} →`
+        : `FACE BOSS ${nextIdx + 1}: ${nextBoss?.name ?? 'NEXT BOSS'} →`;
     overlay.innerHTML = `
       <img class="rd-splash" src="./art/raid/raid_splash.png" alt="" />
       <div class="rd-card">
-        <h1 class="rd-title" style="color:#4ade80;font-size:30px">BOSS 1 OBLITERATED!!</h1>
-        <div class="rd-sub">PARTY RESTORED TO 100% · DRAFT 1 RELIC &amp; 1 FIELD FORGE UPGRADE</div>
+        <h1 class="rd-title" style="color:#4ade80;font-size:30px">BOSS ${run.bossIndex + 1} OBLITERATED!!</h1>
+        <div class="rd-sub">PARTY RESTORED TO 100% · DRAFT 1 RELIC (24-POOL) &amp; 1 FIELD FORGE UPGRADE</div>
         <div class="rd-draft-sec">1. CHOOSE 1 TRANSFORMATIVE PARTY RELIC (${run.pickedRelicInDraft ? 'LOCKED ✓' : 'PICK 1'})</div>
         <div class="rd-draft-grid">
           ${run.draftRelicChoices
@@ -284,7 +302,7 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
             })
             .join('')}
         </div>
-        <button class="rd-go" data-action="next-boss">FACE BOSS 2: ${nextBoss?.name ?? 'ARACHNA-9'} →</button>
+        <button class="rd-go" data-action="next-boss">${nextLabel}</button>
       </div>
     `;
     overlay.querySelectorAll<HTMLButtonElement>('[data-relic]').forEach((b) => {
@@ -313,17 +331,21 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
             : `FELL TO ${run.boss.name} (${Math.ceil((run.boss.hp / run.boss.maxHp) * 100)}% HP LEFT)`
         }</div>
         <div class="rd-stats">
-          <div class="rd-stat"><div class="l">BOSSES DEFEATED</div><div class="v">${run.bossesDefeated} / ${run.practiceMode ? 1 : 2}</div></div>
+          <div class="rd-stat"><div class="l">BOSSES DEFEATED</div><div class="v">${run.bossesDefeated} / ${run.practiceMode ? 1 : TOTAL_BOSSES}${run.endlessLoop > 0 ? ` (LOOP ${run.endlessLoop + 1})` : ''}</div></div>
           <div class="rd-stat"><div class="l">RUN TIME</div><div class="v">${fmtTime(run.totalRunElapsed)}</div></div>
-          <div class="rd-stat"><div class="l">RINGS CAPTURED</div><div class="v">${run.ringsCaptured}</div></div>
+          <div class="rd-stat"><div class="l">RINGS / STRIKES</div><div class="v">${run.ringsCaptured}</div></div>
           <div class="rd-stat"><div class="l">PILLARS / COILS / INTS</div><div class="v">${run.pillarsShattered} / ${run.coilsDetonated} / ${run.interruptsLanded}</div></div>
         </div>
         <div class="rd-practice-row">
-          <button class="rd-go" style="flex:1.5" data-action="retry">${run.practiceMode ? 'REPLAY BOSS!!' : 'PLAY AGAIN!!'}</button>
+          ${won && !run.practiceMode ? `<button class="rd-go" style="flex:1.8;background:linear-gradient(180deg,#c084fc 0%,#7c3aed 100%);color:#fff" data-action="endless">ENTER ENDLESS LOOP ${run.endlessLoop + 2} →</button>` : ''}
+          <button class="rd-go" style="flex:1.3" data-action="retry">${run.practiceMode ? 'REPLAY BOSS!!' : 'PLAY AGAIN!!'}</button>
           <button class="rd-sec-btn" data-action="title">TITLE</button>
         </div>
       </div>
     `;
+    overlay
+      .querySelector('[data-action="endless"]')
+      ?.addEventListener('click', cb.onContinueEndless);
     overlay
       .querySelector('[data-action="retry"]')
       ?.addEventListener('click', () =>
@@ -360,6 +382,8 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
       // Top Boss Bar + Live Cast Bar
       const b = run.boss;
       const flags: string[] = [];
+      if (run.endlessLoop > 0) flags.push(`LOOP ${run.endlessLoop + 1}`);
+      if (b.bossId === 'void_maw') flags.push(`P${b.phaseIndex + 1}`);
       if (b.staggerTimer > 0) flags.push(`STUNNED ${b.staggerDmgMult}x`);
       if (b.exposedTimer > 0) flags.push('EXPOSED +50%');
       if (b.armorShredTimer > 0) flags.push('SHREDDED');
@@ -425,25 +449,36 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
         const cd = run.skillCooldowns[sk.id];
         const maxCd = Math.max(0.1, run.skillMaxCooldowns[sk.id]);
         const isArmed = armed === sk.id;
-        const isRezReady = sk.id === 'bio_reboot' && anyDead && cd <= 0 && Boolean(owner?.alive);
+        const isWebBlocked = Boolean(
+          owner?.alive && owner.webbedTimer > 0 && sk.id !== 'bio_reboot',
+        );
+        const healerSelfWebbed = sk.id === 'bio_reboot' && Boolean(owner?.webbedTimer);
+        const isRezReady =
+          sk.id === 'bio_reboot' &&
+          anyDead &&
+          !healerSelfWebbed &&
+          cd <= 0 &&
+          Boolean(owner?.alive);
 
-        btn.className = `rd-sk ${!owner?.alive ? 'dead' : cd > 0 ? 'cd' : ''} ${isArmed ? 'armed' : ''} ${isRezReady ? 'rez-pulse' : ''}`;
+        btn.className = `rd-sk ${!owner?.alive || isWebBlocked ? 'dead' : cd > 0 ? 'cd' : ''} ${isArmed ? 'armed' : ''} ${isRezReady ? 'rez-pulse' : ''}`;
         mask.style.height = cd > 0 ? `${Math.min(100, (cd / maxCd) * 100).toFixed(0)}%` : '0%';
 
         if (sk.id === 'bio_reboot') {
-          nm.textContent = anyDead ? 'REZ!!' : 'PURGE';
+          nm.textContent = anyDead && !healerSelfWebbed ? 'REZ!!' : 'PURGE';
         }
         st.textContent = !owner?.alive
           ? 'DOWN'
-          : cd > 0
-            ? `${cd.toFixed(1)}s`
-            : isArmed
-              ? 'TAP MAP!'
-              : sk.id === 'bio_reboot'
-                ? anyDead
-                  ? 'REVIVE!'
-                  : 'CLEANSE'
-                : sk.shortName;
+          : isWebBlocked
+            ? 'WEBBED'
+            : cd > 0
+              ? `${cd.toFixed(1)}s`
+              : isArmed
+                ? 'TAP MAP!'
+                : sk.id === 'bio_reboot'
+                  ? anyDead && !healerSelfWebbed
+                    ? 'REVIVE!'
+                    : 'CLEANSE'
+                  : sk.shortName;
       }
 
       // Active Relic Pills (top right)
