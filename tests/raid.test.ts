@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+import {
+  castMasterSkill,
+  commandMoveAllFormation,
+  commandMoveHero,
+  createRaidRun,
+  getHero,
+  proceedToNextBoss,
+  selectDraftForge,
+  selectDraftRelic,
+  startNewRun,
+  startPracticeBoss,
+  stepRaid,
+} from '../src/game/raid_sim';
+import type { RaidRunState } from '../src/game/raid_types';
+
+function stepMany(run: RaidRunState, steps: number, dt = 0.05): void {
+  for (let i = 0; i < steps; i++) stepRaid(run, dt);
+}
+
+describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
+  it('initializes 4 heroes, Boss 1 arena with Capture-and-Defend Socket-RTS Rings, Pillars & Plasma Coils, and runs autocast/auto-heal defaults', () => {
+    const run = createRaidRun(1981);
+    expect(run.phase).toBe('title');
+    startNewRun(run);
+    expect(run.phase).toBe('playing');
+    expect(run.heroes).toHaveLength(4);
+    expect(run.rings.some((r) => r.kind === 'war_gate' && r.mode === 'capture_defend')).toBe(true);
+    expect(run.props.some((p) => p.kind === 'pillar')).toBe(true);
+    expect(run.props.some((p) => p.kind === 'plasma_coil')).toBe(true);
+
+    // Injure Tank and let Sister Astra's auto-heal beam + party auto-attacks run with zero input!
+    const tank = getHero(run, 'tank');
+    tank.hp = 300;
+    const bossStartHp = run.boss.hp;
+    stepMany(run, 60, 0.05);
+    expect(tank.hp).toBeGreaterThan(300);
+    expect(run.boss.hp).toBeLessThan(bossStartHp);
+  });
+
+  it('supports single-hero drag movement and Empty-Ground Move-All formation repositioning', () => {
+    const run = createRaidRun(2001);
+    startNewRun(run);
+
+    commandMoveHero(run, 'rogue', { x: 4.5, y: 9.0 });
+    stepMany(run, 40, 0.05);
+    expect(getHero(run, 'rogue').pos.x).toBeLessThan(10);
+
+    commandMoveAllFormation(run, { x: 20, y: 14 });
+    stepMany(run, 30, 0.05);
+    for (const h of run.heroes) {
+      expect(h.pos.x).toBeGreaterThan(14);
+    }
+  });
+
+  it('handles Tank [Q] War Cry Taunt, [W] Iron Bulwark mitigation + Ironclad Thorns, and Healer [E] Nova Mend + [R] Bio-Reboot / Purge', () => {
+    const run = createRaidRun(2002);
+    startNewRun(run);
+    run.relics.push('spiked_war_horn', 'ironclad_thorns');
+
+    // [Q] War Cry taunts boss & grants Spiked War-Horn barrier to all 4 heroes
+    expect(castMasterSkill(run, 'war_cry')).toBe(true);
+    expect(run.boss.tauntedTimer).toBeGreaterThan(4);
+    expect(getHero(run, 'wizard').shield).toBeGreaterThan(40);
+
+    // [W] Iron Bulwark mitigates Tank-Buster + reflects Thorns damage!
+    const tank = getHero(run, 'tank');
+    expect(castMasterSkill(run, 'iron_bulwark')).toBe(true);
+    expect(tank.bulwarkTimer).toBeGreaterThan(4);
+    const bossHpBefore = run.boss.hp;
+    run.boss.cast = {
+      id: 'tb',
+      name: 'CRUSHING OVERHEAD',
+      kind: 'tank_buster',
+      interruptible: false,
+      elapsed: 2.09,
+      duration: 2.1,
+      targetHeroId: 'tank',
+      targetPos: { ...tank.pos },
+      angle: 0,
+    };
+    stepRaid(run, 0.05);
+    expect(tank.hp).toBeGreaterThan(450); // Barely scratched through +75% DR + shield!
+    expect(run.boss.hp).toBeLessThan(bossHpBefore); // Ironclad Thorns reflected damage!
+
+    // [R] Purge clears Living Bomb & Cyber-Web when all heroes are alive (10s CD)
+    const wiz = getHero(run, 'wizard');
+    wiz.bombTimer = 2.5;
+    wiz.webbedTimer = 3.0;
+    expect(castMasterSkill(run, 'bio_reboot')).toBe(true);
+    expect(wiz.bombTimer).toBe(0);
+    expect(wiz.webbedTimer).toBe(0);
+    expect(run.skillCooldowns.bio_reboot).toBeLessThanOrEqual(10);
+
+    // [R] Bio-Reboot resurrects a fallen hero when someone is dead (36s CD)
+    run.skillCooldowns.bio_reboot = 0;
+    wiz.alive = false;
+    wiz.hp = 0;
+    expect(castMasterSkill(run, 'bio_reboot')).toBe(true);
+    expect(run.skillCooldowns.bio_reboot).toBeGreaterThan(30);
+    stepMany(run, 42, 0.05);
+    expect(wiz.alive).toBe(true);
+    expect(wiz.hp).toBeGreaterThan(150);
+
+    // [E] Nova Mend burst-heals & shields everyone
+    tank.hp = 200;
+    expect(castMasterSkill(run, 'nova_mend')).toBe(true);
+    expect(tank.hp).toBeGreaterThan(320);
+  });
+
+  it('captures Capture-and-Defend War-Gate & Rail-Turret Socket-RTS Rings and streams live friendly troops', () => {
+    const run = createRaidRun(2003);
+    startNewRun(run);
+    run.relics.push('drop_pod_overdrive');
+
+    const warGate = run.rings.find((r) => r.kind === 'war_gate');
+    expect(warGate).toBeTruthy();
+    if (!warGate) return;
+
+    // Move Rogue straight onto War-Gate Ring
+    const rogue = getHero(run, 'rogue');
+    rogue.pos = { ...warGate.pos };
+    stepMany(run, 50, 0.05); // 2.5s (Drop-Pod Overdrive captures in 1.75s!)
+
+    expect(warGate.owner).toBe('player');
+    expect(run.ringsCaptured).toBeGreaterThanOrEqual(1);
+    expect(run.friendlies.length).toBeGreaterThanOrEqual(2);
+    expect(run.friendlies[0]?.kind).toBe('armored_bruiser');
+  });
+
+  it('triggers Physics Environmental Interactions: Pillar Charge-Stun (2x DMG), Meteor Plasma Coil Detonation, & Grav-Shove Bomber Blast', () => {
+    const run = createRaidRun(2004);
+    startNewRun(run);
+
+    // 1. Boss 1 Bull-Charge into Obsidian Pillar shatters it & stuns Boss at 2x DMG!
+    const pillar = run.props.find((p) => p.kind === 'pillar' && p.intact);
+    expect(pillar).toBeTruthy();
+    if (!pillar) return;
+    run.boss.pos = { x: pillar.pos.x, y: pillar.pos.y - 2.6 };
+    run.boss.charging = true;
+    run.boss.chargeDir = { x: 0, y: 1 };
+    run.boss.chargeTimer = 1.0;
+    stepMany(run, 10, 0.05);
+    expect(pillar.intact).toBe(false);
+    expect(run.pillarsShattered).toBe(1);
+    expect(run.boss.staggerTimer).toBeGreaterThan(3.5);
+    expect(run.boss.staggerDmgMult).toBe(2.0);
+
+    // 2. Wizard [S] Meteor Rift aimed at a Volatile Plasma Coil detonates it!
+    const coil = run.props.find((p) => p.kind === 'plasma_coil' && p.intact);
+    expect(coil).toBeTruthy();
+    if (!coil) return;
+    expect(castMasterSkill(run, 'meteor_rift', { ...coil.pos })).toBe(true);
+    expect(coil.intact).toBe(false);
+    expect(run.coilsDetonated).toBe(1);
+
+    // 3. Rogue [F] Grav-Shove blasts a Volatile Bomber straight into Boss for friendly-fire blast!
+    const rogue = getHero(run, 'rogue');
+    run.boss.pos = { x: 14, y: 6 };
+    rogue.pos = { x: 14, y: 10.5 };
+    run.mobs.push({
+      id: run.nextId++,
+      archetype: 'volatile_bomber',
+      pos: { x: 14, y: 8.6 },
+      vel: { x: 0, y: 0 },
+      radius: 0.6,
+      hp: 110,
+      maxHp: 110,
+      moveSpeed: 3,
+      damage: 15,
+      attackTimer: 1,
+      facing: Math.PI / 2,
+      hitFlash: 0,
+      frozenTimer: 0,
+      stunTimer: 0,
+      tauntedTimer: 0,
+      exposedTimer: 0,
+      shovedByRogueTimer: 0,
+      targetRingId: null,
+    });
+    const hpBeforeBomber = run.boss.hp;
+    expect(castMasterSkill(run, 'grav_shove', { x: 14, y: 6 })).toBe(true);
+    stepMany(run, 12, 0.05);
+    expect(run.boss.hp).toBeLessThan(hpBeforeBomber - 150);
+  });
+
+  it('interrupts Boss 2 Brood-Mend with [A] Stasis Nova + triggers Chrono-Siphon Lens & completes the full 2-Boss Roguelike Draft -> Victory loop', () => {
+    const run = createRaidRun(2005);
+    startNewRun(run);
+
+    // Defeat Boss 1 -> opens Roguelike Relic + Field Forge Draft!
+    run.boss.hp = 10;
+    castMasterSkill(run, 'phase_mark');
+    expect(run.phase).toBe('draft');
+    expect(run.draftRelicChoices).toHaveLength(3);
+    expect(run.draftForgeChoices).toHaveLength(3);
+
+    const chosenRelic = run.draftRelicChoices[0];
+    expect(chosenRelic).toBeTruthy();
+    if (chosenRelic) expect(selectDraftRelic(run, chosenRelic)).toBe(true);
+    expect(selectDraftForge(run, 'temper_weapons')).toBe(true);
+    expect(proceedToNextBoss(run)).toBe(true);
+
+    expect(run.phase).toBe('playing');
+    expect(run.bossIndex).toBe(1);
+    expect(run.boss.bossId).toBe('arachna_9');
+
+    // Test Boss 2 Interrupt + Chrono-Siphon Lens (-50% ALL CDs!)
+    if (!run.relics.includes('chrono_siphon_lens')) run.relics.push('chrono_siphon_lens');
+    run.skillCooldowns.nova_mend = 12;
+    run.boss.cast = {
+      id: 'mend_1',
+      name: 'BROOD-MEND',
+      kind: 'brood_mend',
+      interruptible: true,
+      elapsed: 0.8,
+      duration: 2.7,
+      targetHeroId: null,
+      targetPos: { ...run.boss.pos },
+      angle: 0,
+    };
+    expect(castMasterSkill(run, 'stasis_nova')).toBe(true);
+    expect(run.boss.cast).toBeNull();
+    expect(run.interruptsLanded).toBe(1);
+    expect(run.skillCooldowns.nova_mend).toBeLessThanOrEqual(6.1);
+
+    // Finish Boss 2 -> Victory!
+    run.boss.hp = 20;
+    castMasterSkill(run, 'phase_mark');
+    expect(run.phase).toBe('victory');
+    expect(run.bossesDefeated).toBe(2);
+  });
+
+  it('supports Practice Mode for launching directly into Boss 2', () => {
+    const run = createRaidRun(2006);
+    startPracticeBoss(run, 1);
+    expect(run.phase).toBe('playing');
+    expect(run.practiceMode).toBe(true);
+    expect(run.boss.bossId).toBe('arachna_9');
+    expect(run.relics.length).toBeGreaterThanOrEqual(1);
+  });
+});

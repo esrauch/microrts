@@ -80,6 +80,12 @@ export interface ChoppahArtSheets {
   readonly bunkersHazards: HTMLImageElement | null;
 }
 
+export interface RaidArtSheets {
+  readonly heroes: HTMLImageElement | null;
+  readonly bosses: HTMLImageElement | null;
+  readonly splash: HTMLImageElement | null;
+}
+
 export interface PaintedArtBank {
   readonly terrainSteel: HTMLImageElement | null;
   readonly terrainAsh: HTMLImageElement | null;
@@ -87,6 +93,7 @@ export interface PaintedArtBank {
   readonly structures: Readonly<Record<string, HTMLImageElement>>;
   readonly crusade: CrusadeArtSprites;
   readonly choppah: ChoppahArtSheets;
+  readonly raid: RaidArtSheets;
   readonly vfx: VfxArtSheets;
   readonly hdSprites: SpriteBank | null;
   readonly version: number;
@@ -164,6 +171,11 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     vfx: null,
     bunkersHazards: null,
   },
+  raid: {
+    heroes: null,
+    bosses: null,
+    splash: null,
+  },
   hdSprites: null,
   version: 0,
 };
@@ -225,6 +237,9 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     chProps,
     chVfx,
     chBunkersHazards,
+    raidHeroes,
+    raidBosses,
+    raidSplash,
     hdSprites,
   ] = await Promise.all([
     tryLoadImage('./art/retro/terrain_steel_deck.png'),
@@ -282,6 +297,9 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/choppah/choppah_props.png'),
     tryLoadImage('./art/choppah/choppah_vfx.png'),
     tryLoadImage('./art/choppah/choppah_bunkers_hazards.png'),
+    tryLoadImage('./art/raid/raid_heroes.png'),
+    tryLoadImage('./art/raid/raid_bosses.png'),
+    tryLoadImage('./art/raid/raid_splash.png'),
     loadSprites('./sprites/hd').catch(() => null),
   ]);
 
@@ -355,6 +373,11 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       props: chProps,
       vfx: chVfx,
       bunkersHazards: chBunkersHazards,
+    },
+    raid: {
+      heroes: raidHeroes,
+      bosses: raidBosses,
+      splash: raidSplash,
     },
     hdSprites,
     version: 2,
