@@ -91,6 +91,8 @@ export interface HeroState {
   attackCd: number;
   attackTimer: number;
   facing: number;
+  walkCycle: number;
+  lungeTimer: number;
   animTimer: number;
   hitFlash: number;
   // Active status effects / raid mechanics
@@ -138,6 +140,7 @@ export interface BossState {
   tauntedTimer: number;
   tauntHeroId: HeroId | null;
   facing: number;
+  walkCycle: number;
   hitFlash: number;
   attackTimer: number;
   phaseIndex: number; // 0, 1, 2
@@ -168,6 +171,7 @@ export interface TrashMob {
   damage: number;
   attackTimer: number;
   facing: number;
+  walkCycle: number;
   hitFlash: number;
   frozenTimer: number; // Stasis Nova freeze
   stunTimer: number; // Pinball Reactor stun
@@ -188,6 +192,7 @@ export interface FriendlyUnit {
   damage: number;
   attackTimer: number;
   facing: number;
+  walkCycle: number;
   hitFlash: number;
   life: number;
   explodesOnDeath: boolean;
@@ -254,6 +259,30 @@ export interface RaidProjectile {
   readonly sourceHeroId?: HeroId;
   age: number;
   life: number;
+}
+
+export interface RaidParticle {
+  readonly id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  color: string;
+  size: number;
+  age: number;
+  life: number;
+  additive?: boolean;
+}
+
+export interface RaidDecal {
+  readonly id: number;
+  readonly kind: 'crater' | 'scorch' | 'rubble';
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly seed: number;
 }
 
 export interface RaidVfx {
@@ -323,6 +352,8 @@ export interface RaidRunState {
   telegraphs: ArenaTelegraph[];
   projectiles: RaidProjectile[];
   pendingComets: PendingComet[];
+  particles: RaidParticle[];
+  decals: RaidDecal[];
   vfx: RaidVfx[];
   audioEvents: RaidAudioEvent[];
   // Roguelike Build State

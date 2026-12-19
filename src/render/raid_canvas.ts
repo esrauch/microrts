@@ -198,6 +198,38 @@ function drawArenaFloor(
   ctx.strokeRect(offsetX, offsetY, aw, ah);
 }
 
+function drawDecals(
+  ctx: CanvasRenderingContext2D,
+  vp: RaidViewport,
+  run: RaidRunState,
+  art: PaintedArtBank,
+): void {
+  if (run.decals.length === 0) return;
+  const { offsetX, offsetY, tilePx } = vp;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(offsetX, offsetY, ARENA_W * tilePx, ARENA_H * tilePx);
+  ctx.clip();
+  for (const d of run.decals) {
+    const s = arenaToScreen(vp, { x: d.x, y: d.y });
+    const sz = d.radius * tilePx * 2.15;
+    if (art.vfx.craters) {
+      const col = d.kind === 'rubble' ? 1 : d.kind === 'scorch' ? 0 : d.seed % 2;
+      const row = d.kind === 'crater' ? 0 : 1;
+      drawGridCell(ctx, art.vfx.craters, 2, 2, col, row, s.x, s.y, sz, sz, {
+        alpha: d.kind === 'scorch' ? 0.56 : 0.72,
+        angle: ((d.seed % 8) / 8) * Math.PI * 2,
+      });
+    } else {
+      ctx.fillStyle = d.kind === 'scorch' ? 'rgba(15, 10, 12, 0.45)' : 'rgba(30, 26, 36, 0.55)';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, d.radius * tilePx * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function drawControlRing(
   ctx: CanvasRenderingContext2D,
   vp: RaidViewport,
@@ -222,16 +254,29 @@ function drawControlRing(
   ctx.fillStyle =
     ring.owner === 'player'
       ? ring.kind === 'war_gate'
-        ? 'rgba(74, 222, 128, 0.18)'
+        ? 'rgba(74, 222, 128, 0.19)'
         : ring.kind === 'rail_turret'
-          ? 'rgba(250, 204, 21, 0.16)'
-          : 'rgba(56, 189, 248, 0.16)'
-      : 'rgba(148, 163, 184, 0.1)';
+          ? 'rgba(250, 204, 21, 0.17)'
+          : 'rgba(56, 189, 248, 0.18)'
+      : 'rgba(148, 163, 184, 0.09)';
   ctx.beginPath();
   ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // Base dashed ring border
+  // Animated rotating inner tactical rune circle
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(time * (ring.owner === 'player' ? 0.55 : 0.22) * (ring.id % 2 === 0 ? 1 : -1));
+  ctx.strokeStyle = col;
+  ctx.globalAlpha = ring.owner === 'player' ? 0.52 : 0.28;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 8]);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Base dashed/solid ring border
   ctx.strokeStyle = col;
   ctx.lineWidth = ring.owner === 'player' ? 3 : 2;
   if (ring.owner !== 'player') ctx.setLineDash([7, 5]);
@@ -249,25 +294,31 @@ function drawControlRing(
     ctx.stroke();
   }
 
-  // Center Socket Structure Icon (Turret or Gate Pad!)
-  if (ring.kind === 'rail_turret' && ring.owner === 'player' && art.crusade.sheets.grot_turret) {
-    drawGridCell(
-      ctx,
-      art.crusade.sheets.grot_turret,
-      4,
-      1,
-      0,
-      0,
-      s.x,
-      s.y - 4,
-      vp.tilePx * 1.6,
-      vp.tilePx * 1.6,
-    );
-  } else if (ring.kind === 'war_gate' && art.crusade.pads.boyz_hut) {
-    ctx.globalAlpha = ring.owner === 'player' ? 0.95 : 0.45;
-    const sz = vp.tilePx * 1.8;
-    ctx.drawImage(art.crusade.pads.boyz_hut, s.x - sz * 0.5, s.y - sz * 0.5, sz, sz);
-    ctx.globalAlpha = 1;
+  // Soft additive energy aura beneath owned Socket Structure
+  if (ring.owner === 'player' && !ring.contested) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.2 + 0.1 * Math.sin(time * 5 + ring.id);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, vp.tilePx * 0.85, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Center Bespoke Socket-RTS Structure Sprite (`art.raid.props` Row 1: col 0 War-Gate, col 1 Turret, col 2 Chrono-Shrine)
+  if (art.raid.props) {
+    const propCol = ring.kind === 'war_gate' ? 0 : ring.kind === 'rail_turret' ? 1 : 2;
+    const sz = vp.tilePx * (ring.kind === 'war_gate' ? 2.25 : 2.05);
+    const hoverBob =
+      ring.kind === 'overclock'
+        ? Math.sin(time * 3.8 + ring.id) * 3.5
+        : ring.owner === 'player'
+          ? Math.sin(time * 4.5 + ring.id) * 1.2
+          : 0;
+    drawGridCell(ctx, art.raid.props, 4, 2, propCol, 1, s.x, s.y - 5 + hoverBob, sz, sz, {
+      alpha: ring.owner === 'player' ? 0.98 : 0.56,
+    });
   } else {
     const pulse = 0.65 + 0.3 * Math.sin(time * 6 + ring.id);
     ctx.fillStyle = col;
@@ -303,32 +354,47 @@ function drawProp(
   art: PaintedArtBank,
 ): void {
   const s = arenaToScreen(vp, p.pos);
-  const sz = vp.tilePx * (p.kind === 'pillar' ? 2.3 : 1.75);
+  const sz = vp.tilePx * (p.kind === 'pillar' ? 2.6 : 2.05);
 
   if (!p.intact) {
-    // Shattered Pillar rubble OR respawning Plasma Coil socket
+    // Shattered Pillar rubble OR respawning Plasma Coil socket (`art.raid.props` Row 0: col 1 Rubble, col 3 Depleted Pad)
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, p.radius * vp.tilePx * 0.9, 0, Math.PI * 2);
-    ctx.fill();
+    if (art.raid.props) {
+      const col = p.kind === 'pillar' ? 1 : 3;
+      drawGridCell(ctx, art.raid.props, 4, 2, col, 0, s.x, s.y, sz * 0.92, sz * 0.92, {
+        alpha: p.kind === 'pillar' ? 0.92 : 0.85,
+      });
+    } else {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, p.radius * vp.tilePx * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (p.kind === 'plasma_coil' && p.respawnTimer > 0) {
-      ctx.fillStyle = '#64748b';
-      ctx.font = `900 ${Math.max(8, Math.round(vp.tilePx * 0.25))}px ui-monospace, monospace`;
+      const fontPx = Math.max(8, Math.round(vp.tilePx * 0.25));
+      ctx.font = `900 ${fontPx}px ui-monospace, monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(`COIL ${Math.ceil(p.respawnTimer)}s`, s.x, s.y + 3);
-    } else if (art.choppah.bunkersHazards) {
-      drawGridCell(ctx, art.choppah.bunkersHazards, 4, 2, 1, 0, s.x, s.y, sz, sz, { alpha: 0.72 });
+      const txt = `COIL ${Math.ceil(p.respawnTimer)}s`;
+      const tw = ctx.measureText(txt).width + 8;
+      ctx.fillStyle = 'rgba(5, 6, 12, 0.82)';
+      ctx.fillRect(s.x - tw * 0.5, s.y + vp.tilePx * 0.42, tw, fontPx + 4);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(txt, s.x, s.y + vp.tilePx * 0.42 + fontPx + 1);
     }
     ctx.restore();
     return;
   }
 
   if (p.kind === 'pillar') {
-    ctx.fillStyle = 'rgba(5, 6, 10, 0.55)';
-    ctx.fillRect(s.x - sz * 0.35, s.y + sz * 0.14, sz * 0.7, sz * 0.22);
-    if (art.choppah.bunkersHazards) {
-      drawGridCell(ctx, art.choppah.bunkersHazards, 4, 2, 0, 0, s.x, s.y - sz * 0.1, sz, sz);
+    // Grounded elliptical cast shadow + Bespoke Obsidian Skull Monolith Pillar (`col 0, row 0`)
+    ctx.fillStyle = 'rgba(5, 6, 10, 0.6)';
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y + sz * 0.22, sz * 0.36, sz * 0.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (art.raid.props) {
+      drawGridCell(ctx, art.raid.props, 4, 2, 0, 0, s.x, s.y - sz * 0.16, sz, sz, {
+        bright: p.hitFlash > 0,
+      });
     } else {
       ctx.fillStyle = '#475569';
       ctx.fillRect(s.x - sz * 0.3, s.y - sz * 0.4, sz * 0.6, sz * 0.7);
@@ -336,17 +402,29 @@ function drawProp(
     return;
   }
 
-  // Volatile Plasma Coil (Electric Cyan glowing barrel!)
+  // Volatile Armed Plasma Coil (`col 2, row 0`) with crackling cyan energy halo!
   const pulse = 0.55 + 0.4 * Math.sin(time * 10 + p.id);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = `rgba(56, 189, 248, ${(0.18 * pulse).toFixed(2)})`;
+  ctx.beginPath();
+  ctx.arc(s.x, s.y, p.radius * vp.tilePx * 1.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
   ctx.save();
   ctx.strokeStyle = `rgba(56, 189, 248, ${pulse.toFixed(2)})`;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(s.x, s.y, p.radius * vp.tilePx * 1.25, 0, Math.PI * 2);
+  ctx.arc(s.x, s.y, p.radius * vp.tilePx * 1.22, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
-  if (art.choppah.props) {
-    drawGridCell(ctx, art.choppah.props, 4, 2, Math.floor(time * 6) % 2, 0, s.x, s.y - 4, sz, sz);
+
+  if (art.raid.props) {
+    const scalePulse = 1 + Math.sin(time * 9 + p.id) * 0.035;
+    drawGridCell(ctx, art.raid.props, 4, 2, 2, 0, s.x, s.y - 5, sz * scalePulse, sz * scalePulse, {
+      bright: p.hitFlash > 0,
+    });
   } else {
     ctx.fillStyle = '#38bdf8';
     ctx.fillRect(s.x - 10, s.y - 14, 20, 24);
@@ -425,13 +503,54 @@ function drawTelegraph(ctx: CanvasRenderingContext2D, vp: RaidViewport, t: Arena
   ctx.restore();
 }
 
-function resolveHeroSpriteCell(h: HeroState): [number, number] {
-  const acting = h.animTimer > 0 || h.bulwarkTimer > 0 || h.rezChannelTimer > 0;
-  if (h.id === 'healer') return [acting ? 1 : 0, 0];
-  if (h.id === 'wizard') return [acting ? 3 : 2, 0];
-  if (h.id === 'rogue') return [acting ? 1 : 0, 1];
-  // tank (Grimgor): Col 2 = shield-wall stance, Col 3 = roaring war-cry!
-  return [h.animTimer > 0 && h.bulwarkTimer <= 0 ? 3 : 2, 1];
+function resolveHeroSprite(
+  h: HeroState,
+  art: PaintedArtBank,
+): { img: HTMLImageElement | null; col: number; row: number } {
+  const img = h.id === 'tank' || h.id === 'healer' ? art.raid.heroes1 : art.raid.heroes2;
+  const row = h.id === 'tank' || h.id === 'wizard' ? 0 : 1;
+  if (!h.alive) return { img, col: 0, row };
+  const acting = h.animTimer > 0 || h.rezChannelTimer > 0 || h.lungeTimer > 0.04;
+  if (acting) return { img, col: 3, row };
+  if (h.moveTarget !== null) {
+    return { img, col: 1 + (Math.floor(h.walkCycle * 2.2) % 2), row };
+  }
+  return { img, col: 0, row };
+}
+
+function drawAmbientEmbers(
+  ctx: CanvasRenderingContext2D,
+  vp: RaidViewport,
+  run: RaidRunState,
+): void {
+  const aw = ARENA_W * vp.tilePx;
+  const ah = ARENA_H * vp.tilePx;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const count = 18;
+  for (let i = 0; i < count; i++) {
+    const seed = i * 97.31 + 13.7;
+    const speed = 14 + (i % 5) * 6;
+    const yNorm = 1 - ((run.elapsed * speed + seed * 11) % ah) / ah;
+    const xBase = (seed * 53) % aw;
+    const xDrift = Math.sin(run.elapsed * (1.2 + (i % 3) * 0.4) + seed) * 16;
+    const sx = vp.offsetX + ((xBase + xDrift + aw) % aw);
+    const sy = vp.offsetY + yNorm * ah;
+    const alpha = Math.sin(yNorm * Math.PI) * 0.42;
+    if (alpha <= 0.03) continue;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle =
+      run.biome === 'gilded_foundry'
+        ? i % 3 === 0
+          ? '#38bdf8'
+          : '#facc15'
+        : i % 3 === 0
+          ? '#fde047'
+          : '#f97316';
+    const sz = i % 4 === 0 ? 3 : 2;
+    ctx.fillRect(Math.round(sx), Math.round(sy), sz, sz);
+  }
+  ctx.restore();
 }
 
 export function renderRaidFrame(
@@ -451,8 +570,9 @@ export function renderRaidFrame(
   const shakeY = run.shakeIntensity > 0.1 ? Math.cos(run.elapsed * 95) * run.shakeIntensity : 0;
   ctx.translate(Math.round(shakeX), Math.round(shakeY));
 
-  // 1. Arena Floor
+  // 1. Arena Floor & Persistent Battle-Aftermath Decals
   drawArenaFloor(ctx, vp, run, art);
+  drawDecals(ctx, vp, run, art);
 
   // 2. Socket-RTS Control Rings
   for (const ring of run.rings) {
@@ -539,7 +659,7 @@ export function renderRaidFrame(
     ctx.restore();
   }
 
-  // 6. Sister Astra's Emerald Auto-Heal Beam (Always visible so player sees live healing!)
+  // 6. Sister Astra's Emerald Auto-Heal Beam (with flowing healing pulses!)
   const healer = run.heroes.find((h) => h.id === 'healer');
   if (healer && healer.alive && healer.healBeamTargetId && healer.webbedTimer <= 0) {
     const target = run.heroes.find((h) => h.id === healer.healBeamTargetId);
@@ -547,15 +667,26 @@ export function renderRaidFrame(
       const a = arenaToScreen(vp, healer.pos);
       const b = arenaToScreen(vp, target.pos);
       ctx.save();
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.55)';
-      ctx.lineWidth = 5 + Math.sin(run.elapsed * 16) * 1.5;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.58)';
+      ctx.lineWidth = 5.5 + Math.sin(run.elapsed * 16) * 1.5;
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y - 6);
-      ctx.lineTo(b.x, b.y - 6);
+      ctx.moveTo(a.x, a.y - 8);
+      ctx.lineTo(b.x, b.y - 8);
       ctx.stroke();
       ctx.strokeStyle = '#dcfce7';
       ctx.lineWidth = 2;
       ctx.stroke();
+      // Traveling emerald energy beads along the heal beam
+      for (let i = 0; i < 3; i++) {
+        const t = (run.elapsed * 1.9 + i / 3) % 1;
+        const px = a.x + (b.x - a.x) * t;
+        const py = a.y - 8 + (b.y - a.y) * t;
+        ctx.fillStyle = '#bbf7d0';
+        ctx.beginPath();
+        ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -673,13 +804,27 @@ export function renderRaidFrame(
     });
   }
 
-  // 4 Heroes!
-  for (const h of run.heroes) {
+  // 4 Heroes (4-Frame Animated Sprite Sheets + Idle Breathing + Attack Lunges + Cyber-Web Net)!
+  for (const [hIdx, h] of run.heroes.entries()) {
     items.push({
       y: h.pos.y,
       draw: () => {
         const s = arenaToScreen(vp, h.pos);
-        const sz = vp.tilePx * 2.15;
+        const sz = vp.tilePx * 2.35;
+
+        // Ground shadow beneath hero
+        ctx.fillStyle = 'rgba(5, 6, 10, 0.52)';
+        ctx.beginPath();
+        ctx.ellipse(
+          s.x,
+          s.y + vp.tilePx * 0.16,
+          vp.tilePx * 0.62,
+          vp.tilePx * 0.28,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
 
         // Selection / Role Halo on ground
         ctx.save();
@@ -690,7 +835,7 @@ export function renderRaidFrame(
         ctx.ellipse(
           s.x,
           s.y + vp.tilePx * 0.16,
-          vp.tilePx * 0.72,
+          vp.tilePx * 0.74,
           vp.tilePx * 0.36,
           0,
           0,
@@ -762,34 +907,80 @@ export function renderRaidFrame(
         // Bulwark Golden Shield Aura on Tank
         if (h.alive && h.bulwarkTimer > 0) {
           ctx.save();
-          ctx.strokeStyle = '#facc15';
-          ctx.lineWidth = 3.5;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
           ctx.beginPath();
-          ctx.arc(s.x, s.y - 6, vp.tilePx * 1.0, 0, Math.PI * 2);
+          ctx.arc(s.x, s.y - 8, vp.tilePx * 1.08, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(
+            s.x,
+            s.y - 8,
+            vp.tilePx * (0.98 + Math.sin(run.elapsed * 14) * 0.05),
+            0,
+            Math.PI * 2,
+          );
           ctx.stroke();
           ctx.restore();
         }
 
-        const [col, row] = resolveHeroSpriteCell(h);
-        if (art.raid.heroes) {
-          drawGridCell(ctx, art.raid.heroes, 4, 2, col, row, s.x, s.y - sz * 0.28, sz, sz, {
-            flipX: Math.cos(h.facing) < -0.2,
-            alpha: h.alive ? 1 : 0.3,
-            bright: h.hitFlash > 0 || h.invulnTimer > 0.1,
-          });
+        // Attack lunge offset + subtle idle breathing / wizard hover float
+        const lungePx =
+          h.alive && h.lungeTimer > 0
+            ? Math.sin(Math.min(1, h.lungeTimer / 0.16) * Math.PI) * vp.tilePx * 0.34
+            : 0;
+        const lungeX = Math.cos(h.facing) * lungePx;
+        const lungeY = Math.sin(h.facing) * lungePx;
+        const bobY = !h.alive
+          ? 0
+          : h.id === 'wizard'
+            ? Math.sin(run.elapsed * 3.4 + hIdx) * 3.2
+            : h.moveTarget !== null
+              ? -Math.abs(Math.sin(h.walkCycle * Math.PI * 1.1)) * 3.0
+              : Math.sin(run.elapsed * 4.2 + hIdx * 1.7) * 1.4;
+
+        const { img, col, row } = resolveHeroSprite(h, art);
+        if (img) {
+          drawGridCell(
+            ctx,
+            img,
+            4,
+            2,
+            col,
+            row,
+            s.x + lungeX,
+            s.y - sz * 0.3 + lungeY + bobY,
+            sz,
+            sz,
+            {
+              flipX: Math.cos(h.facing) < -0.2,
+              alpha: h.alive ? 1 : 0.32,
+              bright: h.hitFlash > 0 || h.invulnTimer > 0.1,
+            },
+          );
         } else {
           ctx.fillStyle = h.color;
           ctx.fillRect(s.x - 12, s.y - 22, 24, 28);
         }
 
+        // Bespoke Cyber-Web Snare Overlay (`art.raid.props` col 3, row 1)
         if (h.alive && h.webbedTimer > 0) {
-          ctx.strokeStyle = '#e879f9';
-          ctx.lineWidth = 2.5;
-          ctx.strokeRect(s.x - 14, s.y - 28, 28, 32);
+          if (art.raid.props) {
+            const webSz = vp.tilePx * (2.15 + Math.sin(run.elapsed * 12) * 0.06);
+            drawGridCell(ctx, art.raid.props, 4, 2, 3, 1, s.x, s.y - sz * 0.22, webSz, webSz, {
+              alpha: 0.92,
+            });
+          } else {
+            ctx.strokeStyle = '#e879f9';
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(s.x - 14, s.y - 28, 28, 32);
+          }
         }
 
         if (h.alive) {
-          drawHpBar(ctx, s.x, s.y - sz * 0.72, 36, h.hp, h.maxHp, h.color, h.shield);
+          drawHpBar(ctx, s.x, s.y - sz * 0.72, 38, h.hp, h.maxHp, h.color, h.shield);
         } else {
           ctx.fillStyle = '#ef4444';
           ctx.font = '900 10px ui-monospace, monospace';
@@ -800,52 +991,83 @@ export function renderRaidFrame(
     });
   }
 
-  // Towering Raid Boss!
+  // Towering 4-Frame Animated Raid Boss!
   if (run.boss.hp > 0) {
     const b = run.boss;
     items.push({
       y: b.pos.y,
       draw: () => {
         const s = arenaToScreen(vp, b.pos);
-        const sz = vp.tilePx * 4.5;
-        ctx.fillStyle = 'rgba(5, 6, 10, 0.65)';
+        const sz = vp.tilePx * 4.75;
+        ctx.fillStyle = 'rgba(5, 6, 10, 0.68)';
         ctx.beginPath();
         ctx.ellipse(
           s.x,
           s.y + vp.tilePx * 0.5,
-          vp.tilePx * 1.9,
-          vp.tilePx * 0.9,
+          vp.tilePx * 2.0,
+          vp.tilePx * 0.92,
           0,
           0,
           Math.PI * 2,
         );
         ctx.fill();
 
-        // Exposed / Staggered Ring beneath Boss
-        if (b.staggerTimer > 0 || b.exposedTimer > 0) {
+        // Interruptible / Casting Halo or Exposed / Staggered Ring beneath Boss
+        if (b.cast?.interruptible) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = '#c084fc';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(
+            s.x,
+            s.y + 4,
+            vp.tilePx * (2.25 + Math.sin(run.elapsed * 18) * 0.12),
+            0,
+            Math.PI * 2,
+          );
+          ctx.stroke();
+          ctx.restore();
+        } else if (b.staggerTimer > 0 || b.exposedTimer > 0) {
           ctx.save();
           ctx.strokeStyle = b.staggerTimer > 0 ? '#facc15' : '#38bdf8';
           ctx.lineWidth = 3.5;
           ctx.beginPath();
-          ctx.arc(s.x, s.y + 4, vp.tilePx * 2.15, 0, Math.PI * 2);
+          ctx.arc(s.x, s.y + 4, vp.tilePx * 2.2, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
 
-        const wobble = b.staggerTimer > 0 ? Math.sin(run.elapsed * 35) * 4 : 0;
+        const bossRow = b.bossId === 'arachna_9' ? 1 : 0;
+        const bossCol =
+          b.staggerTimer > 0 || b.charging
+            ? 3
+            : b.cast !== null
+              ? 2
+              : Math.floor(b.walkCycle * 1.15 + run.elapsed * 1.5) % 2;
+
+        const wobble = b.staggerTimer > 0 ? Math.sin(run.elapsed * 35) * 4.5 : 0;
+        const stompBob =
+          b.staggerTimer > 0
+            ? 0
+            : b.charging
+              ? Math.sin(run.elapsed * 22) * 3
+              : Math.sin(run.elapsed * 3.2) * 2.5;
+
         if (art.raid.bosses) {
           drawGridCell(
             ctx,
             art.raid.bosses,
+            4,
             2,
-            1,
-            b.bossId === 'arachna_9' ? 1 : 0,
-            0,
+            bossCol,
+            bossRow,
             s.x + wobble,
-            s.y - sz * 0.22,
+            s.y - sz * 0.24 + stompBob,
             sz,
             sz,
             {
+              flipX: b.charging ? b.chargeDir.x > 0.15 : Math.cos(b.facing) > 0.45,
               bright:
                 b.hitFlash > 0 ||
                 (Boolean(b.cast?.interruptible) && Math.floor(run.elapsed * 14) % 2 === 0),
@@ -881,20 +1103,58 @@ export function renderRaidFrame(
   items.sort((a, c) => a.y - c.y);
   for (const it of items) it.draw();
 
-  // 8. Projectiles
+  // 8. Projectiles with Glowing Comet Trails!
   for (const pr of run.projectiles) {
     const s = arenaToScreen(vp, pr.pos);
+    const speed = Math.hypot(pr.vel.x, pr.vel.y);
+    const tailLen = pr.shredArmor ? vp.tilePx * 1.15 : vp.tilePx * 0.72;
+    const tx = speed > 0.1 ? s.x - (pr.vel.x / speed) * tailLen : s.x;
+    const ty = speed > 0.1 ? s.y - (pr.vel.y / speed) * tailLen : s.y;
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // Glowing comet tail
+    const grad = ctx.createLinearGradient(s.x, s.y, tx, ty);
+    grad.addColorStop(0, pr.color);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = pr.shredArmor ? 7 : 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    // Outer halo + hot white core
     ctx.fillStyle = pr.color;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, pr.shredArmor ? 6 : 4.5, 0, Math.PI * 2);
+    ctx.arc(s.x, s.y, pr.shredArmor ? 6.5 : 4.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(s.x, s.y, 2, 0, Math.PI * 2);
+    ctx.arc(s.x, s.y, pr.shredArmor ? 3 : 2.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
+
+  // 8.5. 2.5D Physics Pixel Particles (sparks, rubble, healing motes, flame bursts!)
+  for (const pt of run.particles) {
+    const frac = Math.min(1, pt.age / Math.max(0.01, pt.life));
+    const s = arenaToScreen(vp, { x: pt.x, y: pt.y });
+    const py = s.y - pt.z * vp.tilePx * 0.48;
+    const sz = Math.max(2, Math.round(pt.size * (1 - frac * 0.35)));
+    ctx.save();
+    if (pt.z > 0.15) {
+      ctx.fillStyle = 'rgba(5, 6, 10, 0.35)';
+      ctx.fillRect(Math.round(s.x - sz * 0.5), Math.round(s.y - 1), sz, 2);
+    }
+    if (pt.additive) ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.max(0, 1 - frac);
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(Math.round(s.x - sz * 0.5), Math.round(py - sz * 0.5), sz, sz);
+    ctx.restore();
+  }
+
+  // 8.8. Ambient Heavy-Metal Volcanic/Foundry Embers
+  drawAmbientEmbers(ctx, vp, run);
 
   // 9. Combat VFX & Floating Arcade Damage/Heal Text
   for (const v of run.vfx) {
@@ -903,17 +1163,20 @@ export function renderRaidFrame(
     ctx.save();
     if (v.kind === 'ring_burst') {
       const r = (v.radius ?? 4) * vp.tilePx * (0.25 + frac * 0.85);
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = Math.max(0, 1 - frac);
       ctx.strokeStyle = v.color;
-      ctx.lineWidth = Math.max(2, 6 * (1 - frac));
+      ctx.lineWidth = Math.max(2, 7 * (1 - frac));
       ctx.beginPath();
       ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
       ctx.stroke();
     } else if (v.kind === 'explosion' || v.kind === 'meteor') {
-      const sz = (v.radius ?? 3) * vp.tilePx * 2.1;
+      const sz = (v.radius ?? 3) * vp.tilePx * 2.2;
       if (art.vfx.explosion) {
         const idx = Math.min(7, Math.floor(frac * 8));
-        drawGridCell(ctx, art.vfx.explosion, 4, 2, idx % 4, Math.floor(idx / 4), s.x, s.y, sz, sz);
+        drawGridCell(ctx, art.vfx.explosion, 4, 2, idx % 4, Math.floor(idx / 4), s.x, s.y, sz, sz, {
+          additive: frac < 0.35,
+        });
       } else {
         ctx.globalAlpha = 1 - frac;
         ctx.fillStyle = v.color;
@@ -923,20 +1186,34 @@ export function renderRaidFrame(
       }
     } else if (v.kind === 'lightning' && v.targetPos) {
       const t = arenaToScreen(vp, v.targetPos);
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 1 - frac;
+      const dx = t.x - s.x;
+      const dy = t.y - s.y;
+      const nx = -dy * 0.08;
+      const ny = dx * 0.08;
+      const p1x = s.x + dx * 0.33 + nx;
+      const p1y = s.y + dy * 0.33 + ny;
+      const p2x = s.x + dx * 0.66 - nx;
+      const p2y = s.y + dy * 0.66 - ny;
       ctx.strokeStyle = v.color;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.moveTo(s.x, s.y);
-      ctx.lineTo((s.x + t.x) * 0.5 + 8, (s.y + t.y) * 0.5 - 8);
+      ctx.lineTo(p1x, p1y);
+      ctx.lineTo(p2x, p2y);
       ctx.lineTo(t.x, t.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     } else if (v.kind === 'cone_blast' && v.angle !== undefined) {
       const r = (v.radius ?? 6) * vp.tilePx * (0.4 + frac * 0.7);
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 1 - frac;
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 3;
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.38)';
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.moveTo(s.x, s.y);
       ctx.arc(s.x, s.y, r, v.angle - 0.65, v.angle + 0.65);
@@ -944,12 +1221,20 @@ export function renderRaidFrame(
       ctx.fill();
       ctx.stroke();
     } else if (v.kind === 'slash') {
-      const r = (v.radius ?? 2.6) * vp.tilePx;
-      ctx.globalAlpha = 1 - frac;
+      const r = (v.radius ?? 2.4) * vp.tilePx;
+      const ang = v.angle ?? 0;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.max(0, 1 - frac);
       ctx.strokeStyle = v.color;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = Math.max(2, 7.5 * (1 - frac * 0.6));
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(s.x, s.y, r * 0.7, (v.angle ?? 0) - 1.1, (v.angle ?? 0) + 1.1);
+      ctx.arc(s.x, s.y, r * (0.58 + frac * 0.18), ang - 1.15, ang + 1.15);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1, 2.6 * (1 - frac * 0.6));
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r * (0.62 + frac * 0.18), ang - 0.85, ang + 0.85);
       ctx.stroke();
     } else if (v.kind === 'float_text' && v.text) {
       ctx.globalAlpha = frac > 0.7 ? (1 - frac) / 0.3 : 1;

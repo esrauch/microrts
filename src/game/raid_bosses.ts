@@ -77,6 +77,7 @@ export function buildBossEncounter(
     tauntedTimer: 0,
     tauntHeroId: null,
     facing: Math.PI / 2,
+    walkCycle: 0,
     hitFlash: 0,
     attackTimer: 1.1,
     phaseIndex: 0,

@@ -81,8 +81,10 @@ export interface ChoppahArtSheets {
 }
 
 export interface RaidArtSheets {
-  readonly heroes: HTMLImageElement | null;
+  readonly heroes1: HTMLImageElement | null;
+  readonly heroes2: HTMLImageElement | null;
   readonly bosses: HTMLImageElement | null;
+  readonly props: HTMLImageElement | null;
   readonly splash: HTMLImageElement | null;
 }
 
@@ -172,8 +174,10 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     bunkersHazards: null,
   },
   raid: {
-    heroes: null,
+    heroes1: null,
+    heroes2: null,
     bosses: null,
+    props: null,
     splash: null,
   },
   hdSprites: null,
@@ -237,8 +241,10 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     chProps,
     chVfx,
     chBunkersHazards,
-    raidHeroes,
+    raidHeroes1,
+    raidHeroes2,
     raidBosses,
+    raidProps,
     raidSplash,
     hdSprites,
   ] = await Promise.all([
@@ -297,8 +303,10 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/choppah/choppah_props.png'),
     tryLoadImage('./art/choppah/choppah_vfx.png'),
     tryLoadImage('./art/choppah/choppah_bunkers_hazards.png'),
-    tryLoadImage('./art/raid/raid_heroes.png'),
+    tryLoadImage('./art/raid/raid_heroes_1.png'),
+    tryLoadImage('./art/raid/raid_heroes_2.png'),
     tryLoadImage('./art/raid/raid_bosses.png'),
+    tryLoadImage('./art/raid/raid_props.png'),
     tryLoadImage('./art/raid/raid_splash.png'),
     loadSprites('./sprites/hd').catch(() => null),
   ]);
@@ -375,8 +383,10 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       bunkersHazards: chBunkersHazards,
     },
     raid: {
-      heroes: raidHeroes,
+      heroes1: raidHeroes1,
+      heroes2: raidHeroes2,
       bosses: raidBosses,
+      props: raidProps,
       splash: raidSplash,
     },
     hdSprites,

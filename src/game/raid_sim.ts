@@ -25,6 +25,8 @@ import type {
 } from './raid_types';
 
 const MAX_VFX = 90;
+const MAX_PARTICLES = 260;
+const MAX_DECALS = 48;
 const MAX_FRIENDLIES_PER_RING = 5;
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -89,6 +91,59 @@ function pushFloatText(run: RaidRunState, pos: Vec2, text: string, color: string
   });
 }
 
+function pushDecal(
+  run: RaidRunState,
+  kind: 'crater' | 'scorch' | 'rubble',
+  x: number,
+  y: number,
+  radius: number,
+): void {
+  if (run.decals.length >= MAX_DECALS) run.decals.shift();
+  run.decals.push({
+    id: run.nextId++,
+    kind,
+    x,
+    y,
+    radius,
+    seed: Math.floor(nextRand(run) * 9999),
+  });
+}
+
+function spawnParticles(
+  run: RaidRunState,
+  pos: Vec2,
+  count: number,
+  color1: string,
+  color2: string,
+  spdMin: number,
+  spdMax: number,
+  sizeMin: number,
+  sizeMax: number,
+  lifeMin: number,
+  lifeMax: number,
+  additive = false,
+): void {
+  for (let i = 0; i < count; i++) {
+    if (run.particles.length >= MAX_PARTICLES) run.particles.shift();
+    const ang = nextRand(run) * Math.PI * 2;
+    const spd = spdMin + nextRand(run) * (spdMax - spdMin);
+    run.particles.push({
+      id: run.nextId++,
+      x: pos.x + (nextRand(run) - 0.5) * 0.4,
+      y: pos.y + (nextRand(run) - 0.5) * 0.4,
+      z: 0.15 + nextRand(run) * 0.4,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      vz: 2.2 + nextRand(run) * 4.5,
+      color: i % 2 === 0 ? color1 : color2,
+      size: sizeMin + nextRand(run) * (sizeMax - sizeMin),
+      age: 0,
+      life: lifeMin + nextRand(run) * (lifeMax - lifeMin),
+      additive,
+    });
+  }
+}
+
 function makeInitialHeroes(hpMult: number): HeroState[] {
   const mk = (
     id: HeroId,
@@ -127,6 +182,8 @@ function makeInitialHeroes(hpMult: number): HeroState[] {
       attackCd,
       attackTimer: 0.3,
       facing: -Math.PI / 2,
+      walkCycle: 0,
+      lungeTimer: 0,
       animTimer: 0,
       hitFlash: 0,
       bulwarkTimer: 0,
@@ -188,6 +245,8 @@ function loadBossIntoRun(run: RaidRunState, bossIndex: 0 | 1): void {
   run.telegraphs = [];
   run.projectiles = [];
   run.pendingComets = [];
+  run.particles = [];
+  run.decals = [];
   run.vfx = [];
   run.heroes = makeInitialHeroes(run.partyHpMult);
   run.skillCooldowns = makeCooldownRecord();
@@ -221,6 +280,8 @@ export function createRaidRun(seed = 1981): RaidRunState {
     telegraphs: [],
     projectiles: [],
     pendingComets: [],
+    particles: [],
+    decals: [],
     vfx: [],
     audioEvents: [],
     relics: [],
@@ -669,6 +730,8 @@ export function detonatePlasmaCoil(run: RaidRunState, prop: ArenaProp): void {
     color: '#38bdf8',
     duration: 0.5,
   });
+  pushDecal(run, 'scorch', prop.pos.x, prop.pos.y, 2.3);
+  spawnParticles(run, prop.pos, 22, '#38bdf8', '#fef08a', 4, 14, 2, 5, 0.25, 0.65, true);
   pushFloatText(run, prop.pos, 'COIL DETONATED!!', '#38bdf8');
 
   if (dist(prop.pos, run.boss.pos) <= 4.3 + run.boss.radius) {
@@ -1103,6 +1166,8 @@ function triggerMeteorImpact(run: RaidRunState, pos: Vec2, radius: number, damag
   emitAudio(run, 'meteor');
   pushShake(run, 11);
   pushVfx(run, { kind: 'meteor', pos: { ...pos }, radius, color: '#a855f7', duration: 0.55 });
+  pushDecal(run, 'crater', pos.x, pos.y, 2.2);
+  spawnParticles(run, pos, 24, '#f97316', '#c084fc', 4, 15, 2.5, 5.5, 0.25, 0.7, true);
 
   if (dist(pos, run.boss.pos) <= radius + run.boss.radius) {
     damageBoss(run, damage, 'wizard');
@@ -1160,6 +1225,7 @@ function spawnMob(run: RaidRunState, archetype: MobArchetype, pos: Vec2): void {
     damage: archetype === 'ring_breaker' ? 22 : 17,
     attackTimer: 0.6,
     facing: Math.PI / 2,
+    walkCycle: 0,
     hitFlash: 0,
     frozenTimer: 0,
     stunTimer: 0,
@@ -1498,6 +1564,7 @@ function stepControlRings(run: RaidRunState, dt: number): void {
               damage: dropPod ? 24 : 15,
               attackTimer: 0.4,
               facing: 0,
+              walkCycle: 0,
               hitFlash: 0,
               life: 24,
               explodesOnDeath: dropPod,
@@ -1578,6 +1645,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
   for (const h of run.heroes) {
     if (h.hitFlash > 0) h.hitFlash = Math.max(0, h.hitFlash - rawDt);
     if (h.animTimer > 0) h.animTimer = Math.max(0, h.animTimer - rawDt);
+    if (h.lungeTimer > 0) h.lungeTimer = Math.max(0, h.lungeTimer - rawDt);
     if (!h.alive) continue;
 
     if (h.bulwarkTimer > 0) h.bulwarkTimer = Math.max(0, h.bulwarkTimer - rawDt);
@@ -1652,6 +1720,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         h.facing = Math.atan2(h.moveTarget.y - h.pos.y, h.moveTarget.x - h.pos.x);
         h.pos.x += Math.cos(h.facing) * step;
         h.pos.y += Math.sin(h.facing) * step;
+        h.walkCycle += step;
         moving = true;
       }
     }
@@ -1681,8 +1750,10 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         if (d > h.range + targetRad - 0.25 && d < maxChaseDist) {
           const ang = Math.atan2(targetPos.y - h.pos.y, targetPos.x - h.pos.x);
           h.facing = ang;
-          h.pos.x += Math.cos(ang) * h.moveSpeed * (hasExplicitFocus ? 1.0 : 0.9) * rawDt;
-          h.pos.y += Math.sin(ang) * h.moveSpeed * (hasExplicitFocus ? 1.0 : 0.9) * rawDt;
+          const chaseStep = h.moveSpeed * (hasExplicitFocus ? 1.0 : 0.9) * rawDt;
+          h.pos.x += Math.cos(ang) * chaseStep;
+          h.pos.y += Math.sin(ang) * chaseStep;
+          h.walkCycle += chaseStep;
         }
       }
     }
@@ -1719,11 +1790,26 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       h.healBeamTargetId = healTarget ? healTarget.id : null;
       if (healTarget && !moving && h.attackTimer <= 0) {
         h.attackTimer = h.attackCd;
+        h.animTimer = Math.max(h.animTimer, 0.28);
         h.facing = Math.atan2(healTarget.pos.y - h.pos.y, healTarget.pos.x - h.pos.x);
         const ocBoost = run.rings.some((r) => r.kind === 'overclock' && r.owner === 'player')
           ? 1.2
           : 1;
         healHero(run, healTarget, Math.round(h.attackDmg * ocBoost), true);
+        spawnParticles(
+          run,
+          healTarget.pos,
+          4,
+          '#4ade80',
+          '#dcfce7',
+          1,
+          3.2,
+          2,
+          3.5,
+          0.25,
+          0.55,
+          true,
+        );
       }
     } else if (!moving && h.attackTimer <= 0) {
       // Combat heroes auto-attack focused target or nearest target in range
@@ -1748,6 +1834,8 @@ export function stepRaid(run: RaidRunState, dt: number): void {
 
       if (targetPos) {
         h.attackTimer = h.attackCd;
+        h.lungeTimer = 0.16;
+        h.animTimer = Math.max(h.animTimer, 0.24);
         h.facing = Math.atan2(targetPos.y - h.pos.y, targetPos.x - h.pos.x);
         const dmg = Math.round(h.attackDmg * run.partyDmgMult);
         if (h.id === 'wizard') {
@@ -1765,6 +1853,18 @@ export function stepRaid(run: RaidRunState, dt: number): void {
             life: 1.2,
           });
         } else {
+          pushVfx(run, {
+            kind: 'slash',
+            pos: {
+              x: h.pos.x + Math.cos(h.facing) * 1.15,
+              y: h.pos.y + Math.sin(h.facing) * 1.15,
+            },
+            radius: h.id === 'tank' ? 1.85 : 1.5,
+            angle: h.facing,
+            color: h.color,
+            duration: 0.18,
+          });
+          spawnParticles(run, targetPos, 5, h.color, '#fef08a', 2.5, 7.5, 2, 3.5, 0.14, 0.34, true);
           if (targetIsBoss) damageBoss(run, dmg, h.id);
           else if (targetMob) damageMob(run, targetMob, dmg, h.id);
         }
@@ -1830,6 +1930,8 @@ export function stepRaid(run: RaidRunState, dt: number): void {
             color: '#facc15',
             duration: 0.55,
           });
+          pushDecal(run, 'rubble', p.pos.x, p.pos.y, 2.0);
+          spawnParticles(run, p.pos, 26, '#94a3b8', '#facc15', 3.5, 13, 2.5, 5.5, 0.3, 0.75);
           damageBoss(run, 160, 'tank');
           pushFloatText(run, boss.pos, 'PILLAR CRASH!! STUNNED 2x DMG!!', '#facc15');
           pushBanner(run, 'PILLAR SHATTERED!! BURN DA BOSS AT 2x DAMAGE!!', '#facc15', 3.5);
@@ -1861,8 +1963,10 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         const d = dist(boss.pos, target.pos);
         boss.facing = Math.atan2(target.pos.y - boss.pos.y, target.pos.x - boss.pos.x);
         if (d > boss.radius + target.radius + 0.35) {
-          boss.pos.x += Math.cos(boss.facing) * 2.1 * rawDt;
-          boss.pos.y += Math.sin(boss.facing) * 2.1 * rawDt;
+          const bStep = 2.1 * rawDt;
+          boss.pos.x += Math.cos(boss.facing) * bStep;
+          boss.pos.y += Math.sin(boss.facing) * bStep;
+          boss.walkCycle += bStep;
           boss.pos = clampArenaPos(boss.pos);
         } else {
           boss.attackTimer -= rawDt;
@@ -2220,7 +2324,27 @@ export function stepRaid(run: RaidRunState, dt: number): void {
     if (hit) run.projectiles.splice(i, 1);
   }
 
-  // 11. Age VFX
+  // 11. Step 2.5D Physics Particles & Age VFX
+  for (let i = run.particles.length - 1; i >= 0; i--) {
+    const pt = run.particles[i];
+    if (!pt) continue;
+    pt.age += rawDt;
+    if (pt.age >= pt.life) {
+      run.particles.splice(i, 1);
+      continue;
+    }
+    pt.x += pt.vx * rawDt;
+    pt.y += pt.vy * rawDt;
+    pt.z += pt.vz * rawDt;
+    pt.vz -= 16 * rawDt;
+    if (pt.z < 0) {
+      pt.z = 0;
+      pt.vz = Math.abs(pt.vz) * 0.38;
+      pt.vx *= 0.65;
+      pt.vy *= 0.65;
+    }
+  }
+
   for (let i = run.vfx.length - 1; i >= 0; i--) {
     const v = run.vfx[i];
     if (!v) continue;

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-Bake IRON VANGUARD Heavy Metal (1981) retro pixel-art sprite sheets & splash
-into public/art/raid/ using corner flood-fill magenta chroma-keying so interior
-purple/magenta accents (like Arachna-9's venom sac & Zoltar's robes) stay 100% intact.
+Bake IRON VANGUARD Heavy Metal (1981) 4-frame animated hero, boss, and arena prop
+sprite sheets into public/art/raid/ using border + pure-#FF00FF flood-fill chroma-keying.
 """
 from collections import deque
 from pathlib import Path
@@ -14,13 +13,11 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def is_bg_magenta(r: int, g: int, b: int) -> bool:
-    # Pure #FF00FF backdrop + JPEG compression fringe
     return r >= 165 and b >= 155 and g <= 115 and (r - g) >= 75 and (b - g) >= 65
 
 
 def is_pure_bg_magenta(r: int, g: int, b: int) -> bool:
-    # Unmistakable pure #FF00FF chroma key (safe for enclosed arm/leg/staff pockets!)
-    return r >= 225 and b >= 215 and g <= 55
+    return r >= 220 and b >= 210 and g <= 60
 
 
 def key_cell_floodfill(cell: Image.Image) -> Image.Image:
@@ -30,7 +27,6 @@ def key_cell_floodfill(cell: Image.Image) -> Image.Image:
     visited = [[False] * w for _ in range(h)]
     q: deque[tuple[int, int]] = deque()
 
-    # Seed from all four borders AND any unmistakably pure #FF00FF interior pocket
     for y in range(h):
         for x in range(w):
             r, g, b, _ = px[x, y]
@@ -49,24 +45,34 @@ def key_cell_floodfill(cell: Image.Image) -> Image.Image:
                     visited[ny][nx] = True
                     q.append((nx, ny))
 
-    # Gentle 1px de-fringe on pixels bordering transparency
-    for y in range(h):
-        for x in range(w):
-            r, g, b, a = px[x, y]
-            if a == 0:
-                continue
-            touches_alpha = False
-            for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
-                if 0 <= nx < w and 0 <= ny < h and px[nx, ny][3] == 0:
-                    touches_alpha = True
-                    break
-            if touches_alpha and r > 150 and b > 140 and g < 120:
-                px[x, y] = (0, 0, 0, 0)
+    # 2-pass gentle edge de-fringe for clean transparent silhouettes
+    for _ in range(2):
+        to_clear: list[tuple[int, int]] = []
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a == 0:
+                    continue
+                touches_alpha = False
+                for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                    if 0 <= nx < w and 0 <= ny < h and px[nx, ny][3] == 0:
+                        touches_alpha = True
+                        break
+                if touches_alpha and r > 145 and b > 135 and g < 120 and (r - g) > 45:
+                    to_clear.append((x, y))
+        for x, y in to_clear:
+            px[x, y] = (0, 0, 0, 0)
 
     return rgba
 
 
-def fit_centered(rgba: Image.Image, target_w: int, target_h: int, pad: int = 6) -> Image.Image:
+def fit_centered(
+    rgba: Image.Image,
+    target_w: int,
+    target_h: int,
+    pad: int = 6,
+    bottom_align: bool = True,
+) -> Image.Image:
     bbox = rgba.getbbox()
     out = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
     if not bbox:
@@ -80,12 +86,20 @@ def fit_centered(rgba: Image.Image, target_w: int, target_h: int, pad: int = 6) 
     nh = max(1, int(round(ch * scale)))
     resized = crop.resize((nw, nh), Image.LANCZOS)
     ox = (target_w - nw) // 2
-    oy = target_h - pad - nh  # Bottom-aligned feet for consistent ground contact!
+    oy = (target_h - pad - nh) if bottom_align else (target_h - nh) // 2
     out.paste(resized, (ox, oy), resized)
     return out
 
 
-def bake_grid(src_name: str, out_name: str, cols: int, rows: int, cell_w: int, cell_h: int) -> None:
+def bake_grid(
+    src_name: str,
+    out_name: str,
+    cols: int,
+    rows: int,
+    cell_w: int,
+    cell_h: int,
+    bottom_align: bool = True,
+) -> None:
     src = Image.open(ARTIFACT_DIR / src_name).convert("RGBA")
     sw, sh = src.size
     fw = sw / cols
@@ -93,23 +107,29 @@ def bake_grid(src_name: str, out_name: str, cols: int, rows: int, cell_w: int, c
     sheet = Image.new("RGBA", (cols * cell_w, rows * cell_h), (0, 0, 0, 0))
     for r in range(rows):
         for c in range(cols):
-            box = (int(round(c * fw)), int(round(r * fh)), int(round((c + 1) * fw)), int(round((r + 1) * fh)))
+            box = (
+                int(round(c * fw)),
+                int(round(r * fh)),
+                int(round((c + 1) * fw)),
+                int(round((r + 1) * fh)),
+            )
             cell = key_cell_floodfill(src.crop(box))
-            fitted = fit_centered(cell, cell_w, cell_h, pad=6)
+            fitted = fit_centered(cell, cell_w, cell_h, pad=6, bottom_align=bottom_align)
             sheet.paste(fitted, (c * cell_w, r * cell_h), fitted)
     sheet.save(OUT_DIR / out_name, optimize=True)
     print(f"Baked {out_name}: {sheet.size}")
 
 
-def bake_splash(src_name: str, out_name: str) -> None:
-    src = Image.open(ARTIFACT_DIR / src_name).convert("RGB")
-    # Crisp retro arcade resolution (960x540)
-    out = src.resize((960, 540), Image.LANCZOS)
-    out.save(OUT_DIR / out_name, optimize=True)
-    print(f"Baked {out_name}: {out.size}")
-
-
 if __name__ == "__main__":
-    bake_grid("retro_scifantasy_spritesheet_4x2_iso_1797696853920.jpg", "raid_heroes.png", 4, 2, 128, 128)
-    bake_grid("boss_sprite_sheet_2x1_final_1797696871575.jpg", "raid_bosses.png", 2, 1, 224, 224)
-    bake_splash("title_splash_illustration_1797696838896.jpg", "raid_splash.png")
+    bake_grid("grimgor_astra_spritesheet_v3_1797699356757.jpg", "raid_heroes_1.png", 4, 2, 128, 128)
+    bake_grid("zoltar_vex9_spritesheet_1797699252426.jpg", "raid_heroes_2.png", 4, 2, 128, 128)
+    bake_grid("boss_sprite_sheet_4x2_v2_1797699275890.jpg", "raid_bosses.png", 4, 2, 192, 192)
+    bake_grid(
+        "arena_props_spritesheet_1797699252952.jpg",
+        "raid_props.png",
+        4,
+        2,
+        128,
+        128,
+        bottom_align=False,
+    )
