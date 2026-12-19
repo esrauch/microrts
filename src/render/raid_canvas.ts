@@ -1,7 +1,7 @@
 /**
  * Crisp 1-Screen Full-Arena Retro Pixel-Art Canvas 2D Renderer for IRON VANGUARD.
- * - Fits the entire 28x18 boss arena cleanly between the top Boss HUD and bottom 8-Button Master Bar
- *   on both 1280x800 desktop and 375x812 mobile portrait.
+ * - Fits the entire 18x24 portrait boss arena cleanly between the top Boss HUD and bottom 8-Button
+ *   Master Bar on both 1280x800 desktop and 375x812 mobile portrait.
  * - Draws Battleheart drag-tether lines, Empty-Ground Move-All previews, armed Meteor/Grav-Shove
  *   reticles, geometric radial-fill AoE telegraphs, Sister Astra's emerald Auto-Heal Beam,
  *   Socket-RTS Control Ring capture arcs, destructible Pillars, glowing Plasma Coils,
@@ -39,8 +39,8 @@ export interface RaidUiOverlayState {
 
 export function computeRaidViewport(viewW: number, viewH: number): RaidViewport {
   const isMobile = viewW < 640;
-  const topPad = isMobile ? 132 : 84;
-  const botPad = isMobile ? 148 : 108;
+  const topPad = isMobile ? 126 : 84;
+  const botPad = isMobile ? 142 : 94;
   const sidePad = isMobile ? 6 : 16;
   const availW = Math.max(120, viewW - sidePad * 2);
   const availH = Math.max(120, viewH - topPad - botPad);
@@ -329,20 +329,23 @@ function drawControlRing(
     ctx.globalAlpha = 1;
   }
 
-  // Crisp Ring Label Pill
+  // Crisp Ring Label Pill (clamped inside arena horizontal bounds so edge rings never clip!)
   const lbl = ring.contested
     ? 'CONTESTED!'
     : ring.owner === 'player'
       ? `★ ${ring.label}`
       : `HOLD: ${ring.label}`;
-  const fontPx = Math.max(8, Math.round(vp.tilePx * 0.27));
+  const fontPx = Math.max(8, Math.round(vp.tilePx * 0.31));
   ctx.font = `900 ${fontPx}px ui-monospace, monospace`;
   ctx.textAlign = 'center';
   const tw = ctx.measureText(lbl).width + 10;
+  const minLx = vp.offsetX + tw * 0.5 + 4;
+  const maxLx = vp.offsetX + ARENA_W * vp.tilePx - tw * 0.5 - 4;
+  const lx = Math.max(minLx, Math.min(maxLx, s.x));
   ctx.fillStyle = 'rgba(5, 6, 12, 0.88)';
-  ctx.fillRect(s.x - tw * 0.5, s.y + r - 4, tw, fontPx + 5);
+  ctx.fillRect(lx - tw * 0.5, s.y + r - 4, tw, fontPx + 5);
   ctx.fillStyle = col;
-  ctx.fillText(lbl, s.x, s.y + r + fontPx - 2);
+  ctx.fillText(lbl, lx, s.y + r + fontPx - 2);
   ctx.restore();
 }
 
@@ -858,7 +861,7 @@ export function renderRaidFrame(
           ctx.fillStyle = '#fdf2f8';
           ctx.font = '900 12px ui-monospace, monospace';
           ctx.textAlign = 'center';
-          ctx.fillText(`BOMB ${h.bombTimer.toFixed(1)}s!`, s.x, s.y - sz * 0.66);
+          ctx.fillText(`BOMB ${h.bombTimer.toFixed(1)}s!`, s.x, s.y - sz * 0.88);
           ctx.restore();
         }
 

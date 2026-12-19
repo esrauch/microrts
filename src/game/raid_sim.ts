@@ -200,10 +200,10 @@ function makeInitialHeroes(hpMult: number): HeroState[] {
   };
 
   return [
-    mk('tank', 'GRIMGOR', 'TANK', '#f97316', 14.0, 10.6, 560, 0.25, 4.2, 2.0, 26, 0.9),
-    mk('healer', 'SISTER ASTRA', 'HEALER', '#4ade80', 14.0, 14.2, 310, 0.08, 4.4, 8.8, 26, 0.85),
-    mk('wizard', 'ZOLTAR', 'WIZARD', '#a855f7', 10.4, 13.4, 280, 0.05, 4.3, 9.2, 34, 1.02),
-    mk('rogue', 'VEX-9', 'ROGUE', '#38bdf8', 17.6, 12.2, 320, 0.1, 5.6, 2.1, 36, 0.62),
+    mk('tank', 'GRIMGOR', 'TANK', '#f97316', 9.0, 14.2, 560, 0.25, 4.2, 2.0, 26, 0.9),
+    mk('healer', 'SISTER ASTRA', 'HEALER', '#4ade80', 9.0, 19.6, 310, 0.08, 4.4, 8.8, 26, 0.85),
+    mk('wizard', 'ZOLTAR', 'WIZARD', '#a855f7', 5.4, 18.2, 280, 0.05, 4.3, 9.2, 34, 1.02),
+    mk('rogue', 'VEX-9', 'ROGUE', '#38bdf8', 12.6, 16.4, 320, 0.1, 5.6, 2.1, 36, 0.62),
   ];
 }
 
@@ -1239,14 +1239,14 @@ function spawnMob(run: RaidRunState, archetype: MobArchetype, pos: Vec2): void {
 function spawnBossAddWave(run: RaidRunState): void {
   if (run.mobs.length >= 9) return;
   if (run.boss.bossId === 'scrap_colossus') {
-    spawnMob(run, 'swarmer', { x: 2.6, y: 3.0 });
-    spawnMob(run, 'swarmer', { x: 25.4, y: 3.0 });
-    spawnMob(run, 'ring_breaker', { x: 14.0, y: 2.4 });
+    spawnMob(run, 'swarmer', { x: 2.4, y: 3.0 });
+    spawnMob(run, 'swarmer', { x: 15.6, y: 3.0 });
+    spawnMob(run, 'ring_breaker', { x: 9.0, y: 2.4 });
     pushBanner(run, 'TRASH WAVE!! PEEL SWARMERS & STOP DA RING-BREAKER!', '#f97316', 3.0);
   } else {
-    spawnMob(run, 'swarmer', { x: 3.0, y: 3.2 });
-    spawnMob(run, 'volatile_bomber', { x: 14.0, y: 2.5 });
-    spawnMob(run, 'ring_breaker', { x: 25.0, y: 3.2 });
+    spawnMob(run, 'swarmer', { x: 2.6, y: 3.2 });
+    spawnMob(run, 'volatile_bomber', { x: 9.0, y: 2.5 });
+    spawnMob(run, 'ring_breaker', { x: 15.4, y: 3.2 });
     pushBanner(run, 'BROOD WAVE!! SHOVE DA VOLATILE BOMBER INTO ARACHNA!', '#f472b6', 3.2);
   }
 }

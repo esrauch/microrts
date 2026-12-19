@@ -44,14 +44,14 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
     const run = createRaidRun(2001);
     startNewRun(run);
 
-    commandMoveHero(run, 'rogue', { x: 4.5, y: 9.0 });
+    commandMoveHero(run, 'rogue', { x: 3.4, y: 12.2 });
     stepMany(run, 40, 0.05);
-    expect(getHero(run, 'rogue').pos.x).toBeLessThan(10);
+    expect(getHero(run, 'rogue').pos.x).toBeLessThan(8);
 
-    commandMoveAllFormation(run, { x: 20, y: 14 });
+    commandMoveAllFormation(run, { x: 14, y: 18 });
     stepMany(run, 30, 0.05);
     for (const h of run.heroes) {
-      expect(h.pos.x).toBeGreaterThan(14);
+      expect(h.pos.x).toBeGreaterThan(10);
     }
   });
 
@@ -158,12 +158,12 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
 
     // 3. Rogue [F] Grav-Shove blasts a Volatile Bomber straight into Boss for friendly-fire blast!
     const rogue = getHero(run, 'rogue');
-    run.boss.pos = { x: 14, y: 6 };
-    rogue.pos = { x: 14, y: 10.5 };
+    run.boss.pos = { x: 9, y: 6 };
+    rogue.pos = { x: 9, y: 10.5 };
     run.mobs.push({
       id: run.nextId++,
       archetype: 'volatile_bomber',
-      pos: { x: 14, y: 8.6 },
+      pos: { x: 9, y: 8.6 },
       vel: { x: 0, y: 0 },
       radius: 0.6,
       hp: 110,
@@ -182,7 +182,7 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
       targetRingId: null,
     });
     const hpBeforeBomber = run.boss.hp;
-    expect(castMasterSkill(run, 'grav_shove', { x: 14, y: 6 })).toBe(true);
+    expect(castMasterSkill(run, 'grav_shove', { x: 9, y: 6 })).toBe(true);
     stepMany(run, 12, 0.05);
     expect(run.boss.hp).toBeLessThan(hpBeforeBomber - 150);
   });
@@ -251,7 +251,7 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
     const farMob = {
       id: run.nextId++,
       archetype: 'ring_breaker' as const,
-      pos: { x: 25, y: 15 },
+      pos: { x: 15.5, y: 20 },
       vel: { x: 0, y: 0 },
       radius: 0.72,
       hp: 210,
@@ -272,13 +272,13 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
     run.mobs.push(farMob);
     const rogue = getHero(run, 'rogue');
     const wiz = getHero(run, 'wizard');
-    rogue.pos = { x: 5, y: 15 };
-    wiz.pos = { x: 5, y: 15 };
+    rogue.pos = { x: 3, y: 20 };
+    wiz.pos = { x: 3, y: 20 };
     commandFocusEnemy(run, 'rogue', farMob.id);
     commandFocusEnemy(run, 'wizard', farMob.id);
     stepMany(run, 30, 0.05);
-    expect(rogue.pos.x).toBeGreaterThan(10);
-    expect(wiz.pos.x).toBeGreaterThan(9);
+    expect(rogue.pos.x).toBeGreaterThan(8);
+    expect(wiz.pos.x).toBeGreaterThan(5.5);
 
     // 2. Phase Mark respects focusEnemyId on mob & pushes out of pillars
     expect(castMasterSkill(run, 'phase_mark')).toBe(true);

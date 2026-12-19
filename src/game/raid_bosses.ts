@@ -4,8 +4,8 @@
  */
 import type { ArenaProp, BossId, BossState, ControlRing, RaidBiome, Vec2 } from './raid_types';
 
-export const ARENA_W = 28;
-export const ARENA_H = 18;
+export const ARENA_W = 18;
+export const ARENA_H = 24;
 
 export interface BossEncounterMeta {
   readonly index: 0 | 1;
@@ -28,7 +28,7 @@ export const RAID_BOSSES: readonly BossEncounterMeta[] = [
     biome: 'volcanic_scrap',
     baseHp: 2150,
     radius: 1.85,
-    spawnPos: { x: 14, y: 5.5 },
+    spawnPos: { x: 9.0, y: 5.4 },
     briefing:
       'Pop [W] BULWARK on Tank-Busters! Bait Bull-Charge into Pillars for 2x STUN! Hold WEST WAR-GATE for friendly Boyz!',
   },
@@ -40,7 +40,7 @@ export const RAID_BOSSES: readonly BossEncounterMeta[] = [
     biome: 'gilded_foundry',
     baseHp: 2650,
     radius: 1.9,
-    spawnPos: { x: 14, y: 5.2 },
+    spawnPos: { x: 9.0, y: 5.2 },
     briefing:
       'Drag LIVING BOMB hero away! Hit [A] STASIS on cyan Heal Cast! Shove Bombers into Arachna with [F]!',
   },
@@ -92,15 +92,15 @@ export function buildBossEncounter(
   };
 
   if (bossIndex === 0) {
-    // Boss 1: Iron Scrap-Colossus Arena
+    // Boss 1: Iron Scrap-Colossus Portrait Arena (18x24)
     const rings: ControlRing[] = [
       {
         id: nextId(),
         mode: 'capture_defend',
         kind: 'war_gate',
         label: 'WAR-GATE (BOYZ)',
-        pos: { x: 4.5, y: 9.0 },
-        radius: 2.25,
+        pos: { x: 3.4, y: 12.2 },
+        radius: 2.05,
         owner: 'neutral',
         contested: false,
         progress: 0,
@@ -111,8 +111,8 @@ export function buildBossEncounter(
         mode: 'capture_defend',
         kind: 'rail_turret',
         label: 'RAIL-TURRET',
-        pos: { x: 23.5, y: 9.0 },
-        radius: 2.25,
+        pos: { x: 14.6, y: 12.2 },
+        radius: 2.05,
         owner: 'neutral',
         contested: false,
         progress: 0,
@@ -123,8 +123,8 @@ export function buildBossEncounter(
       {
         id: nextId(),
         kind: 'pillar',
-        pos: { x: 9.2, y: 7.4 },
-        radius: 1.05,
+        pos: { x: 5.2, y: 8.2 },
+        radius: 1.0,
         intact: true,
         respawnTimer: 0,
         hitFlash: 0,
@@ -132,8 +132,8 @@ export function buildBossEncounter(
       {
         id: nextId(),
         kind: 'pillar',
-        pos: { x: 18.8, y: 7.4 },
-        radius: 1.05,
+        pos: { x: 12.8, y: 8.2 },
+        radius: 1.0,
         intact: true,
         respawnTimer: 0,
         hitFlash: 0,
@@ -141,8 +141,8 @@ export function buildBossEncounter(
       {
         id: nextId(),
         kind: 'pillar',
-        pos: { x: 14.0, y: 11.4 },
-        radius: 1.05,
+        pos: { x: 9.0, y: 16.2 },
+        radius: 1.0,
         intact: true,
         respawnTimer: 0,
         hitFlash: 0,
@@ -150,7 +150,7 @@ export function buildBossEncounter(
       {
         id: nextId(),
         kind: 'plasma_coil',
-        pos: { x: 8.8, y: 12.6 },
+        pos: { x: 4.6, y: 16.6 },
         radius: 0.85,
         intact: true,
         respawnTimer: 0,
@@ -159,7 +159,7 @@ export function buildBossEncounter(
       {
         id: nextId(),
         kind: 'plasma_coil',
-        pos: { x: 19.2, y: 12.6 },
+        pos: { x: 13.4, y: 16.6 },
         radius: 0.85,
         intact: true,
         respawnTimer: 0,
@@ -169,15 +169,15 @@ export function buildBossEncounter(
     return { meta, boss, rings, props };
   }
 
-  // Boss 2: Brood-Matrix Arachna-9 Arena
+  // Boss 2: Brood-Matrix Arachna-9 Portrait Arena (18x24)
   const rings: ControlRing[] = [
     {
       id: nextId(),
       mode: 'capture_defend',
       kind: 'war_gate',
       label: 'WAR-GATE (BOYZ)',
-      pos: { x: 4.4, y: 7.2 },
-      radius: 2.25,
+      pos: { x: 3.4, y: 9.8 },
+      radius: 2.05,
       owner: 'neutral',
       contested: false,
       progress: 0,
@@ -187,9 +187,9 @@ export function buildBossEncounter(
       id: nextId(),
       mode: 'capture_defend',
       kind: 'overclock',
-      label: 'OVERCLOCK (-30% CD)',
-      pos: { x: 23.6, y: 7.2 },
-      radius: 2.25,
+      label: 'OVERCLOCK (-30%)',
+      pos: { x: 14.6, y: 9.8 },
+      radius: 2.05,
       owner: 'neutral',
       contested: false,
       progress: 0,
@@ -200,8 +200,8 @@ export function buildBossEncounter(
       mode: 'capture_defend',
       kind: 'rail_turret',
       label: 'RAIL-TURRET',
-      pos: { x: 23.2, y: 13.4 },
-      radius: 2.25,
+      pos: { x: 14.4, y: 18.2 },
+      radius: 2.05,
       owner: 'neutral',
       contested: false,
       progress: 0,
@@ -212,8 +212,8 @@ export function buildBossEncounter(
     {
       id: nextId(),
       kind: 'pillar',
-      pos: { x: 9.5, y: 9.2 },
-      radius: 1.05,
+      pos: { x: 5.6, y: 14.2 },
+      radius: 1.0,
       intact: true,
       respawnTimer: 0,
       hitFlash: 0,
@@ -221,8 +221,8 @@ export function buildBossEncounter(
     {
       id: nextId(),
       kind: 'pillar',
-      pos: { x: 18.5, y: 9.2 },
-      radius: 1.05,
+      pos: { x: 12.4, y: 14.2 },
+      radius: 1.0,
       intact: true,
       respawnTimer: 0,
       hitFlash: 0,
@@ -230,7 +230,7 @@ export function buildBossEncounter(
     {
       id: nextId(),
       kind: 'plasma_coil',
-      pos: { x: 14.0, y: 10.6 },
+      pos: { x: 9.0, y: 11.4 },
       radius: 0.85,
       intact: true,
       respawnTimer: 0,
@@ -239,7 +239,7 @@ export function buildBossEncounter(
     {
       id: nextId(),
       kind: 'plasma_coil',
-      pos: { x: 7.5, y: 13.6 },
+      pos: { x: 4.0, y: 17.8 },
       radius: 0.85,
       intact: true,
       respawnTimer: 0,
@@ -248,7 +248,7 @@ export function buildBossEncounter(
     {
       id: nextId(),
       kind: 'plasma_coil',
-      pos: { x: 20.5, y: 5.0 },
+      pos: { x: 13.8, y: 6.2 },
       radius: 0.85,
       intact: true,
       respawnTimer: 0,

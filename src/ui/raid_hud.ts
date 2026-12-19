@@ -50,7 +50,7 @@ function injectStyles(): void {
   st.textContent = `
     .rd-hud { position: fixed; inset: 0; pointer-events: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #f8fafc; z-index: 20; }
     .rd-hud button { pointer-events: auto; cursor: pointer; font-family: inherit; border-radius: 0; }
-    .rd-boss-wrap { position: fixed; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(56vw, 480px); display: flex; flex-direction: column; gap: 4px; }
+    .rd-boss-wrap { position: fixed; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(56vw, 460px); display: flex; flex-direction: column; gap: 4px; }
     .rd-boss-box { background: rgba(12, 8, 16, 0.94); border: 2px solid #dc2626; padding: 5px 10px; box-shadow: 0 3px 0 #000; }
     .rd-boss-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; font-weight: 900; color: #fca5a5; margin-bottom: 3px; }
     .rd-boss-track { height: 10px; background: #1f2937; border: 1px solid #000; overflow: hidden; }
@@ -62,7 +62,7 @@ function injectStyles(): void {
     .rd-cast-track { height: 6px; background: #1e293b; }
     .rd-cast-fill { height: 100%; background: #ef4444; }
     .rd-cast.interrupt .rd-cast-fill { background: #38bdf8; }
-    .rd-banner { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); max-width: min(92vw, 560px); background: rgba(8, 8, 16, 0.92); border: 2px solid #facc15; padding: 4px 12px; font-size: 11px; font-weight: 900; text-align: center; box-shadow: 0 3px 0 #000; }
+    .rd-banner { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); max-width: min(92vw, 480px); background: rgba(8, 8, 16, 0.92); border: 2px solid #facc15; padding: 4px 12px; font-size: 11px; font-weight: 900; text-align: center; box-shadow: 0 3px 0 #000; }
     .rd-party { position: fixed; top: max(6px, env(safe-area-inset-top)); left: 8px; display: flex; flex-direction: column; gap: 4px; width: 178px; }
     .rd-pframe { pointer-events: auto; background: rgba(10, 9, 18, 0.92); border: 2px solid #334155; padding: 3px 6px; text-align: left; color: #f8fafc; box-shadow: 0 2px 0 #000; }
     .rd-pframe.sel { border-color: #facc15; background: #1c192b; }
