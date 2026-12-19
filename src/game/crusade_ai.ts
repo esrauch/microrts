@@ -81,6 +81,11 @@ export function stepDirectorateAi(run: CrusadeRunState, dt: number): void {
 
   if (!ai.enabled) return;
 
+  // Cryo-Coolant Freeze locks down Directorate AI production and orders!
+  if (run.worldCycle?.kind === 'cryo_freeze' && run.worldCycle.phase === 'freeze') {
+    return;
+  }
+
   const prodStructs = getEnemyProductionStructures(run);
   if (prodStructs.length === 0) return;
 
@@ -157,30 +162,41 @@ export function stepDirectorateAi(run: CrusadeRunState, dt: number): void {
     }
   }
 
-  // 5. Recapture Undefended Player or Neutral Scrap Nodes!
+  // 5. Recapture Undefended Player or Neutral Scrap Nodes (or Celestial Lock Shrines!)
   ai.recaptureTimer -= dt;
   if (ai.recaptureTimer <= 0) {
     ai.recaptureTimer = Math.max(15, 24 - run.tier * 2);
+    const targetShrine = run.lockShrines.find((s) => s.owner === 'player');
     const targetNode = run.scrapNodes
       .filter((n) => n.owner !== 'enemy')
       .sort((a, b) => a.pos.y - b.pos.y)[0]; // prefer northernmost contested node
-    if (targetNode) {
+    const recapturePos = targetShrine ? targetShrine.pos : targetNode?.pos;
+    if (recapturePos) {
       const idleSquad = mobileEnemies
-        .filter((u) => !u.patrolA && !u.attackMoveTarget && dist(u.pos, targetNode.pos) < 34)
+        .filter((u) => !u.patrolA && !u.attackMoveTarget && dist(u.pos, recapturePos) < 40)
         .slice(0, 3);
       for (const u of idleSquad) {
-        u.attackMoveTarget = { x: targetNode.pos.x, y: targetNode.pos.y };
+        u.attackMoveTarget = { x: recapturePos.x, y: recapturePos.y };
       }
     }
   }
 
-  // 6. Coordinated Attack Waves toward Player's furthest Outpost or War-Camp HQ!
+  // 6. Coordinated Attack Waves toward Duel Front, Player's furthest Outpost, or War-Camp HQ!
   ai.attackWaveTimer -= dt;
   if (ai.attackWaveTimer <= 0) {
     const quirkAggro = run.heroCandidate?.quirk.aggroBonus ?? 0;
     ai.attackWaveTimer = Math.max(18, 32 - run.tier * 3 - quirkAggro * 1.5);
-    const capturedOutpost = [...run.outposts].reverse().find((o) => o.captured);
-    const attackGoal = capturedOutpost ? capturedOutpost.pos : run.campPos;
+    let attackGoal = run.campPos;
+    if (run.duel) {
+      const p = run.duel.progress;
+      attackGoal = {
+        x: run.duel.startPos.x + (run.duel.endPos.x - run.duel.startPos.x) * p,
+        y: run.duel.startPos.y + (run.duel.endPos.y - run.duel.startPos.y) * p,
+      };
+    } else {
+      const capturedOutpost = [...run.outposts].reverse().find((o) => o.captured);
+      if (capturedOutpost) attackGoal = capturedOutpost.pos;
+    }
 
     const ready = mobileEnemies.filter((u) => !u.patrolA && !u.attackMoveTarget);
     if (ready.length >= 2) {

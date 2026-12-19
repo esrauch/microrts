@@ -13,6 +13,7 @@ import {
   commandHeroAttackOrMove,
   commandSelectionMove,
   createCrusadeRun,
+  enterCrusadeMission,
   patchUpAtIntermission,
   pickCrusadeBlessing,
   placeWarbandRally,
@@ -24,6 +25,8 @@ import {
   selectCrusadeHero,
   selectSquadGroup,
   selectUnitsInBox,
+  setSelectedNextMission,
+  setSelectedStartMission,
   setSelectionHold,
   startHqTierUpgrade,
   startMekUpgrade,
@@ -31,6 +34,7 @@ import {
 } from '../game/crusade_sim';
 import type {
   CrusadeMetaState,
+  CrusadeMissionIndex,
   CrusadeRunState,
   CrusadeSpellSlot,
   SquadGroupId,
@@ -113,6 +117,12 @@ export function mountSpaceOrcCrusade(
       cam = createCrusadeCamera(run);
       resetUiModes();
       cameraFree = false;
+    },
+    onSelectStartMission(missionIndex: CrusadeMissionIndex): void {
+      setSelectedStartMission(run, missionIndex);
+    },
+    onSelectNextMission(missionIndex: CrusadeMissionIndex): void {
+      setSelectedNextMission(run, missionIndex);
     },
     onResumeCheckpoint(snap): void {
       audio.unlock();
@@ -429,6 +439,23 @@ export function mountSpaceOrcCrusade(
   window.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('contextmenu', onContextMenu);
   window.addEventListener('keydown', onKeyDown);
+
+  (window as unknown as Record<string, unknown>)['__CRUSADE__'] = {
+    getRun: () => run,
+    startMission: (missionIndex: CrusadeMissionIndex) => {
+      if (!run.heroCandidate) {
+        selectCrusadeHero(run, meta, 0, missionIndex);
+      } else {
+        enterCrusadeMission(run, meta, missionIndex);
+      }
+      cam = createCrusadeCamera(run);
+      resetUiModes();
+      cameraFree = false;
+    },
+    step: (dt: number, steps = 1) => {
+      for (let i = 0; i < steps; i++) stepCrusade(run, meta, dt);
+    },
+  };
 
   let lastTs = performance.now();
   const loop = (ts: number): void => {

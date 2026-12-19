@@ -142,6 +142,7 @@ export function saveCrusadeCheckpoint(
   const snap: CrusadeSaveCheckpoint = {
     seed: run.seed,
     tier: run.tier,
+    actIndex: run.actIndex,
     missionIndex: idx,
     heroCandidate: run.heroCandidate,
     blessings: [...run.blessings],
@@ -168,7 +169,7 @@ export function loadCrusadeCheckpoint(): CrusadeSaveCheckpoint | null {
       typeof p.seed !== 'number' ||
       typeof p.missionIndex !== 'number' ||
       p.missionIndex < 0 ||
-      p.missionIndex > 4 ||
+      p.missionIndex > 9 ||
       !p.heroCandidate ||
       !VALID_CLASSES.includes(p.heroCandidate.classId)
     ) {

@@ -17,77 +17,46 @@ pixel art** (see [GAME.md](GAME.md), [ART.md](ART.md), [UPGRADES.md](UPGRADES.md
   `src/render/crusade_canvas.ts`, `src/ui/crusade_*.ts`) while preserving the 4
   legacy SC2 missions under `?legacy=1` / **Archives**.
 
-### M1a: Core 14 Animated Unit Sprite Sheets (Done)
-- Built [tools/bake_crusade_sprites.py](tools/bake_crusade_sprites.py) and
-  baked all 14 SC1-era animated sprite sheets (3 Heroes, 5 Orc Warband units,
-  4 Iron Directorate units, Void Brood, and Void-Maw Leviathan Boss) with
-  walk/attack animation state wiring and live visual QA.
+### M1a–M4: Complete 5-Mission Territory & Socket-Base RTS (Done)
+- Baked all 16 animated unit sprite sheets (including `T3` **Mega-Nobz** &
+  **Kustom Battle-Wagon**), 4 Orc Base Pads, Directorate structures, and 3
+  planetary biome tilesets (`Volcanic Scrapyard`, `Gilded Iron Foundry`,
+  `Bioluminescent Void Crater`), plus retro pixel VFX & top-down vehicle
+  rotation.
+- Shipped the full **Territory & Socket-Base RTS Engine** (`Scrap ⚙` + combat
+  `Fury 🔥`, Base Pads, `T1 → T3` HQ tech, 3 Mek Upgrades, Fog of War, Armor
+  Counters, War-Camp Rez, real Tactical Directorate AI, and between-mission
+  checkpoint auto-save), hybrid phone/desktop HUD, and Procedural Web Audio
+  Retro Soundboard.
+
+### M5: 5-Act Branching Crusade & S-Tier 5-Minute SC2 Ports (Done)
+- Implemented 3 reusable RTS scenario primitives in `src/game/crusade_sim.ts` &
+  `src/game/crusade_ai.ts`:
+  - **`P1` World Cycle**: Day/Night cycle with timed barricade breach (`Night
+    of da Void-Squigs` / *Outbreak*) and Arctic Flash-Freeze windows that lock
+    Directorate units, turrets, and AI production (`Cryo-Foundry Raid` /
+    *Harvest of Screams*).
+  - **`P2` Scheduled Rail Convoys**: Multi-track armored scrap-trains with
+    escorts, trackside bunker drops, Kill-Squad escalation, and loot pinatas
+    (`Da Great Scrap-Train Heist` / *The Great Train Robbery*).
+  - **`P3` Multi-Lock & Diagonal Tug-of-War**: Simultaneous Celestial Shrine
+    locks with AI recapture pressure (`Three Shrines of Gork` / *Temple of
+    Unification*) and a live diagonal psionic duel push with checkpoint waves
+    (`Rak'Waaagh!` / *Rak'Shir*).
+- Added the **10-Mission Drop Zone Picker** on Draft and **Branch A / Branch B**
+  selection on War-God Intermissions (`src/ui/crusade_hud.ts`), full retro
+  rendering overlays (`src/render/crusade_canvas.ts`), and headless Vitest
+  verification (`tests/crusade_sc2_ports.test.ts`).
 
 ---
 
-## Expansion Milestones (Complete Small RTS)
-
-### M1b: T3 Capstone Units, Base Pad Structures & 3 Biome Tilesets
-- Generate & bake animated 4-frame sprite sheets for the 2 new `T3` units:
-  **Mega-Nobz** (`38px`) and **Kustom Battle-Wagon** (`56px`).
-- Generate & bake pixel sprites for all **4 Orc Base Pads** (`Boyz Hut`,
-  `Mek-Shop`, `Waaagh! Banner Totem`, `Scrap-Turret`), **Empty Base Socket**,
-  **Scrap Nodes**, and **Iron Directorate structures** (`Bunker`, `Sensor
-  Tower`, `Reactor Core`, `Directorate Citadel`, `Void Brood Nest`).
-- Bake 3 distinct Whelan/Kelly/Brom planetary tilesets: **Volcanic Scrapyard**,
-  **Gilded Iron Foundry**, and **Bioluminescent Void Crater**.
-- **Gate:** Contact-sheet audit confirms zero chroma fringes, crisp silhouette
-  hierarchy (`T1 → T3`), and unified lighting across all 3 biomes.
-
-### M2: Territory & Socket-Base RTS Engine (`src/game/`)
-- **Economy & Tech**: Add capturable **Scrap Nodes** (`Scrap ⚙` passive income)
-  + combat-only **Waaagh! Fury 🔥**, **Fixed Base Pads** (build/repair/sell
-  with construction progress), **War-Camp HQ Tiering (`T1 → T2 → T3`)**, **3
-  Mek-Shop Upgrades**, and **3–6s Unit Build Queues** auto-marching to the
-  Rally Flag.
-- **Classic Mini-RTS Battlefield**:
-  - **Fog of War** grid (`unexplored / explored / visible`) updated by unit,
-    Hero, Outpost, and Totem vision radii + Detector integration.
-  - **Armor/Damage Counter Matrix** (`Light / Armored / Structure`) across all
-    Orc, Directorate, and Void units.
-  - **War-Camp Hero Rez (`15s` timer + Scrap/Fury penalty)** when HQ stands;
-    HQ destruction (or Hero death on M2 with no HQ) ends the Crusade.
-- **Real Tactical Iron Directorate AI Commander**: Economy harvesting from
-  Directorate nodes, squad production, recapturing undefended player Scrap
-  Nodes/Outposts, base defense recall when raided, and timed `T1 → T3`
-  escalation.
-- **Between-Mission Auto-Save**: Persist active Crusade state in `localStorage`
-  between missions so 5-mission runs resume cleanly across reloads.
-- **Gate:** Pure headless Vitest suite covers Economy (`Scrap` + `Fury`), Base
-  Pads, `T1→T3` tech + Mek Upgrades, Fog of War, Armor Counters, Hero Rez vs.
-  HQ Loss, Tactical AI node-recapture, and Save/Resume.
-
-### M3: 5-Mission Crusade Maps & Hybrid Squad/Base HUD
-- Author all **5 handcrafted RTS Crusade missions** (`M1: Scrapyard Breakout`,
-  `M2: Tin-Can Hijack`, `M3: Hold da Scrap-Fort`, `M4: Foundry Blitz`,
-  `M5: Krump da Void-Beast!`) with balanced Scrap Node layouts, Base Pad
-  sockets, chokes, and escalation pacing.
-- Upgrade renderer & input (`src/render/crusade_canvas.ts`) for **Fog of War
-  shroud**, **Hybrid Squad Selection** (desktop drag-box/click + 1-tap `ALL /
-  HERO / BOYZ / DAKKA / RIGS` pills + `A-MOVE / HOLD / RALLY`), **Interactive
-  Minimap** (tap to pan, right-click/rally to order), and **On-Map Base Pad
-  Popover**.
-- Upgrade responsive HUD (`src/ui/crusade_hud.ts`) with **`Scrap ⚙` + `Fury 🔥`
-  top bar**, phone **`COMBAT / BASE` dock toggle** (`375×812`), and desktop
-  **side-by-side Combat + Train/Tech console** (`1280×800`).
-- **Gate:** Full 5-mission visual QA at `375×812` and `1280×800` with zero HUD
-  clipping, clean Fog of War readability, and responsive touch/mouse orders.
-
-### M4: Procedural Retro Web Audio, Headless Bot Balance & Final Polish
-- Build zero-dependency **Procedural Web Audio Retro Soundboard** (`src/audio/`
-  or `src/ui/audio.ts`): choppa clangs, dakka chatter, flame roars, Battle-Wagon
-  lobba thumps, Tesla zaps, build/tech chimes, War-God horn stings, with iOS
-  Safari unlock and top-bar mute toggle.
-- Run **headless bot balance tests** across all 5 missions and all 3 Hero
-  classes: passive/no-macro play must lose reliably against the Directorate AI,
-  while active node-capture + counter-composition + Hero micro clears reliably.
-- **Gate:** `npm run check && npm run build` green; live gameplay verified on
-  phone portrait and desktop; deployed cleanly to GitHub Pages.
+## Future Expansion Candidates (From Ranked 83-Mission SC2 Matrix)
+- **Next S-Tier Wave (`#6–#16`)**: *Waking the Ancient* (feed-to-push), *In
+  Utter Darkness* (endless survival), *The Devil's Playground* (periodic lava
+  tide), *Belly of the Beast* (dungeon dive), *The Reckoning* (3-lane siege),
+  and *Forbidden Weapon* (sweeping purifier beam).
+- **Custom Sprite Polish**: Dedicated multi-car Scrap-Train & Coolant Spire
+  pixel sheets via `tools/bake_crusade_sprites.py`.
 
 ---
 

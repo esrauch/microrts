@@ -21,7 +21,34 @@ type GameMap = CrusadeMap;
 
 export type CrusadePhase = 'draft' | 'playing' | 'intermission' | 'altar' | 'victory' | 'defeat';
 
-export type CrusadeMissionIndex = 0 | 1 | 2 | 3 | 4;
+/**
+ * 0..4: Classic Crusade Acts 1..5 (Branch A)
+ * 5..9: New S-Tier SC2 5-Minute Ports (Branch B of Acts 1..5):
+ *   5 = Three Shrines of Gork (Temple of Unification, P3)
+ *   6 = Da Great Scrap-Train Heist (The Great Train Robbery, P2)
+ *   7 = Night of da Void-Squigs (Outbreak, P1)
+ *   8 = Cryo-Foundry Raid (Harvest of Screams, P1)
+ *   9 = Rak'Waaagh! Pit of Krump (Rak'Shir, P3)
+ */
+export type CrusadeMissionIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
+export type CrusadeActIndex = 0 | 1 | 2 | 3 | 4;
+
+export interface CrusadeActChoice {
+  readonly actIndex: CrusadeActIndex;
+  readonly classicMission: CrusadeMissionIndex;
+  readonly sc2Mission: CrusadeMissionIndex;
+}
+
+export interface CrusadeMissionCatalogEntry {
+  readonly index: CrusadeMissionIndex;
+  readonly actIndex: CrusadeActIndex;
+  readonly shortTag: string;
+  readonly title: string;
+  readonly sc2Origin: string;
+  readonly summary: string;
+  readonly biome: BiomeTheme;
+}
 
 export type HeroClassId = 'megaboss' | 'kommando' | 'scrapmek';
 
@@ -42,7 +69,10 @@ export type EnemyUnitKind =
   | 'reactor_core'
   | 'void_nest'
   | 'void_maw'
-  | 'void_brood';
+  | 'void_brood'
+  | 'scrap_train'
+  | 'infested_hut'
+  | 'coolant_spire';
 
 export type CrusadeUnitKind = HeroClassId | WarbandUnitKind | EnemyUnitKind;
 
@@ -407,6 +437,87 @@ export interface RememberedEnemyStructure {
   readonly radius: number;
 }
 
+// ---------------------------------------------------------------------------
+// Reusable SC2-Port Mission Primitives (P1 World Cycle, P2 Convoy, P3 Lock/Duel)
+// ---------------------------------------------------------------------------
+
+export type WorldCycleKind = 'day_night' | 'cryo_freeze' | 'countdown_hold';
+
+export interface WorldCycleState {
+  readonly kind: WorldCycleKind;
+  phase: 'day' | 'night' | 'clear' | 'freeze' | 'hold';
+  phaseTimer: number;
+  readonly calmDuration: number;
+  readonly activeDuration: number;
+  cycleCount: number;
+  spawnTickTimer: number;
+  barricadeBroken: boolean;
+  readonly barricadeRect?: { x: number; y: number; w: number; h: number } | undefined;
+}
+
+export interface ConvoyWaveBlueprint {
+  readonly spawnTime: number;
+  readonly trackIndex: number;
+  readonly label: string;
+  readonly hp: number;
+  readonly speed: number;
+  readonly scrapReward: number;
+  readonly furyReward: number;
+  readonly express: boolean;
+  readonly escorts: readonly EnemyUnitKind[];
+  readonly trackBunkerPos?: Vec2 | undefined;
+  readonly spawnsKillSquad?: boolean | undefined;
+}
+
+export interface CrusadeConvoy {
+  readonly id: number;
+  readonly unitId: number;
+  readonly label: string;
+  readonly trackIndex: number;
+  readonly express: boolean;
+  readonly waypoints: readonly Vec2[];
+  waypointIdx: number;
+  readonly speed: number;
+  readonly scrapReward: number;
+  readonly furyReward: number;
+  escaped: boolean;
+  destroyed: boolean;
+}
+
+export interface CrusadeConvoySystem {
+  readonly tracks: readonly (readonly Vec2[])[];
+  readonly schedule: readonly ConvoyWaveBlueprint[];
+  nextScheduleIdx: number;
+  active: CrusadeConvoy[];
+  destroyedCount: number;
+  escapedCount: number;
+  readonly targetDestroyed: number;
+  readonly maxEscaped: number;
+}
+
+export interface CrusadeLockShrine {
+  readonly id: number;
+  readonly name: string;
+  readonly pos: Vec2;
+  readonly radius: number;
+  owner: 'neutral' | 'player' | 'enemy';
+  /** -1 = Directorate, 0 = neutral, +1 = Space Orcs */
+  captureProgress: number;
+  readonly incomePerSec: number;
+}
+
+export interface CrusadeDuelState {
+  readonly startPos: Vec2; // NW Pit of Sacrifice (progress <= 0 -> DEFEAT)
+  readonly endPos: Vec2; // SE Pit of Sacrifice (progress >= 1 -> VICTORY)
+  progress: number;
+  readonly pushRadius: number;
+  playerPower: number;
+  enemyPower: number;
+  checkpoint33Fired: boolean;
+  checkpoint66Fired: boolean;
+  waveTimer: number;
+}
+
 export interface CrusadeMissionBlueprint {
   readonly index: CrusadeMissionIndex;
   readonly id: string;
@@ -426,6 +537,10 @@ export interface CrusadeMissionBlueprint {
   readonly scrapNodes: CrusadeScrapNode[];
   readonly cages: CrusadeCage[];
   readonly scrapDrops: CrusadeScrapDrop[];
+  readonly worldCycle?: WorldCycleState | undefined;
+  readonly convoySystem?: CrusadeConvoySystem | undefined;
+  readonly lockShrines?: CrusadeLockShrine[] | undefined;
+  readonly duel?: CrusadeDuelState | undefined;
 }
 
 export interface CrusadeMetaState {
@@ -448,6 +563,7 @@ export interface CrusadeMetaState {
 export interface CrusadeSaveCheckpoint {
   readonly seed: number;
   readonly tier: number;
+  readonly actIndex?: CrusadeActIndex | undefined;
   readonly missionIndex: CrusadeMissionIndex;
   readonly heroCandidate: RolledHeroCandidate;
   readonly blessings: BlessingId[];
@@ -462,7 +578,12 @@ export interface CrusadeRunState {
   readonly seed: number;
   readonly tier: number;
   phase: CrusadePhase;
+  actIndex: CrusadeActIndex;
   missionIndex: CrusadeMissionIndex;
+  /** Selected opening mission on the Draft screen (defaults to 0 = Breakout; can pick 5..9!). */
+  selectedStartMission: CrusadeMissionIndex;
+  /** Selected next mission during Intermission (Branch A vs. Branch B for next Act). */
+  selectedNextMission: CrusadeMissionIndex;
   missionId: string;
   missionTitle: string;
   missionSubtitle: string;
@@ -514,6 +635,11 @@ export interface CrusadeRunState {
   scrapNodes: CrusadeScrapNode[];
   cages: CrusadeCage[];
   scrapDrops: CrusadeScrapDrop[];
+  worldCycle: WorldCycleState | null;
+  convoySystem: CrusadeConvoySystem | null;
+  lockShrines: CrusadeLockShrine[];
+  lockHoldTimer: number;
+  duel: CrusadeDuelState | null;
   telegraphs: CrusadeTelegraph[];
   projectiles: CrusadeProjectile[];
   vfx: CrusadeVfxEvent[];

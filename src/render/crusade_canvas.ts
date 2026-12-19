@@ -139,7 +139,7 @@ export function minimapScreenToWorld(
 }
 
 function buildBiomeTerrain(run: CrusadeRunState, art: PaintedArtBank): HTMLCanvasElement {
-  const key = `${run.missionId}:${run.biome}:${art.version}`;
+  const key = `${run.missionId}:${run.biome}:${art.version}:${run.worldCycle?.barricadeBroken ? '1' : '0'}`;
   if (terrainCache?.key === key) return terrainCache.canvas;
 
   const mw = run.map.width;
@@ -415,6 +415,11 @@ function resolveStructureSprite(
     return { img: c.dirCitadel, size: kind === 'fortress_hq' ? 96 : 78 };
   if (kind === 'outpost_hq' && c.dirBunker) return { img: c.dirBunker, size: 64 };
   if (kind === 'void_nest' && c.voidNest) return { img: c.voidNest, size: 66 };
+  if (kind === 'infested_hut' && c.voidNest) return { img: c.voidNest, size: 50 };
+  if (kind === 'coolant_spire') {
+    const img = c.dirSensor ?? art.structures['factory'];
+    if (img) return { img, size: 62 };
+  }
   if (kind === 'reactor_core' && art.structures['factory'])
     return { img: art.structures['factory'], size: 68 };
   return null;
@@ -535,6 +540,38 @@ function drawRetroUnit(
     ctx.beginPath();
     ctx.arc(x, y + 4, Math.max(10, Math.round(u.radius * RETRO_TILE_PX * 0.9)), 0, Math.PI * 2);
     ctx.stroke();
+  }
+
+  // 0. Armored Multi-Car Scrap-Train (P2 Rail Convoy)
+  if (u.kind === 'scrap_train') {
+    const ux = Math.cos(u.heading);
+    const uy = Math.sin(u.heading);
+    ctx.save();
+    for (let car = 2; car >= 0; car--) {
+      const cx = Math.round(x - ux * car * 24);
+      const cy = Math.round(y - uy * car * 24);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(u.heading);
+      if (u.hitFlash > 0) ctx.filter = 'brightness(2.0)';
+      ctx.fillStyle = '#090b10';
+      ctx.fillRect(-13, -9, 26, 18);
+      ctx.fillStyle = car === 0 ? '#991b1b' : '#475569';
+      ctx.fillRect(-11, -7, 22, 14);
+      ctx.fillStyle = car === 0 ? '#facc15' : '#94a3b8';
+      ctx.fillRect(-8, -4, 16, 8);
+      if (car === 0) {
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(6, -5, 6, 10);
+      } else {
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(-4, -2, 8, 4);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+    drawMiniBar(ctx, x, y - 16, 42, u.hp, u.maxHp, '#f97316');
+    return;
   }
 
   // 1. Baked Animated Unit Sheet
@@ -772,6 +809,184 @@ export function renderCrusadeFrame(
     rctx.font = '900 7px ui-monospace, monospace';
     rctx.textAlign = 'center';
     rctx.fillText(`+${n.incomePerSec}⚙/s`, nx, ny + 25);
+  }
+
+  // 3b. P2 Rail Tracks (Da Great Scrap-Train Heist)
+  if (run.convoySystem) {
+    for (const track of run.convoySystem.tracks) {
+      const p0 = track[0];
+      const pEnd = track[track.length - 1];
+      if (!p0 || !pEnd || track.length < 2) continue;
+      const x0 = wx(p0.x);
+      const x1 = wx(pEnd.x);
+      const ty = wy(p0.y);
+      rctx.fillStyle = '#292524';
+      for (let rx = Math.round(x0); rx <= Math.round(x1); rx += 10) {
+        rctx.fillRect(rx, Math.round(ty - 10), 4, 20);
+      }
+      rctx.fillStyle = '#94a3b8';
+      rctx.fillRect(Math.round(x0), Math.round(ty - 7), Math.round(x1 - x0), 2);
+      rctx.fillRect(Math.round(x0), Math.round(ty + 5), Math.round(x1 - x0), 2);
+    }
+  }
+
+  // 3c. P3 Celestial Lock Shrines (Three Shrines of Gork)
+  for (const s of run.lockShrines) {
+    const sx = Math.round(wx(s.pos.x));
+    const sy = Math.round(wy(s.pos.y));
+    const rad = Math.round(s.radius * RETRO_TILE_PX);
+    const col = s.owner === 'player' ? '#4ade80' : s.owner === 'enemy' ? '#ef4444' : '#38bdf8';
+    rctx.save();
+    rctx.fillStyle =
+      s.owner === 'player'
+        ? 'rgba(74, 222, 128, 0.14)'
+        : s.owner === 'enemy'
+          ? 'rgba(239, 68, 68, 0.14)'
+          : 'rgba(56, 189, 248, 0.14)';
+    rctx.beginPath();
+    rctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    rctx.fill();
+    rctx.strokeStyle = col;
+    rctx.lineWidth = 2;
+    rctx.beginPath();
+    rctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    rctx.stroke();
+
+    if (Math.abs(s.captureProgress) > 0.02 && Math.abs(s.captureProgress) < 0.99) {
+      rctx.strokeStyle = s.captureProgress > 0 ? '#4ade80' : '#ef4444';
+      rctx.lineWidth = 3.5;
+      rctx.beginPath();
+      rctx.arc(
+        sx,
+        sy,
+        rad - 4,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * Math.abs(s.captureProgress),
+      );
+      rctx.stroke();
+    }
+    // Shrine altar glyph
+    rctx.fillStyle = '#0b101b';
+    rctx.fillRect(sx - 12, sy - 12, 24, 24);
+    rctx.strokeStyle = col;
+    rctx.lineWidth = 2;
+    rctx.strokeRect(sx - 11, sy - 11, 22, 22);
+    rctx.fillStyle = col;
+    rctx.fillRect(sx - 5, sy - 5, 10, 10);
+    rctx.fillStyle = 'rgba(5,7,10,0.82)';
+    rctx.fillRect(sx - 34, sy + 16, 68, 9);
+    rctx.fillStyle = col;
+    rctx.font = '900 6.5px ui-monospace, monospace';
+    rctx.textAlign = 'center';
+    rctx.fillText(s.owner === 'player' ? 'LOCKED!' : 'SHRINE LOCK', sx, sy + 23);
+    rctx.restore();
+  }
+
+  // 3d. P3 Diagonal Duel Tug-of-War Trench (Rak'Waaagh! Pit of Krump)
+  if (run.duel) {
+    const d = run.duel;
+    const x0 = wx(d.startPos.x);
+    const y0 = wy(d.startPos.y);
+    const x1 = wx(d.endPos.x);
+    const y1 = wy(d.endPos.y);
+    const cx = x0 + (x1 - x0) * d.progress;
+    const cy = y0 + (y1 - y0) * d.progress;
+
+    rctx.save();
+    // NW Loss Pit & SE Victory Pit
+    rctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+    rctx.beginPath();
+    rctx.arc(x0, y0, 26, 0, Math.PI * 2);
+    rctx.fill();
+    rctx.strokeStyle = '#ef4444';
+    rctx.lineWidth = 2;
+    rctx.stroke();
+
+    rctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+    rctx.beginPath();
+    rctx.arc(x1, y1, 26, 0, Math.PI * 2);
+    rctx.fill();
+    rctx.strokeStyle = '#facc15';
+    rctx.lineWidth = 2;
+    rctx.stroke();
+
+    // Diagonal psionic duel beams
+    rctx.strokeStyle = '#4ade80';
+    rctx.lineWidth = 4;
+    rctx.beginPath();
+    rctx.moveTo(x0, y0);
+    rctx.lineTo(cx, cy);
+    rctx.stroke();
+
+    rctx.strokeStyle = '#ef4444';
+    rctx.lineWidth = 4;
+    rctx.beginPath();
+    rctx.moveTo(cx, cy);
+    rctx.lineTo(x1, y1);
+    rctx.stroke();
+
+    // Live Push Zone Radius + Clashing War-God Avatar vs. Gilded Arch-Warden!
+    const pRad = Math.round(d.pushRadius * RETRO_TILE_PX);
+    rctx.strokeStyle =
+      d.playerPower >= d.enemyPower ? 'rgba(74, 222, 128, 0.5)' : 'rgba(239, 68, 68, 0.5)';
+    rctx.lineWidth = 1.5;
+    rctx.setLineDash([5, 4]);
+    rctx.beginPath();
+    rctx.arc(cx, cy, pRad, 0, Math.PI * 2);
+    rctx.stroke();
+    rctx.setLineDash([]);
+
+    const pulse = 14 + Math.sin(run.missionTime * 10) * 3;
+    rctx.fillStyle = '#fef08a';
+    rctx.beginPath();
+    rctx.arc(cx, cy, pulse, 0, Math.PI * 2);
+    rctx.fill();
+    rctx.strokeStyle = '#f97316';
+    rctx.lineWidth = 2.5;
+    rctx.stroke();
+
+    // Avatar (NW side of clash) & Arch-Warden (SE side of clash) — rendered with baked sheets!
+    const avatarSheet = art.crusade.sheets.megaboss;
+    const wardenSheet = art.crusade.sheets.shield_warden;
+    const duelFrame = Math.floor(run.missionTime * 5) % 2 === 0 ? 3 : 0;
+    if (avatarSheet) {
+      const fw = avatarSheet.width / 4;
+      const fh = avatarSheet.height;
+      rctx.drawImage(
+        avatarSheet,
+        duelFrame * fw,
+        0,
+        fw,
+        fh,
+        Math.round(cx - 46),
+        Math.round(cy - 44),
+        50,
+        50,
+      );
+    } else {
+      rctx.fillStyle = '#16a34a';
+      rctx.fillRect(Math.round(cx - 22), Math.round(cy - 18), 14, 14);
+    }
+    if (wardenSheet) {
+      const fw = wardenSheet.width / 4;
+      const fh = wardenSheet.height;
+      rctx.save();
+      rctx.translate(Math.round(cx + 22), Math.round(cy + 8));
+      rctx.scale(-1, 1);
+      rctx.drawImage(wardenSheet, duelFrame * fw, 0, fw, fh, -24, -24, 48, 48);
+      rctx.restore();
+    } else {
+      rctx.fillStyle = '#dc2626';
+      rctx.fillRect(Math.round(cx + 8), Math.round(cy + 4), 14, 14);
+    }
+
+    rctx.fillStyle = 'rgba(5,7,10,0.85)';
+    rctx.fillRect(Math.round(cx - 34), Math.round(cy - 34), 68, 10);
+    rctx.fillStyle = '#facc15';
+    rctx.font = '900 7px ui-monospace, monospace';
+    rctx.textAlign = 'center';
+    rctx.fillText(`+${d.playerPower} vs -${d.enemyPower}`, cx, cy - 26);
+    rctx.restore();
   }
 
   // 4. Outposts & Base Pads
@@ -1155,6 +1370,27 @@ export function renderCrusadeFrame(
   }
 
   // 13. Stepped Retro Fog of War Overlay!
+  // 12b. P1 World-Cycle Atmospheric Tint (Night of da Void-Squigs / Cryo-Freeze!)
+  if (run.worldCycle?.kind === 'day_night' && run.worldCycle.phase === 'night') {
+    rctx.fillStyle = 'rgba(24, 8, 42, 0.34)';
+    rctx.fillRect(0, 0, rw, rh);
+  } else if (run.worldCycle?.kind === 'cryo_freeze' && run.worldCycle.phase === 'freeze') {
+    rctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+    rctx.fillRect(0, 0, rw, rh);
+    // Crisp cyan ice blocks over visible frozen Directorate units!
+    rctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+    rctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    rctx.lineWidth = 1.5;
+    for (const u of run.units) {
+      if (u.team !== 'enemy' || u.hp <= 0 || !isWorldVisible(run, u.pos)) continue;
+      const ux = Math.round(wx(u.pos.x));
+      const uy = Math.round(wy(u.pos.y));
+      const sz = Math.max(12, Math.round(u.radius * RETRO_TILE_PX * 1.1));
+      rctx.fillRect(ux - sz, uy - sz, sz * 2, sz * 2);
+      rctx.strokeRect(ux - sz, uy - sz, sz * 2, sz * 2);
+    }
+  }
+
   const mw = run.map.width;
   const mh = run.map.height;
   fogBuf = ensureBuf(fogBuf, mw, mh);
@@ -1271,20 +1507,42 @@ export function renderCrusadeFrame(
     ctx.fillStyle = o.captured ? '#22c55e' : '#eab308';
     ctx.fillRect(mx(o.pos.x) - 2, my(o.pos.y) - 2, 4, 4);
   }
+  for (const s of run.lockShrines) {
+    ctx.fillStyle = s.owner === 'player' ? '#4ade80' : s.owner === 'enemy' ? '#ef4444' : '#38bdf8';
+    ctx.fillRect(mx(s.pos.x) - 3, my(s.pos.y) - 3, 6, 6);
+  }
+  if (run.duel) {
+    const d = run.duel;
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(mx(d.startPos.x), my(d.startPos.y));
+    ctx.lineTo(mx(d.endPos.x), my(d.endPos.y));
+    ctx.stroke();
+    const dx = d.startPos.x + (d.endPos.x - d.startPos.x) * d.progress;
+    const dy = d.startPos.y + (d.endPos.y - d.startPos.y) * d.progress;
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(mx(dx) - 3, my(dy) - 3, 6, 6);
+  }
   for (const u of run.units) {
     if (u.hp <= 0) continue;
-    if (u.team === 'enemy' && !isWorldVisible(run, u.pos)) continue;
+    if (u.team === 'enemy' && u.kind !== 'scrap_train' && !isWorldVisible(run, u.pos)) continue;
     ctx.fillStyle = u.isHero
       ? '#fef08a'
       : u.team === 'player'
         ? '#4ade80'
-        : u.kind === 'void_maw' ||
-            u.kind === 'fortress_hq' ||
-            u.kind === 'reactor_core' ||
-            u.kind === 'staging_base'
-          ? '#f97316'
-          : '#ef4444';
-    const sz = u.isHero || u.isStructure || u.kind === 'void_maw' ? 4 : 2;
+        : u.kind === 'scrap_train'
+          ? '#facc15'
+          : u.kind === 'void_maw' ||
+              u.kind === 'fortress_hq' ||
+              u.kind === 'reactor_core' ||
+              u.kind === 'staging_base' ||
+              u.kind === 'coolant_spire' ||
+              u.kind === 'infested_hut'
+            ? '#f97316'
+            : '#ef4444';
+    const sz =
+      u.isHero || u.isStructure || u.kind === 'void_maw' || u.kind === 'scrap_train' ? 4 : 2;
     ctx.fillRect(mx(u.pos.x) - sz / 2, my(u.pos.y) - sz / 2, sz, sz);
   }
   ctx.strokeStyle = 'rgba(255,255,255,0.72)';

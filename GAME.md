@@ -5,14 +5,15 @@ RTS** for phone and desktop, built in TypeScript + HTML5 Canvas 2D with gritty
 *StarCraft 1*–era retro pixel art inspired by Boris Vallejo, Earl Norem, Ken
 Kelly, Michael Whelan, Gerald Brom, and Frank Frazetta (see [ART.md](ART.md)).
 
-You are a Space Orc Warboss leading a glorious **5-Mission Crusade** for **one
-booming, unhinged Cosmic War-God** who narrates every battle like a cosmic
-pro-wrestling announcer. Capture **Scrap Nodes**, build **Base Pads**, fuel
-your **Waaagh! Fury** through nonstop brawling to tech from `T1 → T3`, and
-command both your Hero and multi-squad Orc army against a real **Iron
-Directorate AI Commander** and the **Void-Maw Leviathan**. When your Crusade
-falls, the War-God roasts your splat, banks your **Glory**, and **reincarnates
-your soul** into a fresh, quirky Space Orc Hero.
+You are a Space Orc Warboss leading a glorious **5-Act Branching Crusade** (10
+playable missions: **5 Classic Space Orc Missions + 5 S-Tier 5-Minute StarCraft
+II Port Missions**) for **one booming, unhinged Cosmic War-God** who narrates
+every battle like a cosmic pro-wrestling announcer. Capture **Scrap Nodes**,
+build **Base Pads**, fuel your **Waaagh! Fury** through nonstop brawling to
+tech from `T1 → T3`, and command both your Hero and multi-squad Orc army
+against a real **Iron Directorate AI Commander** and the **Void-Maw
+Leviathan**. When your Crusade falls, the War-God roasts your splat, banks your
+**Glory**, and **reincarnates your soul** into a fresh, quirky Space Orc Hero.
 
 ---
 
@@ -78,19 +79,39 @@ your soul** into a fresh, quirky Space Orc Hero.
 
 ---
 
-## 1. The 5-Mission Reincarnation Crusade
+## 1. The 5-Act Branching Reincarnation Crusade (10 Missions)
 
-| # | Mission | Archetype & RTS Twist | Biome | HQ / Win Condition |
+Each of the 5 Crusade Acts offers a **Branch A (Classic)** or **Branch B (SC2
+S-Tier 5-Minute Port)** deployment — selectable at the **Drop Zone** picker
+before starting a run, and at every **War-God Intermission** between Acts:
+
+### Branch A — Classic Space Orc Crusade (`M1–M5`)
+
+| Act | Mission | Archetype & RTS Twist | Biome | HQ / Win Condition |
 | :-: | :--- | :--- | :--- | :--- |
-| **M1** | **Scrapyard Breakout** | *Expansion & Economy* — Capture Scrap Nodes & 2 Outposts, build your first Base Pads, out-produce an active T1–T2 Directorate garrison, and smash their Citadel. | Volcanic Scrapyard | War-Camp HQ active; destroy Directorate Citadel. |
-| **M2** | **Tin-Can Hijack** | *Stealth, Sabotage & Vehicle Looting* — Forward infiltration drop (**no HQ — Hero survival critical!**). Navigate Fog of War & Sensor Turrets, free caged Boyz, hijack Siege Walkers, and blow 3 Gilded Reactor Cores. | Gilded Iron Foundry | No HQ (Hero death ends run); destroy all 3 Reactor Cores. |
-| **M3** | **Hold da Scrap-Fort** | *Defense & Counter-Push* — Fortify choke pads with Scrap-Turrets and Waaagh! Totems, survive escalating Directorate siege waves from 2 flanks, then counter-push to destroy their Forward Artillery Staging Bases. | Volcanic Scrapyard | War-Camp HQ active; hold out & destroy both Staging Bases. |
-| **M4** | **Foundry Blitz** | *Full `T1 → T3` Base-vs-Base Siege* — Active Iron Directorate AI commander contesting mid-map Scrap Nodes and escalating to Siege Walkers. Tech to `T3` **Mega-Nobz** & **Kustom Battle-Wagons** to crack the Grand Foundry Citadel. | Gilded Iron Foundry | War-Camp HQ active; destroy Grand Foundry Citadel. |
-| **M5** | **Krump da Void-Beast!** | *Territory Survival & Apex Boss* — Establish a forward War-Camp under Fog of War, hold Scrap Nodes to fuel reinforcements against Void Brood Nests and a Directorate escort, and slay the telegraphed **Void-Maw Leviathan**. | Bioluminescent Void Crater | War-Camp HQ active; kill the Void-Maw Leviathan. |
+| **1A** | **Scrapyard Breakout** | *Expansion & Economy* — Capture Scrap Nodes & 2 Outposts, build your first Base Pads, out-produce an active T1–T2 Directorate garrison, and smash their Citadel. | Volcanic Scrapyard | War-Camp HQ active; destroy Directorate Citadel. |
+| **2A** | **Tin-Can Hijack** | *Stealth, Sabotage & Vehicle Looting* — Forward infiltration drop (**no HQ — Hero survival critical!**). Navigate Fog of War & Sensor Turrets, free caged Boyz, hijack Siege Walkers, and blow 3 Gilded Reactor Cores. | Gilded Iron Foundry | No HQ (Hero death ends run); destroy all 3 Reactor Cores. |
+| **3A** | **Hold da Scrap-Fort** | *Defense & Counter-Push* — Fortify choke pads with Scrap-Turrets and Waaagh! Totems, survive escalating Directorate siege waves from 2 flanks, then counter-push to destroy their Forward Artillery Staging Bases. | Volcanic Scrapyard | War-Camp HQ active; hold out & destroy both Staging Bases. |
+| **4A** | **Foundry Blitz** | *Full `T1 → T3` Base-vs-Base Siege* — Active Iron Directorate AI commander contesting mid-map Scrap Nodes and escalating to Siege Walkers. Tech to `T3` **Mega-Nobz** & **Kustom Battle-Wagons** to crack the Grand Foundry Citadel. | Gilded Iron Foundry | War-Camp HQ active; destroy Grand Foundry Citadel. |
+| **5A** | **Krump da Void-Beast!** | *Territory Survival & Apex Boss* — Establish a forward War-Camp under Fog of War, hold Scrap Nodes to fuel reinforcements against Void Brood Nests and a Directorate escort, and slay the telegraphed **Void-Maw Leviathan**. | Bioluminescent Void Crater | War-Camp HQ active; kill the Void-Maw Leviathan. |
 
-Clearing Missions 1–4 triggers a **War-God Intermission** (pick 1 of 3
-game-bending **War-God Blessings** or restore/bolster your Warband) and
-auto-saves Crusade progress to `localStorage`. Clearing Mission 5 wins the
+### Branch B — S-Tier 5-Minute StarCraft II Ports (`M6–M10`)
+
+Powered by three reusable RTS primitives in `src/game/crusade_sim.ts`:
+**`P1` World Cycle** (`day_night` & `cryo_freeze`), **`P2` Scheduled Rail
+Convoys**, and **`P3` Multi-Lock & Tug-of-War Zones**.
+
+| Act | Mission | SC2 Inspiration & Primitive | Biome | HQ / Win Condition |
+| :-: | :--- | :--- | :--- | :--- |
+| **1B** | **Three Shrines of Gork** | *Temple of Unification* (`P3` Multi-Lock) — Capture and hold all 3 Celestial Shrines simultaneously for `10s` while fending off Directorate recapture squads. | Gilded Iron Foundry | War-Camp HQ active; lock & hold all 3 Shrines (`10s`). |
+| **2B** | **Da Great Scrap-Train Heist** | *The Great Train Robbery* (`P2` Rail Convoys) — Ambush 4 Armored Scrap-Trains racing W→E across North/South iron tracks with escorts and a mid-match Kill-Squad; don't let 2 escape! | Volcanic Scrapyard | War-Camp HQ active; derail 4 Scrap-Trains (<2 escaped). |
+| **3B** | **Night of da Void-Squigs** | *Outbreak* (`P1` Day/Night Cycle) — Burn 12 Infested Scrap-Huts during `40s` Day windows while defending barricaded chokes against `30s` Night swarms (Night 2 breaches the SW barricade!). | Bioluminescent Void Crater | War-Camp HQ active; destroy all 12 Infested Huts. |
+| **4B** | **Cryo-Foundry Raid** | *Harvest of Screams* (`P1` Cryo-Freeze Windows) — Smash 3 Coolant Spires while exploiting `22s` Arctic Flash-Freezes that lock Directorate turrets, defenders, and AI production solid! | Gilded Iron Foundry | War-Camp HQ active; smash all 3 Coolant Spires. |
+| **5B** | **Rak'Waaagh! (Pit of Krump)** | *Rak'Shir* (`P3` Diagonal Duel Tug-of-War) — Escort the War-God's Avatar across a diagonal psionic duel trench, winning clash power against the Gilded Arch-Warden & checkpoint counter-waves! | Bioluminescent Void Crater | War-Camp HQ active; push duel to `100%` (SE Pit). |
+
+Clearing Acts 1–4 triggers a **War-God Intermission** (pick 1 of 3
+game-bending **War-God Blessings**, choose Branch A or B for the next Act, and
+auto-save Crusade progress to `localStorage`). Clearing Act 5A or 5B wins the
 Crusade, pays a massive Glory jackpot, and unlocks the next **Crusade Tier**
 (smarter/faster AI escalation, deadlier elites, bigger Glory payouts).
 

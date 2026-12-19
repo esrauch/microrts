@@ -3,15 +3,19 @@
  * for Space Orc Crusade (Territory & Socket-Base Roguelite RTS).
  * Pure headless TypeScript (zero Canvas/DOM imports).
  */
+import { buildSc2PortMission } from './crusade_sc2_missions';
 import type {
   ArmorClass,
   BasePadKind,
   BasePadSpec,
   BlessingId,
+  CrusadeActChoice,
+  CrusadeActIndex,
   CrusadeBasePad,
   CrusadeCage,
   CrusadeMap,
   CrusadeMissionBlueprint,
+  CrusadeMissionCatalogEntry,
   CrusadeMissionIndex,
   CrusadeOutpost,
   CrusadePos,
@@ -974,6 +978,45 @@ export function makeEnemyUnit(
       armor: 'light',
       structure: false,
     },
+    scrap_train: {
+      hp: 620,
+      speed: 1.6,
+      range: 6.2,
+      dmg: 14,
+      cd: 1.05,
+      radius: 1.25,
+      detect: 0,
+      sight: 8,
+      armor: 'armored',
+      structure: false,
+      label: 'ARMORED SCRAP-TRAIN',
+    },
+    infested_hut: {
+      hp: 165,
+      speed: 0,
+      range: 0,
+      dmg: 0,
+      cd: 99,
+      radius: 1.05,
+      detect: 0,
+      sight: 6,
+      armor: 'structure',
+      structure: true,
+      label: 'INFESTED VOID-HUT',
+    },
+    coolant_spire: {
+      hp: 460,
+      speed: 0,
+      range: 6.2,
+      dmg: 16,
+      cd: 1.15,
+      radius: 1.4,
+      detect: 0,
+      sight: 8,
+      armor: 'structure',
+      structure: true,
+      label: 'CRYO-COOLANT SPIRE',
+    },
   };
   const s = specs[kind];
   const maxHp = Math.round(s.hp * hpScale);
@@ -1022,7 +1065,119 @@ export function makeEnemyUnit(
   };
 }
 
-function makePad(
+export const CRUSADE_ACTS: readonly CrusadeActChoice[] = [
+  { actIndex: 0, classicMission: 0, sc2Mission: 5 },
+  { actIndex: 1, classicMission: 1, sc2Mission: 6 },
+  { actIndex: 2, classicMission: 2, sc2Mission: 7 },
+  { actIndex: 3, classicMission: 3, sc2Mission: 8 },
+  { actIndex: 4, classicMission: 4, sc2Mission: 9 },
+];
+
+export const CRUSADE_MISSION_CATALOG: readonly CrusadeMissionCatalogEntry[] = [
+  {
+    index: 0,
+    actIndex: 0,
+    shortTag: '1A · CLASSIC',
+    title: 'Scrapyard Breakout',
+    sc2Origin: 'WoL · The Outlaws',
+    summary: 'Capture Scrap Nodes, build your first Pads & crush the Citadel.',
+    biome: 'volcanic_scrap',
+  },
+  {
+    index: 5,
+    actIndex: 0,
+    shortTag: '1B · SC2 PORT',
+    title: 'Three Shrines of Gork',
+    sc2Origin: 'LotV · Temple of Unification',
+    summary: 'Capture & hold all 3 Celestial Shrines simultaneously for 10s!',
+    biome: 'void_crater',
+  },
+  {
+    index: 1,
+    actIndex: 1,
+    shortTag: '2A · CLASSIC',
+    title: 'Tin-Can Hijack',
+    sc2Origin: 'WoL · Ghost of a Chance',
+    summary: 'No-HQ stealth sabotage: loot Walkers & blow 3 Reactor Cores.',
+    biome: 'gilded_foundry',
+  },
+  {
+    index: 6,
+    actIndex: 1,
+    shortTag: '2B · SC2 PORT',
+    title: 'Da Great Scrap-Train Heist',
+    sc2Origin: 'WoL · Great Train Robbery',
+    summary: 'Intercept 4 Armored Scrap-Trains across 2 tracks (max 1 escape)!',
+    biome: 'gilded_foundry',
+  },
+  {
+    index: 2,
+    actIndex: 2,
+    shortTag: '3A · CLASSIC',
+    title: 'Hold da Scrap-Fort',
+    sc2Origin: 'WoL · Zero Hour',
+    summary: 'Fortify 2 chokes vs. siege waves, then counter-push 2 Staging Bases.',
+    biome: 'volcanic_scrap',
+  },
+  {
+    index: 7,
+    actIndex: 2,
+    shortTag: '3B · SC2 PORT',
+    title: 'Night of da Void-Squigs',
+    sc2Origin: 'WoL · Outbreak',
+    summary: '45s Day / 35s Night! Burn 12 Infested Huts by Day; hold chokes by Night!',
+    biome: 'void_crater',
+  },
+  {
+    index: 3,
+    actIndex: 3,
+    shortTag: '4A · CLASSIC',
+    title: 'Foundry Blitz',
+    sc2Origin: 'LotV · The Host',
+    summary: 'Full T1→T3 base-vs-base war against an escalating AI Commander.',
+    biome: 'gilded_foundry',
+  },
+  {
+    index: 8,
+    actIndex: 3,
+    shortTag: '4B · SC2 PORT',
+    title: 'Cryo-Foundry Raid',
+    sc2Origin: 'HotS · Harvest of Screams',
+    summary: 'Periodic 18s Flash-Freezes lock all foes solid — blitz 3 Coolant Spires!',
+    biome: 'gilded_foundry',
+  },
+  {
+    index: 4,
+    actIndex: 4,
+    shortTag: '5A · FINALE',
+    title: 'Krump da Void-Beast!',
+    sc2Origin: 'HotS · Supreme',
+    summary: 'Hold Crater Nodes, burn Brood Nests & slay the Void-Maw Leviathan.',
+    biome: 'void_crater',
+  },
+  {
+    index: 9,
+    actIndex: 4,
+    shortTag: '5B · SC2 FINALE',
+    title: "Rak'Waaagh! Pit of Krump",
+    sc2Origin: "LotV · Rak'Shir",
+    summary: "Crowd Da War-God's Avatar to shove the Rival Boss into the SE Pit!",
+    biome: 'volcanic_scrap',
+  },
+];
+
+export function getMissionCatalogEntry(index: CrusadeMissionIndex): CrusadeMissionCatalogEntry {
+  const found =
+    CRUSADE_MISSION_CATALOG.find((m) => m.index === index) ?? CRUSADE_MISSION_CATALOG[0];
+  if (!found) throw new Error('CRUSADE_MISSION_CATALOG must not be empty');
+  return found;
+}
+
+export function getMissionActIndex(index: CrusadeMissionIndex): CrusadeActIndex {
+  return getMissionCatalogEntry(index).actIndex;
+}
+
+export function makePad(
   id: number,
   ownerSiteId: number,
   pos: Vec2,
@@ -1044,7 +1199,7 @@ function makePad(
   };
 }
 
-function makeScrapNode(
+export function makeScrapNode(
   id: number,
   name: string,
   pos: Vec2,
@@ -1069,6 +1224,9 @@ export function buildCrusadeMission(
   seed: number,
   idRef: { nextId: number },
 ): CrusadeMissionBlueprint {
+  if (missionIndex >= 5) {
+    return buildSc2PortMission(missionIndex as 5 | 6 | 7 | 8 | 9, tier, idRef);
+  }
   const rng = createRng(seed + missionIndex * 7919);
   const next = (): number => idRef.nextId++;
 

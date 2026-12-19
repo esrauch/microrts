@@ -9,11 +9,14 @@ import {
 } from './crusade_ai';
 import {
   buildCrusadeMission,
+  CRUSADE_ACTS,
+  fillRect,
   getArmorMultiplier,
   getBasePadSpec,
   getHeroClassSpec,
   getHqTierSpec,
   getMekUpgradeSpec,
+  getMissionActIndex,
   getWarbandSpec,
   isWalkable,
   makeEnemyUnit,
@@ -488,7 +491,10 @@ export function createCrusadeRun(meta: CrusadeMetaState, seedOverride?: number):
     seed,
     tier: meta.selectedTier,
     phase: 'draft',
+    actIndex: 0,
     missionIndex: 0,
+    selectedStartMission: 0,
+    selectedNextMission: 1,
     missionId: bp.id,
     missionTitle: bp.title,
     missionSubtitle: bp.subtitle,
@@ -539,6 +545,11 @@ export function createCrusadeRun(meta: CrusadeMetaState, seedOverride?: number):
     scrapNodes: bp.scrapNodes,
     cages: bp.cages,
     scrapDrops: bp.scrapDrops,
+    worldCycle: bp.worldCycle ?? null,
+    convoySystem: bp.convoySystem ?? null,
+    lockShrines: bp.lockShrines ?? [],
+    lockHoldTimer: 0,
+    duel: bp.duel ?? null,
     telegraphs: [],
     projectiles: [],
     vfx: [],
@@ -582,10 +593,27 @@ export function rerollCrusadeDraft(run: CrusadeRunState, meta: CrusadeMetaState)
   return true;
 }
 
+export function setSelectedStartMission(
+  run: CrusadeRunState,
+  missionIndex: CrusadeMissionIndex,
+): void {
+  if (run.phase !== 'draft') return;
+  run.selectedStartMission = missionIndex;
+}
+
+export function setSelectedNextMission(
+  run: CrusadeRunState,
+  missionIndex: CrusadeMissionIndex,
+): void {
+  if (run.phase !== 'intermission') return;
+  run.selectedNextMission = missionIndex;
+}
+
 export function selectCrusadeHero(
   run: CrusadeRunState,
   meta: CrusadeMetaState,
   candidateIndex: number,
+  missionOverride?: CrusadeMissionIndex,
 ): boolean {
   const cand = run.candidates[candidateIndex];
   if (!cand) return false;
@@ -594,7 +622,7 @@ export function selectCrusadeHero(
   run.heroClass = getHeroClassSpec(cand.classId);
   meta.totalRuns += 1;
   saveCrusadeMeta(meta);
-  enterCrusadeMission(run, meta, 0);
+  enterCrusadeMission(run, meta, missionOverride ?? run.selectedStartMission);
   return true;
 }
 
@@ -608,6 +636,7 @@ export function enterCrusadeMission(
   run.nextId = idRef.nextId + 10;
 
   run.missionIndex = missionIndex;
+  run.actIndex = getMissionActIndex(missionIndex);
   run.missionId = bp.id;
   run.missionTitle = bp.title;
   run.missionSubtitle = bp.subtitle;
@@ -625,6 +654,11 @@ export function enterCrusadeMission(
   run.scrapNodes = bp.scrapNodes;
   run.cages = bp.cages;
   run.scrapDrops = bp.scrapDrops;
+  run.worldCycle = bp.worldCycle ?? null;
+  run.convoySystem = bp.convoySystem ?? null;
+  run.lockShrines = bp.lockShrines ?? [];
+  run.lockHoldTimer = 0;
+  run.duel = bp.duel ?? null;
   run.telegraphs = [];
   run.projectiles = [];
   run.vfx = [];
@@ -1291,35 +1325,102 @@ function onEnemyKilled(run: CrusadeRunState, dead: CrusadeUnit, killer: CrusadeU
   const baseScrap =
     dead.kind === 'void_maw'
       ? 140
-      : dead.kind === 'fortress_hq' || dead.kind === 'reactor_core' || dead.kind === 'staging_base'
+      : dead.kind === 'fortress_hq' ||
+          dead.kind === 'reactor_core' ||
+          dead.kind === 'staging_base' ||
+          dead.kind === 'coolant_spire'
         ? 85
-        : dead.kind === 'outpost_hq' ||
-            dead.kind === 'siege_walker' ||
-            dead.kind === 'bunker' ||
-            dead.kind === 'void_nest'
-          ? 36
-          : dead.kind === 'sensor_turret' || dead.kind === 'shield_warden'
-            ? 20
-            : 12;
+        : dead.kind === 'infested_hut'
+          ? 35
+          : dead.kind === 'outpost_hq' ||
+              dead.kind === 'siege_walker' ||
+              dead.kind === 'bunker' ||
+              dead.kind === 'void_nest'
+            ? 36
+            : dead.kind === 'sensor_turret' || dead.kind === 'shield_warden'
+              ? 20
+              : 12;
   const baseGlory =
     dead.kind === 'void_maw'
       ? 180
-      : dead.kind === 'fortress_hq' || dead.kind === 'reactor_core' || dead.kind === 'staging_base'
+      : dead.kind === 'fortress_hq' ||
+          dead.kind === 'reactor_core' ||
+          dead.kind === 'staging_base' ||
+          dead.kind === 'coolant_spire'
         ? 90
-        : dead.kind === 'outpost_hq' || dead.kind === 'siege_walker' || dead.kind === 'void_nest'
-          ? 35
-          : 10;
+        : dead.kind === 'scrap_train'
+          ? 70
+          : dead.kind === 'outpost_hq' ||
+              dead.kind === 'siege_walker' ||
+              dead.kind === 'void_nest' ||
+              dead.kind === 'infested_hut'
+            ? 35
+            : 10;
 
-  const furyReward = dead.isStructure
-    ? 14 + (hasBlessing(run, 'loot_happy') ? 20 : 0)
-    : dead.kind === 'siege_walker' || dead.kind === 'void_maw'
-      ? 18
-      : 6;
+  const furyReward =
+    dead.kind === 'coolant_spire'
+      ? 25
+      : dead.kind === 'infested_hut'
+        ? 15
+        : dead.isStructure
+          ? 14 + (hasBlessing(run, 'loot_happy') ? 20 : 0)
+          : dead.kind === 'siege_walker' || dead.kind === 'void_maw' || dead.kind === 'scrap_train'
+            ? 18
+            : 6;
   addFury(run, furyReward, dead.pos);
 
   const scrapGain = Math.max(4, Math.round(baseScrap * scrapMul));
   run.scrap += scrapGain;
   run.gloryPot += Math.round(baseGlory * (1 + run.tier * 0.25));
+
+  // Outbreak Infested Void-Hut pops 2 angry Void Broods on collapse!
+  if (dead.kind === 'infested_hut') {
+    for (let k = 0; k < 2; k++) {
+      const b = makeEnemyUnit(
+        run.nextId++,
+        'void_brood',
+        {
+          x: clamp(dead.pos.x + (k === 0 ? -0.9 : 0.9), 2, run.map.width - 2),
+          y: clamp(dead.pos.y + 0.7, 2, run.map.height - 2),
+        },
+        run.tier,
+      );
+      b.attackMoveTarget = { x: run.campPos.x, y: run.campPos.y };
+      run.units.push(b);
+    }
+    pushVfx(run, {
+      kind: 'float_text',
+      pos: dead.pos,
+      text: `+${scrapGain}⚙ HUT BURNED!`,
+      color: '#fb923c',
+      duration: 1.0,
+    });
+  }
+
+  // Great Scrap-Train Heist: credit destroyed convoy & shower bonus Scrap/Fury!
+  if (dead.kind === 'scrap_train' && run.convoySystem) {
+    const conv = run.convoySystem.active.find((c) => c.unitId === dead.id && !c.destroyed);
+    if (conv && !conv.escaped) {
+      conv.destroyed = true;
+      run.convoySystem.destroyedCount += 1;
+      const bonusScrap = Math.round(conv.scrapReward * scrapMul);
+      run.scrap += bonusScrap;
+      addFury(run, conv.furyReward, dead.pos);
+      pushVfx(run, {
+        kind: 'meteor',
+        pos: dead.pos,
+        radius: 3.4,
+        text: `TRAIN LOOTED! +${bonusScrap}⚙`,
+        color: '#facc15',
+        duration: 1.25,
+      });
+      announceWarGod(
+        run,
+        `DERAILED!! ${conv.label} SMASHED (${run.convoySystem.destroyedCount}/${run.convoySystem.targetDestroyed}) — LOOT DA SCRAP!!`,
+        4.2,
+      );
+    }
+  }
 
   pushVfx(run, {
     kind: 'explosion',
@@ -1745,21 +1846,26 @@ export function pickCrusadeBlessing(
   run: CrusadeRunState,
   meta: CrusadeMetaState,
   offerIndex: number,
+  nextMissionOverride?: CrusadeMissionIndex,
 ): boolean {
   if (run.phase !== 'intermission') return false;
   const id = run.intermissionOffer[offerIndex];
   if (!id) return false;
   if (!run.blessings.includes(id)) run.blessings.push(id);
-  const nextIdx = Math.min(4, run.missionIndex + 1) as CrusadeMissionIndex;
+  const nextIdx = nextMissionOverride ?? run.selectedNextMission;
   saveCrusadeCheckpoint(run, nextIdx);
   enterCrusadeMission(run, meta, nextIdx);
   return true;
 }
 
-export function patchUpAtIntermission(run: CrusadeRunState, meta: CrusadeMetaState): boolean {
+export function patchUpAtIntermission(
+  run: CrusadeRunState,
+  meta: CrusadeMetaState,
+  nextMissionOverride?: CrusadeMissionIndex,
+): boolean {
   if (run.phase !== 'intermission') return false;
   run.gloryPot += 45;
-  const nextIdx = Math.min(4, run.missionIndex + 1) as CrusadeMissionIndex;
+  const nextIdx = nextMissionOverride ?? run.selectedNextMission;
   saveCrusadeCheckpoint(run, nextIdx);
   enterCrusadeMission(run, meta, nextIdx);
   run.scrap += 60;
@@ -1767,15 +1873,20 @@ export function patchUpAtIntermission(run: CrusadeRunState, meta: CrusadeMetaSta
 }
 
 function finishMissionVictory(run: CrusadeRunState, meta: CrusadeMetaState): void {
-  run.gloryPot += 110 + run.missionIndex * 45 + run.tier * 35;
-  if (run.missionIndex < 4) {
+  run.gloryPot += 110 + run.actIndex * 45 + run.tier * 35;
+  if (run.actIndex < 4) {
+    const nextAct = CRUSADE_ACTS[run.actIndex + 1];
+    const defaultNext = nextAct
+      ? nextAct.classicMission
+      : (Math.min(4, run.actIndex + 1) as CrusadeMissionIndex);
+    run.selectedNextMission = defaultNext;
     run.intermissionOffer = buildIntermissionOffer(run);
     run.phase = 'intermission';
-    saveCrusadeCheckpoint(run, (run.missionIndex + 1) as CrusadeMissionIndex);
+    saveCrusadeCheckpoint(run, defaultNext);
     emitAudio(run, 'tier_up');
     announceWarGod(
       run,
-      `SECTOR ${run.missionIndex + 1} KRUMPED!! PICK A WAR-GOD BLESSING FOR SECTOR ${run.missionIndex + 2}!!`,
+      `ACT ${run.actIndex + 1} KRUMPED!! PICK A WAR-GOD BLESSING & CHOOSE ACT ${run.actIndex + 2}!!`,
       6,
     );
     return;
@@ -2487,6 +2598,10 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
     } else {
       // --- ENEMY AI UNIT ---
       if (u.empDisabledTimer > 0 && u.isStructure) continue;
+      // P1 Cryo-Coolant Freeze locks ALL Directorate units & turrets solid!
+      if (run.worldCycle?.kind === 'cryo_freeze' && run.worldCycle.phase === 'freeze') {
+        continue;
+      }
       if (u.kind === 'void_maw') {
         stepVoidMawBoss(run, u, clampedDt);
       }
@@ -2501,6 +2616,15 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
             dist(u.pos, p.pos) <= aggroRange + p.radius,
         )
         .sort((a, b) => dist(u.pos, a.pos) - dist(u.pos, b.pos))[0];
+
+      // Armored Scrap-Trains fire mounted turrets while rolling, NEVER leave their rail track!
+      if (u.kind === 'scrap_train') {
+        if (target && dist(u.pos, target.pos) <= u.range + target.radius && u.attackCooldown <= 0) {
+          fireWeapon(run, u, target);
+          u.attackCooldown = u.maxAttackCooldown;
+        }
+        continue;
+      }
 
       if (target) {
         if (dist(u.pos, target.pos) <= u.range + target.radius) {
@@ -2690,6 +2814,13 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
   const aliveIdSet = new Set(run.units.map((u) => u.id));
   run.selectedUnitIds = run.selectedUnitIds.filter((id) => aliveIdSet.has(id));
 
+  // 10b. Step Reusable SC2 Mission Primitives (P1 World Cycle, P2 Convoy, P3 Shrines & Duel!)
+  stepWorldCycle(run, clampedDt);
+  stepConvoySystem(run, meta, clampedDt);
+  if (run.phase !== 'playing') return;
+  stepLockShrines(run, clampedDt);
+  stepDuelTugOfWar(run, clampedDt);
+
   // 11. Update Fog of War Vision Grid!
   const favor = getActiveFavorLevel(meta, run.tier);
   updateFogGrid(run, favor * 1.5);
@@ -2718,7 +2849,7 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
     return;
   }
 
-  // Mission-Specific Win Conditions (M1..M5)
+  // Mission-Specific Win Conditions (M1..M5 Classic + M6..M10 S-Tier SC2 Ports!)
   if (run.missionIndex === 0 || run.missionIndex === 3) {
     const citadelAlive = run.units.some((u) => u.kind === 'fortress_hq' && u.hp > 0);
     if (!citadelAlive) finishMissionVictory(run, meta);
@@ -2730,8 +2861,415 @@ export function stepCrusade(run: CrusadeRunState, meta: CrusadeMetaState, dt: nu
     const basesLeft = run.units.filter((u) => u.kind === 'staging_base' && u.hp > 0).length;
     run.objectiveText = `Defend War-Camp & crush Artillery Staging Bases (${2 - basesLeft}/2)`;
     if (basesLeft === 0) finishMissionVictory(run, meta);
-  } else {
+  } else if (run.missionIndex === 4) {
     const bossAlive = run.units.some((u) => u.kind === 'void_maw' && u.hp > 0);
     if (!bossAlive) finishMissionVictory(run, meta);
+  } else if (run.missionIndex === 5) {
+    const owned = run.lockShrines.filter((s) => s.owner === 'player').length;
+    const total = run.lockShrines.length;
+    if (owned >= total && total > 0) {
+      const rem = Math.max(0, 10 - run.lockHoldTimer).toFixed(1);
+      run.objectiveText = `ALL ${total}/${total} SHRINES LOCKED!! HOLD FOR ${rem}s!`;
+      if (run.lockHoldTimer >= 10) finishMissionVictory(run, meta);
+    } else {
+      run.objectiveText = `Capture & hold all 3 Celestial Shrines simultaneously (${owned}/${total})`;
+    }
+  } else if (run.missionIndex === 6 && run.convoySystem) {
+    const cs = run.convoySystem;
+    run.objectiveText = `Scrap-Trains Looted ${cs.destroyedCount}/${cs.targetDestroyed} · Escaped ${cs.escapedCount}/${cs.maxEscaped}`;
+    if (cs.destroyedCount >= cs.targetDestroyed) {
+      finishMissionVictory(run, meta);
+    } else if (cs.escapedCount >= cs.maxEscaped) {
+      finishMissionDefeat(run, meta);
+    }
+  } else if (run.missionIndex === 7 && run.worldCycle) {
+    const hutsLeft = run.units.filter((u) => u.kind === 'infested_hut' && u.hp > 0).length;
+    const tag =
+      run.worldCycle.phase === 'night'
+        ? `NIGHT ${run.worldCycle.cycleCount} (${Math.ceil(run.worldCycle.phaseTimer)}s)`
+        : `DAY ${run.worldCycle.cycleCount + 1} (${Math.ceil(run.worldCycle.phaseTimer)}s)`;
+    run.objectiveText = `${tag} — Burn Infested Void-Huts (${12 - hutsLeft}/12)`;
+    if (hutsLeft === 0) finishMissionVictory(run, meta);
+  } else if (run.missionIndex === 8 && run.worldCycle) {
+    const spiresLeft = run.units.filter((u) => u.kind === 'coolant_spire' && u.hp > 0).length;
+    const tag =
+      run.worldCycle.phase === 'freeze'
+        ? `CRYO-FREEZE! FOES FROZEN (${Math.ceil(run.worldCycle.phaseTimer)}s)`
+        : `Next Freeze: ${Math.ceil(run.worldCycle.phaseTimer)}s`;
+    run.objectiveText = `${tag} — Smash Cryo-Coolant Spires (${3 - spiresLeft}/3)`;
+    if (spiresLeft === 0) finishMissionVictory(run, meta);
+  } else if (run.missionIndex === 9 && run.duel) {
+    const pct = Math.round(run.duel.progress * 100);
+    run.objectiveText = `DUEL ${pct}% (ORCS +${run.duel.playerPower} vs FOES -${run.duel.enemyPower}) — Shove Rival to SE Pit!`;
+    if (run.duel.progress >= 1) {
+      finishMissionVictory(run, meta);
+    } else if (run.duel.progress <= 0) {
+      finishMissionDefeat(run, meta);
+    }
+  }
+}
+
+// =============================================================================
+// Reusable SC2-Port Mission Primitive Steppers (P1, P2, P3)
+// =============================================================================
+
+function stepWorldCycle(run: CrusadeRunState, dt: number): void {
+  const wc = run.worldCycle;
+  if (!wc) return;
+  wc.phaseTimer -= dt;
+
+  if (wc.kind === 'day_night') {
+    if (wc.phaseTimer <= 0) {
+      if (wc.phase === 'day') {
+        wc.phase = 'night';
+        wc.cycleCount += 1;
+        wc.phaseTimer = wc.activeDuration;
+        wc.spawnTickTimer = 2.0;
+        emitAudio(run, 'waaagh');
+        announceWarGod(
+          run,
+          `NIGHT ${wc.cycleCount} FALLS!! VOID-SQUIGS SWARMIN' DA CHOKES — HOLD DA LINE!!`,
+          4.5,
+        );
+        // Night 2 shatters the SW Backdoor Barricade (classic WoL Outbreak twist!)
+        if (wc.cycleCount >= 2 && !wc.barricadeBroken && wc.barricadeRect) {
+          wc.barricadeBroken = true;
+          const r = wc.barricadeRect;
+          fillRect(run.map, r.x, r.y, r.w, r.h, 'road');
+          pushVfx(run, {
+            kind: 'explosion',
+            pos: { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 },
+            radius: 3.0,
+            text: 'SW WALL BREACHED!!',
+            color: '#ef4444',
+            duration: 1.4,
+          });
+          emitAudio(run, 'explosion');
+          announceWarGod(
+            run,
+            'DA SW BACKDOOR BARRICADE JUST BLEW OPEN!! PLUG THAT THIRD CHOKE!!',
+            5.0,
+          );
+        }
+      } else {
+        wc.phase = 'day';
+        wc.phaseTimer = wc.calmDuration;
+        emitAudio(run, 'tier_up');
+        announceWarGod(run, 'DAYLIGHT!! GET OUT THERE AN’ TORCH DEM INFESTED HUTS!!', 4.2);
+      }
+    }
+
+    if (wc.phase === 'night') {
+      wc.spawnTickTimer -= dt;
+      if (wc.spawnTickTimer <= 0) {
+        wc.spawnTickTimer = Math.max(5.5, 8.2 - wc.cycleCount * 0.8);
+        const huts = run.units.filter((u) => u.kind === 'infested_hut' && u.hp > 0);
+        const mobileBroods = run.units.filter(
+          (u) => u.team === 'enemy' && !u.isStructure && u.hp > 0,
+        ).length;
+        if (huts.length > 0 && mobileBroods < 14 + run.tier * 2) {
+          const spawnFrom = Math.min(3, huts.length);
+          const offset = Math.floor(run.missionTime * 3) % huts.length;
+          for (let i = 0; i < spawnFrom; i++) {
+            const hut = huts[(offset + i * 3) % huts.length];
+            if (!hut) continue;
+            const kind = wc.cycleCount >= 2 && i === 0 ? 'shield_warden' : 'void_brood';
+            const mob = makeEnemyUnit(
+              run.nextId++,
+              kind,
+              {
+                x: clamp(hut.pos.x + (hut.pos.x < 27 ? 1.5 : -1.5), 2, run.map.width - 2),
+                y: clamp(hut.pos.y + (hut.pos.y < 22 ? 1.5 : -1.5), 2, run.map.height - 2),
+              },
+              run.tier,
+            );
+            mob.attackMoveTarget = { x: run.campPos.x, y: run.campPos.y };
+            run.units.push(mob);
+          }
+        }
+      }
+    }
+  } else if (wc.kind === 'cryo_freeze') {
+    if (wc.phaseTimer <= 0) {
+      if (wc.phase === 'clear') {
+        wc.phase = 'freeze';
+        wc.cycleCount += 1;
+        wc.phaseTimer = wc.activeDuration;
+        emitAudio(run, 'tier_up');
+        announceWarGod(
+          run,
+          'CRYO FLASH-FREEZE!! TIN-CANS FROZEN SOLID — SMASH DA COOLANT SPIRES NOW!!',
+          4.5,
+        );
+      } else {
+        wc.phase = 'clear';
+        wc.phaseTimer = wc.calmDuration;
+        emitAudio(run, 'waaagh');
+        announceWarGod(run, 'FOUNDRY THAWED!! DIRECTORATE GUNZ BACK ONLINE — WATCH OUT!!', 4.0);
+      }
+    }
+  }
+}
+
+function stepConvoySystem(run: CrusadeRunState, _meta: CrusadeMetaState, dt: number): void {
+  const cs = run.convoySystem;
+  if (!cs) return;
+
+  // 1. Spawn scheduled Scrap-Trains along their W->E rail tracks
+  while (cs.nextScheduleIdx < cs.schedule.length) {
+    const sched = cs.schedule[cs.nextScheduleIdx];
+    if (!sched || run.missionTime < sched.spawnTime) break;
+    cs.nextScheduleIdx += 1;
+
+    const track = cs.tracks[sched.trackIndex] ?? cs.tracks[0];
+    const startPos = track?.[0];
+    if (!track || !startPos) continue;
+    const hpScale = 1 + run.tier * 0.16;
+
+    const trainUnit = makeEnemyUnit(run.nextId++, 'scrap_train', startPos, run.tier);
+    trainUnit.maxHp = Math.round(sched.hp * hpScale);
+    trainUnit.hp = trainUnit.maxHp;
+    trainUnit.speed = sched.speed;
+    trainUnit.heading = 0;
+    run.units.push(trainUnit);
+
+    cs.active.push({
+      id: run.nextId++,
+      unitId: trainUnit.id,
+      label: sched.label,
+      trackIndex: sched.trackIndex,
+      express: sched.express,
+      waypoints: track,
+      waypointIdx: 1,
+      speed: sched.speed,
+      scrapReward: sched.scrapReward,
+      furyReward: sched.furyReward,
+      escaped: false,
+      destroyed: false,
+    });
+
+    // Spawn rail escorts alongside train
+    const endPos = track[track.length - 1] ?? startPos;
+    for (let i = 0; i < sched.escorts.length; i++) {
+      const ek = sched.escorts[i];
+      if (!ek) continue;
+      const esc = makeEnemyUnit(
+        run.nextId++,
+        ek,
+        {
+          x: clamp(startPos.x + 1.5 + (i % 2) * 1.2, 2, run.map.width - 2),
+          y: clamp(startPos.y + (i % 2 === 0 ? -1.4 : 1.4), 2, run.map.height - 2),
+        },
+        run.tier,
+      );
+      esc.attackMoveTarget = { x: endPos.x, y: endPos.y };
+      run.units.push(esc);
+    }
+
+    // Trackside bunker escalation (Train #2) & roaming Kill-Squad (Train #3)!
+    if (sched.trackBunkerPos) {
+      const b = makeEnemyUnit(run.nextId++, 'bunker', sched.trackBunkerPos, run.tier);
+      run.units.push(b);
+      pushVfx(run, {
+        kind: 'drop_pod',
+        pos: sched.trackBunkerPos,
+        radius: 2.2,
+        text: 'RAIL BUNKER!',
+        color: '#ef4444',
+        duration: 1.1,
+      });
+    }
+    if (sched.spawnsKillSquad) {
+      for (let i = 0; i < 3; i++) {
+        const k = makeEnemyUnit(
+          run.nextId++,
+          i < 2 ? 'shield_warden' : 'tin_trooper',
+          { x: 6 + i * 1.2, y: 21 },
+          run.tier,
+        );
+        k.attackMoveTarget = { x: run.campPos.x, y: run.campPos.y };
+        run.units.push(k);
+      }
+    }
+
+    emitAudio(run, 'waaagh');
+    announceWarGod(
+      run,
+      `${sched.label} ENTERIN' DA ${sched.trackIndex === 0 ? 'NORTH' : 'SOUTH'} TRACK!! INTERCEPT IT!!`,
+      4.5,
+    );
+  }
+
+  // 2. Advance every active Scrap-Train strictly along its rail waypoints
+  for (const conv of cs.active) {
+    if (conv.destroyed || conv.escaped) continue;
+    const u = run.units.find((unit) => unit.id === conv.unitId && unit.hp > 0);
+    if (!u) {
+      conv.destroyed = true;
+      continue;
+    }
+    const wp = conv.waypoints[conv.waypointIdx];
+    if (!wp) {
+      conv.escaped = true;
+      u.hp = 0;
+      cs.escapedCount += 1;
+      emitAudio(run, 'error');
+      announceWarGod(
+        run,
+        `${conv.label} ESCAPED!! (${cs.escapedCount}/${cs.maxEscaped} MAX!) STEP ON DA GAS!!`,
+        4.5,
+      );
+      continue;
+    }
+    const dx = wp.x - u.pos.x;
+    const dy = wp.y - u.pos.y;
+    const d = Math.hypot(dx, dy);
+    const step = conv.speed * dt;
+    u.heading = Math.atan2(dy, dx);
+    u.walkAnimTimer = 0.2;
+    u.walkCycleDist += step;
+    if (d <= step + 0.1) {
+      u.pos.x = wp.x;
+      u.pos.y = wp.y;
+      conv.waypointIdx += 1;
+    } else {
+      u.pos.x += (dx / d) * step;
+      u.pos.y += (dy / d) * step;
+    }
+  }
+}
+
+function stepLockShrines(run: CrusadeRunState, dt: number): void {
+  if (run.lockShrines.length === 0) return;
+
+  for (const s of run.lockShrines) {
+    let pCount = 0;
+    let eCount = 0;
+    for (const u of run.units) {
+      if (u.hp <= 0 || u.isStructure) continue;
+      if (dist(u.pos, s.pos) <= s.radius) {
+        if (u.team === 'player') pCount += u.isHero ? 2 : 1;
+        else eCount += 1;
+      }
+    }
+
+    const prevOwner = s.owner;
+    if (pCount > eCount) {
+      s.captureProgress = clamp(
+        s.captureProgress + (dt / 6.0) * Math.min(2, pCount - eCount),
+        -1,
+        1,
+      );
+      if (s.captureProgress >= 1) s.owner = 'player';
+      else if (s.captureProgress > -0.2 && s.owner === 'enemy') s.owner = 'neutral';
+    } else if (eCount > pCount) {
+      s.captureProgress = clamp(
+        s.captureProgress - (dt / 6.0) * Math.min(2, eCount - pCount),
+        -1,
+        1,
+      );
+      if (s.captureProgress <= -1) s.owner = 'enemy';
+      else if (s.captureProgress < 0.2 && s.owner === 'player') s.owner = 'neutral';
+    }
+
+    if (s.owner === 'player') {
+      run.scrapFrac += s.incomePerSec * dt;
+      if (prevOwner !== 'player') {
+        addFury(run, 20, s.pos);
+        run.gloryPot += 25;
+        emitAudio(run, 'capture');
+        pushVfx(run, {
+          kind: 'waaagh',
+          pos: s.pos,
+          radius: 4.0,
+          text: `${s.name} LOCKED!`,
+          color: '#4ade80',
+          duration: 1.2,
+        });
+        announceWarGod(run, `${s.name} LOCKED!! HOLD ALL 3 SHRINES AT ONCE!!`, 4.0);
+        notifyDirectorateUnderAttack(run, s.pos);
+      }
+    } else if (prevOwner === 'player') {
+      emitAudio(run, 'error');
+      announceWarGod(run, `DA TIN-CANS RETOOK ${s.name}!! GET BACK THERE AN' KRUMP 'EM!!`, 4.0);
+    }
+  }
+
+  const allPlayer = run.lockShrines.every((s) => s.owner === 'player');
+  if (allPlayer) {
+    run.lockHoldTimer += dt;
+  } else {
+    run.lockHoldTimer = Math.max(0, run.lockHoldTimer - dt * 1.5);
+  }
+}
+
+function stepDuelTugOfWar(run: CrusadeRunState, dt: number): void {
+  const duel = run.duel;
+  if (!duel) return;
+
+  const duelPos: Vec2 = {
+    x: duel.startPos.x + (duel.endPos.x - duel.startPos.x) * duel.progress,
+    y: duel.startPos.y + (duel.endPos.y - duel.startPos.y) * duel.progress,
+  };
+
+  let pPower = 0;
+  let ePower = 0;
+  for (const u of run.units) {
+    if (u.hp <= 0 || u.isStructure) continue;
+    if (dist(u.pos, duelPos) <= duel.pushRadius) {
+      if (u.team === 'player') {
+        pPower += u.isHero ? 3 : u.kind === 'meganob' || u.kind === 'battlewagon' ? 2 : 1;
+      } else {
+        ePower += u.kind === 'siege_walker' || u.kind === 'shield_warden' ? 2 : 1;
+      }
+    }
+  }
+  duel.playerPower = pPower;
+  duel.enemyPower = ePower;
+
+  const net = pPower - ePower;
+  if (net !== 0) {
+    // Net +6 Orcs pushes ~0.05/s (crossing the whole trench cleanly once cleared!)
+    duel.progress = clamp(duel.progress + net * 0.0082 * dt, 0, 1);
+  }
+
+  // Checkpoint counter-waves at 56% and 78% push!
+  if (duel.progress >= 0.56 && !duel.checkpoint33Fired) {
+    duel.checkpoint33Fired = true;
+    for (let i = 0; i < 3; i++) {
+      const kind = i === 0 ? 'shield_warden' : 'tin_trooper';
+      const u = makeEnemyUnit(run.nextId++, kind, { x: 43, y: 18 + i * 1.3 }, run.tier);
+      u.attackMoveTarget = { ...duelPos };
+      run.units.push(u);
+    }
+    announceWarGod(run, "HE'S SLIPPIN'!! DIRECTORATE FLANKERS CHARGIN' DA DUEL!!", 4.2);
+  }
+  if (duel.progress >= 0.78 && !duel.checkpoint66Fired) {
+    duel.checkpoint66Fired = true;
+    const kinds = ['siege_walker', 'shield_warden', 'shield_warden'] as const;
+    for (let i = 0; i < kinds.length; i++) {
+      const k = kinds[i];
+      if (!k) continue;
+      const u = makeEnemyUnit(run.nextId++, k, { x: 43, y: 29 + i * 1.2 }, run.tier);
+      u.attackMoveTarget = { ...duelPos };
+      run.units.push(u);
+    }
+    announceWarGod(run, "ONE LAST SHOVE!! WATCH OUT FER DA BOSS'S SIEGE WALKERS!!", 4.5);
+  }
+
+  // Periodic trench contest wave if player stalls passively
+  duel.waveTimer -= dt;
+  if (duel.waveTimer <= 0) {
+    duel.waveTimer = Math.max(20, 28 - run.tier * 2);
+    const aliveEnemies = run.units.filter(
+      (u) => u.team === 'enemy' && !u.isStructure && u.hp > 0,
+    ).length;
+    if (aliveEnemies < 14) {
+      for (let i = 0; i < 2; i++) {
+        const u = makeEnemyUnit(run.nextId++, 'tin_trooper', { x: 42, y: 26 + i * 1.5 }, run.tier);
+        u.attackMoveTarget = { ...duelPos };
+        run.units.push(u);
+      }
+    }
   }
 }
