@@ -1,5 +1,5 @@
 /**
- * microrts · Space Orc Crusade (Default) & Legacy SC2 Proof-of-Concept Archives (`?legacy=1`).
+ * microrts · GET TO DA CHOPPAH (Default) & Legacy SC2 Proof-of-Concept Archives (`?legacy=1`).
  */
 import buildInfo from 'virtual:build-info';
 import { getActiveSpellSpec, getHero, issueMissionCommand, stepMission } from './game/mission_sim';
@@ -16,7 +16,7 @@ import { renderMissionFrame, type MissionUiState } from './render/mission_canvas
 import { attachMissionInput } from './render/mission_input';
 import { VfxEngine } from './render/vfx';
 import { viewportAt, type Viewport } from './render/viewport';
-import { mountSpaceOrcCrusade } from './ui/crusade_controller';
+import { mountGetToDaChoppah } from './ui/choppah_controller';
 import { createMissionHud, type MissionHudController } from './ui/mission_hud';
 
 const rawCanvas = document.querySelector<HTMLCanvasElement>('#game');
@@ -42,18 +42,8 @@ const params = new URLSearchParams(window.location.search);
 const isLegacyMode = params.get('legacy') === '1' || params.has('mission');
 
 if (!isLegacyMode) {
-  document.title = 'microrts · Space Orc Crusade';
-  mountSpaceOrcCrusade(
-    canvas,
-    ctx,
-    hudRoot,
-    () => art,
-    () => {
-      const url = new URL(window.location.href);
-      url.searchParams.set('legacy', '1');
-      window.location.href = url.toString();
-    },
-  );
+  document.title = 'GET TO DA CHOPPAH · Space Orc Berserker ARPG';
+  mountGetToDaChoppah(canvas, ctx, hudRoot, () => art);
 } else {
   mountLegacyArchives();
 }

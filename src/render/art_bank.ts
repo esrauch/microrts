@@ -71,12 +71,21 @@ export interface CrusadeArtSprites {
   readonly sheets: CrusadeUnitSheets;
 }
 
+export interface ChoppahArtSheets {
+  readonly splash: HTMLImageElement | null;
+  readonly berserkerAnims: HTMLImageElement | null;
+  readonly enemyDeaths: HTMLImageElement | null;
+  readonly props: HTMLImageElement | null;
+  readonly vfx: HTMLImageElement | null;
+}
+
 export interface PaintedArtBank {
   readonly terrainSteel: HTMLImageElement | null;
   readonly terrainAsh: HTMLImageElement | null;
   readonly terrainLava: HTMLImageElement | null;
   readonly structures: Readonly<Record<string, HTMLImageElement>>;
   readonly crusade: CrusadeArtSprites;
+  readonly choppah: ChoppahArtSheets;
   readonly vfx: VfxArtSheets;
   readonly hdSprites: SpriteBank | null;
   readonly version: number;
@@ -146,6 +155,13 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     smoke: null,
     craters: null,
   },
+  choppah: {
+    splash: null,
+    berserkerAnims: null,
+    enemyDeaths: null,
+    props: null,
+    vfx: null,
+  },
   hdSprites: null,
   version: 0,
 };
@@ -201,6 +217,11 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     shDrone,
     shVoidBrood,
     shVoidMaw,
+    chSplash,
+    chBerserkerAnims,
+    chEnemyDeaths,
+    chProps,
+    chVfx,
     hdSprites,
   ] = await Promise.all([
     tryLoadImage('./art/retro/terrain_steel_deck.png'),
@@ -252,6 +273,11 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/crusade/sprites/dir_drone.png'),
     tryLoadImage('./art/crusade/sprites/void_brood.png'),
     tryLoadImage('./art/crusade/sprites/boss_void_maw.png'),
+    tryLoadImage('./art/choppah/choppah_splash.png'),
+    tryLoadImage('./art/choppah/choppah_berserker_anims.png'),
+    tryLoadImage('./art/choppah/choppah_enemy_deaths.png'),
+    tryLoadImage('./art/choppah/choppah_props.png'),
+    tryLoadImage('./art/choppah/choppah_vfx.png'),
     loadSprites('./sprites/hd').catch(() => null),
   ]);
 
@@ -317,6 +343,13 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       muzzleHit: vfxMuzzleHit,
       smoke: vfxSmoke,
       craters: vfxCraters,
+    },
+    choppah: {
+      splash: chSplash,
+      berserkerAnims: chBerserkerAnims,
+      enemyDeaths: chEnemyDeaths,
+      props: chProps,
+      vfx: chVfx,
     },
     hdSprites,
     version: 2,
