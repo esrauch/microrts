@@ -152,6 +152,7 @@ export interface WarbandReinforceSpec {
   readonly popCost: number;
   readonly countPerDrop: number;
   readonly armorClass: ArmorClass;
+  readonly armor: number;
   readonly sightRadius: number;
   readonly maxHp: number;
   readonly speed: number;
@@ -159,6 +160,9 @@ export interface WarbandReinforceSpec {
   readonly damage: number;
   readonly attackCooldown: number;
   readonly radius: number;
+  readonly fireWhileMoving?: boolean | undefined;
+  readonly lineSplash?: boolean | undefined;
+  readonly splashRadius?: number | undefined;
 }
 
 export interface BasePadSpec {
@@ -201,7 +205,11 @@ export interface CrusadeUnit {
   readonly kind: CrusadeUnitKind;
   readonly isHero: boolean;
   readonly isStructure: boolean;
+  readonly isAir: boolean;
   readonly armorClass: ArmorClass;
+  readonly armor: number;
+  readonly minRange: number;
+  readonly fireWhileMoving: boolean;
   readonly sightRadius: number;
   readonly popCost: number;
   pos: Vec2;
@@ -226,12 +234,24 @@ export interface CrusadeUnit {
   moveTarget: Vec2 | null;
   attackMoveTarget: Vec2 | null;
   orderHold: boolean;
+  /** True once player explicitly moved/attack-moved this unit, so Follow banner won't yank it back. */
+  stationed: boolean;
   attackTargetId: number | null;
   patrolA: Vec2 | null;
   patrolB: Vec2 | null;
   patrolForward: boolean;
   bossCycle: number;
   bossAttackTimer: number;
+  shieldBashCd: number;
+  /** Cached pathfinding waypoint to avoid running full BFS every tick. */
+  cachedWaypoint?: Vec2 | null | undefined;
+  cachedGoal?: Vec2 | null | undefined;
+  repathTimer?: number | undefined;
+  /** Short smooth visual leap/dash arc for mobility Hero Powers. */
+  dashFrom?: Vec2 | null | undefined;
+  dashTo?: Vec2 | null | undefined;
+  dashTimer?: number | undefined;
+  dashDuration?: number | undefined;
   hitFlash: number;
   /** Remaining attack swing/muzzle animation timer (drives frame 3 of 4-frame unit sheets). */
   attackAnimTimer: number;
@@ -335,13 +355,16 @@ export interface CrusadeProjectile {
   readonly id: number;
   readonly team: 'player' | 'enemy';
   readonly kind: ProjectileKind;
+  readonly attackerId: number | null;
   readonly attackerKind: CrusadeUnitKind;
+  readonly targetUnitId: number | null;
   readonly from: Vec2;
   pos: Vec2;
-  readonly targetPos: Vec2;
+  targetPos: Vec2;
   readonly speed: number;
   readonly damage: number;
   readonly splash: number;
+  readonly falloff?: boolean | undefined;
   readonly color: string;
   age: number;
   readonly maxAge: number;
@@ -358,7 +381,10 @@ export interface CrusadeVfxEvent {
     | 'waaagh'
     | 'drop_pod'
     | 'float_text'
-    | 'scorch';
+    | 'scorch'
+    | 'move_order'
+    | 'attack_order'
+    | 'flame_line';
   readonly pos: Vec2;
   readonly targetPos?: Vec2 | undefined;
   readonly radius?: number | undefined;

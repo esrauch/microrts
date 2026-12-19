@@ -18,6 +18,7 @@ import {
   returnToMissionSelect,
   salvageBasePad,
   selectCampaignMission,
+  selectSingleUnit,
   selectSquadGroup,
   selectUnitsInBox,
   setSelectionHold,
@@ -72,11 +73,13 @@ export function mountSpaceOrcCrusade(
   let dragging = false;
   let dragMoved = false;
   let dragIsMouseBox = false;
+  let dragIsMiddlePan = false;
   let dragStartX = 0;
   let dragStartY = 0;
   let lastDragX = 0;
   let lastDragY = 0;
   let dragBoxScreen: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  const heldArrows = new Set<string>();
 
   let rafId = 0;
   let destroyed = false;
@@ -245,6 +248,20 @@ export function mountSpaceOrcCrusade(
     const world = screenToWorldCrusade(cam, sx, sy);
     pointerWorld = world;
 
+    if (e.button === 1) {
+      e.preventDefault();
+      dragging = true;
+      dragMoved = false;
+      dragIsMouseBox = false;
+      dragIsMiddlePan = true;
+      dragStartX = sx;
+      dragStartY = sy;
+      lastDragX = sx;
+      lastDragY = sy;
+      dragBoxScreen = null;
+      return;
+    }
+
     if (e.button === 2) {
       e.preventDefault();
       armedSpell = null;
@@ -276,6 +293,7 @@ export function mountSpaceOrcCrusade(
     dragging = true;
     dragMoved = false;
     dragIsMouseBox = e.pointerType === 'mouse' && e.button === 0;
+    dragIsMiddlePan = false;
     dragStartX = sx;
     dragStartY = sy;
     lastDragX = sx;
@@ -292,12 +310,12 @@ export function mountSpaceOrcCrusade(
     if (!dragging) return;
     const dxTotal = sx - dragStartX;
     const dyTotal = sy - dragStartY;
-    if (Math.hypot(dxTotal, dyTotal) > 10) {
+    if (dragIsMiddlePan || Math.hypot(dxTotal, dyTotal) > 10) {
       dragMoved = true;
       if (dragIsMouseBox) {
         dragBoxScreen = { x0: dragStartX, y0: dragStartY, x1: sx, y1: sy };
       } else {
-        // Touch drag pans camera smoothly!
+        // Touch drag & middle-mouse drag pan camera smoothly!
         cameraFree = true;
         cam.x -= (sx - lastDragX) / cam.tilePxOnScreen;
         cam.y -= (sy - lastDragY) / cam.tilePxOnScreen;
@@ -313,7 +331,14 @@ export function mountSpaceOrcCrusade(
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
     const world = screenToWorldCrusade(cam, sx, sy);
+    const wasMiddlePan = dragIsMiddlePan;
     dragging = false;
+    dragIsMiddlePan = false;
+
+    if (wasMiddlePan) {
+      dragBoxScreen = null;
+      return;
+    }
 
     if (dragMoved) {
       if (dragIsMouseBox && dragBoxScreen) {
@@ -327,17 +352,45 @@ export function mountSpaceOrcCrusade(
 
     dragBoxScreen = null;
 
-    // 1. Did the player tap a player-owned Base Pad? Open On-Map Base Pad Popover!
-    const tappedPad = run.basePads.find(
-      (p) => p.team === 'player' && Math.hypot(p.pos.x - world.x, p.pos.y - world.y) <= 1.65,
+    // 1. Desktop left-click on a friendly non-structure unit selects it (Shift toggles/adds)!
+    if (e.pointerType === 'mouse' && e.button === 0) {
+      const clickedFriendly = run.units
+        .filter(
+          (u) =>
+            u.team === 'player' &&
+            !u.isStructure &&
+            u.hp > 0 &&
+            Math.hypot(u.pos.x - world.x, u.pos.y - world.y) <= Math.max(0.95, u.radius + 0.45),
+        )
+        .sort(
+          (a, b) =>
+            Math.hypot(a.pos.x - world.x, a.pos.y - world.y) -
+            Math.hypot(b.pos.x - world.x, b.pos.y - world.y),
+        )[0];
+      if (clickedFriendly) {
+        selectedPadId = null;
+        selectSingleUnit(run, clickedFriendly.id, e.shiftKey);
+        return;
+      }
+    }
+
+    // 2. Did the player tap a player-owned Base Pad (with no enemy fighting right on top of it)?
+    const enemyNearTap = run.units.some(
+      (u) =>
+        u.team === 'enemy' && u.hp > 0 && Math.hypot(u.pos.x - world.x, u.pos.y - world.y) <= 2.2,
     );
+    const tappedPad = !enemyNearTap
+      ? run.basePads.find(
+          (p) => p.team === 'player' && Math.hypot(p.pos.x - world.x, p.pos.y - world.y) <= 1.65,
+        )
+      : undefined;
     if (tappedPad) {
       selectedPadId = selectedPadId === tappedPad.id ? null : tappedPad.id;
       return;
     }
     selectedPadId = null;
 
-    // 2. Otherwise issue Hybrid Squad Move / Focus-Attack order!
+    // 3. Otherwise issue Context Move (empty ground) / Focus-Attack (enemy) / Smash Cage!
     commandHeroAttackOrMove(run, world);
   };
 
@@ -349,6 +402,11 @@ export function mountSpaceOrcCrusade(
     if (run.phase !== 'playing') return;
     audio.unlock();
     const k = e.key.toLowerCase();
+    if (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
+      e.preventDefault();
+      heldArrows.add(k);
+      return;
+    }
     const spellKeys: Record<string, CrusadeSpellSlot> = { q: 0, w: 1, e: 2, r: 3, f: 4 };
     const slot = spellKeys[k];
     if (slot !== undefined) {
@@ -389,11 +447,21 @@ export function mountSpaceOrcCrusade(
     }
   };
 
+  const onKeyUp = (e: KeyboardEvent): void => {
+    heldArrows.delete(e.key.toLowerCase());
+  };
+
+  const onWindowBlur = (): void => {
+    heldArrows.clear();
+  };
+
   canvas.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('contextmenu', onContextMenu);
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onWindowBlur);
 
   (window as unknown as Record<string, unknown>)['__CRUSADE__'] = {
     getRun: () => run,
@@ -429,6 +497,22 @@ export function mountSpaceOrcCrusade(
       canvas.style.height = `${vh}px`;
     }
 
+    if (run.phase === 'playing' && heldArrows.size > 0) {
+      const panSpeed = 19 * dt;
+      let dx = 0;
+      let dy = 0;
+      if (heldArrows.has('arrowleft')) dx -= 1;
+      if (heldArrows.has('arrowright')) dx += 1;
+      if (heldArrows.has('arrowup')) dy -= 1;
+      if (heldArrows.has('arrowdown')) dy += 1;
+      if (dx !== 0 || dy !== 0) {
+        const len = Math.hypot(dx, dy);
+        cameraFree = true;
+        cam.x += (dx / len) * panSpeed;
+        cam.y += (dy / len) * panSpeed;
+      }
+    }
+
     updateCrusadeCamera(cam, run, vw, vh, cameraFree, dt);
     renderCrusadeFrame(
       ctx,
@@ -460,6 +544,8 @@ export function mountSpaceOrcCrusade(
       window.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
       hud.destroy();
     },
   };

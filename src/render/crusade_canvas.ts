@@ -1115,33 +1115,111 @@ export function renderCrusadeFrame(
     rctx.restore();
   }
 
-  // 9. Armed Ability / Rally / Attack-Move Preview Ring
-  if ((ui.armedSpell !== null || ui.armingRally || ui.armingAttackMove) && ui.pointerWorld) {
+  // 9. Armed Ability Cast-Range + Live AoE Reticle / Rally / Attack-Move Preview
+  if (ui.armedSpell !== null) {
+    const spec = run.heroClass.abilities[ui.armedSpell];
+    const hero = getCrusadeHero(run);
+    rctx.save();
+    if (hero && spec && spec.range < 45) {
+      const hx = wx(hero.pos.x);
+      const hy = wy(hero.pos.y);
+      rctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      rctx.setLineDash([5, 4]);
+      rctx.lineWidth = 1.25;
+      rctx.beginPath();
+      rctx.arc(hx, hy, spec.range * RETRO_TILE_PX, 0, Math.PI * 2);
+      rctx.stroke();
+    }
+    if (ui.pointerWorld && spec) {
+      let txWorld = ui.pointerWorld.x;
+      let tyWorld = ui.pointerWorld.y;
+      if (hero && spec.range < 45) {
+        const dx = txWorld - hero.pos.x;
+        const dy = tyWorld - hero.pos.y;
+        const d = Math.hypot(dx, dy);
+        if (d > spec.range && d > 0.001) {
+          txWorld = hero.pos.x + (dx / d) * spec.range;
+          tyWorld = hero.pos.y + (dy / d) * spec.range;
+        }
+      }
+      const px = wx(txWorld);
+      const py = wy(tyWorld);
+      const rad = Math.max(0.8, spec.radius) * RETRO_TILE_PX;
+      rctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      rctx.strokeStyle = '#38bdf8';
+      rctx.setLineDash([4, 3]);
+      rctx.lineWidth = 1.5;
+      rctx.beginPath();
+      rctx.arc(px, py, rad, 0, Math.PI * 2);
+      rctx.fill();
+      rctx.stroke();
+      rctx.setLineDash([]);
+      rctx.fillStyle = '#e0f2fe';
+      rctx.fillRect(Math.round(px) - 5, Math.round(py) - 1, 10, 2);
+      rctx.fillRect(Math.round(px) - 1, Math.round(py) - 5, 2, 10);
+    }
+    rctx.restore();
+  } else if ((ui.armingRally || ui.armingAttackMove) && ui.pointerWorld) {
     const px = wx(ui.pointerWorld.x);
     const py = wy(ui.pointerWorld.y);
-    const rad = ui.armingRally
-      ? 2.2 * RETRO_TILE_PX
-      : ui.armingAttackMove
-        ? 1.5 * RETRO_TILE_PX
-        : (ui.armedSpell !== null ? (run.heroClass.abilities[ui.armedSpell]?.radius ?? 2.5) : 2.5) *
-          RETRO_TILE_PX;
+    const rad = ui.armingRally ? 2.2 * RETRO_TILE_PX : 1.5 * RETRO_TILE_PX;
     rctx.save();
-    rctx.strokeStyle = ui.armingAttackMove ? '#ef4444' : ui.armingRally ? '#facc15' : '#38bdf8';
+    rctx.strokeStyle = ui.armingAttackMove ? '#ef4444' : '#facc15';
     rctx.setLineDash([4, 3]);
     rctx.lineWidth = 1.5;
     rctx.beginPath();
     rctx.arc(px, py, rad, 0, Math.PI * 2);
     rctx.stroke();
+    rctx.setLineDash([]);
+    rctx.fillStyle = ui.armingAttackMove ? '#fca5a5' : '#fef08a';
+    rctx.fillRect(Math.round(px) - 4, Math.round(py) - 1, 8, 2);
+    rctx.fillRect(Math.round(px) - 1, Math.round(py) - 4, 2, 8);
     rctx.restore();
   }
 
-  // 10. Y-Sorted Units & Structures (hide enemies outside live Fog vision!)
+  // 9b. Active Squad Focus-Target Lock Rings & Destination Ticks
   const selectedSet = new Set(run.selectedUnitIds);
+  const lockedEnemyIds = new Set<number>();
+  rctx.save();
+  for (const u of run.units) {
+    if (u.hp <= 0 || u.team !== 'player' || !selectedSet.has(u.id)) continue;
+    if (u.attackTargetId !== null) lockedEnemyIds.add(u.attackTargetId);
+    const orderDest = u.moveTarget ?? u.attackMoveTarget;
+    if (orderDest) {
+      const ox = Math.round(wx(orderDest.x));
+      const oy = Math.round(wy(orderDest.y));
+      rctx.fillStyle = u.moveTarget ? 'rgba(74, 222, 128, 0.7)' : 'rgba(239, 68, 68, 0.7)';
+      rctx.fillRect(ox - 2, oy - 2, 4, 4);
+    }
+  }
+  for (const eid of lockedEnemyIds) {
+    const enemy = run.units.find((u) => u.id === eid && u.hp > 0 && isWorldVisible(run, u.pos));
+    if (!enemy) continue;
+    const ex = Math.round(wx(enemy.pos.x));
+    const ey = Math.round(wy(enemy.pos.y) + 4);
+    const er = Math.max(12, Math.round(enemy.radius * RETRO_TILE_PX * 1.15));
+    const pulse = Math.round(Math.sin(run.totalTime * 10) * 1.5);
+    rctx.strokeStyle = '#ef4444';
+    rctx.lineWidth = 2;
+    rctx.beginPath();
+    rctx.arc(ex, ey, er + pulse, 0, Math.PI * 2);
+    rctx.stroke();
+  }
+  rctx.restore();
+
+  // 10. Y-Sorted Units & Structures (hide enemies outside live Fog vision; interpolate dash/leap arcs!)
   const sorted = [...run.units]
     .filter((u) => u.hp > 0 && (u.team === 'player' || isWorldVisible(run, u.pos)))
     .sort((a, b) => a.pos.y - b.pos.y);
   for (const u of sorted) {
-    drawRetroUnit(rctx, u, wx(u.pos.x), wy(u.pos.y), run.totalTime, selectedSet.has(u.id), art);
+    let drawX = wx(u.pos.x);
+    let drawY = wy(u.pos.y);
+    if (u.dashTimer && u.dashTimer > 0 && u.dashFrom && u.dashTo && u.dashDuration) {
+      const t = 1 - Math.max(0, Math.min(1, u.dashTimer / Math.max(0.01, u.dashDuration)));
+      drawX = wx(u.dashFrom.x + (u.dashTo.x - u.dashFrom.x) * t);
+      drawY = wy(u.dashFrom.y + (u.dashTo.y - u.dashFrom.y) * t) - Math.sin(t * Math.PI) * 14;
+    }
+    drawRetroUnit(rctx, u, drawX, drawY, run.totalTime, selectedSet.has(u.id), art);
   }
 
   // 11. Sprite-Based Projectiles, Flamethrower Jets & Muzzle Flashes
@@ -1342,6 +1420,50 @@ export function renderCrusadeFrame(
       }
       if (art.vfx.muzzleHit) {
         drawGridSpriteRotated(rctx, art.vfx.muzzleHit, 2, 2, 1, tx, ty, 20, 20, ang, 1 - frac);
+      }
+    } else if (v.kind === 'move_order' || v.kind === 'attack_order') {
+      // Crisp shrinking RTS Move (green) / Attack-Move (red) ground chevron confirmation!
+      const col = v.kind === 'attack_order' ? '#ef4444' : '#4ade80';
+      const r = Math.max(4, Math.round((v.radius ?? 1.1) * RETRO_TILE_PX * (1 - frac * 0.72)));
+      rctx.save();
+      rctx.globalAlpha = Math.max(0, 1 - frac * 0.85);
+      rctx.strokeStyle = col;
+      rctx.lineWidth = 1.75;
+      rctx.beginPath();
+      rctx.arc(vx, vy, r, 0, Math.PI * 2);
+      rctx.stroke();
+      // 4 inward ticks
+      rctx.fillStyle = col;
+      rctx.fillRect(vx - r - 2, vy - 1, 4, 2);
+      rctx.fillRect(vx + r - 2, vy - 1, 4, 2);
+      rctx.fillRect(vx - 1, vy - r - 2, 2, 4);
+      rctx.fillRect(vx - 1, vy + r - 2, 2, 4);
+      rctx.restore();
+    } else if (v.kind === 'flame_line' && v.targetPos) {
+      // Piercing Hellion-style Burna Boy flame jet stretching from attacker to full line range!
+      const tx = wx(v.targetPos.x);
+      const ty = wy(v.targetPos.y);
+      const len = Math.max(26, Math.hypot(tx - vx, ty - vy));
+      const ang = Math.atan2(ty - vy, tx - vx);
+      const mx = (vx + tx) * 0.5;
+      const my = (vy + ty) * 0.5;
+      const fade = Math.max(0, 1 - frac * 0.85);
+      if (art.vfx.flamethrower) {
+        const frame = Math.min(3, Math.floor(frac * 4));
+        drawGridSpriteRotated(rctx, art.vfx.flamethrower, 2, 2, frame, mx, my, len, 22, ang, fade);
+      } else {
+        rctx.save();
+        rctx.globalAlpha = fade;
+        rctx.strokeStyle = '#f97316';
+        rctx.lineWidth = 7;
+        rctx.beginPath();
+        rctx.moveTo(vx, vy);
+        rctx.lineTo(tx, ty);
+        rctx.stroke();
+        rctx.strokeStyle = '#fef08a';
+        rctx.lineWidth = 3;
+        rctx.stroke();
+        rctx.restore();
       }
     } else if (
       v.kind === 'emp' ||

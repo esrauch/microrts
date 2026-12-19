@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { getArmorMultiplier } from '../src/game/crusade_content';
+import {
+  computeCrusadeDamage,
+  getArmorMultiplier,
+  makeEnemyUnit,
+} from '../src/game/crusade_content';
 import { FOG_EXPLORED, FOG_VISIBLE, getFogAt, isWorldVisible } from '../src/game/crusade_fog';
 import {
   advanceNextCampaignMission,
   buildOnBasePad,
   castHeroAbility,
+  commandHeroAttackOrMove,
   commandHeroMove,
   commandSelectionMove,
   createCrusadeRun,
@@ -22,6 +27,7 @@ import {
   returnToMissionSelect,
   salvageBasePad,
   selectCampaignMission,
+  selectSingleUnit,
   selectSquadGroup,
   selectUnitsInBox,
   setSelectionHold,
@@ -301,5 +307,202 @@ describe('Space Orc Crusade — Linear Single-Player RTS Campaign & SC2 Hero Kit
 
     returnToMissionSelect(run);
     expect(run.phase).toBe('briefing');
+  });
+
+  it('enforces Pure Move vs Attack-Move, stationed squads, single-unit selection, and structure collision push-out', () => {
+    const run = createCrusadeRun(5501);
+    deployCampaignMission(run, 0);
+    // Keep only player units + distant fortress_hq so mission stays active during isolated checks
+    run.units = run.units.filter((u) => u.team === 'player' || u.kind === 'fortress_hq');
+
+    const hero = getCrusadeHero(run)!;
+    const shoota = run.units.find((u) => u.kind === 'shoota')!;
+    const hq = getWarCampHq(run)!;
+
+    // 1. Desktop single-unit selection + shift-additive selection
+    expect(selectSingleUnit(run, shoota.id)).toBe(true);
+    expect(run.selectedUnitIds).toEqual([shoota.id]);
+    expect(selectSingleUnit(run, hero.id, true)).toBe(true);
+    expect(run.selectedUnitIds).toEqual([shoota.id, hero.id]);
+
+    // 2. Context empty-ground click issues PURE MOVE (not Attack-Move!) and lets Hero retreat past an enemy
+    const savedPlayers = run.units.filter(
+      (u) => u.team === 'player' && !u.isHero && !u.isStructure,
+    );
+    run.units = run.units.filter((u) => u.isHero || u.isStructure || u.kind === 'fortress_hq');
+    selectSingleUnit(run, hero.id);
+    hero.pos = { x: 16, y: 42 };
+    const enemy = makeEnemyUnit(
+      run.nextId++,
+      'tin_trooper',
+      { x: hero.pos.x, y: hero.pos.y - 2 },
+      1,
+    );
+    run.units.push(enemy);
+    const enemyHpBefore = enemy.hp;
+    const retreatDest = { x: hero.pos.x + 10, y: hero.pos.y };
+    commandHeroAttackOrMove(run, retreatDest);
+    expect(hero.moveTarget).not.toBeNull();
+    expect(hero.attackMoveTarget).toBeNull();
+    expect(run.vfx.some((v) => v.kind === 'move_order')).toBe(true);
+    for (let i = 0; i < 20; i++) stepCrusade(run, 0.05);
+    expect(hero.pos.x).toBeGreaterThan(19.5);
+    expect(enemy.hp).toBe(enemyHpBefore); // Pure move did NOT stop to attack!
+    run.units.push(...savedPlayers);
+
+    // 3. Stationed squad stays guarding its ordered spot even when Hero walks far away
+    run.units = run.units.filter((u) => u.team === 'player' || u.kind === 'fortress_hq');
+    selectSingleUnit(run, shoota.id);
+    const guardPos = { x: 14, y: 36 };
+    commandSelectionMove(run, guardPos, false);
+    for (let i = 0; i < 60; i++) stepCrusade(run, 0.05);
+    expect(shoota.stationed).toBe(true);
+    const stationedPos = { ...shoota.pos };
+    hero.pos.x = 30;
+    hero.pos.y = 30;
+    for (let i = 0; i < 40; i++) stepCrusade(run, 0.05);
+    expect(Math.hypot(shoota.pos.x - stationedPos.x, shoota.pos.y - stationedPos.y)).toBeLessThan(
+      1.0,
+    );
+
+    // 4. Solid Structure Collision Push-Out pushes overlapping mobile unit outside HQ footprint
+    hero.pos.x = hq.pos.x + 0.1;
+    hero.pos.y = hq.pos.y + 0.1;
+    hero.moveTarget = null;
+    for (let i = 0; i < 5; i++) stepCrusade(run, 0.05);
+    expect(Math.hypot(hero.pos.x - hq.pos.x, hero.pos.y - hq.pos.y)).toBeGreaterThanOrEqual(
+      hero.radius + hq.radius * 0.85,
+    );
+  });
+
+  it('implements SC2 flat armor, ranged Fury tracking, Buggy fire-on-move, Burna line-flame, Siege deadzone, Bunker pop-out, and air flight', () => {
+    const run = createCrusadeRun(5502);
+    deployCampaignMission(run, 0);
+    run.units = run.units.filter((u) => u.team === 'player' || u.kind === 'fortress_hq');
+    run.fury = 0;
+
+    // 1. Flat armor subtraction + specialist bonus + ignoreArmor spell bypass
+    const trooper = makeEnemyUnit(run.nextId++, 'tin_trooper', { x: 20, y: 20 }, 1);
+    const walker = makeEnemyUnit(run.nextId++, 'siege_walker', { x: 26, y: 20 }, 1);
+    expect(computeCrusadeDamage(15, 'shoota', walker)).toBeLessThan(
+      computeCrusadeDamage(15, 'shoota', trooper),
+    );
+    expect(computeCrusadeDamage(120, 'kommando', walker, { ignoreArmor: true })).toBeGreaterThan(
+      computeCrusadeDamage(120, 'kommando', walker, { ignoreArmor: false }),
+    );
+
+    // 2. Ranged Shoota generates Waaagh! Fury & tracks a moving enemy cleanly
+    const shoota = run.units.find((u) => u.kind === 'shoota')!;
+    shoota.pos = { x: 16, y: 20 };
+    shoota.orderHold = true;
+    const runner = makeEnemyUnit(run.nextId++, 'tin_trooper', { x: 20.5, y: 20 }, 1);
+    runner.patrolA = { x: 20.5, y: 16 };
+    runner.patrolB = { x: 20.5, y: 24 };
+    run.units.push(runner);
+    const runnerStartHp = runner.hp;
+    for (let i = 0; i < 30; i++) stepCrusade(run, 0.05);
+    expect(runner.hp).toBeLessThan(runnerStartHp);
+    expect(run.fury).toBeGreaterThan(0);
+
+    // 3. Burna Boy piercing line-flame hits MULTIPLE aligned enemies in a single burst!
+    run.units = run.units.filter((u) => u.team === 'player' || u.kind === 'fortress_hq');
+    const burna = {
+      ...shoota,
+      id: run.nextId++,
+      kind: 'burna' as const,
+      pos: { x: 16, y: 25 },
+      range: 4.0,
+      damage: 20,
+      lineSplash: true,
+      splashRadius: 0.9,
+      attackCooldown: 0,
+      orderHold: true,
+    };
+    const e1 = makeEnemyUnit(run.nextId++, 'tin_trooper', { x: 18, y: 25 }, 1);
+    const e2 = makeEnemyUnit(run.nextId++, 'tin_trooper', { x: 19.6, y: 25 }, 1);
+    run.units.push(burna, e1, e2);
+    const e1Hp = e1.hp;
+    const e2Hp = e2.hp;
+    stepCrusade(run, 0.05);
+    expect(e1.hp).toBeLessThan(e1Hp);
+    expect(e2.hp).toBeLessThan(e2Hp);
+    expect(run.vfx.some((v) => v.kind === 'flame_line')).toBe(true);
+
+    // 4. War-Buggy fires while moving (never stops during moveTarget!)
+    run.units = run.units.filter(
+      (u) => (u.team === 'player' && u.isStructure) || u.kind === 'fortress_hq',
+    );
+    const buggy = {
+      ...shoota,
+      id: run.nextId++,
+      kind: 'buggy' as const,
+      pos: { x: 15, y: 43 },
+      speed: 5.5,
+      range: 5.8,
+      damage: 22,
+      fireWhileMoving: true,
+      attackCooldown: 0,
+      orderHold: false,
+      cachedGoal: null,
+      cachedWaypoint: null,
+      moveTarget: { x: 25, y: 43 },
+    };
+    const targetDummy = makeEnemyUnit(run.nextId++, 'tin_trooper', { x: 19, y: 39.5 }, 1);
+    run.units.push(buggy, targetDummy);
+    const dummyHp = targetDummy.hp;
+    for (let i = 0; i < 20; i++) stepCrusade(run, 0.05);
+    expect(buggy.pos.x).toBeGreaterThan(19.5); // Kept moving smoothly at full speed!
+    expect(targetDummy.hp).toBeLessThan(dummyHp); // Fired on the move!
+
+    // 5. Siege Walker respects 2.4-tile minimum-range deadzone!
+    run.units = run.units.filter(
+      (u) => (u.team === 'player' && u.isStructure) || u.kind === 'fortress_hq',
+    );
+    const choppaClose = {
+      ...shoota,
+      id: run.nextId++,
+      kind: 'choppa' as const,
+      pos: { x: 20, y: 25 },
+      hp: 200,
+      maxHp: 200,
+      damage: 1,
+      range: 1.0,
+      orderHold: true,
+      attackCooldown: 99,
+    };
+    const siege = makeEnemyUnit(run.nextId++, 'siege_walker', { x: 21.1, y: 25 }, 1);
+    siege.attackCooldown = 0;
+    run.units.push(choppaClose, siege);
+    for (let i = 0; i < 20; i++) stepCrusade(run, 0.05);
+    expect(choppaClose.hp).toBe(200); // Siege Walker cannot fire inside 2.4-tile deadzone!
+
+    // 6. Bunker pops out 2 Tin-Can Troopers when destroyed by damage!
+    const bunker = makeEnemyUnit(run.nextId++, 'bunker', { x: 24, y: 25 }, 1);
+    bunker.hp = 5;
+    const killer = {
+      ...shoota,
+      id: run.nextId++,
+      pos: { x: 22, y: 25 },
+      damage: 50,
+      attackCooldown: 0,
+      attackTargetId: bunker.id,
+      orderHold: true,
+    };
+    run.units.push(bunker, killer);
+    for (let i = 0; i < 15; i++) stepCrusade(run, 0.05);
+    expect(
+      run.units.filter((u) => u.kind === 'tin_trooper' && u.hp > 0).length,
+    ).toBeGreaterThanOrEqual(2);
+
+    // 7. Recon Drone (isAir: true) flies cleanly over chasm tiles!
+    const mw = run.map.width;
+    for (let x = 15; x <= 25; x++) {
+      run.map.tiles[15 * mw + x] = 'chasm';
+    }
+    const drone = makeEnemyUnit(run.nextId++, 'recon_drone', { x: 18, y: 14 }, 1, { x: 18, y: 17 });
+    expect(drone.isAir).toBe(true);
+    run.units.push(drone);
+    for (let i = 0; i < 30; i++) stepCrusade(run, 0.05);
+    expect(drone.pos.y).toBeGreaterThan(15.5); // Crossed chasm line!
   });
 });

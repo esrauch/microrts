@@ -199,13 +199,13 @@ export function buildSc2PortMission(
     fillRect(map, 0, 0, 2, 42, 'cliff');
     fillRect(map, 58, 0, 2, 42, 'cliff');
 
-    // Top Track (y=8..10) and Bottom Track (y=32..34) — straight W->E rail highways!
-    fillRect(map, 2, 8, 56, 3, 'road');
-    fillRect(map, 2, 32, 56, 3, 'road');
+    // Top Track (y=6..8) and Bottom Track (y=33..35) — straight W->E rail highways!
+    fillRect(map, 2, 6, 56, 3, 'road');
+    fillRect(map, 2, 33, 56, 3, 'road');
     // Central cross-connectors from War-Camp to both tracks
-    fillRect(map, 28, 11, 4, 21, 'road');
-    fillRect(map, 14, 11, 3, 21, 'road');
-    fillRect(map, 43, 11, 3, 21, 'road');
+    fillRect(map, 28, 9, 4, 24, 'road');
+    fillRect(map, 14, 9, 3, 24, 'road');
+    fillRect(map, 43, 9, 3, 24, 'road');
 
     // Industrial slag dividers flanking the central yard
     fillRect(map, 20, 15, 4, 3, 'wall');
@@ -214,15 +214,15 @@ export function buildSc2PortMission(
     fillRect(map, 36, 24, 4, 3, 'wall');
 
     const campPos: Vec2 = { x: 30, y: 21 };
-    const heroSpawn: Vec2 = { x: 30, y: 19 };
+    const heroSpawn: Vec2 = { x: 30, y: 24.2 };
 
     const outposts: CrusadeOutpost[] = [
       {
         id: 1,
         name: 'NORTH RAIL OVERLOOK',
-        pos: { x: 30, y: 6 },
-        dropPos: { x: 30, y: 8 },
-        radius: 4.2,
+        pos: { x: 30, y: 4 },
+        dropPos: { x: 30, y: 6 },
+        radius: 3.8,
         captured: false,
         healPulseTimer: 0,
       },
@@ -234,8 +234,8 @@ export function buildSc2PortMission(
       makePad(next(), 0, { x: 26, y: 18 }, 'player', 'empty'),
       makePad(next(), 0, { x: 34, y: 24 }, 'player', 'empty'),
       // North Overlook Pad
-      makePad(next(), 1, { x: 25, y: 5 }, 'neutral', 'empty'),
-      makePad(next(), 1, { x: 35, y: 5 }, 'neutral', 'empty'),
+      makePad(next(), 1, { x: 25, y: 4 }, 'neutral', 'empty'),
+      makePad(next(), 1, { x: 35, y: 4 }, 'neutral', 'empty'),
     ];
 
     const scrapNodes: CrusadeScrapNode[] = [
@@ -300,17 +300,17 @@ export function buildSc2PortMission(
       tracks: [
         // Track 0: North Rail (W -> E)
         [
-          { x: 4, y: 9.5 },
-          { x: 20, y: 9.5 },
-          { x: 40, y: 9.5 },
-          { x: 56, y: 9.5 },
+          { x: 4, y: 7.5 },
+          { x: 20, y: 7.5 },
+          { x: 40, y: 7.5 },
+          { x: 56, y: 7.5 },
         ],
         // Track 1: South Rail (W -> E)
         [
-          { x: 4, y: 33.5 },
-          { x: 20, y: 33.5 },
-          { x: 40, y: 33.5 },
-          { x: 56, y: 33.5 },
+          { x: 4, y: 34.5 },
+          { x: 20, y: 34.5 },
+          { x: 40, y: 34.5 },
+          { x: 56, y: 34.5 },
         ],
       ],
       schedule: [
@@ -329,13 +329,13 @@ export function buildSc2PortMission(
           spawnTime: 62,
           trackIndex: 0,
           label: 'SCRAP-TRAIN #2 (NORTH)',
-          hp: 620,
+          hp: 680,
           speed: 1.55,
           scrapReward: 95,
           furyReward: 35,
           express: false,
           escorts: ['shield_warden', 'tin_trooper', 'tin_trooper'],
-          trackBunkerPos: { x: 32, y: 13 },
+          trackBunkerPos: { x: 41, y: 12 },
         },
         {
           spawnTime: 112,

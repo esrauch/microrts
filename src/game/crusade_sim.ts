@@ -9,6 +9,7 @@ import {
 } from './crusade_ai';
 import {
   buildCrusadeMission,
+  computeCrusadeDamage,
   fillRect,
   getArmorMultiplier,
   getBasePadSpec,
@@ -144,21 +145,81 @@ export function hasOperationalPad(run: CrusadeRunState, kind: 'boyz_hut' | 'mek_
 }
 
 // =============================================================================
-// Bounded Grid Line-of-Sight & Waypoint Pathfinding (Zero Unbounded Loops)
+// Exact Grid DDA Line-of-Sight, Full-Map Bounded BFS & Speed-Preserving Slide
+// (Ported directly from SC2 baseline `path.ts` — zero corner-clipping or 900-tile cap!)
 // =============================================================================
+
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-9) return Math.hypot(px - ax, py - ay);
+  const t = clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1);
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+export function findNearestWalkable(map: CrusadeMap, pos: Vec2): Vec2 {
+  const cx = clamp(Math.floor(pos.x), 0, map.width - 1);
+  const cy = clamp(Math.floor(pos.y), 0, map.height - 1);
+  if (isWalkable(map, cx, cy)) {
+    return {
+      x: clamp(pos.x, 0.5, map.width - 0.5),
+      y: clamp(pos.y, 0.5, map.height - 0.5),
+    };
+  }
+  for (let r = 1; r <= 6; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (isWalkable(map, nx, ny)) {
+          return { x: nx + 0.5, y: ny + 0.5 };
+        }
+      }
+    }
+  }
+  return { x: cx + 0.5, y: cy + 0.5 };
+}
 
 function hasClearSight(map: CrusadeMap, from: Vec2, to: Vec2): boolean {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
-  const steps = Math.min(64, Math.ceil(Math.hypot(dx, dy) * 2.5));
-  if (steps <= 0) return true;
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const tx = Math.floor(from.x + dx * t);
-    const ty = Math.floor(from.y + dy * t);
+  let tx = Math.floor(from.x);
+  let ty = Math.floor(from.y);
+  const stepX = dx > 0 ? 1 : -1;
+  const stepY = dy > 0 ? 1 : -1;
+  const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : Infinity;
+  const tDeltaY = dy !== 0 ? Math.abs(1 / dy) : Infinity;
+  let tMaxX = dx > 0 ? (tx + 1 - from.x) / dx : dx < 0 ? (from.x - tx) / -dx : Infinity;
+  let tMaxY = dy > 0 ? (ty + 1 - from.y) / dy : dy < 0 ? (from.y - ty) / -dy : Infinity;
+
+  const maxSteps = Math.abs(Math.floor(to.x) - tx) + Math.abs(Math.floor(to.y) - ty) + 2;
+  for (let i = 0; i <= maxSteps; i++) {
     if (!isWalkable(map, tx, ty)) return false;
+    if (Math.min(tMaxX, tMaxY) >= 1) return true;
+    if (Math.abs(tMaxX - tMaxY) < 1e-9) {
+      if (!isWalkable(map, tx + stepX, ty) || !isWalkable(map, tx, ty + stepY)) return false;
+      tx += stepX;
+      ty += stepY;
+      tMaxX += tDeltaX;
+      tMaxY += tDeltaY;
+    } else if (tMaxX < tMaxY) {
+      tx += stepX;
+      tMaxX += tDeltaX;
+    } else {
+      ty += stepY;
+      tMaxY += tDeltaY;
+    }
   }
-  return true;
+  return false;
 }
 
 const BFS_DIRS: readonly (readonly [number, number])[] = [
@@ -172,32 +233,18 @@ const BFS_DIRS: readonly (readonly [number, number])[] = [
   [-1, -1],
 ];
 
-function findCrusadeWaypoint(map: CrusadeMap, from: Vec2, to: Vec2): Vec2 {
+function findCrusadeWaypoint(map: CrusadeMap, from: Vec2, to: Vec2): Vec2 | null {
   if (hasClearSight(map, from, to)) return to;
   const sx = clamp(Math.floor(from.x), 0, map.width - 1);
   const sy = clamp(Math.floor(from.y), 0, map.height - 1);
-  let gx = clamp(Math.floor(to.x), 0, map.width - 1);
-  let gy = clamp(Math.floor(to.y), 0, map.height - 1);
+  const snappedGoal = findNearestWalkable(map, to);
+  const gx = clamp(Math.floor(snappedGoal.x), 0, map.width - 1);
+  const gy = clamp(Math.floor(snappedGoal.y), 0, map.height - 1);
 
-  if (!isWalkable(map, gx, gy)) {
-    // Nudge to nearest walkable neighbor around cliff/structure
-    let found = false;
-    for (let r = 1; r <= 3 && !found; r++) {
-      for (const [dx, dy] of BFS_DIRS) {
-        if (isWalkable(map, gx + dx * r, gy + dy * r)) {
-          gx += dx * r;
-          gy += dy * r;
-          found = true;
-          break;
-        }
-      }
-    }
-    if (!found) return to;
-  }
-
+  if (!isWalkable(map, gx, gy)) return null;
   const startIdx = sy * map.width + sx;
   const goalIdx = gy * map.width + gx;
-  if (startIdx === goalIdx) return to;
+  if (startIdx === goalIdx) return snappedGoal;
 
   const total = map.width * map.height;
   const parent = new Int32Array(total);
@@ -210,8 +257,7 @@ function findCrusadeWaypoint(map: CrusadeMap, from: Vec2, to: Vec2): Vec2 {
   queue[tail++] = startIdx;
 
   let reached = false;
-  const maxExpand = Math.min(total, 900);
-  for (let iter = 0; iter < maxExpand && head < tail; iter++) {
+  for (let iter = 0; iter < total && head < tail; iter++) {
     const cur = queue[head++] ?? 0;
     if (cur === goalIdx) {
       reached = true;
@@ -237,7 +283,7 @@ function findCrusadeWaypoint(map: CrusadeMap, from: Vec2, to: Vec2): Vec2 {
     }
   }
 
-  if (!reached) return to;
+  if (!reached) return null;
   let node = goalIdx;
   let prev = goalIdx;
   for (let step = 0; step < total; step++) {
@@ -249,6 +295,39 @@ function findCrusadeWaypoint(map: CrusadeMap, from: Vec2, to: Vec2): Vec2 {
     node = p;
   }
   return { x: (prev % map.width) + 0.5, y: Math.floor(prev / map.width) + 0.5 };
+}
+
+/** Speed-preserving wall-slide step (ported from baseline `stepToward`). */
+function stepTowardCrusade(map: CrusadeMap, pos: Vec2, target: Vec2, stepDist: number): boolean {
+  const dx = target.x - pos.x;
+  const dy = target.y - pos.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return false;
+  const step = Math.min(len, stepDist);
+  const nx = pos.x + (dx / len) * step;
+  const ny = pos.y + (dy / len) * step;
+  const sx = pos.x + Math.sign(dx) * Math.min(Math.abs(dx), step);
+  const sy = pos.y + Math.sign(dy) * Math.min(Math.abs(dy), step);
+  const tries: readonly (readonly [number, number])[] =
+    Math.abs(dx) >= Math.abs(dy)
+      ? [
+          [nx, ny],
+          [sx, pos.y],
+          [pos.x, sy],
+        ]
+      : [
+          [nx, ny],
+          [pos.x, sy],
+          [sx, pos.y],
+        ];
+  for (const [x, y] of tries) {
+    if (isWalkable(map, Math.floor(x), Math.floor(y))) {
+      pos.x = x;
+      pos.y = y;
+      return true;
+    }
+  }
+  return false;
 }
 
 // =============================================================================
@@ -265,7 +344,11 @@ function makeHeroUnit(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
     kind: spec.id,
     isHero: true,
     isStructure: false,
+    isAir: false,
     armorClass: 'armored',
+    armor: spec.id === 'megaboss' ? 2 : 1,
+    minRange: 0,
+    fireWhileMoving: false,
     sightRadius: spec.id === 'kommando' ? 10.2 : 8.8,
     popCost: 0,
     pos: { x: pos.x, y: pos.y },
@@ -290,12 +373,14 @@ function makeHeroUnit(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
     moveTarget: null,
     attackMoveTarget: null,
     orderHold: false,
+    stationed: false,
     attackTargetId: null,
     patrolA: null,
     patrolB: null,
     patrolForward: true,
     bossCycle: 0,
     bossAttackTimer: 0,
+    shieldBashCd: 0,
     hitFlash: 0,
     attackAnimTimer: 0,
     walkAnimTimer: 0,
@@ -311,7 +396,11 @@ function makeWarCampHqUnit(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
     kind: 'war_camp_hq',
     isHero: false,
     isStructure: true,
+    isAir: false,
     armorClass: 'structure',
+    armor: 3,
+    minRange: 0,
+    fireWhileMoving: false,
     sightRadius: 10.5,
     popCost: 0,
     pos: { x: pos.x, y: pos.y },
@@ -336,12 +425,14 @@ function makeWarCampHqUnit(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
     moveTarget: null,
     attackMoveTarget: null,
     orderHold: false,
+    stationed: false,
     attackTargetId: null,
     patrolA: null,
     patrolB: null,
     patrolForward: true,
     bossCycle: 0,
     bossAttackTimer: 0,
+    shieldBashCd: 0,
     hitFlash: 0,
     attackAnimTimer: 0,
     walkAnimTimer: 0,
@@ -367,7 +458,11 @@ function makeWarbandUnit(run: CrusadeRunState, kind: TrainableUnitKind, pos: Vec
     kind,
     isHero: false,
     isStructure: false,
+    isAir: false,
     armorClass: s.armorClass,
+    armor: s.armor,
+    minRange: 0,
+    fireWhileMoving: s.fireWhileMoving ?? false,
     sightRadius: s.sightRadius,
     popCost: s.popCost,
     pos: { x: pos.x, y: pos.y },
@@ -392,12 +487,14 @@ function makeWarbandUnit(run: CrusadeRunState, kind: TrainableUnitKind, pos: Vec
     moveTarget: null,
     attackMoveTarget: null,
     orderHold: false,
+    stationed: false,
     attackTargetId: null,
     patrolA: null,
     patrolB: null,
     patrolForward: true,
     bossCycle: 0,
     bossAttackTimer: 0,
+    shieldBashCd: 0,
     hitFlash: 0,
     attackAnimTimer: 0,
     walkAnimTimer: 0,
@@ -413,7 +510,11 @@ function makeGrotTurret(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
     kind: 'grot_turret',
     isHero: false,
     isStructure: true,
+    isAir: false,
     armorClass: 'structure',
+    armor: 1,
+    minRange: 0,
+    fireWhileMoving: false,
     sightRadius: 8.0,
     popCost: 0,
     pos: { x: pos.x, y: pos.y },
@@ -438,12 +539,14 @@ function makeGrotTurret(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
     moveTarget: null,
     attackMoveTarget: null,
     orderHold: false,
+    stationed: false,
     attackTargetId: null,
     patrolA: null,
     patrolB: null,
     patrolForward: true,
     bossCycle: 0,
     bossAttackTimer: 0,
+    shieldBashCd: 0,
     hitFlash: 0,
     attackAnimTimer: 0,
     walkAnimTimer: 0,
@@ -999,6 +1102,26 @@ export function selectUnitsInBox(run: CrusadeRunState, minPos: Vec2, maxPos: Vec
   return picked.length;
 }
 
+export function selectSingleUnit(run: CrusadeRunState, unitId: number, additive = false): boolean {
+  const target = run.units.find(
+    (u) => u.id === unitId && u.team === 'player' && !u.isStructure && u.hp > 0,
+  );
+  if (!target) return false;
+  if (additive) {
+    const idx = run.selectedUnitIds.indexOf(target.id);
+    if (idx >= 0 && run.selectedUnitIds.length > 1) {
+      run.selectedUnitIds.splice(idx, 1);
+    } else if (idx < 0) {
+      run.selectedUnitIds.push(target.id);
+    }
+    run.activeGroup = 'all';
+  } else {
+    run.selectedUnitIds = [target.id];
+    run.activeGroup = target.isHero ? 'hero' : (getUnitSquadGroup(target) ?? 'all');
+  }
+  return true;
+}
+
 function resolveSelectedUnits(run: CrusadeRunState): CrusadeUnit[] {
   const idSet = new Set(run.selectedUnitIds);
   let selected = run.units.filter(
@@ -1020,12 +1143,12 @@ function resolveSelectedUnits(run: CrusadeRunState): CrusadeUnit[] {
   return selected;
 }
 
-export function commandSelectionMove(run: CrusadeRunState, target: Vec2, attackMove = true): void {
+export function commandSelectionMove(run: CrusadeRunState, target: Vec2, attackMove = false): void {
   if (run.phase !== 'playing') return;
-  const clamped: Vec2 = {
+  const clamped = findNearestWalkable(run.map, {
     x: clamp(target.x, 1.5, run.map.width - 1.5),
     y: clamp(target.y, 1.5, run.map.height - 1.5),
-  };
+  });
   const selected = resolveSelectedUnits(run);
   const cols = Math.max(1, Math.ceil(Math.sqrt(selected.length)));
   for (let i = 0; i < selected.length; i++) {
@@ -1036,12 +1159,16 @@ export function commandSelectionMove(run: CrusadeRunState, target: Vec2, attackM
       selected.length > 1
         ? (Math.floor(i / cols) - Math.floor((selected.length - 1) / cols) * 0.5) * 1.15
         : 0;
-    const dest = {
+    const rawDest = {
       x: clamp(clamped.x + ox, 1.5, run.map.width - 1.5),
       y: clamp(clamped.y + oy, 1.5, run.map.height - 1.5),
     };
+    const dest = u.isAir ? rawDest : findNearestWalkable(run.map, rawDest);
     u.orderHold = false;
+    u.stationed = true;
     u.attackTargetId = null;
+    u.cachedGoal = null;
+    u.cachedWaypoint = null;
     if (attackMove) {
       u.attackMoveTarget = dest;
       u.moveTarget = null;
@@ -1050,6 +1177,13 @@ export function commandSelectionMove(run: CrusadeRunState, target: Vec2, attackM
       u.attackMoveTarget = null;
     }
   }
+  pushVfx(run, {
+    kind: attackMove ? 'attack_order' : 'move_order',
+    pos: clamped,
+    radius: 1.15,
+    color: attackMove ? '#ef4444' : '#4ade80',
+    duration: 0.45,
+  });
 }
 
 export function commandSelectionAttack(run: CrusadeRunState, enemyId: number): void {
@@ -1059,10 +1193,20 @@ export function commandSelectionAttack(run: CrusadeRunState, enemyId: number): v
   const selected = resolveSelectedUnits(run);
   for (const u of selected) {
     u.orderHold = false;
+    u.stationed = true;
     u.attackTargetId = enemy.id;
     u.moveTarget = null;
     u.attackMoveTarget = null;
+    u.cachedGoal = null;
+    u.cachedWaypoint = null;
   }
+  pushVfx(run, {
+    kind: 'attack_order',
+    pos: { ...enemy.pos },
+    radius: Math.max(1.0, enemy.radius + 0.45),
+    color: '#ef4444',
+    duration: 0.5,
+  });
 }
 
 export function setSelectionHold(run: CrusadeRunState): void {
@@ -1070,6 +1214,7 @@ export function setSelectionHold(run: CrusadeRunState): void {
   const selected = resolveSelectedUnits(run);
   for (const u of selected) {
     u.orderHold = true;
+    u.stationed = true;
     u.moveTarget = null;
     u.attackMoveTarget = null;
     u.attackTargetId = null;
@@ -1081,14 +1226,23 @@ export function commandHeroMove(run: CrusadeRunState, target: Vec2): void {
   const hero = getCrusadeHero(run);
   if (!hero) return;
   hero.orderHold = false;
-  hero.moveTarget = {
+  hero.stationed = true;
+  hero.moveTarget = findNearestWalkable(run.map, {
     x: clamp(target.x, 1.5, run.map.width - 1.5),
     y: clamp(target.y, 1.5, run.map.height - 1.5),
-  };
+  });
   hero.attackMoveTarget = null;
   hero.attackTargetId = null;
+  hero.cachedGoal = null;
+  hero.cachedWaypoint = null;
 }
 
+/**
+ * Standard RTS Context Click / Tap:
+ * - Click/tap enemy -> Focus-Attack
+ * - Click/tap cage -> Attack-Move to smash cage
+ * - Click/tap empty ground -> PURE MOVE (so you can always retreat, kite, dodge telegraphs & stealth!)
+ */
 export function commandHeroAttackOrMove(run: CrusadeRunState, target: Vec2): void {
   if (run.phase !== 'playing') return;
   const tappedEnemy = run.units
@@ -1105,7 +1259,7 @@ export function commandHeroAttackOrMove(run: CrusadeRunState, target: Vec2): voi
     commandSelectionMove(run, tappedCage.pos, true);
     return;
   }
-  commandSelectionMove(run, target, true);
+  commandSelectionMove(run, target, false);
 }
 
 export function setWarbandBannerMode(run: CrusadeRunState, mode: BannerMode): void {
@@ -1172,14 +1326,11 @@ function dealDamage(
   rawDamage: number,
   attacker: CrusadeUnit | null,
   attackerKindOverride?: CrusadeUnit['kind'],
+  opts?: { readonly ignoreArmor?: boolean; readonly attackerTeamOverride?: 'player' | 'enemy' },
 ): number {
   if (target.hp <= 0) return 0;
-  let dmg = rawDamage;
-
   const atkKind = attacker?.kind ?? attackerKindOverride;
-  if (atkKind) {
-    dmg = Math.round(dmg * getArmorMultiplier(atkKind, target.armorClass));
-  }
+  const dmg = computeCrusadeDamage(rawDamage, atkKind, target, opts);
 
   const absorbed = Math.min(target.shield, dmg);
   target.shield -= absorbed;
@@ -1187,9 +1338,10 @@ function dealDamage(
   target.hp = Math.max(0, target.hp - net);
   target.hitFlash = 0.16;
 
-  // Combat-only Waaagh! Fury gain!
-  if (attacker?.team === 'player') {
-    addFury(run, Math.max(0.6, net * 0.06), attacker.pos);
+  // Combat-only Waaagh! Fury gain (now works for BOTH melee AND ranged hits!)
+  const atkTeam = attacker?.team ?? opts?.attackerTeamOverride;
+  if (atkTeam === 'player') {
+    addFury(run, Math.max(0.7, net * 0.065), attacker?.pos ?? target.pos);
   } else if (target.team === 'player') {
     addFury(run, Math.max(0.4, net * 0.03), target.pos);
   }
@@ -1218,6 +1370,64 @@ function dealDamage(
     onEnemyKilled(run, target);
   }
   return net;
+}
+
+function applyCrusadeRadialSplash(
+  run: CrusadeRunState,
+  attackerTeam: 'player' | 'enemy',
+  origin: Vec2,
+  radius: number,
+  baseDamage: number,
+  attacker: CrusadeUnit | null,
+  attackerKind: CrusadeUnit['kind'],
+  falloff = true,
+): void {
+  for (const u of run.units) {
+    if (u.hp <= 0 || u.team === attackerTeam) continue;
+    const d = dist(origin, u.pos);
+    if (d > radius + u.radius) continue;
+    let mult = 1.0;
+    if (falloff) {
+      if (d > radius * 0.7) mult = 0.25;
+      else if (d > radius * 0.42) mult = 0.5;
+    }
+    dealDamage(run, u, Math.max(1, Math.round(baseDamage * mult)), attacker, attackerKind, {
+      attackerTeamOverride: attackerTeam,
+    });
+  }
+}
+
+/** Authentic Hellion-style piercing straight-line flame jet for Burna Boyz! */
+function applyCrusadeLineFlame(
+  run: CrusadeRunState,
+  attacker: CrusadeUnit,
+  target: CrusadeUnit,
+  baseDamage: number,
+  length: number,
+  halfWidth: number,
+): void {
+  const dx = target.pos.x - attacker.pos.x;
+  const dy = target.pos.y - attacker.pos.y;
+  const d = Math.max(1e-4, Math.hypot(dx, dy));
+  const ex = attacker.pos.x + (dx / d) * length;
+  const ey = attacker.pos.y + (dy / d) * length;
+
+  for (const u of run.units) {
+    if (u.hp <= 0 || u.team === attacker.team || u.isAir) continue;
+    const perp = pointToSegmentDist(u.pos.x, u.pos.y, attacker.pos.x, attacker.pos.y, ex, ey);
+    if (perp <= halfWidth + u.radius) {
+      dealDamage(run, u, baseDamage, attacker);
+    }
+  }
+  pushVfx(run, {
+    kind: 'flame_line',
+    pos: { ...attacker.pos },
+    targetPos: { x: ex, y: ey },
+    radius: halfWidth,
+    color: '#fb923c',
+    duration: 0.28,
+  });
+  emitAudio(run, 'burna');
 }
 
 function onEnemyKilled(run: CrusadeRunState, dead: CrusadeUnit): void {
@@ -1305,6 +1515,18 @@ function onEnemyKilled(run: CrusadeRunState, dead: CrusadeUnit): void {
     }
   }
 
+  // Authentic SC2 Bunker pop-out: destroying a Directorate Bunker ejects 2 surviving Troopers!
+  if (dead.kind === 'bunker') {
+    for (let k = 0; k < 2; k++) {
+      const pos = findNearestWalkable(run.map, {
+        x: clamp(dead.pos.x + (k === 0 ? -0.9 : 0.9), 2, run.map.width - 2),
+        y: clamp(dead.pos.y + 0.8, 2, run.map.height - 2),
+      });
+      const t = makeEnemyUnit(run.nextId++, 'tin_trooper', pos, run.tier);
+      run.units.push(t);
+    }
+  }
+
   pushVfx(run, {
     kind: 'explosion',
     pos: dead.pos,
@@ -1358,6 +1580,15 @@ export function castHeroAbility(
     if (spec.furyCost > 0) {
       run.fury = Math.max(0, run.fury - spec.furyCost);
     }
+  };
+
+  const triggerDashArc = (from: Vec2, to: Vec2, duration = 0.16): void => {
+    hero.dashFrom = { x: from.x, y: from.y };
+    hero.dashTo = { x: to.x, y: to.y };
+    hero.dashDuration = duration;
+    hero.dashTimer = duration;
+    hero.cachedGoal = null;
+    hero.cachedWaypoint = null;
   };
 
   // --- SLOT 4 (F): SC2-AUTHENTIC ULTIMATE / ORBITAL CALLDOWN ---
@@ -1464,12 +1695,12 @@ export function castHeroAbility(
       });
       emitAudio(run, 'train_done');
     } else {
-      const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
-        ? target
-        : hero.pos;
+      const prev = { ...hero.pos };
+      const land = findNearestWalkable(run.map, target);
       hero.pos.x = land.x;
       hero.pos.y = land.y;
       hero.moveTarget = null;
+      triggerDashArc(prev, land, 0.18);
       for (const e of run.units) {
         if (e.team === 'enemy' && e.hp > 0 && dist(land, e.pos) <= spec.radius) {
           dealDamage(run, e, 75, hero);
@@ -1490,6 +1721,7 @@ export function castHeroAbility(
     // --- 2. LotV ALARAK + SPEAR OF ADUN KIT (Deadly Charge, Destruction Wave, Shield Overcharge, Warp-In) ---
     if (slot === 0) {
       // Deadly Charge: lunge straight onto target enemy or point!
+      const prev = { ...hero.pos };
       const foe = run.units
         .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= 3.6)
         .sort((a, b) => dist(target, a.pos) - dist(target, b.pos))[0];
@@ -1499,10 +1731,11 @@ export function castHeroAbility(
             y: clamp(foe.pos.y - Math.sin(hero.heading) * 1.1, 2, run.map.height - 2),
           }
         : target;
-      const land = isWalkable(run.map, Math.floor(dest.x), Math.floor(dest.y)) ? dest : hero.pos;
+      const land = findNearestWalkable(run.map, dest);
       hero.pos.x = land.x;
       hero.pos.y = land.y;
       hero.moveTarget = null;
+      triggerDashArc(prev, land, 0.16);
       if (foe) {
         dealDamage(run, foe, 125, hero);
         if (!foe.isStructure) foe.stunTimer = Math.max(foe.stunTimer, 1.5);
@@ -1604,7 +1837,7 @@ export function castHeroAbility(
       const aim = foe ? foe.pos : target;
       if (foe) {
         const dmg = foe.kind === 'sensor_turret' ? 195 : 135;
-        dealDamage(run, foe, dmg, hero);
+        dealDamage(run, foe, dmg, hero, undefined, { ignoreArmor: true });
         pushVfx(run, {
           kind: 'float_text',
           pos: foe.pos,
@@ -1617,7 +1850,9 @@ export function castHeroAbility(
         id: run.nextId++,
         team: 'player',
         kind: 'snipe',
+        attackerId: hero.id,
         attackerKind: hero.kind,
+        targetUnitId: foe?.id ?? null,
         from: { ...hero.pos },
         pos: { ...hero.pos },
         targetPos: { ...aim },
@@ -1673,7 +1908,7 @@ export function castHeroAbility(
     } else if (slot === 2) {
       for (const e of run.units) {
         if (e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= spec.radius) {
-          dealDamage(run, e, 45, hero);
+          dealDamage(run, e, 45, hero, undefined, { ignoreArmor: true });
           e.empDisabledTimer = Math.max(e.empDisabledTimer, 5.0);
           if (!e.isStructure) {
             e.stunTimer = Math.max(e.stunTimer, e.kind === 'void_maw' ? 1.4 : 3.5);
@@ -1690,12 +1925,12 @@ export function castHeroAbility(
       });
       emitAudio(run, 'zap');
     } else {
-      const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
-        ? target
-        : hero.pos;
+      const prev = { ...hero.pos };
+      const land = findNearestWalkable(run.map, target);
       hero.pos.x = land.x;
       hero.pos.y = land.y;
       hero.moveTarget = null;
+      triggerDashArc(prev, land, 0.14);
       hero.cloakTimer = Math.max(hero.cloakTimer, 2.5);
       hero.cloaked = true;
       pushVfx(run, {
@@ -1718,7 +1953,7 @@ export function castHeroAbility(
       let prev = hero.pos;
       for (const t of targets) {
         const dmg = t.armorClass === 'armored' ? 105 : 74;
-        dealDamage(run, t, dmg, hero);
+        dealDamage(run, t, dmg, hero, undefined, { ignoreArmor: true });
         t.empDisabledTimer = Math.max(t.empDisabledTimer, 2.5);
         pushVfx(run, { kind: 'lightning', pos: prev, targetPos: t.pos, duration: 0.35 });
         prev = t.pos;
@@ -1773,12 +2008,11 @@ export function castHeroAbility(
       emitAudio(run, 'build_done');
     } else {
       const oldPos = { ...hero.pos };
-      const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
-        ? target
-        : hero.pos;
+      const land = findNearestWalkable(run.map, target);
       hero.pos.x = land.x;
       hero.pos.y = land.y;
       hero.moveTarget = null;
+      triggerDashArc(oldPos, land, 0.14);
       for (const e of run.units) {
         if (e.team === 'enemy' && e.hp > 0 && dist(oldPos, e.pos) <= spec.radius) {
           const mineDmg = e.armorClass === 'armored' ? 120 : 85;
@@ -1800,6 +2034,7 @@ export function castHeroAbility(
     // --- 5. HotS PRIMAL KERRIGAN KIT (Leaping Strike, Kinetic Blast, Mend, Psionic Shift) ---
     if (slot === 0) {
       // Leaping Strike: leap straight to target foe/point for high single-target burst!
+      const prev = { ...hero.pos };
       const foe = run.units
         .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= 3.6)
         .sort((a, b) => dist(target, a.pos) - dist(target, b.pos))[0];
@@ -1809,10 +2044,11 @@ export function castHeroAbility(
             y: clamp(foe.pos.y - Math.sin(hero.heading) * 1.0, 2, run.map.height - 2),
           }
         : target;
-      const land = isWalkable(run.map, Math.floor(dest.x), Math.floor(dest.y)) ? dest : hero.pos;
+      const land = findNearestWalkable(run.map, dest);
       hero.pos.x = land.x;
       hero.pos.y = land.y;
       hero.moveTarget = null;
+      triggerDashArc(prev, land, 0.17);
       if (foe) {
         dealDamage(run, foe, 115, hero);
         if (!foe.isStructure) foe.stunTimer = Math.max(foe.stunTimer, 1.5);
@@ -1839,7 +2075,7 @@ export function castHeroAbility(
         .sort((a, b) => dist(target, a.pos) - dist(target, b.pos))[0];
       const aim = foe ? foe.pos : target;
       if (foe) {
-        dealDamage(run, foe, 145, hero);
+        dealDamage(run, foe, 145, hero, undefined, { ignoreArmor: true });
         pushVfx(run, {
           kind: 'float_text',
           pos: foe.pos,
@@ -1877,12 +2113,11 @@ export function castHeroAbility(
     } else {
       // Psionic Shift: dash through foes dealing AoE trail damage!
       const startPos = { ...hero.pos };
-      const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
-        ? target
-        : hero.pos;
+      const land = findNearestWalkable(run.map, target);
       hero.pos.x = land.x;
       hero.pos.y = land.y;
       hero.moveTarget = null;
+      triggerDashArc(startPos, land, 0.16);
       for (const e of run.units) {
         if (e.team === 'enemy' && e.hp > 0) {
           // Check proximity to dash line segment
@@ -1954,11 +2189,6 @@ function finishMissionDefeat(run: CrusadeRunState): void {
 
 function moveUnitToward(run: CrusadeRunState, u: CrusadeUnit, dest: Vec2, dt: number): void {
   if (u.speed <= 0) return;
-  const wp = findCrusadeWaypoint(run.map, u.pos, dest);
-  const dx = wp.x - u.pos.x;
-  const dy = wp.y - u.pos.y;
-  const d = Math.hypot(dx, dy);
-  if (d < 0.08) return;
 
   // Local Waaagh! Totem aura (+15% speed) + Waaagh! Horn buff (+40%)
   let spdMul = u.buffTimer > 0 ? 1.4 : 1;
@@ -1973,26 +2203,50 @@ function moveUnitToward(run: CrusadeRunState, u: CrusadeUnit, dest: Vec2, dt: nu
     );
     if (nearTotem) spdMul *= 1.15;
   }
+  const stepDist = u.speed * spdMul * dt;
 
-  const step = Math.min(d, u.speed * spdMul * dt);
-  u.heading = Math.atan2(dy, dx);
-  const nx = u.pos.x + (dx / d) * step;
-  const ny = u.pos.y + (dy / d) * step;
+  // True Air Flight: Recon Drones glide smoothly over cliffs & chasms!
+  if (u.isAir) {
+    const dx = dest.x - u.pos.x;
+    const dy = dest.y - u.pos.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 0.08) return;
+    const s = Math.min(d, stepDist);
+    u.pos.x = clamp(u.pos.x + (dx / d) * s, 1.0, run.map.width - 1.0);
+    u.pos.y = clamp(u.pos.y + (dy / d) * s, 1.0, run.map.height - 1.0);
+    u.heading = Math.atan2(dy, dx);
+    u.walkCycleDist += s;
+    u.walkAnimTimer = 0.14;
+    return;
+  }
+
+  // Cached per-unit full-map DDA/BFS waypoint (repath every 0.35s or when goal shifts)
+  u.repathTimer = Math.max(0, (u.repathTimer ?? 0) - dt);
+  const goalChanged = !u.cachedGoal || dist(u.cachedGoal, dest) > 1.0;
+  const reachedCached = u.cachedWaypoint ? dist(u.pos, u.cachedWaypoint) <= 0.35 : true;
+  if (goalChanged || reachedCached || u.repathTimer <= 0) {
+    u.cachedWaypoint = findCrusadeWaypoint(run.map, u.pos, dest);
+    u.cachedGoal = { x: dest.x, y: dest.y };
+    u.repathTimer = 0.35;
+  }
+  const wp = u.cachedWaypoint;
+  if (!wp) return;
+
+  const dx = wp.x - u.pos.x;
+  const dy = wp.y - u.pos.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 0.06) return;
 
   const oldX = u.pos.x;
   const oldY = u.pos.y;
-  if (isWalkable(run.map, Math.floor(nx), Math.floor(ny))) {
-    u.pos.x = nx;
-    u.pos.y = ny;
-  } else if (isWalkable(run.map, Math.floor(nx), Math.floor(u.pos.y))) {
-    u.pos.x = nx;
-  } else if (isWalkable(run.map, Math.floor(u.pos.x), Math.floor(ny))) {
-    u.pos.y = ny;
-  }
+  const movedOk = stepTowardCrusade(run.map, u.pos, wp, stepDist);
   const moved = Math.hypot(u.pos.x - oldX, u.pos.y - oldY);
-  if (moved > 0.001) {
+  if (movedOk && moved > 0.001) {
+    u.heading = Math.atan2(u.pos.y - oldY, u.pos.x - oldX);
     u.walkCycleDist += moved;
     u.walkAnimTimer = 0.14;
+  } else {
+    u.repathTimer = 0; // force fresh waypoint if obstructed
   }
 }
 
@@ -2001,8 +2255,26 @@ function fireWeapon(run: CrusadeRunState, attacker: CrusadeUnit, target: Crusade
   attacker.heading = Math.atan2(target.pos.y - attacker.pos.y, target.pos.x - attacker.pos.x);
   attacker.attackAnimTimer = 0.28;
 
+  // 1. Melee attacks (Choppa, Mega-Nob, Warboss, Void Brood, Shield Warden w/ Shock-Baton!)
   if (attacker.range <= 2.2) {
     dealDamage(run, target, dmg, attacker);
+    if (
+      attacker.kind === 'shield_warden' &&
+      attacker.shieldBashCd <= 0 &&
+      !target.isStructure &&
+      target.hp > 0
+    ) {
+      attacker.shieldBashCd = 5.5;
+      target.stunTimer = Math.max(target.stunTimer, 0.85);
+      pushVfx(run, {
+        kind: 'emp',
+        pos: { ...target.pos },
+        radius: 1.1,
+        text: 'ZAP!',
+        color: '#38bdf8',
+        duration: 0.45,
+      });
+    }
     pushVfx(run, {
       kind: 'scorch',
       pos: target.pos,
@@ -2016,15 +2288,17 @@ function fireWeapon(run: CrusadeRunState, attacker: CrusadeUnit, target: Crusade
     return;
   }
 
+  // 2. Authentic Hellion-style piercing straight-line flame jet for Burna Boyz!
+  if (attacker.kind === 'burna') {
+    applyCrusadeLineFlame(run, attacker, target, dmg, attacker.range + 0.8, 0.72);
+    return;
+  }
+
   let pKind: 'dakka' | 'snipe' | 'zap' | 'flame' | 'shell' | 'lobba' | 'acid' = 'dakka';
   let color = attacker.team === 'player' ? '#facc15' : '#f87171';
   let splash = 0;
-  if (attacker.kind === 'burna') {
-    pKind = 'flame';
-    color = '#fb923c';
-    splash = 1.7;
-    emitAudio(run, 'burna');
-  } else if (attacker.kind === 'scrapmek') {
+  let falloff = false;
+  if (attacker.kind === 'scrapmek') {
     pKind = 'zap';
     color = '#38bdf8';
     emitAudio(run, 'zap');
@@ -2036,16 +2310,19 @@ function fireWeapon(run: CrusadeRunState, attacker: CrusadeUnit, target: Crusade
     pKind = 'lobba';
     color = '#f97316';
     splash = 2.4;
+    falloff = true;
     emitAudio(run, 'shell');
   } else if (attacker.kind === 'siege_walker' || attacker.kind === 'hijacked_walker') {
     pKind = 'shell';
     color = '#fb923c';
     splash = 2.0;
+    falloff = true;
     emitAudio(run, 'shell');
   } else if (attacker.kind === 'void_maw') {
     pKind = 'acid';
     color = '#4ade80';
     splash = 1.8;
+    falloff = true;
     emitAudio(run, 'burna');
   } else {
     emitAudio(run, 'dakka');
@@ -2055,13 +2332,16 @@ function fireWeapon(run: CrusadeRunState, attacker: CrusadeUnit, target: Crusade
     id: run.nextId++,
     team: attacker.team,
     kind: pKind,
+    attackerId: attacker.id,
     attackerKind: attacker.kind,
+    targetUnitId: target.id,
     from: { ...attacker.pos },
     pos: { ...attacker.pos },
     targetPos: { ...target.pos },
-    speed: pKind === 'shell' || pKind === 'lobba' ? 14 : 22,
+    speed: pKind === 'shell' || pKind === 'lobba' ? 16 : 26,
     damage: dmg,
     splash,
+    falloff,
     color,
     age: 0,
     maxAge: 1.4,
@@ -2184,11 +2464,13 @@ function stepBasePadsAndProduction(run: CrusadeRunState, dt: number): void {
             id: run.nextId++,
             team: 'player',
             kind: 'dakka',
+            attackerId: null,
             attackerKind: 'grot_turret',
+            targetUnitId: target.id,
             from: { ...pad.pos },
             pos: { ...pad.pos },
             targetPos: { ...target.pos },
-            speed: 24,
+            speed: 26,
             damage: 21,
             splash: 0,
             color: '#facc15',
@@ -2363,6 +2645,30 @@ function stepVoidMawBoss(run: CrusadeRunState, boss: CrusadeUnit, dt: number): v
   }
 }
 
+function pickBestCombatTarget(
+  attacker: CrusadeUnit,
+  candidates: readonly CrusadeUnit[],
+  maxRange: number,
+): CrusadeUnit | undefined {
+  let best: CrusadeUnit | undefined;
+  let bestTier = 99;
+  let bestDist = Infinity;
+  for (const c of candidates) {
+    const d = dist(attacker.pos, c.pos);
+    if (d > maxRange + c.radius) continue;
+    if (attacker.minRange > 0 && d < attacker.minRange) continue;
+    // SC2 Threat Priority: active combat units & firing defenses (tier 0) before passive buildings (tier 1)
+    const isThreat = !c.isStructure || (c.damage > 0 && c.range > 0 && c.empDisabledTimer <= 0);
+    const tier = isThreat ? 0 : 1;
+    if (tier < bestTier || (tier === bestTier && d < bestDist)) {
+      best = c;
+      bestTier = tier;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
 export function stepCrusade(run: CrusadeRunState, dt: number): void {
   if (run.phase !== 'playing') return;
   const clampedDt = Math.min(0.1, Math.max(0, dt));
@@ -2424,6 +2730,14 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
     if (u.buffTimer > 0) u.buffTimer = Math.max(0, u.buffTimer - clampedDt);
     if (u.empDisabledTimer > 0) u.empDisabledTimer = Math.max(0, u.empDisabledTimer - clampedDt);
     if (u.attackCooldown > 0) u.attackCooldown = Math.max(0, u.attackCooldown - clampedDt);
+    if (u.shieldBashCd > 0) u.shieldBashCd = Math.max(0, u.shieldBashCd - clampedDt);
+    if (u.dashTimer && u.dashTimer > 0) {
+      u.dashTimer = Math.max(0, u.dashTimer - clampedDt);
+      if (u.dashTimer === 0) {
+        u.dashFrom = null;
+        u.dashTo = null;
+      }
+    }
     if (u.lifeTimer !== null) {
       u.lifeTimer -= clampedDt;
       if (u.lifeTimer <= 0) {
@@ -2498,14 +2812,16 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
 
   // 6. Unit AI & Combat (Hero, Squad-Controlled Army, Structures, Directorate, Void-Maw)
   const hero = getCrusadeHero(run);
+  const aliveEnemies = run.units.filter((e) => e.team === 'enemy' && e.hp > 0);
+  const aliveVisiblePlayers = run.units.filter(
+    (p) => p.team === 'player' && p.hp > 0 && !p.cloaked,
+  );
   for (const u of run.units) {
     if (u.hp <= 0 || u.stunTimer > 0) continue;
 
     if (u.team === 'player') {
       if (u.isStructure) {
-        const enemy = run.units
-          .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(u.pos, e.pos) <= u.range + e.radius)
-          .sort((a, b) => dist(u.pos, a.pos) - dist(u.pos, b.pos))[0];
+        const enemy = pickBestCombatTarget(u, aliveEnemies, u.range);
         if (enemy && u.attackCooldown <= 0) {
           fireWeapon(run, u, enemy);
           u.attackCooldown = u.maxAttackCooldown;
@@ -2513,12 +2829,20 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         continue;
       }
 
-      // Direct move order (non-attack-move) takes priority until arrived
+      // Direct move order (non-attack-move) takes priority until arrived!
+      // War-Buggies (fireWhileMoving) strafe and shoot without stopping!
       if (u.moveTarget) {
         if (dist(u.pos, u.moveTarget) <= 0.35) {
           u.moveTarget = null;
         } else {
           moveUnitToward(run, u, u.moveTarget, clampedDt);
+          if (u.fireWhileMoving && u.attackCooldown <= 0) {
+            const driveBy = pickBestCombatTarget(u, aliveEnemies, u.range);
+            if (driveBy) {
+              fireWeapon(run, u, driveBy);
+              u.attackCooldown = u.maxAttackCooldown * (u.buffTimer > 0 ? 0.72 : 1);
+            }
+          }
           continue;
         }
       }
@@ -2526,30 +2850,53 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
       // Explicit attack target
       let targetEnemy =
         u.attackTargetId !== null
-          ? run.units.find((e) => e.id === u.attackTargetId && e.team === 'enemy' && e.hp > 0)
+          ? aliveEnemies.find((e) => e.id === u.attackTargetId && e.hp > 0)
           : undefined;
       if (!targetEnemy) u.attackTargetId = null;
 
-      // Auto-acquire nearby enemies (constrained by Hold stance or scan radius)
+      // Auto-acquire nearby enemies with SC2 threat priority & minRange respect
       if (!targetEnemy) {
         const scanRange = u.orderHold
           ? u.range + 0.6
           : u.attackMoveTarget
             ? Math.max(u.range + 3.0, 6.5)
             : Math.max(u.range + 2.2, 5.5);
-        targetEnemy = run.units
-          .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(u.pos, e.pos) <= scanRange)
-          .sort((a, b) => dist(u.pos, a.pos) - dist(u.pos, b.pos))[0];
+        targetEnemy = pickBestCombatTarget(u, aliveEnemies, scanRange);
       }
 
       if (targetEnemy) {
-        if (dist(u.pos, targetEnemy.pos) <= u.range + targetEnemy.radius) {
+        const dToTarget = dist(u.pos, targetEnemy.pos);
+        if (u.minRange > 0 && dToTarget < u.minRange) {
+          // Inside minimum-range deadzone: try shooting a valid outer target, otherwise hold/step back
+          const altTarget = pickBestCombatTarget(u, aliveEnemies, u.range);
+          if (altTarget && u.attackCooldown <= 0) {
+            fireWeapon(run, u, altTarget);
+            u.attackCooldown = u.maxAttackCooldown * (u.buffTimer > 0 ? 0.72 : 1);
+          } else if (!u.orderHold) {
+            const ang = Math.atan2(u.pos.y - targetEnemy.pos.y, u.pos.x - targetEnemy.pos.x);
+            moveUnitToward(
+              run,
+              u,
+              { x: u.pos.x + Math.cos(ang) * 2.0, y: u.pos.y + Math.sin(ang) * 2.0 },
+              clampedDt,
+            );
+          }
+          continue;
+        }
+        if (dToTarget <= u.range + targetEnemy.radius) {
           if (u.attackCooldown <= 0) {
             fireWeapon(run, u, targetEnemy);
             u.attackCooldown = u.maxAttackCooldown * (u.buffTimer > 0 ? 0.72 : 1);
           }
         } else if (!u.orderHold) {
           moveUnitToward(run, u, targetEnemy.pos, clampedDt);
+          if (u.fireWhileMoving && u.attackCooldown <= 0) {
+            const inRange = pickBestCombatTarget(u, aliveEnemies, u.range);
+            if (inRange) {
+              fireWeapon(run, u, inRange);
+              u.attackCooldown = u.maxAttackCooldown * (u.buffTimer > 0 ? 0.72 : 1);
+            }
+          }
         }
         continue;
       }
@@ -2574,18 +2921,18 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         continue;
       }
 
-      // Follow Attack-Move destination or Warband Banner anchor
+      // Follow Attack-Move destination or Warband Banner anchor (never pull stationed squads!)
       if (u.attackMoveTarget) {
         if (dist(u.pos, u.attackMoveTarget) <= 0.6) {
           u.attackMoveTarget = null;
         } else {
           moveUnitToward(run, u, u.attackMoveTarget, clampedDt);
         }
-      } else if (!u.isHero && !u.orderHold && run.bannerMode === 'follow' && hero) {
+      } else if (!u.isHero && !u.orderHold && !u.stationed && run.bannerMode === 'follow' && hero) {
         if (dist(u.pos, hero.pos) > 3.2) {
           moveUnitToward(run, u, hero.pos, clampedDt);
         }
-      } else if (!u.isHero && !u.orderHold && run.bannerMode === 'charge') {
+      } else if (!u.isHero && !u.orderHold && !u.stationed && run.bannerMode === 'charge') {
         if (dist(u.pos, run.rallyPos) > 2.4) {
           moveUnitToward(run, u, run.rallyPos, clampedDt);
         }
@@ -2602,15 +2949,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
       }
 
       const aggroRange = u.isStructure ? u.range : Math.max(u.range + 3.2, 8.2);
-      const target = run.units
-        .filter(
-          (p) =>
-            p.team === 'player' &&
-            p.hp > 0 &&
-            !p.cloaked &&
-            dist(u.pos, p.pos) <= aggroRange + p.radius,
-        )
-        .sort((a, b) => dist(u.pos, a.pos) - dist(u.pos, b.pos))[0];
+      const target = pickBestCombatTarget(u, aliveVisiblePlayers, aggroRange);
 
       // Armored Scrap-Trains fire mounted turrets while rolling, NEVER leave their rail track!
       if (u.kind === 'scrap_train') {
@@ -2622,22 +2961,24 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
       }
 
       if (target) {
-        if (dist(u.pos, target.pos) <= u.range + target.radius) {
+        const dToTarget = dist(u.pos, target.pos);
+        if (dToTarget <= u.range + target.radius && dToTarget >= u.minRange) {
           if (u.attackCooldown <= 0) {
             fireWeapon(run, u, target);
             u.attackCooldown = u.maxAttackCooldown;
           }
-        } else if (!u.isStructure) {
+        } else if (!u.isStructure && dToTarget > u.range + target.radius) {
           moveUnitToward(run, u, target.pos, clampedDt);
         }
       } else if (!u.isStructure) {
-        // Also attack enemy-spotted player Base Pads when raiding!
+        // Also attack enemy-spotted player Base Pads when raiding (respecting minRange)!
         const nearbyPad = run.basePads.find(
           (p) =>
             p.team === 'player' &&
             p.kind !== 'empty' &&
             p.hp > 0 &&
-            dist(u.pos, p.pos) <= Math.max(u.range + 3, 7),
+            dist(u.pos, p.pos) <= Math.max(u.range + 3, 7) &&
+            (u.minRange <= 0 || dist(u.pos, p.pos) >= u.minRange),
         );
         if (nearbyPad) {
           if (dist(u.pos, nearbyPad.pos) <= u.range + 1.0) {
@@ -2668,14 +3009,14 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
     }
   }
 
-  // 7. Soft Unit Separation (zero overlap clumping)
-  const mobiles = run.units.filter((u) => !u.isStructure && u.hp > 0);
+  // 7. Soft Unit Separation + Solid Structure / Base-Pad Collision Push-Out
+  const mobiles = run.units.filter((u) => !u.isStructure && u.kind !== 'scrap_train' && u.hp > 0);
   for (let i = 0; i < mobiles.length; i++) {
     const a = mobiles[i];
     if (!a) continue;
     for (let j = i + 1; j < mobiles.length; j++) {
       const b = mobiles[j];
-      if (!b) continue;
+      if (!b || a.isAir !== b.isAir) continue;
       const minD = (a.radius + b.radius) * 0.88;
       const dx = b.pos.x - a.pos.x;
       const dy = b.pos.y - a.pos.y;
@@ -2688,39 +3029,106 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         const ay = a.pos.y - uy * push;
         const bx = b.pos.x + ux * push;
         const by = b.pos.y + uy * push;
-        if (isWalkable(run.map, Math.floor(ax), Math.floor(ay))) {
-          a.pos.x = ax;
-          a.pos.y = ay;
+        if (a.isAir || isWalkable(run.map, Math.floor(ax), Math.floor(ay))) {
+          a.pos.x = clamp(ax, 1.2, run.map.width - 1.2);
+          a.pos.y = clamp(ay, 1.2, run.map.height - 1.2);
         }
-        if (isWalkable(run.map, Math.floor(bx), Math.floor(by))) {
-          b.pos.x = bx;
-          b.pos.y = by;
+        if (b.isAir || isWalkable(run.map, Math.floor(bx), Math.floor(by))) {
+          b.pos.x = clamp(bx, 1.2, run.map.width - 1.2);
+          b.pos.y = clamp(by, 1.2, run.map.height - 1.2);
         }
       }
     }
   }
 
-  // 8. Projectiles
+  // Push mobile ground units cleanly outside solid structures & constructed Base Pads!
+  const solidStructures = run.units.filter((u) => u.isStructure && u.hp > 0);
+  const builtPads = run.basePads.filter((pad) => pad.kind !== 'empty' && pad.hp > 0);
+  for (const m of mobiles) {
+    if (m.isAir) continue;
+    for (const s of solidStructures) {
+      const minD = m.radius + s.radius * 0.86;
+      const dx = m.pos.x - s.pos.x;
+      const dy = m.pos.y - s.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d < minD) {
+        const ux = d > 0.001 ? dx / d : 0;
+        const uy = d > 0.001 ? dy / d : 1;
+        const nx = clamp(s.pos.x + ux * minD, 1.2, run.map.width - 1.2);
+        const ny = clamp(s.pos.y + uy * minD, 1.2, run.map.height - 1.2);
+        if (isWalkable(run.map, Math.floor(nx), Math.floor(ny))) {
+          m.pos.x = nx;
+          m.pos.y = ny;
+        }
+      }
+    }
+    for (const pad of builtPads) {
+      const minD = m.radius + 0.95;
+      const dx = m.pos.x - pad.pos.x;
+      const dy = m.pos.y - pad.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d < minD) {
+        const ux = d > 0.001 ? dx / d : 0;
+        const uy = d > 0.001 ? dy / d : 1;
+        const nx = clamp(pad.pos.x + ux * minD, 1.2, run.map.width - 1.2);
+        const ny = clamp(pad.pos.y + uy * minD, 1.2, run.map.height - 1.2);
+        if (isWalkable(run.map, Math.floor(nx), Math.floor(ny))) {
+          m.pos.x = nx;
+          m.pos.y = ny;
+        }
+      }
+    }
+  }
+
+  // 8. Target-Tracking Projectiles & Splash Falloff (with Attacker Fury Attribution!)
   for (let i = run.projectiles.length - 1; i >= 0; i--) {
     const p = run.projectiles[i];
     if (!p) continue;
     p.age += clampedDt;
+    if (p.targetUnitId !== null) {
+      const tracked = run.units.find((u) => u.id === p.targetUnitId && u.hp > 0);
+      if (tracked) {
+        p.targetPos.x = tracked.pos.x;
+        p.targetPos.y = tracked.pos.y;
+      }
+    }
     const dx = p.targetPos.x - p.pos.x;
     const dy = p.targetPos.y - p.pos.y;
     const d = Math.hypot(dx, dy);
     const step = p.speed * clampedDt;
     if (d <= step + 0.25 || p.age >= p.maxAge) {
       if (p.damage > 0) {
-        const hitRadius = Math.max(0.95, p.splash);
-        for (const u of run.units) {
-          if (u.hp > 0 && u.team !== p.team && dist(u.pos, p.targetPos) <= hitRadius + u.radius) {
-            dealDamage(run, u, p.damage, null, p.attackerKind);
-            if (p.splash <= 0) break;
-          }
-        }
+        const attacker =
+          p.attackerId !== null ? (run.units.find((u) => u.id === p.attackerId) ?? null) : null;
         if (p.splash > 0) {
+          applyCrusadeRadialSplash(
+            run,
+            p.team,
+            p.targetPos,
+            p.splash,
+            p.damage,
+            attacker,
+            p.attackerKind,
+            Boolean(p.falloff),
+          );
           pushVfx(run, { kind: 'explosion', pos: p.targetPos, radius: p.splash, duration: 0.35 });
         } else {
+          let hitTarget =
+            p.targetUnitId !== null
+              ? run.units.find((u) => u.id === p.targetUnitId && u.hp > 0 && u.team !== p.team)
+              : undefined;
+          if (!hitTarget) {
+            hitTarget = run.units
+              .filter(
+                (u) => u.hp > 0 && u.team !== p.team && dist(u.pos, p.targetPos) <= 0.95 + u.radius,
+              )
+              .sort((a, b) => dist(a.pos, p.targetPos) - dist(b.pos, p.targetPos))[0];
+          }
+          if (hitTarget) {
+            dealDamage(run, hitTarget, p.damage, attacker, p.attackerKind, {
+              attackerTeamOverride: p.team,
+            });
+          }
           pushVfx(run, {
             kind: 'scorch',
             pos: p.targetPos,
@@ -2758,7 +3166,10 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         }
         const structBonus =
           t.kind === 'artillery' && run.heroClass.kitId === 'kommando' && u.isStructure ? 200 : 0;
-        dealDamage(run, u, t.damage + structBonus, src);
+        dealDamage(run, u, t.damage + structBonus, src, undefined, {
+          ignoreArmor: t.team === 'player',
+          attackerTeamOverride: t.team,
+        });
       }
       if (t.team === 'player') {
         for (const c of run.cages) {

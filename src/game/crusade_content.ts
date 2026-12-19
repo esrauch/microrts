@@ -621,6 +621,7 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     popCost: 1,
     countPerDrop: 1,
     armorClass: 'light',
+    armor: 0,
     sightRadius: 6.8,
     maxHp: 105,
     speed: 4.5,
@@ -642,6 +643,7 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     popCost: 1,
     countPerDrop: 1,
     armorClass: 'light',
+    armor: 0,
     sightRadius: 7.5,
     maxHp: 82,
     speed: 4.1,
@@ -654,7 +656,7 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     kind: 'burna',
     name: 'Burna Boyz',
     shortName: 'BURNA',
-    role: 'T2 Pyro Flamers (melts Light swarms & Bunkers)',
+    role: 'T2 Piercing Line-Flamers (melts Light swarms & Bunkers)',
     requiredTier: 2,
     requiredPad: 'mek_shop',
     scrapCost: 55,
@@ -663,19 +665,22 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     popCost: 2,
     countPerDrop: 1,
     armorClass: 'light',
+    armor: 1,
     sightRadius: 7.0,
-    maxHp: 118,
+    maxHp: 122,
     speed: 4.3,
-    range: 3.6,
-    damage: 24,
-    attackCooldown: 0.84,
+    range: 4.4,
+    damage: 16,
+    attackCooldown: 0.92,
     radius: 0.48,
+    lineSplash: true,
+    splashRadius: 0.65,
   },
   {
     kind: 'buggy',
     name: 'Scrap Buggy',
     shortName: 'BUGGY',
-    role: 'T2 Fast Spiked Raider (flanks nodes & kites melee)',
+    role: 'T2 Fire-on-Move Raider (kites melee & hunts Armored/Light)',
     requiredTier: 2,
     requiredPad: 'mek_shop',
     scrapCost: 75,
@@ -684,13 +689,15 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     popCost: 2,
     countPerDrop: 1,
     armorClass: 'armored',
+    armor: 1,
     sightRadius: 8.8,
     maxHp: 215,
     speed: 6.0,
     range: 6.5,
-    damage: 22,
+    damage: 20,
     attackCooldown: 0.68,
     radius: 0.72,
+    fireWhileMoving: true,
   },
   {
     kind: 'meganob',
@@ -705,11 +712,12 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     popCost: 3,
     countPerDrop: 1,
     armorClass: 'armored',
+    armor: 2,
     sightRadius: 7.2,
     maxHp: 310,
     speed: 3.9,
     range: 1.8,
-    damage: 42,
+    damage: 38,
     attackCooldown: 0.92,
     radius: 0.62,
   },
@@ -717,7 +725,7 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     kind: 'battlewagon',
     name: 'Kustom Battle-Wagon',
     shortName: 'WAGON',
-    role: 'T3 Spiked Siege Rig (demolishes Bunkers & Armor)',
+    role: 'T3 Spiked Siege Rig (radial splash demolishes Bunkers & Armor)',
     requiredTier: 3,
     requiredPad: 'mek_shop',
     scrapCost: 140,
@@ -726,13 +734,15 @@ export const WARBAND_SPECS: readonly WarbandReinforceSpec[] = [
     popCost: 4,
     countPerDrop: 1,
     armorClass: 'armored',
+    armor: 3,
     sightRadius: 9.2,
     maxHp: 460,
     speed: 3.8,
     range: 8.2,
-    damage: 54,
+    damage: 48,
     attackCooldown: 1.45,
     radius: 0.96,
+    splashRadius: 2.4,
   },
 ];
 
@@ -740,6 +750,43 @@ export function getWarbandSpec(kind: TrainableUnitKind): WarbandReinforceSpec {
   const found = WARBAND_SPECS.find((w) => w.kind === kind) ?? WARBAND_SPECS[0];
   if (!found) throw new Error('WARBAND_SPECS must not be empty');
   return found;
+}
+
+/**
+ * SC2-style Weapon Bonus + Flat Armor Calculation:
+ * `max(1, round(baseDmg * mult) + flatBonus - target.armor)`.
+ * Creates real SC2 counter contrast (rapid-fire Shootas plink against Armor-2/3 Walkers,
+ * while Mega-Nobz, Battle-Wagons, and Buggies crack heavy armor & structures cleanly).
+ */
+export function computeCrusadeDamage(
+  baseDamage: number,
+  attackerKind: CrusadeUnitKind | undefined,
+  target: { readonly armorClass: ArmorClass; readonly armor: number },
+  opts?: { readonly ignoreArmor?: boolean },
+): number {
+  let dmg = baseDamage;
+  if (attackerKind) {
+    dmg = Math.round(dmg * getArmorMultiplier(attackerKind, target.armorClass));
+    if (
+      attackerKind === 'burna' &&
+      (target.armorClass === 'light' || target.armorClass === 'structure')
+    ) {
+      dmg += 8;
+    } else if (attackerKind === 'buggy' && target.armorClass === 'armored') {
+      dmg += 12;
+    } else if (attackerKind === 'meganob' && target.armorClass === 'armored') {
+      dmg += 14;
+    } else if (attackerKind === 'battlewagon' && target.armorClass === 'structure') {
+      dmg += 18;
+    } else if (
+      (attackerKind === 'siege_walker' || attackerKind === 'hijacked_walker') &&
+      target.armorClass === 'armored'
+    ) {
+      dmg += 10;
+    }
+  }
+  const reduction = opts?.ignoreArmor ? 0 : Math.max(0, target.armor);
+  return Math.max(1, dmg - reduction);
 }
 
 /**
@@ -861,7 +908,11 @@ export function makeEnemyUnit(
       detect: number;
       sight: number;
       armor: ArmorClass;
+      flatArmor: number;
       structure: boolean;
+      isAir?: boolean;
+      minRange?: number;
+      fireWhileMoving?: boolean;
       label?: string;
     }
   > = {
@@ -875,6 +926,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 7,
       armor: 'light',
+      flatArmor: 0,
       structure: false,
     },
     shield_warden: {
@@ -887,6 +939,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 6.5,
       armor: 'armored',
+      flatArmor: 2,
       structure: false,
     },
     sensor_turret: {
@@ -899,6 +952,7 @@ export function makeEnemyUnit(
       detect: 7.4,
       sight: 8,
       armor: 'structure',
+      flatArmor: 1,
       structure: true,
       label: 'SENSOR TOWER',
     },
@@ -912,7 +966,9 @@ export function makeEnemyUnit(
       detect: 6.8,
       sight: 8.5,
       armor: 'light',
+      flatArmor: 0,
       structure: false,
+      isAir: true,
     },
     siege_walker: {
       hp: 255,
@@ -924,7 +980,9 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 8.5,
       armor: 'armored',
+      flatArmor: 2,
       structure: false,
+      minRange: 2.4,
       label: 'SIEGE WALKER',
     },
     bunker: {
@@ -937,6 +995,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 8,
       armor: 'structure',
+      flatArmor: 2,
       structure: true,
       label: 'DIRECTORATE BUNKER',
     },
@@ -950,6 +1009,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 8.5,
       armor: 'structure',
+      flatArmor: 2,
       structure: true,
       label: 'DIRECTORATE OUTPOST',
     },
@@ -963,6 +1023,7 @@ export function makeEnemyUnit(
       detect: 6.5,
       sight: 9,
       armor: 'structure',
+      flatArmor: 2,
       structure: true,
       label: 'ARTILLERY STAGING BASE',
     },
@@ -976,6 +1037,7 @@ export function makeEnemyUnit(
       detect: 7.5,
       sight: 10,
       armor: 'structure',
+      flatArmor: 3,
       structure: true,
       label: 'DIRECTORATE CITADEL',
     },
@@ -989,6 +1051,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 7,
       armor: 'structure',
+      flatArmor: 2,
       structure: true,
       label: 'GILDED REACTOR CORE',
     },
@@ -1002,6 +1065,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 7.5,
       armor: 'structure',
+      flatArmor: 1,
       structure: true,
       label: 'VOID BROOD NEST',
     },
@@ -1015,6 +1079,7 @@ export function makeEnemyUnit(
       detect: 8.5,
       sight: 10,
       armor: 'armored',
+      flatArmor: 3,
       structure: false,
       label: 'VOID-MAW LEVIATHAN',
     },
@@ -1028,6 +1093,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 6.5,
       armor: 'light',
+      flatArmor: 0,
       structure: false,
     },
     scrap_train: {
@@ -1040,7 +1106,9 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 8,
       armor: 'armored',
+      flatArmor: 2,
       structure: false,
+      fireWhileMoving: true,
       label: 'ARMORED SCRAP-TRAIN',
     },
     infested_hut: {
@@ -1053,6 +1121,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 6,
       armor: 'structure',
+      flatArmor: 1,
       structure: true,
       label: 'INFESTED VOID-HUT',
     },
@@ -1066,6 +1135,7 @@ export function makeEnemyUnit(
       detect: 0,
       sight: 8,
       armor: 'structure',
+      flatArmor: 2,
       structure: true,
       label: 'CRYO-COOLANT SPIRE',
     },
@@ -1078,7 +1148,11 @@ export function makeEnemyUnit(
     kind,
     isHero: false,
     isStructure: s.structure,
+    isAir: s.isAir ?? false,
     armorClass: s.armor,
+    armor: s.flatArmor,
+    minRange: s.minRange ?? 0,
+    fireWhileMoving: s.fireWhileMoving ?? false,
     sightRadius: s.sight,
     popCost: 0,
     pos: { x: pos.x, y: pos.y },
@@ -1103,12 +1177,14 @@ export function makeEnemyUnit(
     moveTarget: null,
     attackMoveTarget: null,
     orderHold: false,
+    stationed: false,
     attackTargetId: null,
     patrolA: patrolB ? { x: pos.x, y: pos.y } : null,
     patrolB: patrolB ? { x: patrolB.x, y: patrolB.y } : null,
     patrolForward: true,
     bossCycle: 0,
     bossAttackTimer: 3.5,
+    shieldBashCd: 0,
     hitFlash: 0,
     attackAnimTimer: 0,
     walkAnimTimer: 0,
