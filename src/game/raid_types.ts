@@ -93,6 +93,7 @@ export interface HeroState {
   facing: number;
   walkCycle: number;
   lungeTimer: number;
+  holdTimer: number; // Post-drag hold-out grace timer (2.5s) before melee passively returns to boss
   animTimer: number;
   hitFlash: number;
   // Active status effects / raid mechanics

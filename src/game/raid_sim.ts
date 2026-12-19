@@ -184,6 +184,7 @@ function makeInitialHeroes(hpMult: number): HeroState[] {
       facing: -Math.PI / 2,
       walkCycle: 0,
       lungeTimer: 0,
+      holdTimer: 0,
       animTimer: 0,
       hitFlash: 0,
       bulwarkTimer: 0,
@@ -425,6 +426,7 @@ export function commandMoveHero(run: RaidRunState, heroId: HeroId, target: Vec2)
   if (!h.alive) return;
   h.moveTarget = clampArenaPos(target);
   h.focusEnemyId = null;
+  h.holdTimer = 2.5;
   if (h.rezChannelTimer > 0) {
     h.rezChannelTimer = 0;
     h.rezTargetHeroId = null;
@@ -437,6 +439,7 @@ export function commandFocusEnemy(run: RaidRunState, heroId: HeroId, enemyId: nu
   if (!h.alive) return;
   h.focusEnemyId = enemyId;
   h.moveTarget = null;
+  h.holdTimer = 0;
 }
 
 export function commandHealerTarget(run: RaidRunState, allyId: HeroId): void {
@@ -444,33 +447,6 @@ export function commandHealerTarget(run: RaidRunState, allyId: HeroId): void {
   const healer = getHero(run, 'healer');
   if (!healer.alive) return;
   healer.focusAllyId = allyId;
-}
-
-export function commandMoveAllFormation(run: RaidRunState, target: Vec2): void {
-  if (run.phase !== 'playing') return;
-  const c = clampArenaPos(target);
-  const offsets: Record<HeroId, Vec2> = {
-    tank: { x: 0, y: -1.1 },
-    rogue: { x: 1.5, y: 0.2 },
-    wizard: { x: -1.5, y: 0.4 },
-    healer: { x: 0, y: 1.3 },
-  };
-  for (const h of run.heroes) {
-    if (!h.alive) continue;
-    const off = offsets[h.id];
-    h.moveTarget = clampArenaPos({ x: c.x + off.x, y: c.y + off.y });
-    h.focusEnemyId = null;
-    if (h.rezChannelTimer > 0) {
-      h.rezChannelTimer = 0;
-      h.rezTargetHeroId = null;
-    }
-  }
-}
-
-export function commandRallyToTank(run: RaidRunState): void {
-  const tank = getHero(run, 'tank');
-  if (!tank.alive) return;
-  commandMoveAllFormation(run, { x: tank.pos.x, y: Math.min(ARENA_H - 2, tank.pos.y + 1.4) });
 }
 
 // =============================================================================
@@ -1519,6 +1495,12 @@ function stepControlRings(run: RaidRunState, dt: number): void {
           ring.owner = 'player';
           ring.actionTimer = 0.4; // Immediate payoff on capture!
           run.ringsCaptured += 1;
+          // Give heroes who finished capping a 2.5s hold grace period before melee returns to boss
+          for (const h of run.heroes) {
+            if (h.alive && dist(h.pos, ring.pos) <= ring.radius) {
+              h.holdTimer = Math.max(h.holdTimer, 2.5);
+            }
+          }
           emitAudio(run, 'ring_captured');
           pushVfx(run, {
             kind: 'ring_burst',
@@ -1715,17 +1697,28 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         h.pos.x = h.moveTarget.x;
         h.pos.y = h.moveTarget.y;
         h.moveTarget = null;
+        // Start the full 2.5s post-drag hold-out grace period upon arrival
+        h.holdTimer = 2.5;
       } else {
         const step = Math.min(d, h.moveSpeed * rawDt);
         h.facing = Math.atan2(h.moveTarget.y - h.pos.y, h.moveTarget.x - h.pos.x);
         h.pos.x += Math.cos(h.facing) * step;
         h.pos.y += Math.sin(h.facing) * step;
         h.walkCycle += step;
+        h.holdTimer = 2.5;
         moving = true;
       }
     }
 
-    // Explicit focus-enemy chase (any combat hero, unlimited range!) OR passive melee auto-chase (< 6.5 tiles)
+    // Hold inside uncaptured Control Ring until captured; otherwise tick down 2.5s hold-out grace timer
+    const capturingRing = run.rings.some(
+      (r) => r.owner !== 'player' && dist(h.pos, r.pos) <= r.radius,
+    );
+    if (!moving && !capturingRing && h.holdTimer > 0) {
+      h.holdTimer = Math.max(0, h.holdTimer - rawDt);
+    }
+
+    // Explicit focus-enemy chase (any combat hero, unlimited range!) OR passive melee auto-chase (< 6.5 tiles after hold grace!)
     if (!moving && h.id !== 'healer') {
       const focusMob = h.focusEnemyId
         ? run.mobs.find((m) => m.id === h.focusEnemyId && m.hp > 0)
@@ -1740,11 +1733,8 @@ export function stepRaid(run: RaidRunState, dt: number): void {
             : null
           : null;
       const targetRad = focusMob ? focusMob.radius : run.boss.radius;
-      // Don't passively pull hero out of a Control Ring they are actively capturing!
-      const capturingRing =
-        !hasExplicitFocus &&
-        run.rings.some((r) => r.owner !== 'player' && dist(h.pos, r.pos) <= r.radius);
-      if (targetPos && !capturingRing) {
+      const canPassiveChase = !capturingRing && h.holdTimer <= 0;
+      if (targetPos && (hasExplicitFocus || canPassiveChase)) {
         const d = dist(h.pos, targetPos);
         const maxChaseDist = hasExplicitFocus ? 40 : 6.5;
         if (d > h.range + targetRad - 0.25 && d < maxChaseDist) {
@@ -1872,22 +1862,30 @@ export function stepRaid(run: RaidRunState, dt: number): void {
     }
   }
 
-  // Hero-Hero soft separation so heroes don't stack on top of each other identically
+  // Gentle Hero-Hero separation so heroes never stack pixel-for-pixel (easier individual thumb grabs!)
   for (let i = 0; i < run.heroes.length; i++) {
     const a = run.heroes[i];
     if (!a || !a.alive) continue;
     for (let j = i + 1; j < run.heroes.length; j++) {
       const b = run.heroes[j];
       if (!b || !b.alive) continue;
-      const d = dist(a.pos, b.pos);
-      if (d < 1.05 && d > 0.001) {
-        const push = (1.05 - d) * 0.45;
-        const nx = (a.pos.x - b.pos.x) / d;
-        const ny = (a.pos.y - b.pos.y) / d;
+      const minSep = a.radius + b.radius + 0.04;
+      const dx = a.pos.x - b.pos.x;
+      const dy = a.pos.y - b.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d < minSep) {
+        const push = Math.min((minSep - d) * 0.5, 4.2 * rawDt);
+        const ang = d > 0.001 ? Math.atan2(dy, dx) : (i * 2.1 + j) % (Math.PI * 2);
+        const nx = Math.cos(ang);
+        const ny = Math.sin(ang);
         a.pos.x += nx * push;
         a.pos.y += ny * push;
         b.pos.x -= nx * push;
         b.pos.y -= ny * push;
+        pushOutOfPillars(a.pos, a.radius, run.props, rawDt, null, a.moveSpeed);
+        pushOutOfPillars(b.pos, b.radius, run.props, rawDt, null, b.moveSpeed);
+        a.pos = clampArenaPos(a.pos);
+        b.pos = clampArenaPos(b.pos);
       }
     }
   }

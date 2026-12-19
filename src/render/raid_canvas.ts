@@ -29,10 +29,18 @@ export interface RaidViewport {
   readonly offsetY: number;
 }
 
+export interface RaidDragSnap {
+  readonly kind: 'enemy' | 'ally' | 'ring';
+  readonly pos: Vec2;
+  readonly radius: number;
+  readonly label: string;
+}
+
 export interface RaidUiOverlayState {
   readonly selectedHeroId: HeroId | null;
   readonly dragHeroId: HeroId | null;
   readonly dragWorld: Vec2 | null;
+  readonly dragSnap: RaidDragSnap | null;
   readonly armedSkillId: SkillId | null;
   readonly pointerWorld: Vec2 | null;
 }
@@ -612,20 +620,74 @@ export function renderRaidFrame(
     const dh = run.heroes.find((x) => x.id === ui.dragHeroId);
     if (dh && dh.alive) {
       const a = arenaToScreen(vp, dh.pos);
-      const b = arenaToScreen(vp, ui.dragWorld);
+      const b = arenaToScreen(vp, ui.dragSnap ? ui.dragSnap.pos : ui.dragWorld);
+      const tetherCol =
+        ui.dragSnap?.kind === 'enemy'
+          ? '#ef4444'
+          : ui.dragSnap?.kind === 'ally'
+            ? '#4ade80'
+            : ui.dragSnap?.kind === 'ring'
+              ? '#facc15'
+              : dh.color;
       ctx.save();
-      ctx.strokeStyle = dh.color;
+      ctx.strokeStyle = tetherCol;
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
-      ctx.fillStyle = dh.color;
+      ctx.fillStyle = tetherCol;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, 7, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, ui.dragSnap ? 8 : 6.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  // 4.5. Crisp Drag-Snap Highlights (Red Enemy Lock, Green Ally Heal-Lock, Golden Control Ring Snap!)
+  if (ui.dragSnap) {
+    const sn = ui.dragSnap;
+    const sp = arenaToScreen(vp, sn.pos);
+    const pulse = 1 + Math.sin(run.elapsed * 14) * 0.06;
+    const rPx = sn.radius * vp.tilePx * pulse;
+    const snapCol = sn.kind === 'enemy' ? '#ef4444' : sn.kind === 'ally' ? '#4ade80' : '#facc15';
+    ctx.save();
+    ctx.strokeStyle = snapCol;
+    ctx.lineWidth = 3;
+    ctx.setLineDash(sn.kind === 'ring' ? [8, 5] : [6, 4]);
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, rPx, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (sn.kind === 'enemy') {
+      // Tactical crosshair ticks on locked enemy
+      const tick = Math.max(6, vp.tilePx * 0.35);
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(
+          sp.x + Math.cos(ang) * (rPx - tick * 0.5),
+          sp.y + Math.sin(ang) * (rPx - tick * 0.5),
+        );
+        ctx.lineTo(
+          sp.x + Math.cos(ang) * (rPx + tick * 0.6),
+          sp.y + Math.sin(ang) * (rPx + tick * 0.6),
+        );
+        ctx.stroke();
+      }
+    }
+
+    if (sn.kind === 'enemy' || sn.kind === 'ally') {
+      ctx.font = '900 10px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      const tw = ctx.measureText(sn.label).width + 10;
+      ctx.fillStyle = 'rgba(5, 6, 12, 0.9)';
+      ctx.fillRect(sp.x - tw * 0.5, sp.y - rPx - 16, tw, 13);
+      ctx.fillStyle = snapCol;
+      ctx.fillText(sn.label, sp.x, sp.y - rPx - 6);
+    }
+    ctx.restore();
   }
 
   // 5. Armed Tap->Target Reticle ([S] Meteor Rift AoE or [F] Grav-Shove Cone!)
@@ -829,10 +891,27 @@ export function renderRaidFrame(
         );
         ctx.fill();
 
-        // Selection / Role Halo on ground
+        // Selection / Role Halo on ground (+ bright pulsing golden ring when one-shot selected!)
+        const isSelected = ui.selectedHeroId === h.id || ui.dragHeroId === h.id;
         ctx.save();
+        if (h.alive && isSelected) {
+          const pulse = 1 + Math.sin(run.elapsed * 12) * 0.08;
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(
+            s.x,
+            s.y + vp.tilePx * 0.16,
+            vp.tilePx * 0.98 * pulse,
+            vp.tilePx * 0.48 * pulse,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          ctx.stroke();
+        }
         ctx.strokeStyle = h.color;
-        ctx.lineWidth = ui.selectedHeroId === h.id || ui.dragHeroId === h.id ? 3.5 : 2;
+        ctx.lineWidth = isSelected ? 3.5 : 2;
         ctx.globalAlpha = h.alive ? 0.85 : 0.35;
         ctx.beginPath();
         ctx.ellipse(

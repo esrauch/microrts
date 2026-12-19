@@ -3,7 +3,6 @@ import {
   castMasterSkill,
   commandFocusEnemy,
   commandHealerTarget,
-  commandMoveAllFormation,
   commandMoveHero,
   createRaidRun,
   getHero,
@@ -40,19 +39,39 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
     expect(run.boss.hp).toBeLessThan(bossStartHp);
   });
 
-  it('supports single-hero drag movement and Empty-Ground Move-All formation repositioning', () => {
+  it('supports pure per-hero Battleheart movement, 2.5s post-drag hold-out grace timer before melee auto-returns, and gentle hero-vs-hero separation', () => {
     const run = createRaidRun(2001);
     startNewRun(run);
 
+    // 1. Drag Rogue to West War-Gate Ring -> arrives cleanly
     commandMoveHero(run, 'rogue', { x: 3.4, y: 12.2 });
     stepMany(run, 40, 0.05);
-    expect(getHero(run, 'rogue').pos.x).toBeLessThan(8);
+    expect(getHero(run, 'rogue').pos.x).toBeLessThan(6);
 
-    commandMoveAllFormation(run, { x: 14, y: 18 });
-    stepMany(run, 30, 0.05);
-    for (const h of run.heroes) {
-      expect(h.pos.x).toBeGreaterThan(10);
-    }
+    // 2. Drag Tank 5.2 tiles away from Boss -> holds dropped spot during 2.5s grace window, then auto-returns!
+    const tank = getHero(run, 'tank');
+    run.boss.pos = { x: 9.0, y: 5.4 };
+    run.boss.staggerTimer = 6.0; // Keep boss stationary to isolate Tank's hold -> auto-return timing
+    tank.pos = { x: 9.0, y: 9.5 };
+    commandMoveHero(run, 'tank', { x: 9.0, y: 10.6 });
+    stepMany(run, 15, 0.05); // Arrive + ~0.5s into 2.5s hold grace
+    expect(tank.pos.y).toBeGreaterThan(10.2); // Still holding spot out of Cleave!
+    expect(tank.holdTimer).toBeGreaterThan(1.5);
+
+    stepMany(run, 65, 0.05); // After 2.5s grace expires -> Tank auto-returns toward Boss!
+    expect(tank.holdTimer).toBe(0);
+    expect(tank.pos.y).toBeLessThan(9.5);
+
+    // 3. Gentle hero-vs-hero separation spreads identically stacked heroes apart
+    const wiz = getHero(run, 'wizard');
+    const healer = getHero(run, 'healer');
+    wiz.pos = { x: 6.0, y: 19.0 };
+    healer.pos = { x: 6.0, y: 19.0 };
+    wiz.moveTarget = null;
+    healer.moveTarget = null;
+    stepMany(run, 12, 0.05);
+    const sep = Math.hypot(wiz.pos.x - healer.pos.x, wiz.pos.y - healer.pos.y);
+    expect(sep).toBeGreaterThan(1.2);
   });
 
   it('handles Tank [Q] War Cry Taunt, [W] Iron Bulwark mitigation + Ironclad Thorns, and Healer [E] Nova Mend + [R] Bio-Reboot / Purge', () => {
@@ -315,10 +334,10 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
     stepMany(run, 25, 0.05);
     expect(wiz.hp).toBeGreaterThan(100);
 
-    // 5. Move-All cancels Sister Astra's Rez channel so she dodges AoEs immediately
+    // 5. Moving Sister Astra cancels her Rez channel so she dodges AoEs immediately
     healer.rezChannelTimer = 1.5;
     healer.rezTargetHeroId = 'rogue';
-    commandMoveAllFormation(run, { x: 12, y: 12 });
+    commandMoveHero(run, 'healer', { x: 12, y: 12 });
     expect(healer.rezChannelTimer).toBe(0);
     expect(healer.rezTargetHeroId).toBeNull();
 

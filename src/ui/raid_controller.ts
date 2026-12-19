@@ -1,11 +1,11 @@
 /**
- * Pure Real-Time Desktop + Mobile Controller for IRON VANGUARD.
- * - Drag FROM any hero -> move that 1 hero (to ground, Control Ring, enemy, or ally heal target!).
- * - Tap/Drag on EMPTY ground -> move the ENTIRE party in formation out of big AoEs!
+ * Pure Real-Time Battleheart Desktop + Mobile Controller for IRON VANGUARD.
+ * - Drag FROM any hero -> move/focus that 1 hero (ground, Control Ring snap, enemy lock, or ally heal target!).
+ * - One-Shot Tap-Then-Tap Fallback: short-tap a hero or top Party Card (or 1/2/3/4) to select 1 hero,
+ *   then tap destination to issue that order and immediately clear selection (stray empty taps do nothing!).
  * - 8-Button Master Action Bar (`Q/W`, `E/R`, `A/S`, `D/F` or direct tap):
  *   6 instant smart-cast + 2 surgical Tap->Target (`[S]` Meteor Rift & `[F]` Grav-Shove,
  *   with double-tap quick-cast fallback & Esc/right-click cancel!).
- * - Desktop bonus: `1/2/3/4` select hero + Right-Click move/focus; `Space` Rally; `M` Mute.
  */
 import { ARENA_H, ARENA_W } from '../game/raid_bosses';
 import { SKILL_MAP } from '../game/raid_relics';
@@ -13,9 +13,7 @@ import {
   castMasterSkill,
   commandFocusEnemy,
   commandHealerTarget,
-  commandMoveAllFormation,
   commandMoveHero,
-  commandRallyToTank,
   createRaidRun,
   getSmartSkillTarget,
   proceedToNextBoss,
@@ -38,6 +36,7 @@ import {
   computeRaidViewport,
   renderRaidFrame,
   screenToArena,
+  type RaidDragSnap,
   type RaidViewport,
 } from '../render/raid_canvas';
 import { createRaidAudio } from './raid_audio';
@@ -66,7 +65,7 @@ export function mountIronVanguard(
   const run: RaidRunState = createRaidRun(1981);
   let vp: RaidViewport = computeRaidViewport(window.innerWidth, window.innerHeight);
 
-  let selectedHeroId: HeroId | null = 'tank';
+  let selectedHeroId: HeroId | null = null;
   let dragHeroId: HeroId | null = null;
   let dragWorld: Vec2 | null = null;
   let dragStartScreen: Vec2 | null = null;
@@ -79,12 +78,12 @@ export function mountIronVanguard(
   const isInsideArena = (w: Vec2): boolean =>
     w.x >= -0.4 && w.x <= ARENA_W + 0.4 && w.y >= -0.4 && w.y <= ARENA_H + 0.4;
 
-  const pickHeroAt = (w: Vec2): HeroId | null => {
+  const pickHeroAt = (w: Vec2, excludeId?: HeroId): HeroId | null => {
     let best: HeroId | null = null;
-    // Pixel-scaled hitbox (~28px on mobile!) so thumb dragging never misses
-    let bestD = Math.max(1.45, 28 / Math.max(10, vp.tilePx));
+    // Generous pixel-scaled hitbox (~36px on mobile!) so thumb dragging never misses
+    let bestD = Math.max(1.65, 36 / Math.max(10, vp.tilePx));
     for (const h of run.heroes) {
-      if (!h.alive) continue;
+      if (!h.alive || h.id === excludeId) continue;
       const d = Math.hypot(h.pos.x - w.x, h.pos.y - w.y);
       if (d < bestD) {
         bestD = d;
@@ -95,12 +94,18 @@ export function mountIronVanguard(
   };
 
   const pickEnemyIdAt = (w: Vec2): number | null => {
-    const pad = Math.max(0.85, 22 / Math.max(10, vp.tilePx));
+    const pad = Math.max(0.95, 24 / Math.max(10, vp.tilePx));
+    let bestId: number | null = null;
+    let bestDist = Infinity;
     for (const m of run.mobs) {
-      if (m.hp > 0 && Math.hypot(m.pos.x - w.x, m.pos.y - w.y) <= m.radius + pad) {
-        return m.id;
+      if (m.hp <= 0) continue;
+      const d = Math.hypot(m.pos.x - w.x, m.pos.y - w.y);
+      if (d <= m.radius + pad && d < bestDist) {
+        bestDist = d;
+        bestId = m.id;
       }
     }
+    if (bestId !== null) return bestId;
     if (
       run.boss.hp > 0 &&
       Math.hypot(run.boss.pos.x - w.x, run.boss.pos.y - w.y) <= run.boss.radius + pad
@@ -108,6 +113,90 @@ export function mountIronVanguard(
       return run.boss.id;
     }
     return null;
+  };
+
+  const pickRingAt = (w: Vec2): number | null => {
+    for (const r of run.rings) {
+      if (Math.hypot(r.pos.x - w.x, r.pos.y - w.y) <= r.radius + 0.45) {
+        return r.id;
+      }
+    }
+    return null;
+  };
+
+  const resolveDragSnap = (heroId: HeroId | null, w: Vec2 | null): RaidDragSnap | null => {
+    if (!heroId || !w || !isInsideArena(w)) return null;
+    if (heroId === 'healer') {
+      const allyId = pickHeroAt(w, 'healer');
+      if (allyId) {
+        const ally = run.heroes.find((h) => h.id === allyId);
+        if (ally && ally.alive) {
+          return { kind: 'ally', pos: { ...ally.pos }, radius: 1.05, label: 'HEAL LOCK' };
+        }
+      }
+    } else {
+      const enemyId = pickEnemyIdAt(w);
+      if (enemyId !== null) {
+        if (enemyId === run.boss.id && run.boss.hp > 0) {
+          return {
+            kind: 'enemy',
+            pos: { ...run.boss.pos },
+            radius: run.boss.radius + 0.45,
+            label: 'FOCUS',
+          };
+        }
+        const mob = run.mobs.find((m) => m.id === enemyId && m.hp > 0);
+        if (mob) {
+          return {
+            kind: 'enemy',
+            pos: { ...mob.pos },
+            radius: mob.radius + 0.4,
+            label: 'FOCUS',
+          };
+        }
+      }
+    }
+    const ringId = pickRingAt(w);
+    if (ringId !== null) {
+      const ring = run.rings.find((r) => r.id === ringId);
+      if (ring) {
+        return { kind: 'ring', pos: { ...ring.pos }, radius: ring.radius, label: ring.label };
+      }
+    }
+    return null;
+  };
+
+  const issueHeroOrder = (heroId: HeroId, w: Vec2): void => {
+    if (heroId === 'healer') {
+      const targetAlly = pickHeroAt(w, 'healer');
+      if (targetAlly) {
+        commandHealerTarget(run, targetAlly);
+        return;
+      }
+    } else {
+      const enemyId = pickEnemyIdAt(w);
+      if (enemyId !== null) {
+        commandFocusEnemy(run, heroId, enemyId);
+        return;
+      }
+    }
+    // Gentle rim-snap into Control Ring if dropped right on its outer border
+    const ringId = pickRingAt(w);
+    if (ringId !== null) {
+      const ring = run.rings.find((r) => r.id === ringId);
+      if (ring) {
+        const d = Math.hypot(w.x - ring.pos.x, w.y - ring.pos.y);
+        if (d > ring.radius * 0.8) {
+          const ang = Math.atan2(w.y - ring.pos.y, w.x - ring.pos.x);
+          commandMoveHero(run, heroId, {
+            x: ring.pos.x + Math.cos(ang) * ring.radius * 0.65,
+            y: ring.pos.y + Math.sin(ang) * ring.radius * 0.65,
+          });
+          return;
+        }
+      }
+    }
+    commandMoveHero(run, heroId, w);
   };
 
   const handlePressSkill = (skillId: SkillId): void => {
@@ -145,17 +234,20 @@ export function mountIronVanguard(
     onStartNewRun(): void {
       audio.unlock();
       armedSkillId = null;
+      selectedHeroId = null;
       dragHeroId = null;
       startNewRun(run);
     },
     onStartPractice(bossIndex: 0 | 1): void {
       audio.unlock();
       armedSkillId = null;
+      selectedHeroId = null;
       dragHeroId = null;
       startPracticeBoss(run, bossIndex);
     },
     onBackToTitle(): void {
       armedSkillId = null;
+      selectedHeroId = null;
       dragHeroId = null;
       run.phase = 'title';
     },
@@ -170,17 +262,18 @@ export function mountIronVanguard(
     },
     onSelectHeroFrame(heroId: HeroId): void {
       audio.unlock();
+      armedSkillId = null;
+      const target = run.heroes.find((h) => h.id === heroId);
+      if (!target || !target.alive) return;
       if (selectedHeroId === 'healer' && heroId !== 'healer') {
         commandHealerTarget(run, heroId);
+        selectedHeroId = null;
+        return;
       }
-      selectedHeroId = heroId;
+      // Toggle selection for one-shot tap-then-tap move!
+      selectedHeroId = selectedHeroId === heroId ? null : heroId;
     },
     onPressSkill: handlePressSkill,
-    onPressRally(): void {
-      audio.unlock();
-      armedSkillId = null;
-      commandRallyToTank(run);
-    },
     onPickRelic(relicId: RelicId): void {
       audio.unlock();
       selectDraftRelic(run, relicId);
@@ -192,6 +285,7 @@ export function mountIronVanguard(
     onProceedNextBoss(): void {
       audio.unlock();
       armedSkillId = null;
+      selectedHeroId = null;
       proceedToNextBoss(run);
     },
   });
@@ -207,7 +301,7 @@ export function mountIronVanguard(
     const w = getArenaPosFromEvent(e);
     pointerWorld = w;
 
-    // Right-click cancels armed targeting OR moves selected hero!
+    // Right-click cancels armed targeting OR issues one-shot order for selected hero / cancels selection!
     if (e.button === 2) {
       e.preventDefault();
       if (armedSkillId) {
@@ -215,9 +309,10 @@ export function mountIronVanguard(
         return;
       }
       if (selectedHeroId) {
-        const enemyId = pickEnemyIdAt(w);
-        if (enemyId !== null) commandFocusEnemy(run, selectedHeroId, enemyId);
-        else commandMoveHero(run, selectedHeroId, w);
+        if (isInsideArena(w)) {
+          issueHeroOrder(selectedHeroId, w);
+        }
+        selectedHeroId = null;
       }
       return;
     }
@@ -234,21 +329,25 @@ export function mountIronVanguard(
       return;
     }
 
-    // Ignore stray taps on the dark lava margin outside the arena (especially on mobile portrait!)
-    if (!isInsideArena(w)) return;
+    // Ignore stray taps on the dark lava margin outside the arena (and clear any pending one-shot selection)
+    if (!isInsideArena(w)) {
+      selectedHeroId = null;
+      return;
+    }
 
-    // 2. Battleheart Drag-From-Hero OR Empty-Ground Move-All Formation!
+    // 2. Pure Battleheart Drag-From-Hero OR One-Shot Tap-Then-Tap Fallback!
     const hitHero = pickHeroAt(w);
     if (hitHero) {
-      selectedHeroId = hitHero;
       dragHeroId = hitHero;
       dragWorld = w;
       dragStartScreen = { x: e.clientX, y: e.clientY };
       activePointerId = e.pointerId;
-    } else {
-      // Empty ground tap/click -> Move ALL heroes in crisp formation out of big AoEs!
-      commandMoveAllFormation(run, w);
+    } else if (selectedHeroId) {
+      // One-shot tap-then-tap: issue order for that 1 selected hero, then immediately deselect!
+      issueHeroOrder(selectedHeroId, w);
+      selectedHeroId = null;
     }
+    // Otherwise (empty ground tap with no hero selected): DO NOTHING! Zero accidental Move-All!
   };
 
   const onPointerMove = (e: PointerEvent): void => {
@@ -271,22 +370,20 @@ export function mountIronVanguard(
     dragStartScreen = null;
     activePointerId = null;
 
-    // Pure tap (< 9px drag) only selects the hero — NEVER cancels Rez or clears focus!
-    if (movedPx < 9) return;
-
-    if (heroId === 'healer') {
-      const targetAlly = pickHeroAt(w);
-      if (targetAlly && targetAlly !== 'healer') {
-        commandHealerTarget(run, targetAlly);
-        return;
+    // Pure tap (< 9px drag) toggles one-shot selection (or locks Healer beam onto tapped ally!)
+    if (movedPx < 9) {
+      if (selectedHeroId === 'healer' && heroId !== 'healer') {
+        commandHealerTarget(run, heroId);
+        selectedHeroId = null;
+      } else {
+        selectedHeroId = selectedHeroId === heroId ? null : heroId;
       }
+      return;
     }
-    const enemyId = pickEnemyIdAt(w);
-    if (enemyId !== null && heroId !== 'healer') {
-      commandFocusEnemy(run, heroId, enemyId);
-    } else {
-      commandMoveHero(run, heroId, w);
-    }
+
+    // Pure Battleheart Drag release -> issue order for dragged hero & clear selection!
+    issueHeroOrder(heroId, w);
+    selectedHeroId = null;
   };
 
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -301,18 +398,15 @@ export function mountIronVanguard(
 
     if (k === 'escape') {
       armedSkillId = null;
-    } else if (k === ' ') {
-      e.preventDefault();
-      armedSkillId = null;
-      commandRallyToTank(run);
+      selectedHeroId = null;
     } else if (k === '1') {
-      selectedHeroId = 'tank';
+      selectedHeroId = selectedHeroId === 'tank' ? null : 'tank';
     } else if (k === '2') {
-      selectedHeroId = 'healer';
+      selectedHeroId = selectedHeroId === 'healer' ? null : 'healer';
     } else if (k === '3') {
-      selectedHeroId = 'wizard';
+      selectedHeroId = selectedHeroId === 'wizard' ? null : 'wizard';
     } else if (k === '4') {
-      selectedHeroId = 'rogue';
+      selectedHeroId = selectedHeroId === 'rogue' ? null : 'rogue';
     } else if (k === 'q') {
       handlePressSkill('war_cry');
     } else if (k === 'w') {
@@ -358,7 +452,9 @@ export function mountIronVanguard(
       if (skillId) pointerWorld = getSmartSkillTarget(run, skillId);
     },
     moveHero: (id: HeroId, x: number, y: number) => commandMoveHero(run, id, { x, y }),
-    moveAll: (x: number, y: number) => commandMoveAllFormation(run, { x, y }),
+    selectHero: (id: HeroId | null) => {
+      selectedHeroId = id;
+    },
     step: (dt: number, steps = 1) => {
       for (let i = 0; i < steps; i++) stepRaid(run, dt);
     },
@@ -384,6 +480,11 @@ export function mountIronVanguard(
     }
 
     vp = computeRaidViewport(vw, vh);
+    const activeOrderHero = dragHeroId ?? selectedHeroId;
+    const activeOrderTarget = dragHeroId ? dragWorld : pointerWorld;
+    const dragSnap =
+      !armedSkillId && activeOrderHero ? resolveDragSnap(activeOrderHero, activeOrderTarget) : null;
+
     renderRaidFrame(
       ctx,
       vp,
@@ -392,6 +493,7 @@ export function mountIronVanguard(
         selectedHeroId,
         dragHeroId,
         dragWorld,
+        dragSnap,
         armedSkillId,
         pointerWorld,
       },

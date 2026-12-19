@@ -22,7 +22,6 @@ export interface RaidHudCallbacks {
   onToggleMute(): void;
   onSelectHeroFrame(heroId: HeroId): void;
   onPressSkill(skillId: SkillId): void;
-  onPressRally(): void;
   onPickRelic(relicId: RelicId): void;
   onPickForge(forgeId: ForgeUpgradeId): void;
   onProceedNextBoss(): void;
@@ -88,7 +87,6 @@ function injectStyles(): void {
     .rd-sk.dead { opacity: 0.3; filter: grayscale(1); }
     .rd-sk.armed { box-shadow: 0 0 18px #facc15, 0 3px 0 #000; border-color: #fef08a !important; transform: translateY(-3px); }
     .rd-sk.rez-pulse { box-shadow: 0 0 18px #4ade80, 0 3px 0 #000; border-color: #4ade80 !important; animation: rdPulse 0.45s infinite alternate; }
-    .rd-rally { height: 68px; width: 68px; background: linear-gradient(180deg, #272235 0%, #100e18 100%); border: 2.5px solid #ca8a04; color: #facc15; font-size: 10px; font-weight: 900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: 0 3px 0 #000; }
     .rd-overlay { position: fixed; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px; background: radial-gradient(circle at center, rgba(16, 10, 24, 0.66), rgba(5, 4, 10, 0.94)); overflow-y: auto; }
     .rd-splash { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; opacity: 0.48; z-index: -1; }
     .rd-card { width: min(95vw, 660px); background: rgba(10, 8, 18, 0.93); border: 3px solid #facc15; box-shadow: 0 0 28px rgba(249, 115, 22, 0.35), 0 6px 0 #000; padding: 16px 18px; text-align: center; }
@@ -125,7 +123,6 @@ function injectStyles(): void {
       .rd-sk .hk { display: none; }
       .rd-sk .nm { font-size: 9.5px; }
       .rd-sk .st { font-size: 8.5px; }
-      .rd-rally { display: none; }
       .rd-draft-grid { grid-template-columns: 1fr; }
     }
   `;
@@ -182,7 +179,6 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
           </button>`,
         ).join('')}
       </div>
-      <button class="rd-rally" data-role="rally"><span>SPACE</span><span>RALLY</span></button>
     </div>
   `;
 
@@ -204,13 +200,8 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
   const bannerEl = q<HTMLDivElement>('[data-role="banner"]');
   const muteBtn = q<HTMLButtonElement>('[data-role="mute"]');
   const relicsEl = q<HTMLDivElement>('[data-role="relics"]');
-  const rallyBtn = q<HTMLButtonElement>('[data-role="rally"]');
 
   muteBtn.addEventListener('click', cb.onToggleMute);
-  rallyBtn.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    cb.onPressRally();
-  });
 
   live.querySelectorAll<HTMLButtonElement>('[data-pframe]').forEach((btn) => {
     btn.addEventListener('pointerdown', (e) => {
@@ -241,9 +232,9 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
           <button class="rd-sec-btn" data-practice="1">PRACTICE: 2. ${RAID_BOSSES[1]?.name ?? 'ARACHNA-9'}</button>
         </div>
         <div class="rd-hint">
-          <b>PURE REAL-TIME CONTROLS (NO PAUSE):</b><br/>
-          • <b>Drag FROM a Hero:</b> Move 1 hero (dodge Bomb, hold a <b>War-Gate / Turret Ring</b>, or focus an add).<br/>
-          • <b>Tap/Drag EMPTY Ground (or SPACE):</b> Move your whole party in formation out of AoEs!<br/>
+          <b>PURE REAL-TIME BATTLEHEART CONTROLS (NO PAUSE):</b><br/>
+          • <b>Drag FROM any Hero:</b> Move 1 hero (dodge AoEs, hold a <b>War-Gate / Turret Ring</b>, lock onto an enemy, or drag Sister Astra to an ally).<br/>
+          • <b>Tap-Then-Tap Fallback:</b> Tap a hero or top Party Card (or <b>1–4</b>), then tap a destination to move that 1 hero.<br/>
           • <b>8-Button Master Bar:</b> <span style="color:#f97316"><b>Q/W</b> Tank</span> · <span style="color:#4ade80"><b>E/R</b> Healer</span> · <span style="color:#a855f7"><b>A/S</b> Wizard</span> · <span style="color:#38bdf8"><b>D/F</b> Rogue</span> — auto-attack &amp; auto-heal run automatically!
         </div>
       </div>
