@@ -121,6 +121,37 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
       case 'spin_reflect':
         tone(ac, 'square', 880, 1480, 0.1, 0.14);
         break;
+      case 'parry_slap':
+        // Iconic Cuphead-style bright parry slap + rising bell chime!
+        tone(ac, 'square', 660, 1320, 0.11, 0.18);
+        tone(ac, 'triangle', 987.7, 1760, 0.16, 0.15, 0.04);
+        noiseBurst(ac, 0.06, 0.16, 3200);
+        break;
+      case 'shield_rip':
+        tone(ac, 'sawtooth', 960, 220, 0.18, 0.18);
+        tone(ac, 'square', 1320, 440, 0.14, 0.14, 0.04);
+        noiseBurst(ac, 0.18, 0.22, 2800);
+        break;
+      case 'perfect_vault':
+        tone(ac, 'triangle', 392, 784, 0.14, 0.14);
+        tone(ac, 'triangle', 587, 1046, 0.14, 0.12, 0.05);
+        break;
+      case 'bunker_breach':
+        tone(ac, 'sine', 155, 26, 0.45, 0.3);
+        tone(ac, 'sawtooth', 220, 55, 0.36, 0.2);
+        noiseBurst(ac, 0.4, 0.26, 1200);
+        break;
+      case 'ex_wave':
+        tone(ac, 'sawtooth', 320, 90, 0.26, 0.2);
+        tone(ac, 'square', 520, 180, 0.22, 0.14, 0.03);
+        noiseBurst(ac, 0.18, 0.18, 2600);
+        break;
+      case 'god_berserk':
+        tone(ac, 'sawtooth', 110, 440, 0.42, 0.24);
+        tone(ac, 'square', 165, 660, 0.44, 0.18, 0.06);
+        tone(ac, 'sawtooth', 220, 880, 0.5, 0.18, 0.12);
+        noiseBurst(ac, 0.35, 0.24, 1800);
+        break;
       case 'meteor_launch':
         tone(ac, 'sawtooth', 180, 740, 0.36, 0.18);
         break;

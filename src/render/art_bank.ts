@@ -77,6 +77,7 @@ export interface ChoppahArtSheets {
   readonly enemyDeaths: HTMLImageElement | null;
   readonly props: HTMLImageElement | null;
   readonly vfx: HTMLImageElement | null;
+  readonly bunkersHazards: HTMLImageElement | null;
 }
 
 export interface PaintedArtBank {
@@ -161,6 +162,7 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     enemyDeaths: null,
     props: null,
     vfx: null,
+    bunkersHazards: null,
   },
   hdSprites: null,
   version: 0,
@@ -222,6 +224,7 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     chEnemyDeaths,
     chProps,
     chVfx,
+    chBunkersHazards,
     hdSprites,
   ] = await Promise.all([
     tryLoadImage('./art/retro/terrain_steel_deck.png'),
@@ -278,6 +281,7 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/choppah/choppah_enemy_deaths.png'),
     tryLoadImage('./art/choppah/choppah_props.png'),
     tryLoadImage('./art/choppah/choppah_vfx.png'),
+    tryLoadImage('./art/choppah/choppah_bunkers_hazards.png'),
     loadSprites('./sprites/hd').catch(() => null),
   ]);
 
@@ -350,6 +354,7 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       enemyDeaths: chEnemyDeaths,
       props: chProps,
       vfx: chVfx,
+      bunkersHazards: chBunkersHazards,
     },
     hdSprites,
     version: 2,

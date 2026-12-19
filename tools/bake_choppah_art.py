@@ -17,7 +17,14 @@ def is_magenta(r: int, g: int, b: int) -> bool:
     return r > 155 and b > 155 and g < 125 and (r - g) > 55 and (b - g) > 55
 
 
-def chroma_key_magenta_grid(src_path: Path, cols: int, rows: int, cell_px: int, out_path: Path) -> None:
+def chroma_key_magenta_grid(
+    src_path: Path,
+    cols: int,
+    rows: int,
+    cell_px: int,
+    out_path: Path,
+    clear_interior: bool = True,
+) -> Image.Image:
     img = Image.open(src_path).convert("RGBA")
     w, h = img.size
     cw = w / cols
@@ -31,12 +38,10 @@ def chroma_key_magenta_grid(src_path: Path, cols: int, rows: int, cell_px: int, 
             x1 = int(round((cx + 1) * cw))
             y1 = int(round((ry + 1) * ch))
             cell = img.crop((x0, y0, x1, y1))
-            # Downscale first with LANCZOS then crisp alpha cleanup
             cell = cell.resize((cell_px, cell_px), Image.LANCZOS)
             px = cell.load()
             assert px is not None
 
-            # Flood-fill from border pixels to remove outer magenta cleanly
             visited = [[False] * cell_px for _ in range(cell_px)]
             q: deque[tuple[int, int]] = deque()
             for bx in range(cell_px):
@@ -59,21 +64,21 @@ def chroma_key_magenta_grid(src_path: Path, cols: int, rows: int, cell_px: int, 
                     q.append((x, y + 1))
                     q.append((x, y - 1))
 
-            # Also clear enclosed magenta pockets (e.g. between legs/arms/chains) & soft magenta fringe
-            for y in range(cell_px):
-                for x in range(cell_px):
-                    r, g, b, a = px[x, y]
-                    if a == 0:
-                        continue
-                    if is_magenta(r, g, b):
-                        px[x, y] = (0, 0, 0, 0)
-                    elif r > 120 and b > 120 and g < 100 and (r - g) > 40 and (b - g) > 40:
-                        # De-fringe anti-aliased edge pixel
-                        px[x, y] = (int(r * 0.4), g, int(b * 0.4), int(a * 0.35))
+            if clear_interior:
+                for y in range(cell_px):
+                    for x in range(cell_px):
+                        r, g, b, a = px[x, y]
+                        if a == 0:
+                            continue
+                        if is_magenta(r, g, b):
+                            px[x, y] = (0, 0, 0, 0)
+                        elif r > 120 and b > 120 and g < 100 and (r - g) > 40 and (b - g) > 40:
+                            px[x, y] = (int(r * 0.4), g, int(b * 0.4), int(a * 0.35))
 
             out.paste(cell, (cx * cell_px, ry * cell_px))
     out.save(out_path, optimize=True)
     print(f"Baked magenta grid -> {out_path} ({out.size})")
+    return out
 
 
 def chroma_key_black_vfx_grid(src_path: Path, cols: int, rows: int, cell_px: int, out_path: Path) -> None:
@@ -146,6 +151,18 @@ def main() -> None:
         128,
         OUT / "choppah_vfx.png",
     )
+    bunkers_sheet = chroma_key_magenta_grid(
+        BRAIN / "bunkers_hazards_spritesheet_v2_1797689531554.jpg",
+        4,
+        2,
+        128,
+        OUT / "choppah_bunkers_hazards.png",
+        clear_interior=False,
+    )
+    # Also export standalone Rage Skull icon for the 5-Skull HUD!
+    skull = bunkers_sheet.crop((3 * 128, 1 * 128, 4 * 128, 2 * 128)).resize((64, 64), Image.LANCZOS)
+    skull.save(OUT / "rage_skull.png", optimize=True)
+    print(f"Exported HUD rage skull -> {OUT / 'rage_skull.png'}")
 
 
 if __name__ == "__main__":

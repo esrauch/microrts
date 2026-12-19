@@ -1,6 +1,6 @@
 /**
  * Core pure-simulation types for GET TO DA CHOPPAH —
- * Immortal Space Orc Berserker ARPG (Heavy Metal 1981 × retro pixel carnage).
+ * Immortal Space Orc Berserker ARPG (Heavy Metal 1981 × Cuphead Counters × Retro Pixel Carnage).
  */
 import type { Vec2 } from './mission_types';
 
@@ -36,8 +36,6 @@ export type BerserkerAction =
 export type ChoppahEnemyKind =
   'trooper' | 'warden' | 'walker' | 'boss_walker' | 'boss_juggernaut' | 'boss_void_maw';
 
-export type ChoppahAbilitySlot = 'leap' | 'harpoon' | 'spin' | 'meteor';
-
 export type ChoppahAudioEvent =
   | 'choppa_1'
   | 'choppa_2'
@@ -48,6 +46,12 @@ export type ChoppahAudioEvent =
   | 'harpoon_yank'
   | 'spin_start'
   | 'spin_reflect'
+  | 'parry_slap'
+  | 'shield_rip'
+  | 'perfect_vault'
+  | 'bunker_breach'
+  | 'ex_wave'
+  | 'god_berserk'
   | 'meteor_launch'
   | 'meteor_boom'
   | 'volatile_boom'
@@ -100,6 +104,7 @@ export interface BerserkerState {
   leapTo: Vec2 | null;
   leapTimer: number;
   leapDuration: number;
+  leapVaultedHazard: boolean; // true if we leaped right over a molten-orange laser/ring/shutter!
   harpoonCd: number;
   harpoonMaxCd: number;
   harpoonZipTo: Vec2 | null;
@@ -110,10 +115,13 @@ export interface BerserkerState {
   spinTimer: number;
   spinMaxDuration: number;
   spinTickTimer: number;
-  ultCharge: number; // 0..100
+  // Cuphead-Style 5-Rage-Skull System (0..500, 100 per Skull!)
+  rageEnergy: number;
+  godBerserkTimer: number; // > 0 during 8s towering WAAAGH!! GOD-BERSERK MODE!
+  godBerserkDuration: number;
   meteorTimer: number; // > 0 while airborne comet
   meteorTarget: Vec2 | null;
-  // Immortal feedback (never dies — heavy hits knock back & crack armor + drain Frenzy)
+  // Immortal feedback (never dies — heavy hits knock back & crack armor + drain Rage/Frenzy)
   armorCrackTimer: number;
   invulnTimer: number;
   mutations: AltarMutationId[];
@@ -143,6 +151,11 @@ export interface ChoppahEnemy {
   burnTimer: number;
   burnTickTimer: number;
   stunTimer: number;
+  // Cuphead-Style Color Counter States!
+  cyanShieldHp: number; // > 0 on Shock Wardens & Boss Phase 2 (rip with Klaw Harpoon!)
+  cyanShieldMaxHp: number;
+  vulnerableTimer: number; // > 0 after Shield Rip -> 2x damage!
+  bossPhase: 1 | 2;
   bossCycle: number;
   bossTimer: number;
   scoreValue: number;
@@ -160,15 +173,73 @@ export interface ChoppahProp {
   maxHp: number;
   hitFlash: number;
   destroyed: boolean;
-  fuseTimer: number; // > 0 on barrel about to blow
+  fuseTimer: number;
   mutation?: AltarMutationId;
   label?: string;
+}
+
+/**
+ * Conceptual Fortified Bunkers & Recurring Rhythm Gatehouses:
+ * - 'flame_shutter': Cycles Charge -> Molten-Orange Flame Ring -> Open; lobs Pink Parry Orbs. Leap inside for 2x Breach Crit!
+ * - 'cyan_pillbox': Projects frontal Electric-Cyan Blast-Shield; rip with Klaw Harpoon or Leap behind!
+ * - 'laser_gate': Twin pylons launching recurring Molten-Orange Laser Sweep Bars down the lane!
+ */
+export type ChoppahBunkerKind = 'flame_shutter' | 'cyan_pillbox' | 'laser_gate';
+
+export interface ChoppahBunker {
+  readonly id: number;
+  readonly kind: ChoppahBunkerKind;
+  readonly name: string;
+  pos: Vec2;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+  hitFlash: number;
+  cycleTimer: number;
+  cyclePhase: 'open' | 'charge' | 'active';
+  fireTimer: number;
+  fireCount: number;
+  flameRadius: number;
+  cyanShieldHp: number;
+  cyanShieldMaxHp: number;
+  vulnerableTimer: number;
+  gateWidth: number; // for laser_gate sweep width
+  gateSweepDist: number; // how far south the recurring molten bar travels
+}
+
+/**
+ * Big Choreographed Molten-Orange Rhythmic Hazards (Time Q Leap Krump right over them!):
+ * - 'laser_bar': Horizontal molten-orange wall scrolling south from a Laser-Gatehouse
+ * - 'sweeping_beam': Rotating molten-orange boss laser sweep
+ * - 'shock_ring': Expanding molten-orange boss/walker shockwave ring
+ */
+export interface ChoppahHazard {
+  readonly id: number;
+  readonly kind: 'laser_bar' | 'sweeping_beam' | 'shock_ring';
+  pos: MutableVec2;
+  // laser_bar props
+  halfWidth: number;
+  vy: number;
+  // sweeping_beam props
+  angle: number;
+  angVel: number;
+  length: number;
+  // shock_ring props
+  radius: number;
+  maxRadius: number;
+  expandSpeed: number;
+  // timing
+  chargeTimer: number; // > 0 = dotted telegraph warning before live ignition!
+  age: number;
+  maxAge: number;
+  vaultAwarded: boolean;
 }
 
 export interface ChoppahProjectile {
   readonly id: number;
   team: 'enemy' | 'player';
-  kind: 'plasma' | 'shell' | 'acid' | 'harpoon';
+  kind: 'plasma' | 'shell' | 'acid' | 'pink_orb' | 'ex_wave';
   from: Vec2;
   pos: MutableVec2;
   vx: number;
@@ -176,14 +247,17 @@ export interface ChoppahProjectile {
   radius: number;
   damage: number;
   splash: number;
+  parryable: boolean; // NEON PINK Cuphead parryable attack!
   reflected: boolean;
+  piercing?: boolean; // EX Mega-Choppa Wave pierces everything!
+  hitIds?: number[];
   age: number;
   maxAge: number;
 }
 
 export interface ChoppahTelegraph {
   readonly id: number;
-  readonly kind: 'boss_stomp' | 'boss_cone' | 'boss_barrage' | 'meteor_zone';
+  readonly kind: 'boss_stomp' | 'boss_cone' | 'meteor_zone';
   readonly team: 'enemy' | 'player';
   pos: Vec2;
   dir: number;
@@ -245,6 +319,8 @@ export interface ChoppahVfx {
     | 'lightning_bolt'
     | 'harpoon_chain'
     | 'shockwave'
+    | 'parry_flash'
+    | 'shield_shatter'
     | 'float_text'
     | 'rank_banner';
   pos: Vec2;
@@ -277,7 +353,8 @@ export type AftermathDecalKind =
   | 'carbon_outline'
   | 'splatter_crimson'
   | 'splatter_oil'
-  | 'rubble';
+  | 'rubble'
+  | 'bunker_ruin';
 
 export interface ChoppahAftermathDecal {
   readonly id: number;
@@ -290,8 +367,8 @@ export interface ChoppahAftermathDecal {
 }
 
 export interface ChoppahInput {
-  moveX: number; // -1..1
-  moveY: number; // -1..1
+  moveX: number;
+  moveY: number;
   aimAngle: number;
   aimWorld: Vec2;
   holdingPrimary: boolean;
@@ -321,6 +398,8 @@ export interface ChoppahRunState {
   berserker: BerserkerState;
   enemies: ChoppahEnemy[];
   props: ChoppahProp[];
+  bunkers: ChoppahBunker[];
+  hazards: ChoppahHazard[];
   projectiles: ChoppahProjectile[];
   telegraphs: ChoppahTelegraph[];
   deathAnims: ChoppahDeathAnim[];
@@ -334,18 +413,22 @@ export interface ChoppahRunState {
   bossId: number | null;
   bossDefeated: boolean;
   // Unkillable Carnage Clock & Chain-Kill Frenzy
-  clockRemaining: number; // starts at 180s
+  clockRemaining: number;
   clockMax: number;
   elapsed: number;
   comboCount: number;
   bestCombo: number;
   comboTimer: number;
   comboMaxTimer: number;
-  frenzyScore: number; // 0..1000 smooth meter driving C..WAAAGH
+  frenzyScore: number;
   frenzyRank: FrenzyRank;
   score: number;
   totalKills: number;
   deathCounts: Record<DeathKind, number>;
+  parryCount: number;
+  perfectVaultCount: number;
+  shieldRipCount: number;
+  bunkersBreached: number;
   altarsSmashed: number;
   timesHit: number;
   // Screen Juice
@@ -354,6 +437,7 @@ export interface ChoppahRunState {
   shakeDirX: number;
   shakeDirY: number;
   rankFlashTimer: number;
+  parryFlashTimer: number;
   warGodLine: string;
   warGodTimer: number;
   finalRank: FrenzyRank;

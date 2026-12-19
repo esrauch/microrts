@@ -6,12 +6,16 @@
  *   with automatic directional aim-assist toward nearest threat/barrel!
  */
 import {
+  activateGodBerserk,
   castChoppaNado,
+  castExMegaWave,
   castKlawHarpoon,
   castLeapKrump,
+  castRageAbility,
   castWarGodMeteor,
   createChoppahRun,
   loadChoppahStage,
+  MAX_RAGE_ENERGY,
   startChoppahStage,
   stepChoppah,
   triggerPrimaryChoppa,
@@ -166,10 +170,10 @@ export function mountGetToDaChoppah(
       audio.unlock();
       castChoppaNado(run);
     },
-    onPressMeteor(): void {
+    onPressRage(): void {
       audio.unlock();
       const aim = computeAutoAimTarget();
-      castWarGodMeteor(run, aim.world);
+      castRageAbility(run, aim.angle, aim.world);
     },
     onHoldPrimary(holding: boolean): void {
       audio.unlock();
@@ -271,8 +275,10 @@ export function mountGetToDaChoppah(
       castKlawHarpoon(run, aim.angle);
     } else if (k === 'e') {
       castChoppaNado(run);
-    } else if (k === 'r' || k === 'f') {
-      castWarGodMeteor(run, aim.world);
+    } else if (k === 'r') {
+      castRageAbility(run, aim.angle, aim.world);
+    } else if (k === 'f') {
+      castExMegaWave(run, aim.angle);
     } else if (k === '1') {
       castLeapKrump(run, aim.world);
     } else if (k === '2') {
@@ -280,7 +286,7 @@ export function mountGetToDaChoppah(
     } else if (k === '3') {
       castChoppaNado(run);
     } else if (k === '4') {
-      castWarGodMeteor(run, aim.world);
+      castRageAbility(run, aim.angle, aim.world);
     } else if (k === 'm') {
       muted = !muted;
       audio.setMuted(muted);
@@ -315,8 +321,16 @@ export function mountGetToDaChoppah(
     startStage: (idx: ChoppahStageIndex) => launchStage(idx),
     castLeap: () => castLeapKrump(run, { x: run.berserker.pos.x, y: run.berserker.pos.y - 7 }),
     castSpin: () => castChoppaNado(run),
+    castExWave: () => {
+      run.berserker.rageEnergy = Math.max(run.berserker.rageEnergy, 100);
+      return castExMegaWave(run, -Math.PI / 2);
+    },
+    castGodBerserk: () => {
+      run.berserker.rageEnergy = MAX_RAGE_ENERGY;
+      return activateGodBerserk(run);
+    },
     castMeteor: () => {
-      run.berserker.ultCharge = 100;
+      run.berserker.rageEnergy = MAX_RAGE_ENERGY;
       return castWarGodMeteor(run, { x: run.berserker.pos.x, y: run.berserker.pos.y - 6 });
     },
     step: (dt: number, steps = 1) => {

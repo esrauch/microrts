@@ -1,16 +1,13 @@
 /**
  * 3 Handcrafted Continuous Rampage Gauntlets for GET TO DA CHOPPAH:
- * 1. VOLCANIC SCRAP-FORTRESS (Boss: IRON DREAD-WALKER)
- * 2. GILDED FOUNDRY RAIL-YARD (Boss: ARMORED SIEGE-JUGGERNAUT)
- * 3. VOID-MAW CRATER CITADEL (Boss: DA VOID-MAW LEVIATHAN)
- *
- * Each gauntlet is a vertical 36x104 destructible corridor packed with our tight
- * 3-archetype enemy roster (Iron Trooper, Shock Warden, Siege Walker), explosive
- * Promethium Fuel Barrel domino clusters, destructible Steel Barricades, and
- * zero-pause smashable War-God Altars leading straight to the Drop-Choppah!
+ * Each stage weaves juicy Trooper + Promethium Barrel chain-kill corridors
+ * with 3-4 Conceptual Fortified Bunkers & Recurring Laser-Gate Rhythm Blocks,
+ * culminating in a 2-Phase Cuphead-Style Mega-Boss guarding the Drop-Choppah!
  */
 import type {
   AltarMutationId,
+  ChoppahBunker,
+  ChoppahBunkerKind,
   ChoppahEnemy,
   ChoppahEnemyKind,
   ChoppahMap,
@@ -26,7 +23,7 @@ export const CHOPPAH_STAGES: readonly ChoppahStageMeta[] = [
     index: 0,
     id: 'volcanic_fortress',
     title: '1. VOLCANIC SCRAP-FORTRESS',
-    subtitle: 'Smash through lava bastions & fuel depots -> IRON DREAD-WALKER',
+    subtitle: 'Flame-Shutter Bunkers, Laser-Gates & Pink Orbs -> IRON DREAD-WALKER',
     biome: 'volcanic_scrap',
     bossName: 'IRON DREAD-WALKER',
     accentColor: '#f97316',
@@ -35,7 +32,7 @@ export const CHOPPAH_STAGES: readonly ChoppahStageMeta[] = [
     index: 1,
     id: 'foundry_railyard',
     title: '2. GILDED FOUNDRY RAIL-YARD',
-    subtitle: 'Vault slag chasms & chain-detonate barrel alleys -> SIEGE-JUGGERNAUT',
+    subtitle: 'Cyan Shield Pillboxes, Chasm Vaults & Laser Bars -> SIEGE-JUGGERNAUT',
     biome: 'gilded_foundry',
     bossName: 'ARMORED SIEGE-JUGGERNAUT',
     accentColor: '#facc15',
@@ -44,7 +41,7 @@ export const CHOPPAH_STAGES: readonly ChoppahStageMeta[] = [
     index: 2,
     id: 'void_citadel',
     title: '3. VOID-MAW CRATER CITADEL',
-    subtitle: 'Carve through plasma citadels & walker batteries -> DA VOID-MAW',
+    subtitle: 'All 3 Bunker Counters & Non-Stop Bullet Hell -> DA VOID-MAW',
     biome: 'void_crater',
     bossName: 'DA VOID-MAW LEVIATHAN',
     accentColor: '#4ade80',
@@ -72,8 +69,8 @@ export const ALTAR_MUTATION_INFO: Record<
   },
   reflect_storm: {
     shortName: 'REFLECT+',
-    banner: 'ALTAR SMASHED: HYPER REFLECT CHOPPA-NADO!!',
-    color: '#c084fc',
+    banner: 'ALTAR SMASHED: HYPER PARRY CHOPPA-NADO!!',
+    color: '#f472b6',
   },
   carnage_overdrive: {
     shortName: '+15s FURY',
@@ -89,6 +86,7 @@ export interface BuiltChoppahStage {
   readonly dropChoppahPos: Vec2;
   readonly enemies: ChoppahEnemy[];
   readonly props: ChoppahProp[];
+  readonly bunkers: ChoppahBunker[];
   readonly bossId: number;
 }
 
@@ -137,9 +135,9 @@ export function makeChoppahEnemy(
       hp: Math.round(42 * s),
       maxHp: Math.round(42 * s),
       damage: 10,
-      range: 6.4,
-      attackCooldown: 0.4,
-      maxAttackCooldown: 1.25,
+      range: 6.8,
+      attackCooldown: 0.45,
+      maxAttackCooldown: 1.35,
       hitFlash: 0,
       attackAnimTimer: 0,
       walkCycleDist: 0,
@@ -147,6 +145,10 @@ export function makeChoppahEnemy(
       burnTimer: 0,
       burnTickTimer: 0,
       stunTimer: 0,
+      cyanShieldHp: 0,
+      cyanShieldMaxHp: 0,
+      vulnerableTimer: 0,
+      bossPhase: 1,
       bossCycle: 0,
       bossTimer: 0,
       scoreValue: 100,
@@ -154,6 +156,8 @@ export function makeChoppahEnemy(
     };
   }
   if (kind === 'warden') {
+    // Shock Wardens deploy a frontal ELECTRIC CYAN Riot-Barrier — Harpoon-Rip or Leap behind!
+    const shield = Math.round(75 * s);
     return {
       id,
       kind,
@@ -164,12 +168,12 @@ export function makeChoppahEnemy(
       vy: 0,
       heading: Math.PI / 2,
       radius: 0.62,
-      speed: 3.1,
-      hp: Math.round(108 * s),
-      maxHp: Math.round(108 * s),
+      speed: 3.0,
+      hp: Math.round(105 * s),
+      maxHp: Math.round(105 * s),
       damage: 18,
       range: 1.55,
-      attackCooldown: 0.3,
+      attackCooldown: 0.35,
       maxAttackCooldown: 1.35,
       hitFlash: 0,
       attackAnimTimer: 0,
@@ -178,9 +182,13 @@ export function makeChoppahEnemy(
       burnTimer: 0,
       burnTickTimer: 0,
       stunTimer: 0,
+      cyanShieldHp: shield,
+      cyanShieldMaxHp: shield,
+      vulnerableTimer: 0,
+      bossPhase: 1,
       bossCycle: 0,
       bossTimer: 0,
-      scoreValue: 240,
+      scoreValue: 260,
       awakened: false,
     };
   }
@@ -196,11 +204,11 @@ export function makeChoppahEnemy(
       heading: Math.PI / 2,
       radius: 0.92,
       speed: 1.85,
-      hp: Math.round(215 * s),
-      maxHp: Math.round(215 * s),
+      hp: Math.round(210 * s),
+      maxHp: Math.round(210 * s),
       damage: 26,
-      range: 8.6,
-      attackCooldown: 0.8,
+      range: 9.2,
+      attackCooldown: 0.85,
       maxAttackCooldown: 2.35,
       hitFlash: 0,
       attackAnimTimer: 0,
@@ -209,20 +217,24 @@ export function makeChoppahEnemy(
       burnTimer: 0,
       burnTickTimer: 0,
       stunTimer: 0,
+      cyanShieldHp: 0,
+      cyanShieldMaxHp: 0,
+      vulnerableTimer: 0,
+      bossPhase: 1,
       bossCycle: 0,
       bossTimer: 0,
-      scoreValue: 480,
+      scoreValue: 500,
       awakened: false,
     };
   }
-  // Colossal Stage Bosses!
+  // Colossal 2-Phase Cuphead Stage Bosses!
   const bossName =
     kind === 'boss_walker'
       ? 'IRON DREAD-WALKER'
       : kind === 'boss_juggernaut'
         ? 'ARMORED SIEGE-JUGGERNAUT'
         : 'DA VOID-MAW LEVIATHAN';
-  const baseHp = kind === 'boss_walker' ? 1150 : kind === 'boss_juggernaut' ? 1450 : 1800;
+  const baseHp = kind === 'boss_walker' ? 1250 : kind === 'boss_juggernaut' ? 1550 : 1900;
   return {
     id,
     kind,
@@ -237,9 +249,9 @@ export function makeChoppahEnemy(
     hp: baseHp,
     maxHp: baseHp,
     damage: 34,
-    range: 10.5,
-    attackCooldown: 1.1,
-    maxAttackCooldown: 2.1,
+    range: 11.5,
+    attackCooldown: 1.2,
+    maxAttackCooldown: 2.2,
     hitFlash: 0,
     attackAnimTimer: 0,
     walkCycleDist: 0,
@@ -247,9 +259,13 @@ export function makeChoppahEnemy(
     burnTimer: 0,
     burnTickTimer: 0,
     stunTimer: 0,
+    cyanShieldHp: 0,
+    cyanShieldMaxHp: 220,
+    vulnerableTimer: 0,
+    bossPhase: 1,
     bossCycle: 0,
-    bossTimer: 2.4,
-    scoreValue: 2500,
+    bossTimer: 2.0,
+    scoreValue: 3000,
     awakened: false,
   };
 }
@@ -302,6 +318,44 @@ function makeProp(
   };
 }
 
+export function makeBunker(
+  id: number,
+  kind: ChoppahBunkerKind,
+  pos: Vec2,
+  stageScale: number,
+): ChoppahBunker {
+  const s = 1 + stageScale * 0.18;
+  const name =
+    kind === 'flame_shutter'
+      ? 'FLAME-SHUTTER KILLBOX'
+      : kind === 'cyan_pillbox'
+        ? 'CYAN SHIELD PILLBOX'
+        : 'LASER-SWEEP GATEHOUSE';
+  const hp = Math.round((kind === 'laser_gate' ? 240 : 280) * s);
+  const cyanShield = kind === 'cyan_pillbox' ? Math.round(140 * s) : 0;
+  return {
+    id,
+    kind,
+    name,
+    pos: { x: pos.x, y: pos.y },
+    radius: 1.55,
+    hp,
+    maxHp: hp,
+    destroyed: false,
+    hitFlash: 0,
+    cycleTimer: 0.9,
+    cyclePhase: 'open',
+    fireTimer: 1.1,
+    fireCount: 0,
+    flameRadius: 4.3,
+    cyanShieldHp: cyanShield,
+    cyanShieldMaxHp: cyanShield,
+    vulnerableTimer: 0,
+    gateWidth: 9.5,
+    gateSweepDist: 13.5,
+  };
+}
+
 function addSquadPack(
   enemies: ChoppahEnemy[],
   nextId: () => number,
@@ -325,7 +379,7 @@ function addSquadPack(
     );
   }
   for (let i = 0; i < wardens; i++) {
-    const ox = wardens === 1 ? 0 : (i - (wardens - 1) * 0.5) * 2.1;
+    const ox = wardens === 1 ? 0 : (i - (wardens - 1) * 0.5) * 2.2;
     enemies.push(makeChoppahEnemy(nextId(), 'warden', { x: cx + ox, y: cy + 1.4 }, stageScale));
   }
   for (let i = 0; i < walkers; i++) {
@@ -356,25 +410,25 @@ export function buildChoppahStage(
   const H = 104;
   const map = createMap(W, H);
 
-  // Outer perimeter walls
   fillRect(map, 0, 0, W, 3, 'wall');
   fillRect(map, 0, H - 3, W, 3, 'wall');
   fillRect(map, 0, 0, 3, H, 'wall');
   fillRect(map, W - 3, 0, 3, H, 'wall');
 
-  // Main central carnage highway from south drop-in (y=96) straight to north Choppah Pad (y=9)!
+  // Main central carnage highway + Boss Extraction Plaza
   fillRect(map, 14, 7, 8, 91, 'road');
-  // Boss Extraction Plaza at North
   fillRect(map, 6, 5, 24, 15, 'road');
 
   const spawnPos: Vec2 = { x: 18, y: 96 };
   const dropChoppahPos: Vec2 = { x: 18, y: 8.5 };
   const enemies: ChoppahEnemy[] = [];
   const props: ChoppahProp[] = [];
+  const bunkers: ChoppahBunker[] = [];
 
   if (stageIndex === 0) {
     // =========================================================================
-    // STAGE 1: VOLCANIC SCRAP-FORTRESS (Lava trenches + Barrel kill-pockets!)
+    // STAGE 1: VOLCANIC SCRAP-FORTRESS
+    // Teaches all 3 Cuphead Counters cleanly: Flame-Shutter -> Cyan Pillbox -> Laser Gatehouse!
     // =========================================================================
     fillRect(map, 3, 76, 8, 4, 'chasm');
     fillRect(map, 25, 76, 8, 4, 'chasm');
@@ -383,7 +437,7 @@ export function buildChoppahStage(
     fillRect(map, 11, 35, 3, 5, 'chasm');
     fillRect(map, 22, 35, 3, 5, 'chasm');
 
-    // Zone 1 (y=86): Instant warm-up chain pack + red barrel right in front!
+    // Zone 1 (y=86): Instant warm-up chain pack + red barrel domino!
     addSquadPack(enemies, nextId, 18, 86, 0, 6, 1, 0);
     props.push(
       makeProp(nextId(), 'barrel', { x: 18, y: 86 }),
@@ -391,72 +445,69 @@ export function buildChoppahStage(
       makeProp(nextId(), 'barrel', { x: 20.8, y: 84.5 }),
     );
 
-    // Zone 2 (y=72): Destructible Steel Barricade Gate + Trooper firing line
-    addBarricadeRow(props, nextId, 14, 22, 75);
-    props.push(
-      makeProp(nextId(), 'barrel', { x: 13.2, y: 74 }),
-      makeProp(nextId(), 'barrel', { x: 22.8, y: 74 }),
-    );
-    addSquadPack(enemies, nextId, 18, 70, 0, 7, 2, 0);
-    // East Altar Alcove (y=68): CHAIN-LIGHTNING LEAP!
+    // Zone 2 (y=71): CONCEPTUAL BUNKER #1 — Flame-Shutter Killbox!
+    // Cycles molten-orange flame ring & lobs Pink Parryable Orbs -> Time Q Leap straight inside!
+    bunkers.push(makeBunker(nextId(), 'flame_shutter', { x: 18, y: 71 }, 0));
+    addSquadPack(enemies, nextId, 14, 71, 0, 4, 0, 0);
+    addSquadPack(enemies, nextId, 22, 71, 0, 4, 0, 0);
     props.push(makeProp(nextId(), 'altar', { x: 29, y: 67 }, 'chain_lightning_leap'));
-    addSquadPack(enemies, nextId, 28, 69, 0, 4, 1, 0);
+    addSquadPack(enemies, nextId, 28, 69, 0, 3, 1, 0);
 
-    // Zone 3 (y=58): Slag Courtyard — Twin Barrel Dominoes + First Siege Walker!
+    // Zone 3 (y=55): CONCEPTUAL BUNKER #2 — Cyan Shield Pillbox + Barrel Courtyard!
+    // Rip the Cyan Blast-Shield with RMB Harpoon to blow open the pillbox!
+    bunkers.push(makeBunker(nextId(), 'cyan_pillbox', { x: 18, y: 54 }, 0));
     addSquadPack(enemies, nextId, 13, 58, 0, 5, 1, 0);
     addSquadPack(enemies, nextId, 23, 58, 0, 5, 1, 0);
-    addSquadPack(enemies, nextId, 18, 53, 0, 4, 1, 1);
     props.push(
-      makeProp(nextId(), 'barrel', { x: 14, y: 57 }),
-      makeProp(nextId(), 'barrel', { x: 18, y: 56 }),
-      makeProp(nextId(), 'barrel', { x: 22, y: 57 }),
+      makeProp(nextId(), 'barrel', { x: 14, y: 56 }),
+      makeProp(nextId(), 'barrel', { x: 22, y: 56 }),
     );
 
-    // Zone 4 (y=42): West Altar Alcove (NAPALM DETONATIONS) + Barricade Gauntlet
-    addBarricadeRow(props, nextId, 14, 22, 46);
+    // Zone 4 (y=41): West Altar Alcove (NAPALM) + Barricades + Walker Squad
+    addBarricadeRow(props, nextId, 14, 22, 45);
     props.push(makeProp(nextId(), 'altar', { x: 7, y: 42 }, 'napalm_detonations'));
     addSquadPack(enemies, nextId, 8, 43, 0, 4, 1, 0);
-    addSquadPack(enemies, nextId, 18, 40, 0, 8, 2, 1);
+    addSquadPack(enemies, nextId, 18, 40, 0, 7, 1, 1);
     props.push(
       makeProp(nextId(), 'barrel', { x: 18, y: 41 }),
-      makeProp(nextId(), 'barrel', { x: 16, y: 38.5 }),
-      makeProp(nextId(), 'barrel', { x: 20, y: 38.5 }),
+      makeProp(nextId(), 'barrel', { x: 15.5, y: 38.5 }),
+      makeProp(nextId(), 'barrel', { x: 20.5, y: 38.5 }),
     );
 
-    // Zone 5 (y=27): Final Gate Breach before Boss Plaza
-    addBarricadeRow(props, nextId, 14, 22, 30);
-    addSquadPack(enemies, nextId, 18, 25, 0, 8, 2, 1);
+    // Zone 5 (y=26): CONCEPTUAL BUNKER #3 — Laser-Sweep Gatehouse!
+    // Launches recurring Molten-Orange Laser Sweep Bars down the highway -> Leap over & smash!
+    bunkers.push(makeBunker(nextId(), 'laser_gate', { x: 18, y: 26 }, 0));
+    addSquadPack(enemies, nextId, 13, 27, 0, 5, 1, 0);
+    addSquadPack(enemies, nextId, 23, 27, 0, 5, 1, 0);
     props.push(
-      makeProp(nextId(), 'barrel', { x: 15, y: 26 }),
-      makeProp(nextId(), 'barrel', { x: 21, y: 26 }),
-      makeProp(nextId(), 'barrel', { x: 18, y: 23 }),
+      makeProp(nextId(), 'barrel', { x: 15, y: 24.5 }),
+      makeProp(nextId(), 'barrel', { x: 21, y: 24.5 }),
     );
 
-    // Boss Plaza (y=13): IRON DREAD-WALKER + flanking barrels & troopers!
+    // Boss Plaza (y=14): 2-Phase IRON DREAD-WALKER!
     const boss = makeChoppahEnemy(nextId(), 'boss_walker', { x: 18, y: 14 }, 0);
     enemies.push(boss);
-    addSquadPack(enemies, nextId, 11, 15, 0, 4, 1, 0);
-    addSquadPack(enemies, nextId, 25, 15, 0, 4, 1, 0);
+    addSquadPack(enemies, nextId, 11, 15, 0, 4, 0, 0);
+    addSquadPack(enemies, nextId, 25, 15, 0, 4, 0, 0);
     props.push(
       makeProp(nextId(), 'barrel', { x: 11, y: 12 }),
       makeProp(nextId(), 'barrel', { x: 25, y: 12 }),
       makeProp(nextId(), 'barrel', { x: 18, y: 18 }),
     );
 
-    return { meta, map, spawnPos, dropChoppahPos, enemies, props, bossId: boss.id };
+    return { meta, map, spawnPos, dropChoppahPos, enemies, props, bunkers, bossId: boss.id };
   }
 
   if (stageIndex === 1) {
     // =========================================================================
-    // STAGE 2: GILDED FOUNDRY RAIL-YARD (Leap-vault chasms & dense barrel alleys!)
+    // STAGE 2: GILDED FOUNDRY RAIL-YARD (Twin Laser-Gates + Chasm Vault Pillbox!)
     // =========================================================================
     fillRect(map, 3, 74, 10, 4, 'chasm');
     fillRect(map, 23, 74, 10, 4, 'chasm');
-    fillRect(map, 12, 56, 12, 3, 'chasm'); // Center chasm — Leap-Krump right over it!
+    fillRect(map, 12, 56, 12, 3, 'chasm');
     fillRect(map, 3, 36, 9, 4, 'wall');
     fillRect(map, 24, 36, 9, 4, 'wall');
 
-    // Zone 1 (y=86): Dense barrel domino chain!
     addSquadPack(enemies, nextId, 18, 86, 1, 7, 1, 0);
     props.push(
       makeProp(nextId(), 'barrel', { x: 18, y: 88 }),
@@ -465,39 +516,32 @@ export function buildChoppahStage(
       makeProp(nextId(), 'barrel', { x: 18, y: 82 }),
     );
 
-    // Zone 2 (y=70): Barricade wall + Twin Harpoon Altar
-    addBarricadeRow(props, nextId, 14, 22, 72);
-    addSquadPack(enemies, nextId, 18, 67, 1, 7, 2, 1);
+    bunkers.push(makeBunker(nextId(), 'laser_gate', { x: 18, y: 69 }, 1));
+    addSquadPack(enemies, nextId, 18, 66, 1, 6, 2, 0);
     props.push(makeProp(nextId(), 'altar', { x: 7, y: 66 }, 'twin_harpoon'));
-    addSquadPack(enemies, nextId, 8, 67, 1, 4, 1, 0);
 
-    // Zone 3 (y=52): Center Slag Chasm — Vault across straight onto Walker battery!
-    addSquadPack(enemies, nextId, 18, 51, 1, 6, 2, 2);
+    // Across the Slag Chasm: Flame-Shutter Killbox + Cyan Pillbox pair!
+    bunkers.push(makeBunker(nextId(), 'flame_shutter', { x: 18, y: 50 }, 1));
+    addSquadPack(enemies, nextId, 14, 51, 1, 4, 1, 1);
+    addSquadPack(enemies, nextId, 22, 51, 1, 4, 1, 0);
     props.push(
       makeProp(nextId(), 'barrel', { x: 15, y: 52 }),
       makeProp(nextId(), 'barrel', { x: 21, y: 52 }),
       makeProp(nextId(), 'altar', { x: 29, y: 50 }, 'reflect_storm'),
     );
 
-    // Zone 4 (y=38): Dual Shield-Warden Kill Hall + Overdrive Clock Altar
-    addBarricadeRow(props, nextId, 13, 23, 42);
-    addSquadPack(enemies, nextId, 18, 37, 1, 8, 3, 1);
+    bunkers.push(makeBunker(nextId(), 'cyan_pillbox', { x: 14, y: 37 }, 1));
+    bunkers.push(makeBunker(nextId(), 'cyan_pillbox', { x: 22, y: 37 }, 1));
+    addSquadPack(enemies, nextId, 18, 38, 1, 7, 2, 0);
     props.push(
-      makeProp(nextId(), 'barrel', { x: 16, y: 38 }),
-      makeProp(nextId(), 'barrel', { x: 20, y: 38 }),
+      makeProp(nextId(), 'barrel', { x: 18, y: 37 }),
       makeProp(nextId(), 'altar', { x: 28, y: 31 }, 'carnage_overdrive'),
     );
 
-    // Zone 5 (y=25): Final Heavy Barricade Line
     addBarricadeRow(props, nextId, 14, 22, 27);
-    addSquadPack(enemies, nextId, 18, 24, 1, 9, 2, 2);
-    props.push(
-      makeProp(nextId(), 'barrel', { x: 14, y: 24 }),
-      makeProp(nextId(), 'barrel', { x: 18, y: 24 }),
-      makeProp(nextId(), 'barrel', { x: 22, y: 24 }),
-    );
+    bunkers.push(makeBunker(nextId(), 'laser_gate', { x: 18, y: 23 }, 1));
+    addSquadPack(enemies, nextId, 18, 24, 1, 8, 1, 1);
 
-    // Boss Plaza: ARMORED SIEGE-JUGGERNAUT!
     const boss = makeChoppahEnemy(nextId(), 'boss_juggernaut', { x: 18, y: 14 }, 1);
     enemies.push(boss);
     addSquadPack(enemies, nextId, 10, 15, 1, 5, 1, 0);
@@ -508,11 +552,11 @@ export function buildChoppahStage(
       makeProp(nextId(), 'barrel', { x: 18, y: 18 }),
     );
 
-    return { meta, map, spawnPos, dropChoppahPos, enemies, props, bossId: boss.id };
+    return { meta, map, spawnPos, dropChoppahPos, enemies, props, bunkers, bossId: boss.id };
   }
 
   // ===========================================================================
-  // STAGE 3: VOID-MAW CRATER CITADEL (Maximum Carnage Finale!)
+  // STAGE 3: VOID-MAW CRATER CITADEL (All 3 Bunker Types + Maximum Carnage!)
   // ===========================================================================
   fillRect(map, 3, 76, 9, 5, 'chasm');
   fillRect(map, 24, 76, 9, 5, 'chasm');
@@ -520,7 +564,6 @@ export function buildChoppahStage(
   fillRect(map, 3, 40, 8, 5, 'chasm');
   fillRect(map, 25, 40, 8, 5, 'chasm');
 
-  // Zone 1 (y=86): Explosive opening blitz
   addSquadPack(enemies, nextId, 18, 86, 2, 9, 2, 0);
   props.push(
     makeProp(nextId(), 'barrel', { x: 16, y: 87 }),
@@ -528,52 +571,46 @@ export function buildChoppahStage(
     makeProp(nextId(), 'barrel', { x: 18, y: 84 }),
   );
 
-  // Zone 2 (y=70): Heavy Citadel Gate + Chain-Lightning Leap Altar
-  addBarricadeRow(props, nextId, 13, 23, 73);
-  addSquadPack(enemies, nextId, 18, 68, 2, 8, 2, 2);
+  bunkers.push(makeBunker(nextId(), 'flame_shutter', { x: 18, y: 69 }, 2));
+  addSquadPack(enemies, nextId, 18, 67, 2, 8, 2, 1);
   props.push(
     makeProp(nextId(), 'altar', { x: 29, y: 67 }, 'chain_lightning_leap'),
     makeProp(nextId(), 'barrel', { x: 15, y: 69 }),
     makeProp(nextId(), 'barrel', { x: 21, y: 69 }),
   );
 
-  // Zone 3 (y=52): Chasm Vault into Double Walker Slaughter Hall + Napalm Altar
-  addSquadPack(enemies, nextId, 18, 51, 2, 9, 3, 2);
+  bunkers.push(makeBunker(nextId(), 'cyan_pillbox', { x: 14, y: 51 }, 2));
+  bunkers.push(makeBunker(nextId(), 'flame_shutter', { x: 22, y: 51 }, 2));
+  addSquadPack(enemies, nextId, 18, 50, 2, 8, 2, 1);
   props.push(
     makeProp(nextId(), 'altar', { x: 7, y: 50 }, 'napalm_detonations'),
-    makeProp(nextId(), 'barrel', { x: 14, y: 52 }),
-    makeProp(nextId(), 'barrel', { x: 18, y: 50 }),
-    makeProp(nextId(), 'barrel', { x: 22, y: 52 }),
+    makeProp(nextId(), 'barrel', { x: 18, y: 51 }),
   );
 
-  // Zone 4 (y=36): Twin Barricade Gauntlet + Carnage Overdrive Altar
-  addBarricadeRow(props, nextId, 14, 22, 40);
-  addSquadPack(enemies, nextId, 18, 35, 2, 10, 3, 2);
+  bunkers.push(makeBunker(nextId(), 'laser_gate', { x: 18, y: 36 }, 2));
+  addSquadPack(enemies, nextId, 18, 35, 2, 9, 2, 1);
   props.push(
     makeProp(nextId(), 'altar', { x: 29, y: 34 }, 'carnage_overdrive'),
     makeProp(nextId(), 'barrel', { x: 16, y: 36 }),
     makeProp(nextId(), 'barrel', { x: 20, y: 36 }),
   );
 
-  // Zone 5 (y=24): Inner Sanctum Defense Line
-  addBarricadeRow(props, nextId, 13, 23, 27);
-  addSquadPack(enemies, nextId, 18, 23, 2, 10, 3, 2);
+  bunkers.push(makeBunker(nextId(), 'cyan_pillbox', { x: 18, y: 24 }, 2));
+  addSquadPack(enemies, nextId, 18, 23, 2, 9, 2, 2);
   props.push(
     makeProp(nextId(), 'barrel', { x: 15, y: 24 }),
-    makeProp(nextId(), 'barrel', { x: 18, y: 22 }),
     makeProp(nextId(), 'barrel', { x: 21, y: 24 }),
   );
 
-  // Boss Plaza: DA VOID-MAW LEVIATHAN!
   const boss = makeChoppahEnemy(nextId(), 'boss_void_maw', { x: 18, y: 13.5 }, 2);
   enemies.push(boss);
-  addSquadPack(enemies, nextId, 10, 15, 2, 5, 2, 0);
-  addSquadPack(enemies, nextId, 26, 15, 2, 5, 2, 0);
+  addSquadPack(enemies, nextId, 10, 15, 2, 5, 1, 0);
+  addSquadPack(enemies, nextId, 26, 15, 2, 5, 1, 0);
   props.push(
     makeProp(nextId(), 'barrel', { x: 11, y: 12 }),
     makeProp(nextId(), 'barrel', { x: 25, y: 12 }),
     makeProp(nextId(), 'barrel', { x: 18, y: 18 }),
   );
 
-  return { meta, map, spawnPos, dropChoppahPos, enemies, props, bossId: boss.id };
+  return { meta, map, spawnPos, dropChoppahPos, enemies, props, bunkers, bossId: boss.id };
 }

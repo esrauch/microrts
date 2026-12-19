@@ -8,6 +8,7 @@
  *   + Active Altar Mutation Pills + Mobile Big CHOPPA Slash Button
  * - Stage Clear / Clock-Out Carnage Breakdown (including 5 Death-Mode counts!)
  */
+import { getRageSkulls, MAX_RAGE_ENERGY, SKULL_COST } from '../game/choppah_sim';
 import { ALTAR_MUTATION_INFO, CHOPPAH_STAGES } from '../game/choppah_stages';
 import type { ChoppahRunState, ChoppahStageIndex, FrenzyRank } from '../game/choppah_types';
 
@@ -22,7 +23,7 @@ export interface ChoppahHudCallbacks {
   onPressLeap(): void;
   onPressHarpoon(): void;
   onPressSpin(): void;
-  onPressMeteor(): void;
+  onPressRage(): void;
   onHoldPrimary(holding: boolean): void;
 }
 
@@ -82,8 +83,20 @@ function injectStyles(): void {
     .ch-chain-num { font-size: 13px; font-weight: 900; color: #fef08a; margin-top: 2px; }
     .ch-combo-track { height: 5px; background: #1e293b; margin-top: 4px; border: 1px solid #000; }
     .ch-combo-fill { height: 100%; background: linear-gradient(90deg, #f97316, #4ade80); }
-    .ch-muts { position: fixed; bottom: 88px; left: 10px; display: flex; flex-wrap: wrap; gap: 4px; max-width: 60vw; }
+    .ch-muts { position: fixed; bottom: 118px; left: 10px; display: flex; flex-wrap: wrap; gap: 4px; max-width: 60vw; }
     .ch-mut-pill { background: rgba(10, 16, 12, 0.9); border: 1.5px solid #4ade80; color: #4ade80; font-size: 10px; font-weight: 900; padding: 2px 6px; }
+    .ch-rage-rack { position: fixed; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 76px); left: 50%; transform: translateX(-50%); background: rgba(10, 8, 16, 0.9); border: 2px solid #ca8a04; padding: 4px 10px; display: flex; align-items: center; gap: 6px; box-shadow: 0 3px 0 #000; }
+    .ch-rage-rack.god { border-color: #4ade80; box-shadow: 0 0 18px rgba(74, 222, 128, 0.7), 0 3px 0 #000; background: #0f291a; }
+    .ch-rage-lbl { font-size: 10px; font-weight: 900; color: #facc15; letter-spacing: 0.06em; white-space: nowrap; }
+    .ch-skulls { display: flex; align-items: center; gap: 4px; }
+    .ch-skull { position: relative; width: 26px; height: 26px; background: #181422; border: 1.5px solid #334155; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .ch-skull .fill { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(74, 222, 128, 0.35); }
+    .ch-skull img { width: 24px; height: 24px; image-rendering: pixelated; position: relative; z-index: 1; opacity: 0.28; filter: grayscale(1); }
+    .ch-skull.full { border-color: #4ade80; box-shadow: 0 0 8px rgba(74, 222, 128, 0.65); }
+    .ch-skull.full img { opacity: 1; filter: none; }
+    .ch-skull.blazing { border-color: #fef08a; animation: chPulse 0.4s infinite alternate; }
+    .ch-god-bar { width: 150px; height: 14px; background: #1e293b; border: 1.5px solid #4ade80; position: relative; overflow: hidden; }
+    .ch-god-fill { height: 100%; background: linear-gradient(90deg, #4ade80, #facc15); }
     .ch-dock { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 6px; pointer-events: none; }
     .ch-ab { position: relative; width: 68px; height: 64px; background: linear-gradient(180deg, #1f1b2e 0%, #0d0b14 100%); border: 2px solid #ca8a04; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px; box-shadow: 0 3px 0 #000; }
     .ch-ab.ready { border-color: #facc15; }
@@ -117,10 +130,15 @@ function injectStyles(): void {
     @keyframes chPulse { from { transform: scale(1); } to { transform: scale(1.05); } }
     @media (max-width: 640px) {
       .ch-dock { left: auto; right: 8px; transform: none; gap: 4px; }
+      .ch-rage-rack { left: auto; right: 8px; transform: none; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 68px); padding: 3px 7px; gap: 4px; }
+      .ch-skull { width: 22px; height: 22px; }
+      .ch-skull img { width: 20px; height: 20px; }
       .ch-ab { width: 56px; height: 56px; padding: 3px; }
       .ch-ab.primary { width: 64px; height: 64px; }
       .ch-ab .k { display: none; }
       .ch-clock { font-size: 16px; }
+      .ch-wargod { max-width: calc(100vw - 134px); font-size: 9.5px; padding: 4px 6px; }
+      .ch-wargod img { width: 24px; height: 24px; }
       .ch-boss-bar { top: 108px; width: min(94vw, 355px); }
       .ch-combo { top: 54px; min-width: 96px; padding: 4px 8px; }
       .ch-rank-big { font-size: 20px; }
@@ -166,12 +184,24 @@ export function createChoppahHud(root: HTMLElement, cb: ChoppahHudCallbacks): Ch
       <div class="ch-combo-track"><div class="ch-combo-fill" data-role="combo-fill" style="width:0%"></div></div>
     </div>
     <div class="ch-muts" data-role="muts"></div>
+    <div class="ch-rage-rack" data-role="rage-rack">
+      <span class="ch-rage-lbl" data-role="rage-lbl">RAGE SKULLZ</span>
+      <div class="ch-skulls" data-role="skulls">
+        ${[0, 1, 2, 3, 4]
+          .map(
+            (i) =>
+              `<div class="ch-skull" data-skull="${i}"><div class="fill" style="height:0%"></div><img src="./art/choppah/rage_skull.png" alt="" /></div>`,
+          )
+          .join('')}
+      </div>
+      <div class="ch-god-bar" data-role="god-bar" style="display:none"><div class="ch-god-fill" data-role="god-fill" style="width:100%"></div></div>
+    </div>
     <div class="ch-dock">
-      <button class="ch-ab primary" data-role="btn-primary"><span class="k">LMB</span><span class="nm">CHOPPA</span><span class="st">CLEAVE</span></button>
+      <button class="ch-ab primary" data-role="btn-primary"><span class="k">LMB</span><span class="nm">CHOPPA</span><span class="st">PARRY/CUT</span></button>
       <button class="ch-ab" data-role="btn-leap"><span class="k">Q</span><span class="nm">LEAP<br/>KRUMP</span><span class="st" data-role="st-leap">RDY</span></button>
       <button class="ch-ab" data-role="btn-harpoon"><span class="k">RMB</span><span class="nm">KLAW<br/>HOOK</span><span class="st" data-role="st-harpoon">RDY</span></button>
       <button class="ch-ab" data-role="btn-spin"><span class="k">E</span><span class="nm">CHOPPA<br/>NADO</span><span class="st" data-role="st-spin">RDY</span></button>
-      <button class="ch-ab" data-role="btn-meteor"><span class="k">R</span><span class="nm">METEOR</span><span class="st" data-role="st-meteor">35%</span></button>
+      <button class="ch-ab" data-role="btn-rage"><span class="k">R</span><span class="nm" data-role="nm-rage">EX<br/>WAVE</span><span class="st" data-role="st-rage">1 SKULL</span></button>
     </div>
   `;
 
@@ -199,15 +229,22 @@ export function createChoppahHud(root: HTMLElement, cb: ChoppahHudCallbacks): Ch
   const chainEl = q<HTMLDivElement>('chain');
   const comboFillEl = q<HTMLDivElement>('combo-fill');
   const mutsEl = q<HTMLDivElement>('muts');
+  const rageRack = q<HTMLDivElement>('rage-rack');
+  const rageLbl = q<HTMLSpanElement>('rage-lbl');
+  const skullsWrap = q<HTMLDivElement>('skulls');
+  const skullEls = Array.from(skullsWrap.querySelectorAll<HTMLDivElement>('[data-skull]'));
+  const godBar = q<HTMLDivElement>('god-bar');
+  const godFill = q<HTMLDivElement>('god-fill');
   const btnPrimary = q<HTMLButtonElement>('btn-primary');
   const btnLeap = q<HTMLButtonElement>('btn-leap');
   const btnHarpoon = q<HTMLButtonElement>('btn-harpoon');
   const btnSpin = q<HTMLButtonElement>('btn-spin');
-  const btnMeteor = q<HTMLButtonElement>('btn-meteor');
+  const btnRage = q<HTMLButtonElement>('btn-rage');
+  const nmRage = q<HTMLSpanElement>('nm-rage');
   const stLeap = q<HTMLSpanElement>('st-leap');
   const stHarpoon = q<HTMLSpanElement>('st-harpoon');
   const stSpin = q<HTMLSpanElement>('st-spin');
-  const stMeteor = q<HTMLSpanElement>('st-meteor');
+  const stRage = q<HTMLSpanElement>('st-rage');
 
   muteBtn.addEventListener('click', cb.onToggleMute);
   btnLeap.addEventListener('pointerdown', (e) => {
@@ -222,9 +259,9 @@ export function createChoppahHud(root: HTMLElement, cb: ChoppahHudCallbacks): Ch
     e.stopPropagation();
     cb.onPressSpin();
   });
-  btnMeteor.addEventListener('pointerdown', (e) => {
+  btnRage.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
-    cb.onPressMeteor();
+    cb.onPressRage();
   });
   btnPrimary.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
@@ -253,8 +290,10 @@ export function createChoppahHud(root: HTMLElement, cb: ChoppahHudCallbacks): Ch
         </div>
         <button class="ch-go" data-action="launch">GET TO DA CHOPPAH!!</button>
         <div class="ch-controls-hint">
-          <b>DESKTOP:</b> WASD Move · Mouse Aim · LMB Chain-Choppa · Q/Space Leap Krump (Resets on Kill!) · RMB/Shift Klaw Harpoon · E Choppa-Nado (Reflects Shots!) · R Meteor<br/>
-          <b>MOBILE:</b> Drag Left Side = Virtual Stick · Right Arcade Buttons = Abilities · YOU CANNOT DIE — RACE THE 3:00 CLOCK FOR WAAAGH!! RANK!
+          <span style="color:#f472b6"><b>● PINK ORBS:</b> PARRY w/ Choppa/Spin (+1 Skull!)</span> ·
+          <span style="color:#fb923c"><b>● ORANGE LASERS/BUNKERS:</b> Q LEAP OVER!</span> ·
+          <span style="color:#38bdf8"><b>● CYAN SHIELDS:</b> RMB HARPOON RIP!</span><br/>
+          <b>R / F RAGE:</b> 1–4 Skulls = EX Mega-Wave · <b>5/5 Skulls = WAAAGH!! GOD-BERSERK!!</b>
         </div>
       </div>
     `;
@@ -288,6 +327,12 @@ export function createChoppahHud(root: HTMLElement, cb: ChoppahHudCallbacks): Ch
           <div class="ch-stat"><div class="l">PEAK KILL CHAIN</div><div class="v">x${run.bestCombo}</div></div>
           <div class="ch-stat"><div class="l">TOTAL KILLS</div><div class="v">${run.totalKills}</div></div>
           <div class="ch-stat"><div class="l">TIME REMAINING</div><div class="v">${fmtClock(run.clockRemaining)}</div></div>
+        </div>
+        <div class="ch-deaths">
+          <span style="color:#f472b6">PARRIES: ${run.parryCount}</span>
+          <span style="color:#fb923c">VAULTS: ${run.perfectVaultCount}</span>
+          <span style="color:#38bdf8">SHIELD RIPS: ${run.shieldRipCount}</span>
+          <span style="color:#facc15">BUNKERS: ${run.bunkersBreached}</span>
         </div>
         <div class="ch-deaths">
           <span style="color:#f87171">BISECTED: ${run.deathCounts.bisected}</span>
@@ -343,7 +388,8 @@ export function createChoppahHud(root: HTMLElement, cb: ChoppahHudCallbacks): Ch
       const boss = run.enemies.find((e) => e.id === run.bossId && e.hp > 0 && e.awakened);
       if (boss) {
         bossBar.style.display = 'block';
-        bossNameEl.textContent = boss.name;
+        bossNameEl.textContent =
+          boss.cyanShieldHp > 0 ? `${boss.name} · HARPOON CYAN SHIELD!` : boss.name;
         bossHpEl.textContent = `${Math.ceil(boss.hp)}/${boss.maxHp}`;
         bossFillEl.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100).toFixed(1)}%`;
       } else {
@@ -382,9 +428,46 @@ export function createChoppahHud(root: HTMLElement, cb: ChoppahHudCallbacks): Ch
             ? 'RDY'
             : `${b.spinCd.toFixed(1)}s`;
 
-      const ultReady = b.ultCharge >= 100;
-      btnMeteor.className = `ch-ab ${ultReady ? 'ult-ready' : 'cd'}`;
-      stMeteor.textContent = ultReady ? 'READY!' : `${Math.floor(b.ultCharge)}%`;
+      // Cuphead-Style 5-Rage-Skull Meter & Smart R Button (EX Wave -> GOD-BERSERK -> Meteor Finisher!)
+      const skulls = getRageSkulls(b);
+      const isGod = b.godBerserkTimer > 0;
+      const isMaxRage = b.rageEnergy >= MAX_RAGE_ENERGY;
+      rageRack.className = `ch-rage-rack ${isGod || isMaxRage ? 'god' : ''}`;
+      if (isGod) {
+        rageLbl.textContent = `GOD-BERSERK ${b.godBerserkTimer.toFixed(1)}s`;
+        skullsWrap.style.display = 'none';
+        godBar.style.display = 'block';
+        godFill.style.width = `${Math.max(0, (b.godBerserkTimer / b.godBerserkDuration) * 100).toFixed(1)}%`;
+        btnRage.className = 'ch-ab ult-ready';
+        nmRage.innerHTML = 'METEOR<br/>FINISH';
+        stRage.textContent = 'DROP!';
+      } else {
+        rageLbl.textContent = isMaxRage ? '5/5 GOD-BERSERK!' : `RAGE ${skulls}/5`;
+        skullsWrap.style.display = 'flex';
+        godBar.style.display = 'none';
+        for (let i = 0; i < skullEls.length; i++) {
+          const el = skullEls[i];
+          if (!el) continue;
+          const fillPct = Math.max(0, Math.min(100, b.rageEnergy - i * SKULL_COST));
+          const fillDiv = el.querySelector<HTMLDivElement>('.fill');
+          if (fillDiv) fillDiv.style.height = `${fillPct.toFixed(0)}%`;
+          const isFull = fillPct >= 100;
+          el.className = `ch-skull ${isFull ? 'full' : ''} ${isMaxRage ? 'blazing' : ''}`;
+        }
+        if (isMaxRage) {
+          btnRage.className = 'ch-ab ult-ready';
+          nmRage.innerHTML = 'GOD<br/>BERSERK';
+          stRage.textContent = '5/5 GO!';
+        } else if (skulls >= 1) {
+          btnRage.className = 'ch-ab ready';
+          nmRage.innerHTML = 'EX<br/>WAVE';
+          stRage.textContent = `${skulls} SKL`;
+        } else {
+          btnRage.className = 'ch-ab cd';
+          nmRage.innerHTML = 'EX<br/>WAVE';
+          stRage.textContent = `${Math.floor(b.rageEnergy)}%`;
+        }
+      }
 
       const mutKey = b.mutations.join(',');
       if (mutsEl.dataset['key'] !== mutKey) {
