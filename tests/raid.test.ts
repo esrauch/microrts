@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   castMasterSkill,
+  commandFocusEnemy,
+  commandHealerTarget,
   commandMoveAllFormation,
   commandMoveHero,
   createRaidRun,
@@ -238,5 +240,101 @@ describe('IRON VANGUARD — Pure Real-Time 4-Hero Party Boss Rush', () => {
     expect(run.practiceMode).toBe(true);
     expect(run.boss.bossId).toBe('arachna_9');
     expect(run.relics.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('regression: focusEnemy chases distant adds for melee & wizard, Void-Bolt does not double-hit, focusAllyId falls back when topped off, Move-All cancels Rez, Phase Mark respects focus & pillars, and Bull-Charge stops at walls', () => {
+    const run = createRaidRun(2099);
+    startNewRun(run);
+
+    // 1. Focus distant add (> 10 tiles away) -> both Rogue and Wizard move toward it
+    const farMob = {
+      id: run.nextId++,
+      archetype: 'ring_breaker' as const,
+      pos: { x: 25, y: 15 },
+      vel: { x: 0, y: 0 },
+      radius: 0.72,
+      hp: 210,
+      maxHp: 210,
+      moveSpeed: 0,
+      damage: 10,
+      attackTimer: 5,
+      facing: 0,
+      hitFlash: 0,
+      frozenTimer: 10,
+      stunTimer: 0,
+      tauntedTimer: 0,
+      exposedTimer: 0,
+      shovedByRogueTimer: 0,
+      targetRingId: null,
+    };
+    run.mobs.push(farMob);
+    const rogue = getHero(run, 'rogue');
+    const wiz = getHero(run, 'wizard');
+    rogue.pos = { x: 5, y: 15 };
+    wiz.pos = { x: 5, y: 15 };
+    commandFocusEnemy(run, 'rogue', farMob.id);
+    commandFocusEnemy(run, 'wizard', farMob.id);
+    stepMany(run, 30, 0.05);
+    expect(rogue.pos.x).toBeGreaterThan(10);
+    expect(wiz.pos.x).toBeGreaterThan(9);
+
+    // 2. Phase Mark respects focusEnemyId on mob & pushes out of pillars
+    expect(castMasterSkill(run, 'phase_mark')).toBe(true);
+    expect(farMob.exposedTimer).toBeGreaterThan(5);
+
+    // 3. Void-Bolt splash does NOT double-hit direct target
+    farMob.hp = 200;
+    farMob.exposedTimer = 0;
+    rogue.attackTimer = 5;
+    wiz.attackTimer = 5;
+    run.projectiles.push({
+      id: run.nextId++,
+      team: 'player',
+      pos: { x: farMob.pos.x - 0.1, y: farMob.pos.y },
+      vel: { x: 1, y: 0 },
+      targetId: farMob.id,
+      damage: 40,
+      splashRadius: 1.5,
+      color: '#a855f7',
+      sourceHeroId: 'wizard',
+      age: 0,
+      life: 1,
+    });
+    stepRaid(run, 0.05);
+    expect(farMob.hp).toBe(160); // Exactly 40 dmg, NOT 40 + 18 splash!
+
+    // 4. focusAllyId heals injured non-focused ally when focused ally is at full HP
+    const tank = getHero(run, 'tank');
+    const healer = getHero(run, 'healer');
+    tank.hp = tank.maxHp;
+    wiz.hp = 100;
+    wiz.pos = { x: healer.pos.x + 2, y: healer.pos.y };
+    commandHealerTarget(run, 'tank');
+    stepMany(run, 25, 0.05);
+    expect(wiz.hp).toBeGreaterThan(100);
+
+    // 5. Move-All cancels Sister Astra's Rez channel so she dodges AoEs immediately
+    healer.rezChannelTimer = 1.5;
+    healer.rezTargetHeroId = 'rogue';
+    commandMoveAllFormation(run, { x: 12, y: 12 });
+    expect(healer.rezChannelTimer).toBe(0);
+    expect(healer.rezTargetHeroId).toBeNull();
+
+    // 6. Bull-Charge halts cleanly on arena wall impact
+    run.boss.pos = { x: 1.6, y: 5 };
+    run.boss.charging = true;
+    run.boss.chargeDir = { x: -1, y: 0 };
+    run.boss.chargeTimer = 1.0;
+    stepRaid(run, 0.05);
+    expect(run.boss.charging).toBe(false);
+
+    // 7. Draft records pickedForgeId cleanly
+    run.boss.hp = 1;
+    run.skillCooldowns.war_cry = 0;
+    tank.pos = { x: run.boss.pos.x, y: run.boss.pos.y + 1 };
+    castMasterSkill(run, 'war_cry');
+    expect(run.phase).toBe('draft');
+    expect(selectDraftForge(run, 'plasteel_plating')).toBe(true);
+    expect(run.pickedForgeId).toBe('plasteel_plating');
   });
 });

@@ -717,6 +717,48 @@ export function renderRaidFrame(
           ctx.restore();
         }
 
+        // Tank-Buster Target Ring directly on targeted hero so [W] Bulwark timing is unmistakable!
+        if (
+          h.alive &&
+          run.boss.cast?.kind === 'tank_buster' &&
+          run.boss.cast.targetHeroId === h.id
+        ) {
+          const frac = Math.min(1, run.boss.cast.elapsed / Math.max(0.01, run.boss.cast.duration));
+          const tbR = vp.tilePx * 1.45;
+          ctx.save();
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, tbR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.38)';
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, tbR * frac, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.font = '900 11px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('TANK-BUSTER! [W]', s.x, s.y - sz * 0.86);
+          ctx.restore();
+        }
+
+        // Rez Channel Progress Bar above Sister Astra!
+        if (h.alive && h.rezChannelTimer > 0) {
+          const rezFrac = 1 - Math.min(1, h.rezChannelTimer / 1.8);
+          ctx.save();
+          ctx.fillStyle = 'rgba(5, 6, 12, 0.9)';
+          ctx.fillRect(s.x - 32, s.y - sz * 0.9, 64, 12);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(s.x - 30, s.y - sz * 0.9 + 2, Math.round(60 * rezFrac), 8);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 8px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('REBOOTING...', s.x, s.y - sz * 0.9 + 9);
+          ctx.restore();
+        }
+
         // Bulwark Golden Shield Aura on Tank
         if (h.alive && h.bulwarkTimer > 0) {
           ctx.save();

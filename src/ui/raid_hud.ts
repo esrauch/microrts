@@ -283,9 +283,10 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
           ${run.draftForgeChoices
             .map((fid) => {
               const f = FORGE_MAP[fid];
-              const cls = run.pickedForgeInDraft ? 'dim' : '';
+              const picked = run.pickedForgeId === fid;
+              const cls = picked ? 'picked' : run.pickedForgeInDraft ? 'dim' : '';
               return `
-                <button class="rd-draft-card ${cls}" data-forge="${fid}" style="border-color:${f.color}">
+                <button class="rd-draft-card ${cls}" data-forge="${fid}" style="border-color:${picked ? '#4ade80' : f.color}">
                   <span class="dn" style="color:${f.color}">${f.name}</span>
                   <span class="ds">${f.summary}</span>
                 </button>`;
@@ -327,12 +328,16 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
           <div class="rd-stat"><div class="l">PILLARS / COILS / INTS</div><div class="v">${run.pillarsShattered} / ${run.coilsDetonated} / ${run.interruptsLanded}</div></div>
         </div>
         <div class="rd-practice-row">
-          <button class="rd-go" style="flex:1.5" data-action="retry">PLAY AGAIN!!</button>
+          <button class="rd-go" style="flex:1.5" data-action="retry">${run.practiceMode ? 'REPLAY BOSS!!' : 'PLAY AGAIN!!'}</button>
           <button class="rd-sec-btn" data-action="title">TITLE</button>
         </div>
       </div>
     `;
-    overlay.querySelector('[data-action="retry"]')?.addEventListener('click', cb.onStartNewRun);
+    overlay
+      .querySelector('[data-action="retry"]')
+      ?.addEventListener('click', () =>
+        run.practiceMode ? cb.onStartPractice(run.bossIndex) : cb.onStartNewRun(),
+      );
     overlay.querySelector('[data-action="title"]')?.addEventListener('click', cb.onBackToTitle);
   };
 
@@ -341,7 +346,7 @@ export function createRaidHud(root: HTMLElement, cb: RaidHudCallbacks): RaidHudC
       const run = cb.getRun();
       muteBtn.textContent = cb.isMuted() ? 'SFX OFF' : 'SFX ON';
 
-      const draftKey = `${run.pickedRelicInDraft}:${run.pickedForgeInDraft}:${run.relics.join(',')}`;
+      const draftKey = `${run.pickedRelicInDraft}:${run.pickedForgeId ?? ''}:${run.relics.join(',')}`;
       if (run.phase !== lastPhase || (run.phase === 'draft' && draftKey !== lastDraftKey)) {
         lastPhase = run.phase;
         lastDraftKey = draftKey;

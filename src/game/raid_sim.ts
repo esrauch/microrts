@@ -228,6 +228,7 @@ export function createRaidRun(seed = 1981): RaidRunState {
     draftForgeChoices: ['temper_weapons', 'plasteel_plating', 'cursed_overclock'],
     pickedRelicInDraft: false,
     pickedForgeInDraft: false,
+    pickedForgeId: null,
     partyDmgMult: 1,
     partyHpMult: 1,
     partyCdMult: 1,
@@ -268,6 +269,7 @@ export function startNewRun(run: RaidRunState): void {
   run.deathsCount = 0;
   run.pickedRelicInDraft = false;
   run.pickedForgeInDraft = false;
+  run.pickedForgeId = null;
   loadBossIntoRun(run, 0);
   run.phase = 'playing';
 }
@@ -293,6 +295,7 @@ function openDraftScreen(run: RaidRunState): void {
   run.phase = 'draft';
   run.pickedRelicInDraft = false;
   run.pickedForgeInDraft = false;
+  run.pickedForgeId = null;
 
   const available = RAID_RELICS.map((r) => r.id).filter((id) => !run.relics.includes(id));
   const pool = [...available];
@@ -326,6 +329,7 @@ export function selectDraftForge(run: RaidRunState, forgeId: ForgeUpgradeId): bo
     run.bossHpMult *= 1.15;
   }
   run.pickedForgeInDraft = true;
+  run.pickedForgeId = forgeId;
   emitAudio(run, 'relic_pick');
   return true;
 }
@@ -395,6 +399,10 @@ export function commandMoveAllFormation(run: RaidRunState, target: Vec2): void {
     const off = offsets[h.id];
     h.moveTarget = clampArenaPos({ x: c.x + off.x, y: c.y + off.y });
     h.focusEnemyId = null;
+    if (h.rezChannelTimer > 0) {
+      h.rezChannelTimer = 0;
+      h.rezTargetHeroId = null;
+    }
   }
 }
 
@@ -764,6 +772,37 @@ export function getSmartSkillTarget(run: RaidRunState, skillId: SkillId): Vec2 {
   return { ...run.boss.pos };
 }
 
+function pushOutOfPillars(
+  pos: Vec2,
+  radius: number,
+  props: readonly ArenaProp[],
+  dt = 0,
+  moveTarget: Vec2 | null = null,
+  moveSpeed = 0,
+): void {
+  for (const p of props) {
+    if (!p.intact || p.kind !== 'pillar') continue;
+    const minD = radius + p.radius;
+    const d = dist(pos, p.pos);
+    if (d < minD && d > 0.001) {
+      const nx = (pos.x - p.pos.x) / d;
+      const ny = (pos.y - p.pos.y) / d;
+      const push = minD - d;
+      pos.x += nx * push;
+      pos.y += ny * push;
+      if (moveTarget && dt > 0 && moveSpeed > 0) {
+        const tx1 = -ny;
+        const ty1 = nx;
+        const toGoalX = moveTarget.x - pos.x;
+        const toGoalY = moveTarget.y - pos.y;
+        const sign = tx1 * toGoalX + ty1 * toGoalY >= 0 ? 1 : -1;
+        pos.x += tx1 * sign * moveSpeed * 0.85 * dt;
+        pos.y += ty1 * sign * moveSpeed * 0.85 * dt;
+      }
+    }
+  }
+}
+
 export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?: Vec2): boolean {
   if (run.phase !== 'playing') return false;
   if (run.skillCooldowns[skillId] > 0) return false;
@@ -965,32 +1004,45 @@ export function castMasterSkill(run: RaidRunState, skillId: SkillId, targetPos?:
     return true;
   }
 
-  // [D] ROGUE: PHASE MARK (Blink behind Boss/Target + EXPOSED +50% dmg taken!)
+  // [D] ROGUE: PHASE MARK (Blink behind focused target or Boss + EXPOSED +50% dmg taken!)
   if (skillId === 'phase_mark') {
+    const focusMob = hero.focusEnemyId
+      ? run.mobs.find((m) => m.id === hero.focusEnemyId && m.hp > 0)
+      : null;
+    if (!focusMob && run.boss.hp <= 0) return false;
     setCd(spec.baseCd);
-    const target = run.boss;
-    const behindAngle = target.facing + Math.PI;
+    const targetPos = focusMob ? focusMob.pos : run.boss.pos;
+    const targetRad = focusMob ? focusMob.radius : run.boss.radius;
+    const targetFacing = focusMob ? focusMob.facing : run.boss.facing;
+    const behindAngle = targetFacing + Math.PI;
     const blinkPos = clampArenaPos({
-      x: target.pos.x + Math.cos(behindAngle) * (target.radius + 1.15),
-      y: target.pos.y + Math.sin(behindAngle) * (target.radius + 1.15),
+      x: targetPos.x + Math.cos(behindAngle) * (targetRad + 1.15),
+      y: targetPos.y + Math.sin(behindAngle) * (targetRad + 1.15),
     });
-    hero.pos = blinkPos;
+    pushOutOfPillars(blinkPos, hero.radius, run.props);
+    hero.pos = clampArenaPos(blinkPos);
     hero.moveTarget = null;
     hero.invulnTimer = 0.85;
-    hero.facing = Math.atan2(target.pos.y - hero.pos.y, target.pos.x - hero.pos.x);
-    target.exposedTimer = Math.max(target.exposedTimer, 6.5);
+    hero.facing = Math.atan2(targetPos.y - hero.pos.y, targetPos.x - hero.pos.x);
 
     emitAudio(run, 'phase_blink');
     pushVfx(run, {
       kind: 'slash',
-      pos: { ...target.pos },
+      pos: { ...targetPos },
       radius: 2.8,
       angle: hero.facing,
       color: '#38bdf8',
       duration: 0.35,
     });
-    damageBoss(run, Math.round(85 * run.partyDmgMult), 'rogue');
-    pushFloatText(run, target.pos, 'EXPOSED (+50% DMG)!!', '#38bdf8');
+    if (focusMob) {
+      focusMob.exposedTimer = Math.max(focusMob.exposedTimer, 6.5);
+      damageMob(run, focusMob, Math.round(85 * run.partyDmgMult), 'rogue');
+      pushFloatText(run, focusMob.pos, 'EXPOSED (+50% DMG)!!', '#38bdf8');
+    } else {
+      run.boss.exposedTimer = Math.max(run.boss.exposedTimer, 6.5);
+      damageBoss(run, Math.round(85 * run.partyDmgMult), 'rogue');
+      pushFloatText(run, run.boss.pos, 'EXPOSED (+50% DMG)!!', '#38bdf8');
+    }
     return true;
   }
 
@@ -1363,6 +1415,10 @@ function finishBossCast(run: RaidRunState): void {
     for (const h of run.heroes) {
       if (h.alive) damageHero(run, h, 98, true);
     }
+    for (const f of run.friendlies) {
+      f.hp -= 65;
+      f.hitFlash = 0.18;
+    }
     b.abilityCd = 5.0;
   } else if (cast.kind === 'brood_mend') {
     const healAmt = Math.round(b.maxHp * 0.12);
@@ -1600,62 +1656,54 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       }
     }
 
-    // Auto-Chase if melee hero has no explicit move target (keeps melee engaging cleanly!)
-    if (!moving && (h.id === 'tank' || h.id === 'rogue')) {
+    // Explicit focus-enemy chase (any combat hero, unlimited range!) OR passive melee auto-chase (< 6.5 tiles)
+    if (!moving && h.id !== 'healer') {
       const focusMob = h.focusEnemyId
         ? run.mobs.find((m) => m.id === h.focusEnemyId && m.hp > 0)
         : null;
-      const targetPos = focusMob ? focusMob.pos : run.boss.hp > 0 ? run.boss.pos : null;
+      const focusBoss = h.focusEnemyId === run.boss.id && run.boss.hp > 0;
+      const hasExplicitFocus = Boolean(focusMob || focusBoss);
+      const targetPos = focusMob
+        ? focusMob.pos
+        : focusBoss || h.id === 'tank' || h.id === 'rogue'
+          ? run.boss.hp > 0
+            ? run.boss.pos
+            : null
+          : null;
       const targetRad = focusMob ? focusMob.radius : run.boss.radius;
-      // Don't pull hero out of a Control Ring they are actively capturing!
-      const capturingRing = run.rings.some(
-        (r) => r.owner !== 'player' && dist(h.pos, r.pos) <= r.radius,
-      );
+      // Don't passively pull hero out of a Control Ring they are actively capturing!
+      const capturingRing =
+        !hasExplicitFocus &&
+        run.rings.some((r) => r.owner !== 'player' && dist(h.pos, r.pos) <= r.radius);
       if (targetPos && !capturingRing) {
         const d = dist(h.pos, targetPos);
-        if (d > h.range + targetRad - 0.25 && d < 6.5) {
+        const maxChaseDist = hasExplicitFocus ? 40 : 6.5;
+        if (d > h.range + targetRad - 0.25 && d < maxChaseDist) {
           const ang = Math.atan2(targetPos.y - h.pos.y, targetPos.x - h.pos.x);
           h.facing = ang;
-          h.pos.x += Math.cos(ang) * h.moveSpeed * 0.9 * rawDt;
-          h.pos.y += Math.sin(ang) * h.moveSpeed * 0.9 * rawDt;
+          h.pos.x += Math.cos(ang) * h.moveSpeed * (hasExplicitFocus ? 1.0 : 0.9) * rawDt;
+          h.pos.y += Math.sin(ang) * h.moveSpeed * (hasExplicitFocus ? 1.0 : 0.9) * rawDt;
         }
       }
     }
 
     // Push out of intact pillars with smooth tangential slide-around when moving!
-    for (const p of run.props) {
-      if (!p.intact || p.kind !== 'pillar') continue;
-      const minD = h.radius + p.radius;
-      const d = dist(h.pos, p.pos);
-      if (d < minD && d > 0.001) {
-        const nx = (h.pos.x - p.pos.x) / d;
-        const ny = (h.pos.y - p.pos.y) / d;
-        const push = minD - d;
-        h.pos.x += nx * push;
-        h.pos.y += ny * push;
-        if (h.moveTarget) {
-          // Slide smoothly around the side of the pillar closer to destination
-          const tx1 = -ny;
-          const ty1 = nx;
-          const toGoalX = h.moveTarget.x - h.pos.x;
-          const toGoalY = h.moveTarget.y - h.pos.y;
-          const sign = tx1 * toGoalX + ty1 * toGoalY >= 0 ? 1 : -1;
-          h.pos.x += tx1 * sign * h.moveSpeed * 0.85 * rawDt;
-          h.pos.y += ty1 * sign * h.moveSpeed * 0.85 * rawDt;
-        }
-      }
-    }
+    pushOutOfPillars(h.pos, h.radius, run.props, rawDt, h.moveTarget, h.moveSpeed);
     h.pos = clampArenaPos(h.pos);
 
     // Autocast / Auto-Attack / Auto-Heal!
     h.attackTimer = Math.max(0, h.attackTimer - rawDt * haste);
 
     if (h.id === 'healer') {
-      // Cyber-Cleric: Auto-Heal lowest-% living ally in range (or focused ally)!
+      // Cyber-Cleric: prioritize focusAllyId ONLY while they need healing (< 96% HP), else lowest-% ally!
       let healTarget: HeroState | null = null;
       if (h.focusAllyId) {
         const fa = getHero(run, h.focusAllyId);
-        if (fa.alive && dist(h.pos, fa.pos) <= h.range) healTarget = fa;
+        if (!fa.alive) {
+          h.focusAllyId = null;
+        } else if (fa.hp < fa.maxHp * 0.96 && dist(h.pos, fa.pos) <= h.range) {
+          healTarget = fa;
+        }
       }
       if (!healTarget) {
         let lowestFrac = 1.01;
@@ -1757,9 +1805,11 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       if (boss.staggerTimer === 0) boss.staggerDmgMult = 1;
     } else if (boss.charging) {
       boss.chargeTimer = Math.max(0, boss.chargeTimer - rawDt);
-      boss.pos.x += boss.chargeDir.x * 13.5 * rawDt;
-      boss.pos.y += boss.chargeDir.y * 13.5 * rawDt;
-      boss.pos = clampArenaPos(boss.pos);
+      const nextX = boss.pos.x + boss.chargeDir.x * 13.5 * rawDt;
+      const nextY = boss.pos.y + boss.chargeDir.y * 13.5 * rawDt;
+      const hitWall =
+        nextX <= 1.35 || nextX >= ARENA_W - 1.35 || nextY <= 1.45 || nextY >= ARENA_H - 1.35;
+      boss.pos = clampArenaPos({ x: nextX, y: nextY });
 
       // Check collision with intact Obsidian Pillar -> CRASH!! 4.5s STUN (2x DMG)!
       let crashed = false;
@@ -1794,7 +1844,10 @@ export function stepRaid(run: RaidRunState, dt: number): void {
             h.invulnTimer = Math.max(h.invulnTimer, 0.55);
           }
         }
-        if (boss.chargeTimer <= 0) boss.charging = false;
+        if (boss.chargeTimer <= 0 || hitWall) {
+          boss.charging = false;
+          if (hitWall) pushShake(run, 6);
+        }
       }
     } else if (boss.cast) {
       boss.cast.elapsed += rawDt;
@@ -1980,6 +2033,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       m.facing = ang;
       m.pos.x += Math.cos(ang) * m.moveSpeed * rawDt;
       m.pos.y += Math.sin(ang) * m.moveSpeed * rawDt;
+      pushOutOfPillars(m.pos, m.radius, run.props, rawDt, goalPos, m.moveSpeed);
       m.pos = clampArenaPos(m.pos);
     }
   }
@@ -2016,6 +2070,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       if (d > f.radius + targetRad + 0.35) {
         f.pos.x += Math.cos(f.facing) * f.moveSpeed * rawDt;
         f.pos.y += Math.sin(f.facing) * f.moveSpeed * rawDt;
+        pushOutOfPillars(f.pos, f.radius, run.props, rawDt, nearest.pos, f.moveSpeed);
         f.pos = clampArenaPos(f.pos);
       } else {
         f.attackTimer -= rawDt;
@@ -2071,6 +2126,12 @@ export function stepRaid(run: RaidRunState, dt: number): void {
           for (const h of run.heroes) {
             if (h.alive && dist(h.pos, t.pos) <= t.radius) damageHero(run, h, t.damage, true);
           }
+          for (const f of run.friendlies) {
+            if (dist(f.pos, t.pos) <= t.radius) {
+              f.hp -= Math.round(t.damage * 0.65);
+              f.hitFlash = 0.16;
+            }
+          }
           if (t.leaveAcid) {
             run.telegraphs.push({
               id: run.nextId++,
@@ -2092,6 +2153,14 @@ export function stepRaid(run: RaidRunState, dt: number): void {
             const ang = Math.atan2(h.pos.y - t.pos.y, h.pos.x - t.pos.x);
             if (d <= t.radius && Math.abs(angleDiff(ang, t.angle)) <= t.coneHalfAngle) {
               damageHero(run, h, t.damage, true);
+            }
+          }
+          for (const f of run.friendlies) {
+            const d = dist(t.pos, f.pos);
+            const ang = Math.atan2(f.pos.y - t.pos.y, f.pos.x - t.pos.x);
+            if (d <= t.radius && Math.abs(angleDiff(ang, t.angle)) <= t.coneHalfAngle) {
+              f.hp -= Math.round(t.damage * 0.65);
+              f.hitFlash = 0.16;
             }
           }
         }
@@ -2124,6 +2193,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
     pr.pos.y += pr.vel.y * rawDt;
 
     let hit = false;
+    let directHitMobId: number | null = null;
     if (pr.team === 'player') {
       if (run.boss.hp > 0 && dist(pr.pos, run.boss.pos) <= run.boss.radius + 0.4) {
         if (pr.shredArmor) run.boss.armorShredTimer = Math.max(run.boss.armorShredTimer, 4.0);
@@ -2133,6 +2203,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
         for (const m of run.mobs) {
           if (m.hp > 0 && dist(pr.pos, m.pos) <= m.radius + 0.45) {
             damageMob(run, m, pr.damage, pr.sourceHeroId);
+            directHitMobId = m.id;
             hit = true;
             break;
           }
@@ -2140,7 +2211,7 @@ export function stepRaid(run: RaidRunState, dt: number): void {
       }
       if (hit && pr.splashRadius > 0) {
         for (const m of run.mobs) {
-          if (m.hp > 0 && dist(pr.pos, m.pos) <= pr.splashRadius) {
+          if (m.hp > 0 && m.id !== directHitMobId && dist(pr.pos, m.pos) <= pr.splashRadius) {
             damageMob(run, m, Math.round(pr.damage * 0.45), pr.sourceHeroId);
           }
         }

@@ -331,6 +331,7 @@ export interface RaidRunState {
   draftForgeChoices: ForgeUpgradeId[];
   pickedRelicInDraft: boolean;
   pickedForgeInDraft: boolean;
+  pickedForgeId: ForgeUpgradeId | null;
   partyDmgMult: number;
   partyHpMult: number;
   partyCdMult: number;

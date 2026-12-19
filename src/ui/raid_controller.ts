@@ -7,6 +7,7 @@
  *   with double-tap quick-cast fallback & Esc/right-click cancel!).
  * - Desktop bonus: `1/2/3/4` select hero + Right-Click move/focus; `Space` Rally; `M` Mute.
  */
+import { ARENA_H, ARENA_W } from '../game/raid_bosses';
 import { SKILL_MAP } from '../game/raid_relics';
 import {
   castMasterSkill,
@@ -68,15 +69,20 @@ export function mountIronVanguard(
   let selectedHeroId: HeroId | null = 'tank';
   let dragHeroId: HeroId | null = null;
   let dragWorld: Vec2 | null = null;
+  let dragStartScreen: Vec2 | null = null;
   let activePointerId: number | null = null;
   let armedSkillId: SkillId | null = null;
   let pointerWorld: Vec2 | null = null;
   let rafId = 0;
   let destroyed = false;
 
+  const isInsideArena = (w: Vec2): boolean =>
+    w.x >= -0.4 && w.x <= ARENA_W + 0.4 && w.y >= -0.4 && w.y <= ARENA_H + 0.4;
+
   const pickHeroAt = (w: Vec2): HeroId | null => {
     let best: HeroId | null = null;
-    let bestD = 1.45;
+    // Pixel-scaled hitbox (~28px on mobile!) so thumb dragging never misses
+    let bestD = Math.max(1.45, 28 / Math.max(10, vp.tilePx));
     for (const h of run.heroes) {
       if (!h.alive) continue;
       const d = Math.hypot(h.pos.x - w.x, h.pos.y - w.y);
@@ -89,14 +95,15 @@ export function mountIronVanguard(
   };
 
   const pickEnemyIdAt = (w: Vec2): number | null => {
+    const pad = Math.max(0.85, 22 / Math.max(10, vp.tilePx));
     for (const m of run.mobs) {
-      if (m.hp > 0 && Math.hypot(m.pos.x - w.x, m.pos.y - w.y) <= m.radius + 0.85) {
+      if (m.hp > 0 && Math.hypot(m.pos.x - w.x, m.pos.y - w.y) <= m.radius + pad) {
         return m.id;
       }
     }
     if (
       run.boss.hp > 0 &&
-      Math.hypot(run.boss.pos.x - w.x, run.boss.pos.y - w.y) <= run.boss.radius + 0.8
+      Math.hypot(run.boss.pos.x - w.x, run.boss.pos.y - w.y) <= run.boss.radius + pad
     ) {
       return run.boss.id;
     }
@@ -108,6 +115,9 @@ export function mountIronVanguard(
     audio.unlock();
     const spec = SKILL_MAP[skillId];
     if (run.skillCooldowns[skillId] > 0) return;
+    const owner = run.heroes.find((h) => h.id === spec.heroId);
+    if (!owner || !owner.alive) return;
+    if (owner.webbedTimer > 0 && skillId !== 'bio_reboot') return;
 
     if (spec.targeted === 'instant') {
       armedSkillId = null;
@@ -214,11 +224,18 @@ export function mountIronVanguard(
 
     // 1. If a Tap->Target skill ([S] Meteor Rift or [F] Grav-Shove) is armed -> FIRE IT THERE!
     if (armedSkillId) {
+      if (!isInsideArena(w)) {
+        armedSkillId = null;
+        return;
+      }
       const sk = armedSkillId;
       armedSkillId = null;
       castMasterSkill(run, sk, w);
       return;
     }
+
+    // Ignore stray taps on the dark lava margin outside the arena (especially on mobile portrait!)
+    if (!isInsideArena(w)) return;
 
     // 2. Battleheart Drag-From-Hero OR Empty-Ground Move-All Formation!
     const hitHero = pickHeroAt(w);
@@ -226,6 +243,7 @@ export function mountIronVanguard(
       selectedHeroId = hitHero;
       dragHeroId = hitHero;
       dragWorld = w;
+      dragStartScreen = { x: e.clientX, y: e.clientY };
       activePointerId = e.pointerId;
     } else {
       // Empty ground tap/click -> Move ALL heroes in crisp formation out of big AoEs!
@@ -245,9 +263,16 @@ export function mountIronVanguard(
     if (!dragHeroId || e.pointerId !== activePointerId) return;
     const w = getArenaPosFromEvent(e);
     const heroId = dragHeroId;
+    const movedPx = dragStartScreen
+      ? Math.hypot(e.clientX - dragStartScreen.x, e.clientY - dragStartScreen.y)
+      : 0;
     dragHeroId = null;
     dragWorld = null;
+    dragStartScreen = null;
     activePointerId = null;
+
+    // Pure tap (< 9px drag) only selects the hero — NEVER cancels Rez or clears focus!
+    if (movedPx < 9) return;
 
     if (heroId === 'healer') {
       const targetAlly = pickHeroAt(w);
