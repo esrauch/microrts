@@ -6,8 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>BREACH BOYZ · Space Orc Siege</title>
-    <link rel="icon" type="image/png" href="./art/breach/icons/icon_squig.png" />
+    <title>microrts · Tactical Ops</title>
     <style>
       * {
         box-sizing: border-box;
@@ -22,7 +21,7 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #120b09;
+        background: #140a08;
         font-family:
           'Segoe UI',
           system-ui,
@@ -30,7 +29,7 @@
           BlinkMacSystemFont,
           Roboto,
           sans-serif;
-        color: #f3e8d8;
+        color: #e6eef5;
       }
       #game {
         display: block;
@@ -46,15 +45,477 @@
         pointer-events: none;
         z-index: 10;
       }
+      /* Compact Terran Industrial Console Top Bar (375px phone-safe) */
+      #top-bar {
+        position: fixed;
+        top: max(6px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(calc(100vw - 12px), 468px);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 6px 10px;
+        background: linear-gradient(180deg, rgba(44, 52, 62, 0.94) 0%, rgba(20, 25, 31, 0.96) 100%);
+        border: 1.5px solid #596878;
+        box-shadow:
+          inset 0 1px 0 rgba(200, 225, 245, 0.22),
+          inset 0 -2px 0 rgba(0, 0, 0, 0.55),
+          0 4px 14px rgba(0, 0, 0, 0.65);
+        clip-path: polygon(
+          8px 0,
+          calc(100% - 8px) 0,
+          100% 8px,
+          100% calc(100% - 8px),
+          calc(100% - 8px) 100%,
+          8px 100%,
+          0 calc(100% - 8px),
+          0 8px
+        );
+        pointer-events: auto;
+      }
+      .top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+      }
+      .top-row.sub-row {
+        font-size: 10.5px;
+        color: #9cb2c9;
+        padding-top: 2px;
+        border-top: 1px solid rgba(110, 132, 154, 0.25);
+        letter-spacing: 0.04em;
+      }
+      .top-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .stat-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+      }
+      .dot.hull {
+        background: #52ff9a;
+        box-shadow: 0 0 6px #52ff9a;
+      }
+      .dot.energy {
+        background: #d878ff;
+        box-shadow: 0 0 6px #d878ff;
+      }
+      .cloak-pill {
+        font-size: 10px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        padding: 2px 7px;
+        border: 1px solid #354556;
+        white-space: nowrap;
+        clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+      }
+      .cloak-pill.cloaked {
+        background: rgba(14, 58, 72, 0.92);
+        color: #6df8ff;
+        border-color: #3cc6d4;
+      }
+      .cloak-pill.detected {
+        background: rgba(155, 22, 18, 0.95);
+        color: #fff2c2;
+        border-color: #ff6a57;
+        box-shadow: 0 0 8px rgba(255, 72, 54, 0.7);
+      }
+      .pill-btn {
+        background: linear-gradient(180deg, #3c4856 0%, #202730 100%);
+        color: #d7e4f2;
+        border: 1px solid #637587;
+        border-radius: 3px;
+        padding: 3px 8px;
+        font-size: 11px;
+        font-weight: 800;
+        cursor: pointer;
+        flex-shrink: 0;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      }
+      .pill-btn:hover {
+        border-color: #93b0cb;
+      }
+      .pill-btn.active {
+        background: linear-gradient(180deg, #1d5a73 0%, #103242 100%);
+        border-color: #66f5ff;
+        color: #fff;
+      }
+      #banner-toast {
+        position: fixed;
+        top: calc(max(6px, env(safe-area-inset-top)) + 64px);
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: min(92vw, 468px);
+        padding: 6px 14px;
+        font-size: 11.5px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        text-align: center;
+        border: 1.5px solid #637587;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.7);
+        clip-path: polygon(
+          8px 0,
+          calc(100% - 8px) 0,
+          100% 50%,
+          calc(100% - 8px) 100%,
+          8px 100%,
+          0 50%
+        );
+      }
+      .banner-info {
+        background: rgba(18, 32, 46, 0.94);
+        border-color: #4f86b8;
+        color: #c7e8ff;
+      }
+      .banner-good {
+        background: rgba(18, 52, 36, 0.95);
+        border-color: #47c782;
+        color: #a6f7c8;
+      }
+      .banner-warn {
+        background: rgba(118, 22, 18, 0.96);
+        border-color: #ff6e57;
+        color: #ffe3b0;
+      }
+      /* Terran Industrial Command Deck (Bottom 4-Spell Console) */
+      #bottom-controls {
+        position: fixed;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(96vw, 396px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        pointer-events: none;
+      }
+      #ability-bar {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        padding: 7px 9px;
+        background: linear-gradient(180deg, rgba(46, 54, 64, 0.95) 0%, rgba(19, 24, 30, 0.97) 100%);
+        border: 1.5px solid #5c6d7e;
+        box-shadow:
+          inset 0 1px 0 rgba(210, 232, 250, 0.2),
+          inset 0 -3px 0 rgba(0, 0, 0, 0.65),
+          0 6px 20px rgba(0, 0, 0, 0.72);
+        clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px);
+        pointer-events: auto;
+      }
+      .ab-btn {
+        position: relative;
+        height: 68px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        overflow: hidden;
+        border: 1.5px solid #536475;
+        background: #141920;
+        color: #f0f5fa;
+        cursor: pointer;
+        padding: 0 2px 3px;
+        box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.75);
+        clip-path: polygon(
+          5px 0,
+          calc(100% - 5px) 0,
+          100% 5px,
+          100% calc(100% - 5px),
+          calc(100% - 5px) 100%,
+          5px 100%,
+          0 calc(100% - 5px),
+          0 5px
+        );
+      }
+      .ab-btn > * {
+        pointer-events: none;
+      }
+      .ab-btn .ic-img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        filter: brightness(0.92) contrast(1.06);
+      }
+      .ab-btn .scrim {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          180deg,
+          rgba(8, 12, 18, 0.28) 0%,
+          rgba(8, 12, 18, 0.08) 38%,
+          rgba(8, 12, 18, 0.88) 82%,
+          rgba(8, 12, 18, 0.96) 100%
+        );
+      }
+      /* Radial SC2-style cooldown clock sweep */
+      .ab-btn .cd-sweep {
+        position: absolute;
+        inset: 0;
+        background: conic-gradient(rgba(6, 10, 16, 0.78) var(--cd-deg, 0deg), transparent 0deg);
+      }
+      .ab-btn.nuke-mode {
+        border-color: #c44438;
+      }
+      .ab-btn.siphon-ready {
+        border-color: #d175ff;
+        box-shadow:
+          inset 0 0 10px rgba(209, 117, 255, 0.35),
+          0 0 8px rgba(209, 117, 255, 0.35);
+      }
+      .ab-btn.armed {
+        border-color: #66f5ff;
+        box-shadow:
+          inset 0 0 12px rgba(102, 245, 255, 0.45),
+          0 0 10px rgba(102, 245, 255, 0.65);
+      }
+      .ab-btn.nuke-mode.armed {
+        border-color: #ffe066;
+        box-shadow:
+          inset 0 0 14px rgba(255, 224, 102, 0.5),
+          0 0 12px rgba(255, 88, 60, 0.85);
+      }
+      .ab-btn:disabled {
+        cursor: default;
+      }
+      .ab-btn:disabled .ic-img {
+        filter: grayscale(0.85) brightness(0.42);
+      }
+      .ab-btn .hk {
+        position: absolute;
+        top: 2px;
+        left: 4px;
+        z-index: 2;
+        font-size: 9.5px;
+        font-weight: 900;
+        color: #d6e8fa;
+        background: rgba(10, 14, 20, 0.78);
+        padding: 0 3px;
+        border: 1px solid rgba(130, 160, 190, 0.35);
+      }
+      .ab-btn .nm {
+        position: relative;
+        z-index: 2;
+        font-size: 9.5px;
+        font-weight: 900;
+        letter-spacing: 0.04em;
+        line-height: 1.05;
+        text-shadow: 0 1px 3px #000;
+      }
+      .ab-btn .cd {
+        position: relative;
+        z-index: 2;
+        font-size: 9px;
+        font-weight: 800;
+        color: #8ce4ff;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 1px 3px #000;
+      }
+      .ab-btn.nuke-mode .cd {
+        color: #ffd570;
+      }
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(6, 10, 16, 0.8);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 14px;
+        pointer-events: auto;
+        z-index: 20;
+      }
+      .modal-card {
+        width: min(94vw, 440px);
+        max-height: 86dvh;
+        overflow-y: auto;
+        background: linear-gradient(180deg, #27303b 0%, #141920 100%);
+        border: 2px solid #596a7c;
+        padding: 16px;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75);
+        clip-path: polygon(
+          12px 0,
+          calc(100% - 12px) 0,
+          100% 12px,
+          100% calc(100% - 12px),
+          calc(100% - 12px) 100%,
+          12px 100%,
+          0 calc(100% - 12px),
+          0 12px
+        );
+      }
+      .modal-card h2 {
+        margin: 0 0 6px;
+        font-size: 17px;
+        letter-spacing: 0.05em;
+      }
+      .modal-sub {
+        margin: 0 0 10px;
+        font-size: 12px;
+        color: #b8cadc;
+      }
+      .modal-section {
+        margin: 10px 0 6px;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #7ea5d4;
+      }
+      .btn-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .action-btn {
+        flex: 1;
+        padding: 9px 10px;
+        border: 1.5px solid #687c91;
+        font-weight: 800;
+        font-size: 12px;
+        letter-spacing: 0.03em;
+        cursor: pointer;
+        color: #fff;
+        background: linear-gradient(180deg, #3567b0 0%, #1c3d70 100%);
+      }
+      .action-btn.good {
+        background: linear-gradient(180deg, #278a58 0%, #154f32 100%);
+        border-color: #54d48e;
+      }
+      .action-btn.secondary {
+        background: linear-gradient(180deg, #3a4654 0%, #202832 100%);
+      }
+      .mission-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin: 8px 0 10px;
+      }
+      .mission-card {
+        text-align: left;
+        padding: 10px 11px;
+        background: linear-gradient(180deg, rgba(36, 46, 58, 0.95) 0%, rgba(19, 25, 33, 0.98) 100%);
+        border: 1.5px solid #4c5d70;
+        color: #e6eef5;
+        cursor: pointer;
+        transition: border-color 0.12s;
+      }
+      .mission-card:hover {
+        border-color: #82b8e8;
+      }
+      .mission-card.selected {
+        border-color: #5ef5ff;
+        box-shadow:
+          inset 0 0 12px rgba(94, 245, 255, 0.16),
+          0 0 10px rgba(94, 245, 255, 0.2);
+      }
+      .mission-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 3px;
+      }
+      .mission-card-title {
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.04em;
+        color: #f4f9ff;
+      }
+      .mission-card-hero {
+        font-size: 10px;
+        font-weight: 800;
+        color: #6df8ff;
+        letter-spacing: 0.04em;
+      }
+      .mission-card-desc {
+        font-size: 11px;
+        color: #adc1d6;
+        line-height: 1.35;
+        margin: 0 0 6px;
+      }
+      .mission-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .mission-tag {
+        font-size: 9.5px;
+        font-weight: 800;
+        padding: 1px 5px;
+        background: rgba(12, 20, 30, 0.85);
+        border: 1px solid rgba(110, 145, 180, 0.4);
+        color: #b7d8f5;
+      }
+      .hidden {
+        display: none !important;
+      }
+      /* Telegraphed Boss Health Bar (Supreme) */
+      #boss-bar {
+        position: fixed;
+        top: calc(max(6px, env(safe-area-inset-top)) + 60px);
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(calc(100vw - 24px), 380px);
+        padding: 5px 10px 7px;
+        background: linear-gradient(180deg, rgba(46, 16, 18, 0.94) 0%, rgba(22, 9, 12, 0.96) 100%);
+        border: 1.5px solid #e84b3c;
+        box-shadow:
+          0 0 16px rgba(255, 62, 48, 0.35),
+          0 4px 12px rgba(0, 0, 0, 0.72);
+        pointer-events: none;
+      }
+      .boss-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        color: #ffcf9e;
+        margin-bottom: 4px;
+      }
+      .boss-track {
+        height: 8px;
+        background: rgba(12, 6, 8, 0.9);
+        border: 1px solid rgba(255, 110, 88, 0.45);
+        overflow: hidden;
+      }
+      .boss-fill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #e02828 0%, #ff6b33 65%, #ffd24d 100%);
+        transition: width 0.08s linear;
+      }
       #build-stamp {
         position: fixed;
-        right: 6px;
+        left: 8px;
         bottom: 4px;
-        font-size: 9px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        color: rgba(243, 232, 216, 0.35);
+        font-size: 10px;
+        color: rgba(190, 210, 235, 0.45);
         pointer-events: none;
-        z-index: 5;
       }
     </style>
   </head>

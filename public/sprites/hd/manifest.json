@@ -1,0 +1,1411 @@
+{
+  "version": 4,
+  "style": "pixel",
+  "tilePx": 22,
+  "entityScale": 1,
+  "cameraElevationDeg": 60,
+  "totalDirections": 32,
+  "storedDirections": 17,
+  "sprites": {
+    "hero": {
+      "id": "hero",
+      "sheet": "hero.png",
+      "frameWidth": 34,
+      "frameHeight": 34,
+      "tiles": 1.55,
+      "pivotX": 17,
+      "pivotY": 23,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "marine": {
+      "id": "marine",
+      "sheet": "marine.png",
+      "mask": "marine.mask.png",
+      "frameWidth": 28,
+      "frameHeight": 28,
+      "tiles": 1.25,
+      "pivotX": 14,
+      "pivotY": 19,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "marauder": {
+      "id": "marauder",
+      "sheet": "marauder.png",
+      "mask": "marauder.mask.png",
+      "frameWidth": 32,
+      "frameHeight": 32,
+      "tiles": 1.45,
+      "pivotX": 16,
+      "pivotY": 22,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "medic": {
+      "id": "medic",
+      "sheet": "medic.png",
+      "mask": "medic.mask.png",
+      "frameWidth": 26,
+      "frameHeight": 26,
+      "tiles": 1.2,
+      "pivotX": 13,
+      "pivotY": 18,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "scv": {
+      "id": "scv",
+      "sheet": "scv.png",
+      "mask": "scv.mask.png",
+      "frameWidth": 28,
+      "frameHeight": 28,
+      "tiles": 1.25,
+      "pivotX": 14,
+      "pivotY": 19,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 3,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "hellion": {
+      "id": "hellion",
+      "sheet": "hellion.png",
+      "mask": "hellion.mask.png",
+      "frameWidth": 39,
+      "frameHeight": 39,
+      "tiles": 1.75,
+      "pivotX": 20,
+      "pivotY": 24,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 3,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "diamondback": {
+      "id": "diamondback",
+      "sheet": "diamondback.png",
+      "mask": "diamondback.mask.png",
+      "frameWidth": 42,
+      "frameHeight": 42,
+      "tiles": 1.9,
+      "pivotX": 21,
+      "pivotY": 27,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 3,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "siege_tank": {
+      "id": "siege_tank",
+      "sheet": "siege_tank.png",
+      "mask": "siege_tank.mask.png",
+      "frameWidth": 55,
+      "frameHeight": 55,
+      "tiles": 2.5,
+      "pivotX": 28,
+      "pivotY": 33,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 3,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "siege_idle": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "siege_attack": {
+          "col": 6,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "thor": {
+      "id": "thor",
+      "sheet": "thor.png",
+      "mask": "thor.mask.png",
+      "frameWidth": 58,
+      "frameHeight": 58,
+      "tiles": 2.65,
+      "pivotX": 29,
+      "pivotY": 39,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "battlecruiser": {
+      "id": "battlecruiser",
+      "sheet": "battlecruiser.png",
+      "mask": "battlecruiser.mask.png",
+      "frameWidth": 75,
+      "frameHeight": 75,
+      "tiles": 3.4,
+      "pivotX": 38,
+      "pivotY": 48,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 4,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 10,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "ghost": {
+      "id": "ghost",
+      "sheet": "ghost.png",
+      "mask": "ghost.mask.png",
+      "frameWidth": 28,
+      "frameHeight": 28,
+      "tiles": 1.25,
+      "pivotX": 14,
+      "pivotY": 19,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "raven": {
+      "id": "raven",
+      "sheet": "raven.png",
+      "mask": "raven.mask.png",
+      "frameWidth": 40,
+      "frameHeight": 40,
+      "tiles": 1.8,
+      "pivotX": 20,
+      "pivotY": 26,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 4,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "turret": {
+      "id": "turret",
+      "sheet": "turret.png",
+      "mask": "turret.mask.png",
+      "frameWidth": 39,
+      "frameHeight": 39,
+      "tiles": 1.75,
+      "pivotX": 20,
+      "pivotY": 25,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 8,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        },
+        "attack": {
+          "col": 8,
+          "rowOffset": 0,
+          "frames": 8,
+          "fps": 8,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "nova": {
+      "id": "nova",
+      "sheet": "nova.png",
+      "frameWidth": 34,
+      "frameHeight": 34,
+      "tiles": 1.55,
+      "pivotX": 17,
+      "pivotY": 23,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "spectre": {
+      "id": "spectre",
+      "sheet": "spectre.png",
+      "mask": "spectre.mask.png",
+      "frameWidth": 31,
+      "frameHeight": 31,
+      "tiles": 1.4,
+      "pivotX": 16,
+      "pivotY": 21,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "reaper": {
+      "id": "reaper",
+      "sheet": "reaper.png",
+      "mask": "reaper.mask.png",
+      "frameWidth": 28,
+      "frameHeight": 28,
+      "tiles": 1.25,
+      "pivotX": 14,
+      "pivotY": 19,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "viking": {
+      "id": "viking",
+      "sheet": "viking.png",
+      "mask": "viking.mask.png",
+      "frameWidth": 46,
+      "frameHeight": 46,
+      "tiles": 2.1,
+      "pivotX": 23,
+      "pivotY": 29,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 4,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 10,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "banshee": {
+      "id": "banshee",
+      "sheet": "banshee.png",
+      "mask": "banshee.mask.png",
+      "frameWidth": 46,
+      "frameHeight": 46,
+      "tiles": 2.1,
+      "pivotX": 23,
+      "pivotY": 29,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 2,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 4,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 10,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "gate_control": {
+      "id": "gate_control",
+      "sheet": "gate_control.png",
+      "mask": "gate_control.mask.png",
+      "frameWidth": 40,
+      "frameHeight": 40,
+      "tiles": 1.8,
+      "pivotX": 20,
+      "pivotY": 26,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "objective_reactor": {
+      "id": "objective_reactor",
+      "sheet": "objective_reactor.png",
+      "mask": "objective_reactor.mask.png",
+      "frameWidth": 75,
+      "frameHeight": 75,
+      "tiles": 3.4,
+      "pivotX": 38,
+      "pivotY": 48,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 6,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "debris": {
+      "id": "debris",
+      "sheet": "debris.png",
+      "frameWidth": 44,
+      "frameHeight": 44,
+      "tiles": 2,
+      "pivotX": 22,
+      "pivotY": 28,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "niadra_larva": {
+      "id": "niadra_larva",
+      "sheet": "niadra_larva.png",
+      "frameWidth": 23,
+      "frameHeight": 23,
+      "tiles": 1.05,
+      "pivotX": 12,
+      "pivotY": 15,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "niadra_queen": {
+      "id": "niadra_queen",
+      "sheet": "niadra_queen.png",
+      "frameWidth": 51,
+      "frameHeight": 51,
+      "tiles": 2.3,
+      "pivotX": 26,
+      "pivotY": 35,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "zergling": {
+      "id": "zergling",
+      "sheet": "zergling.png",
+      "frameWidth": 23,
+      "frameHeight": 23,
+      "tiles": 1.05,
+      "pivotX": 12,
+      "pivotY": 15,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "roach": {
+      "id": "roach",
+      "sheet": "roach.png",
+      "frameWidth": 34,
+      "frameHeight": 34,
+      "tiles": 1.55,
+      "pivotX": 17,
+      "pivotY": 22,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "hydralisk": {
+      "id": "hydralisk",
+      "sheet": "hydralisk.png",
+      "frameWidth": 34,
+      "frameHeight": 34,
+      "tiles": 1.55,
+      "pivotX": 17,
+      "pivotY": 23,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "critter": {
+      "id": "critter",
+      "sheet": "critter.png",
+      "frameWidth": 23,
+      "frameHeight": 23,
+      "tiles": 1.05,
+      "pivotX": 12,
+      "pivotY": 15,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 6,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "ursadon": {
+      "id": "ursadon",
+      "sheet": "ursadon.png",
+      "mask": "ursadon.mask.png",
+      "frameWidth": 56,
+      "frameHeight": 56,
+      "tiles": 2.55,
+      "pivotX": 28,
+      "pivotY": 38,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "zealot": {
+      "id": "zealot",
+      "sheet": "zealot.png",
+      "frameWidth": 30,
+      "frameHeight": 30,
+      "tiles": 1.35,
+      "pivotX": 15,
+      "pivotY": 20,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "stalker": {
+      "id": "stalker",
+      "sheet": "stalker.png",
+      "frameWidth": 39,
+      "frameHeight": 39,
+      "tiles": 1.75,
+      "pivotX": 20,
+      "pivotY": 26,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "immortal": {
+      "id": "immortal",
+      "sheet": "immortal.png",
+      "frameWidth": 52,
+      "frameHeight": 52,
+      "tiles": 2.35,
+      "pivotX": 26,
+      "pivotY": 34,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "gateway": {
+      "id": "gateway",
+      "sheet": "gateway.png",
+      "frameWidth": 63,
+      "frameHeight": 63,
+      "tiles": 2.85,
+      "pivotX": 32,
+      "pivotY": 40,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "photon_cannon": {
+      "id": "photon_cannon",
+      "sheet": "photon_cannon.png",
+      "frameWidth": 40,
+      "frameHeight": 40,
+      "tiles": 1.8,
+      "pivotX": 20,
+      "pivotY": 26,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "warp_drive": {
+      "id": "warp_drive",
+      "sheet": "warp_drive.png",
+      "frameWidth": 75,
+      "frameHeight": 75,
+      "tiles": 3.4,
+      "pivotX": 38,
+      "pivotY": 48,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 6,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "escape_pod": {
+      "id": "escape_pod",
+      "sheet": "escape_pod.png",
+      "frameWidth": 53,
+      "frameHeight": 53,
+      "tiles": 2.4,
+      "pivotX": 27,
+      "pivotY": 34,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "kerrigan": {
+      "id": "kerrigan",
+      "sheet": "kerrigan.png",
+      "frameWidth": 39,
+      "frameHeight": 39,
+      "tiles": 1.75,
+      "pivotX": 20,
+      "pivotY": 27,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "primal_egg": {
+      "id": "primal_egg",
+      "sheet": "primal_egg.png",
+      "frameWidth": 25,
+      "frameHeight": 25,
+      "tiles": 1.15,
+      "pivotX": 13,
+      "pivotY": 17,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "baneling": {
+      "id": "baneling",
+      "sheet": "baneling.png",
+      "mask": "baneling.mask.png",
+      "frameWidth": 22,
+      "frameHeight": 22,
+      "tiles": 1,
+      "pivotX": 11,
+      "pivotY": 15,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "yagdra": {
+      "id": "yagdra",
+      "sheet": "yagdra.png",
+      "frameWidth": 69,
+      "frameHeight": 69,
+      "tiles": 3.15,
+      "pivotX": 35,
+      "pivotY": 46,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "kraith": {
+      "id": "kraith",
+      "sheet": "kraith.png",
+      "frameWidth": 75,
+      "frameHeight": 75,
+      "tiles": 3.4,
+      "pivotX": 38,
+      "pivotY": 50,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "slivan": {
+      "id": "slivan",
+      "sheet": "slivan.png",
+      "frameWidth": 73,
+      "frameHeight": 73,
+      "tiles": 3.3,
+      "pivotX": 37,
+      "pivotY": 48,
+      "directions": 17,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 1,
+          "fps": 1,
+          "loop": true,
+          "directional": true
+        },
+        "walk": {
+          "col": 1,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        },
+        "attack": {
+          "col": 5,
+          "rowOffset": 0,
+          "frames": 2,
+          "fps": 8,
+          "loop": true,
+          "directional": true
+        }
+      }
+    },
+    "zurvan": {
+      "id": "zurvan",
+      "sheet": "zurvan.png",
+      "frameWidth": 96,
+      "frameHeight": 96,
+      "tiles": 4.35,
+      "pivotX": 48,
+      "pivotY": 61,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 6,
+          "fps": 5,
+          "loop": true,
+          "directional": false
+        }
+      }
+    },
+    "xelnaga_relic": {
+      "id": "xelnaga_relic",
+      "sheet": "xelnaga_relic.png",
+      "frameWidth": 32,
+      "frameHeight": 32,
+      "tiles": 1.45,
+      "pivotX": 16,
+      "pivotY": 22,
+      "directions": 1,
+      "animations": {
+        "idle": {
+          "col": 0,
+          "rowOffset": 0,
+          "frames": 4,
+          "fps": 4,
+          "loop": true,
+          "directional": false
+        }
+      }
+    }
+  }
+}
