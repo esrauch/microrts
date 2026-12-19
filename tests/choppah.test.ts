@@ -1,273 +1,215 @@
 import { describe, expect, it } from 'vitest';
 import {
-  castChoppaNado,
-  castKlawHarpoon,
-  castLeapKrump,
-  castRageAbility,
-  castWarGodMeteor,
   createChoppahRun,
   getRageSkulls,
   MAX_RAGE_ENERGY,
+  pressCounterButton,
+  SKULL_COST,
   startChoppahStage,
   stepChoppah,
-  triggerPrimaryChoppa,
 } from '../src/game/choppah_sim';
-import { makeBunker, makeChoppahEnemy } from '../src/game/choppah_stages';
-import type { ChoppahInput } from '../src/game/choppah_types';
+import { HIGHWAY_X, makeSetPiece, SET_PIECE_SPACING } from '../src/game/choppah_stages';
+import type { ChoppahRunState, SetPieceKind } from '../src/game/choppah_types';
 
-const IDLE_INPUT: ChoppahInput = {
-  moveX: 0,
-  moveY: 0,
-  aimAngle: -Math.PI / 2,
-  aimWorld: { x: 18, y: 80 },
-  holdingPrimary: false,
-};
+function stepUntil(
+  run: ChoppahRunState,
+  predicate: () => boolean,
+  maxSteps = 400,
+  dt = 0.04,
+): boolean {
+  for (let i = 0; i < maxSteps; i++) {
+    if (predicate()) return true;
+    stepChoppah(run, dt);
+  }
+  return predicate();
+}
 
-describe('GET TO DA CHOPPAH — Cuphead Counters, Bunkers & 5-Skull Rage ARPG', () => {
-  it('initializes all 3 gauntlets with 3-archetype roster, conceptual bunkers, barrels, altars & Drop-Choppah', () => {
-    for (const stageIdx of [0, 1, 2] as const) {
+describe('GET TO DA CHOPPAH — Zero-Steering 0.5-APM Timed Auto-Runner', () => {
+  it('initializes all 3 handcrafted stages plus Endless Runner locked at HIGHWAY_X with deliberate ~0.45 APM spacing', () => {
+    for (const stageIdx of [0, 1, 2, 3] as const) {
       const run = createChoppahRun(1981, stageIdx);
       expect(run.phase).toBe('title');
       startChoppahStage(run, stageIdx);
       expect(run.phase).toBe('playing');
-      expect(run.clockRemaining).toBe(180);
-      expect(run.enemies.length).toBeGreaterThanOrEqual(30);
-      expect(run.bunkers.length).toBeGreaterThanOrEqual(3);
-      expect(run.props.some((p) => p.kind === 'barrel')).toBe(true);
-      expect(run.props.some((p) => p.kind === 'altar')).toBe(true);
-      const boss = run.enemies.find((e) => e.id === run.bossId);
-      expect(boss?.isBoss).toBe(true);
+      expect(run.berserker.pos.x).toBe(HIGHWAY_X);
+      expect(run.berserker.pos.y).toBe(0);
+      expect(run.isEndless).toBe(stageIdx === 3);
+      expect(run.setPieces.length).toBeGreaterThanOrEqual(10);
+      expect(run.hitsTaken).toBe(0);
+      const first = run.setPieces[0];
+      const second = run.setPieces[1];
+      expect(first && second).toBeTruthy();
+      if (first && second) {
+        expect(Math.abs(first.y - second.y - SET_PIECE_SPACING)).toBeLessThan(0.01);
+      }
     }
   });
 
-  it('chains 3-hit Chain-Choppa cleaves, marks foes VOLATILE, knocks them back, and spawns BISECTED death anims', () => {
+  it('auto-charges straight north with zero steering and zero ambient chip damage before a set-piece', () => {
     const run = createChoppahRun(2001, 0);
     startChoppahStage(run, 0);
-    const b = run.berserker;
-    b.pos = { x: 18, y: 92 };
-    run.enemies = [
-      makeChoppahEnemy(run.nextId++, 'trooper', { x: 18, y: 89.8 }, 0),
-      makeChoppahEnemy(run.nextId++, 'warden', { x: 18.6, y: 89.5 }, 0),
-    ];
-    const [trooper, warden] = run.enemies;
-
-    expect(triggerPrimaryChoppa(run, -Math.PI / 2)).toBe(true);
-    expect(warden!.volatileTimer).toBeGreaterThan(3);
-    expect(warden!.vy).toBeLessThan(-2);
-    expect(run.particles.length).toBeGreaterThan(0);
-
-    for (let i = 0; i < 10; i++) stepChoppah(run, 0.04, IDLE_INPUT);
-    expect(triggerPrimaryChoppa(run, -Math.PI / 2)).toBe(true);
-    expect(trooper!.hp).toBeLessThanOrEqual(0);
-    expect(run.deathCounts.bisected).toBeGreaterThanOrEqual(1);
-    expect(run.deathAnims.some((d) => d.deathKind === 'bisected')).toBe(true);
+    for (let i = 0; i < 30; i++) stepChoppah(run, 0.04);
+    expect(run.berserker.pos.x).toBe(HIGHWAY_X);
+    expect(run.berserker.pos.y).toBeLessThan(-5);
+    expect(run.distanceMeters).toBeGreaterThan(5);
+    expect(run.hitsTaken).toBe(0);
   });
 
-  it('COUNTER #1 (NEON PINK PARRY): slapping a Pink Mega-Orb reflects it as a 190-dmg counter-nuke, grants +1 Rage Skull & resets Leap!', () => {
+  it('enforces anti-spam discipline: pressing early or wrong button triggers a 0.85s WHIFF lockout that blocks further counter presses', () => {
+    const run = createChoppahRun(2002, 0);
+    startChoppahStage(run, 0);
+
+    // Pressing way too early (13.5 tiles away from first set-piece) whiffs!
+    expect(pressCounterButton(run, 'choppa')).toBe(false);
+    expect(run.whiffCount).toBe(1);
+    expect(run.berserker.whiffTimer).toBeGreaterThan(0.8);
+
+    // Spamming again during whiff lockout is rejected without even firing a new swing!
+    expect(pressCounterButton(run, 'leap')).toBe(false);
+    expect(run.whiffCount).toBe(1);
+
+    // After 0.9s recovery, pressing works again
+    for (let i = 0; i < 24; i++) stepChoppah(run, 0.04);
+    expect(run.berserker.whiffTimer).toBe(0);
+  });
+
+  it('resolves all 5 choreographed counter set-pieces + Rampage Altar cleanly with bespoke deaths and Rage Skulls', () => {
+    const kinds: readonly SetPieceKind[] = [
+      'barrel_squad',
+      'pink_rocket',
+      'lava_laser',
+      'flame_bunker',
+      'cyan_bunker',
+      'rampage_altar',
+    ];
     const run = createChoppahRun(2010, 0);
     startChoppahStage(run, 0);
-    run.props = [];
-    run.bunkers = [];
-    const b = run.berserker;
-    b.pos = { x: 18, y: 90 };
-    b.rageEnergy = 0;
-    b.leapCd = 3.5;
+    run.berserker.rageEnergy = 0;
+    run.setPieces = kinds.map((k, i) => makeSetPiece(run.nextId++, k, -10 - i * 12, i));
+    run.bossTriggerY = -500;
 
-    const walker = makeChoppahEnemy(run.nextId++, 'walker', { x: 18, y: 82 }, 0);
-    run.enemies = [walker];
-    run.projectiles.push({
-      id: run.nextId++,
-      team: 'enemy',
-      kind: 'pink_orb',
-      from: { x: 18, y: 82 },
-      pos: { x: 18, y: 88.2 },
-      vx: 0,
-      vy: 9,
-      radius: 0.6,
-      damage: 22,
-      splash: 0,
-      parryable: true,
-      reflected: false,
-      age: 0,
-      maxAge: 2.5,
-    });
+    for (const sp of run.setPieces) {
+      const reached = stepUntil(run, () => run.activePromptInSweetSpot, 300, 0.03);
+      expect(reached).toBe(true);
+      expect(run.activePromptButton).toBe(sp.requiredButton);
+      expect(pressCounterButton(run, sp.requiredButton)).toBe(true);
+      expect(sp.resolved).toBe(true);
+      // Let reflected pink rocket travel back and zap its Walker!
+      for (let k = 0; k < 15; k++) stepChoppah(run, 0.03);
+    }
 
-    expect(triggerPrimaryChoppa(run, -Math.PI / 2)).toBe(true);
+    expect(run.hitsTaken).toBe(0);
+    expect(run.perfectCounters).toBe(6);
     expect(run.parryCount).toBe(1);
-    expect(getRageSkulls(b)).toBeGreaterThanOrEqual(1); // +1 full Rage Skull!
-    expect(b.leapCd).toBe(0); // Instant Leap Reset on Parry!
-
-    // Step past parry freeze -> reflected Pink Counter-Nuke slams straight back into Walker!
-    for (let i = 0; i < 20; i++) stepChoppah(run, 0.03, IDLE_INPUT);
-    expect(walker.hp).toBeLessThan(walker.maxHp - 150);
-  });
-
-  it('COUNTER #2 (MOLTEN ORANGE VAULT & BUNKER BREACH): Leap Krump vaults laser bars for Perfect Vault + 2x Bunker Breach!', () => {
-    const run = createChoppahRun(2011, 0);
-    startChoppahStage(run, 0);
-    run.props = [];
-    run.enemies = [];
-    const b = run.berserker;
-    b.pos = { x: 18, y: 78 };
-    b.rageEnergy = 0;
-
-    const bunker = makeBunker(run.nextId++, 'flame_shutter', { x: 18, y: 71 }, 0);
-    bunker.hp = 160;
-    run.bunkers = [bunker];
-    run.hazards.push({
-      id: run.nextId++,
-      kind: 'laser_bar',
-      pos: { x: 18, y: 74.5 },
-      halfWidth: 5.0,
-      vy: 0,
-      angle: 0,
-      angVel: 0,
-      length: 0,
-      radius: 0,
-      maxRadius: 0,
-      expandSpeed: 0,
-      chargeTimer: 0,
-      age: 0,
-      maxAge: 3.0,
-      vaultAwarded: false,
-    });
-
-    // Time Q Leap Krump over the active Molten-Orange laser bar right into the Bunker!
-    expect(castLeapKrump(run, { x: 18, y: 71 })).toBe(true);
-    for (let i = 0; i < 20; i++) stepChoppah(run, 0.03, IDLE_INPUT);
-
-    expect(run.timesHit).toBe(0); // Airborne cleanly cleared the laser bar!
-    expect(run.perfectVaultCount).toBeGreaterThanOrEqual(1);
-    expect(bunker.destroyed).toBe(true); // 2x Breach Crit obliterated the Bunker!
-    expect(run.bunkersBreached).toBe(1);
-    expect(b.rageEnergy).toBeGreaterThanOrEqual(200); // Perfect Vault + Bunker Breach Rage!
-    expect(b.leapCd).toBe(0); // Instant Leap Reset!
-  });
-
-  it('COUNTER #3 (ELECTRIC CYAN SHIELD-RIP): Klaw Harpoon shatters Cyan Pillbox & Warden shields for +1 Skull & 2x Vulnerability!', () => {
-    const run = createChoppahRun(2012, 0);
-    startChoppahStage(run, 0);
-    run.props = [];
-    run.enemies = [];
-    const b = run.berserker;
-    b.pos = { x: 18, y: 60 };
-    b.rageEnergy = 0;
-
-    const pillbox = makeBunker(run.nextId++, 'cyan_pillbox', { x: 18, y: 54 }, 0);
-    run.bunkers = [pillbox];
-    expect(pillbox.cyanShieldHp).toBeGreaterThan(100);
-
-    expect(castKlawHarpoon(run, -Math.PI / 2)).toBe(true);
-    expect(pillbox.cyanShieldHp).toBe(0); // Instant Shield Rip!
-    expect(pillbox.vulnerableTimer).toBeGreaterThan(2);
+    expect(run.perfectVaultCount).toBe(2);
     expect(run.shieldRipCount).toBe(1);
-    expect(getRageSkulls(b)).toBeGreaterThanOrEqual(1);
-  });
-
-  it('5-RAGE-SKULL METER: 1 Skull fires piercing EX Mega-Choppa Wave; 5/5 Skulls unleashes GOD-BERSERK blowing through lasers!', () => {
-    const run = createChoppahRun(2013, 0);
-    startChoppahStage(run, 0);
-    run.props = [];
-    run.bunkers = [];
-    const b = run.berserker;
-    b.pos = { x: 18, y: 90 };
-
-    // 1. Spend 1 Skull -> EX Mega-Choppa Wave pierces & bisects shielded Warden + Trooper!
-    b.rageEnergy = 150;
-    const warden = makeChoppahEnemy(run.nextId++, 'warden', { x: 18, y: 85 }, 0);
-    const trooper = makeChoppahEnemy(run.nextId++, 'trooper', { x: 18, y: 83 }, 0);
-    run.enemies = [warden, trooper];
-    expect(castRageAbility(run, -Math.PI / 2, { x: 18, y: 80 })).toBe(true);
-    expect(b.rageEnergy).toBe(50);
-    for (let i = 0; i < 18; i++) stepChoppah(run, 0.03, IDLE_INPUT);
-    expect(trooper.hp).toBeLessThanOrEqual(0);
-    expect(warden.cyanShieldHp).toBe(0);
-
-    // 2. Bank 5/5 Skulls -> WAAAGH!! GOD-BERSERK MODE blows straight through an active Molten-Orange Laser Bar!
-    b.rageEnergy = MAX_RAGE_ENERGY;
-    expect(castRageAbility(run, -Math.PI / 2, { x: 18, y: 80 })).toBe(true);
-    expect(b.godBerserkTimer).toBeGreaterThan(7);
-    run.hitStopTimer = 0;
-
-    run.hazards.push({
-      id: run.nextId++,
-      kind: 'laser_bar',
-      pos: { x: 18, y: b.pos.y },
-      halfWidth: 5,
-      vy: 0,
-      angle: 0,
-      angVel: 0,
-      length: 0,
-      radius: 0,
-      maxRadius: 0,
-      expandSpeed: 0,
-      chargeTimer: 0,
-      age: 0,
-      maxAge: 3,
-      vaultAwarded: false,
-    });
-    stepChoppah(run, 0.04, IDLE_INPUT);
-    expect(run.timesHit).toBe(0); // Invulnerable!
-    expect(run.hazards.length).toBe(0); // Blew straight through the laser bar on contact!
-  });
-
-  it('supports Choppa-Nado plasma reflect, 2-Phase Cuphead Boss shield transition, Meteor finish, Drop-Choppah clear & Clock-Out', () => {
-    const run = createChoppahRun(2014, 0);
-    startChoppahStage(run, 0);
-    run.props = [];
-    run.bunkers = [];
-    const b = run.berserker;
-
-    // 1. Choppa-Nado reflects plasma into ELECTROCUTED kill
-    b.pos = { x: 18, y: 90 };
-    const shooter = makeChoppahEnemy(run.nextId++, 'trooper', { x: 18, y: 85.5 }, 0);
-    shooter.hp = 30;
-    run.enemies = [shooter];
-    run.projectiles.push({
-      id: run.nextId++,
-      team: 'enemy',
-      kind: 'plasma',
-      from: { x: 18, y: 85.5 },
-      pos: { x: 18, y: 88.2 },
-      vx: 0,
-      vy: 12,
-      radius: 0.3,
-      damage: 25,
-      splash: 0,
-      parryable: false,
-      reflected: false,
-      age: 0,
-      maxAge: 2,
-    });
-    expect(castChoppaNado(run)).toBe(true);
-    for (let i = 0; i < 20; i++) stepChoppah(run, 0.03, IDLE_INPUT);
+    expect(run.bunkersBreached).toBe(2);
+    expect(run.berserker.mutations.length).toBe(1);
+    expect(getRageSkulls(run.berserker)).toBe(5);
+    // All 5 bespoke death animations triggered across the 5 set-piece counters!
+    expect(run.deathCounts.bisected).toBeGreaterThanOrEqual(1);
+    expect(run.deathCounts.vaporized).toBeGreaterThanOrEqual(1);
     expect(run.deathCounts.electrocuted).toBeGreaterThanOrEqual(1);
+    expect(run.deathCounts.cratered).toBeGreaterThanOrEqual(1);
+    expect(run.deathCounts.shredded).toBeGreaterThanOrEqual(1);
+  });
 
-    // 2. Boss Phase 2 transition raises Cyan Shield at <= 55% HP, then Meteor finishes Boss & Choppah clears stage!
-    const run2 = createChoppahRun(2015, 0);
-    startChoppahStage(run2, 0);
-    const boss = run2.enemies.find((e) => e.id === run2.bossId)!;
-    boss.hp = Math.round(boss.maxHp * 0.56);
-    run2.berserker.pos = { x: boss.pos.x, y: boss.pos.y + 2.2 };
-    triggerPrimaryChoppa(run2, -Math.PI / 2);
-    expect(boss.bossPhase).toBe(2);
-    expect(boss.cyanShieldHp).toBeGreaterThan(0);
+  it('inflicts exactly +1 hitTaken when a set-piece counter is missed, and zero ambient hits', () => {
+    const run = createChoppahRun(2020, 0);
+    startChoppahStage(run, 0);
+    run.setPieces = [makeSetPiece(run.nextId++, 'lava_laser', -10, 0)];
+    run.bossTriggerY = -500;
 
-    boss.hp = 140;
-    run2.berserker.rageEnergy = MAX_RAGE_ENERGY;
-    expect(castWarGodMeteor(run2, boss.pos)).toBe(true);
-    for (let i = 0; i < 30; i++) stepChoppah(run2, 0.03, IDLE_INPUT);
-    expect(run2.bossDefeated).toBe(true);
+    // Do nothing and run straight into the Molten-Orange Laser Gate
+    const hit = stepUntil(run, () => run.hitsTaken > 0, 200, 0.04);
+    expect(hit).toBe(true);
+    expect(run.hitsTaken).toBe(1);
+    expect(run.berserker.stumbleTimer).toBeGreaterThan(0);
 
-    run2.berserker.pos = { ...run2.dropChoppahPos };
-    stepChoppah(run2, 0.04, IDLE_INPUT);
-    expect(run2.phase).toBe('stage_clear');
+    // Keep running on empty road — zero extra chip damage!
+    for (let i = 0; i < 60; i++) stepChoppah(run, 0.04);
+    expect(run.hitsTaken).toBe(1);
+  });
 
-    // 3. Clock-Out when 3:00 expires
-    const timed = createChoppahRun(2016, 0);
-    startChoppahStage(timed, 0);
-    timed.clockRemaining = 0.02;
-    stepChoppah(timed, 0.05, IDLE_INPUT);
-    expect(timed.phase).toBe('clock_out');
+  it('supports a complete 0-Hit Stage 1 clear: timed set-pieces -> Pacing Boss duel -> Drop-Choppah extraction -> WAAAGH rank', () => {
+    const run = createChoppahRun(1981, 0);
+    startChoppahStage(run, 0);
+
+    const cleared = stepUntil(
+      run,
+      () => {
+        if (run.activePromptInSweetSpot && run.activePromptButton) {
+          pressCounterButton(run, run.activePromptButton);
+        }
+        return run.phase === 'stage_clear';
+      },
+      2600,
+      0.04,
+    );
+
+    expect(cleared).toBe(true);
+    expect(run.bossDefeated).toBe(true);
+    expect(run.hitsTaken).toBe(0);
+    expect(run.whiffCount).toBe(0);
+    expect(run.perfectCounters).toBeGreaterThanOrEqual(16);
+    expect(run.finalRank).toBe('WAAAGH');
+  });
+
+  it('powers 5-Rage-Skull fantasy: 1-4 Skulls fires EX Mega-Choppa omni-counter; 5/5 Skulls launches 7s GOD-BERSERK auto-smash', () => {
+    const run = createChoppahRun(2030, 0);
+    startChoppahStage(run, 0);
+    run.setPieces = [
+      makeSetPiece(run.nextId++, 'cyan_bunker', -7.5, 0),
+      makeSetPiece(run.nextId++, 'flame_bunker', -19.5, 1),
+      makeSetPiece(run.nextId++, 'lava_laser', -31.5, 2),
+    ];
+    run.bossTriggerY = -500;
+
+    // 1 Skull -> EX Mega-Choppa wave omni-clears the upcoming Cyan Bunker without needing E!
+    run.berserker.rageEnergy = SKULL_COST;
+    expect(pressCounterButton(run, 'rage')).toBe(true);
+    expect(run.setPieces[0]?.resolved).toBe(true);
+    expect(run.vfx.some((v) => v.kind === 'ex_wave')).toBe(true);
+
+    // 5/5 Skulls -> WAAAGH!! GOD-BERSERK MODE auto-smashes through Flame Bunker & Lava Laser with 0 input!
+    run.berserker.rageEnergy = MAX_RAGE_ENERGY;
+    expect(pressCounterButton(run, 'rage')).toBe(true);
+    expect(run.berserker.godBerserkTimer).toBeGreaterThan(6.5);
+
+    const smashedAll = stepUntil(
+      run,
+      () => Boolean(run.setPieces[1]?.resolved && run.setPieces[2]?.resolved),
+      250,
+      0.04,
+    );
+    expect(smashedAll).toBe(true);
+    expect(run.hitsTaken).toBe(0);
+  });
+
+  it('streams infinite Endless Runner waves with rotating planetary biomes after defeating an Endless Pacing Boss', () => {
+    const run = createChoppahRun(2040, 3);
+    startChoppahStage(run, 3);
+    expect(run.isEndless).toBe(true);
+    const startBiome = run.biome;
+
+    // Fast-forward cleanly through Wave 1 + Endless Boss #1 using timed counters
+    const slewBoss = stepUntil(
+      run,
+      () => {
+        if (run.activePromptInSweetSpot && run.activePromptButton) {
+          pressCounterButton(run, run.activePromptButton);
+        }
+        return run.bossesSlain >= 1;
+      },
+      2600,
+      0.04,
+    );
+
+    expect(slewBoss).toBe(true);
+    expect(run.phase).toBe('playing');
+    expect(run.endlessChunksCleared).toBe(1);
+    expect(run.biome).not.toBe(startBiome);
+    expect(run.setPieces.length).toBeGreaterThanOrEqual(10);
+    expect(run.hitsTaken).toBe(0);
   });
 });

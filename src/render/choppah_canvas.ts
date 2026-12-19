@@ -1,27 +1,34 @@
 /**
- * Maximalist Heavy Metal (1981) Retro Pixel-Art Canvas 2D Renderer for GET TO DA CHOPPAH.
- * - Renders at crisp 22 px/tile into a retro offscreen buffer blitted nearest-neighbor.
- * - Persistent offscreen Battlefield Aftermath buffer permanently accumulates craters,
- *   bisected remains, charred vaporization silhouettes, rubble & crimson splatters.
- * - Drives all 16 frames of `choppah_berserker_anims.png`, all 16 frames of
- *   `choppah_enemy_deaths.png`, bespoke props/Drop-Choppah gunship, glowing slash/whirlwind
- *   VFX, evolving Waaagh! flame aura, directional screen-shake, and 2.5D pixel particles!
+ * Maximalist Heavy Metal (1981) Retro Pixel-Art Canvas 2D Renderer for GET TO DA CHOPPAH —
+ * Zero-Steering, 0.5-APM Cuphead Timed Auto-Runner Edition.
+ *
+ * Key visual systems:
+ * - Procedural infinite scrolling fortress highway (`tx` in [13..23] around `HIGHWAY_X = 18`),
+ *   supporting both 3 handcrafted forts and infinite Endless biome cycling with zero memory bloat.
+ * - Long forward sightline camera (`cam.y = b.pos.y - 4.4`) placing the Berserker in the lower third
+ *   so incoming set-pieces and moving Pink Orbs / Molten Laser Bars are readable ~2.4s ahead!
+ * - Diegetic Heavy-Metal Strike-Zone Sweet-Spot Arc right ahead of the Berserker, blazing bright
+ *   Pink / Orange / Cyan / Emerald when a threat enters the perfect counter window.
+ * - All 6 choreographed set-pieces, Pacing Mega-Boss telegraphs (`pink_orb`, `orange_wave`,
+ *   `cyan_lock`), Drop-Choppah Extraction Gunship, 1.45x towering `GOD-BERSERK` mode,
+ *   all 5 bespoke enemy death animations, decals, and 2.5D pixel particles!
  */
 import { getFrenzyTierIndex } from '../game/choppah_sim';
+import { HIGHWAY_X } from '../game/choppah_stages';
 import type {
   BerserkerAction,
   ChoppahAftermathDecal,
-  ChoppahBunker,
   ChoppahDeathAnim,
-  ChoppahEnemy,
-  ChoppahHazard,
-  ChoppahProp,
   ChoppahRunState,
+  ChoppahSetPiece,
+  CounterColor,
+  PacingBossState,
 } from '../game/choppah_types';
-import type { Vec2 } from '../game/mission_types';
 import type { PaintedArtBank } from './art_bank';
 
 const RETRO_TILE_PX = 22;
+const ROAD_MIN_X = HIGHWAY_X - 5; // 13
+const ROAD_MAX_X = HIGHWAY_X + 5; // 23
 
 export interface ChoppahCamera {
   x: number;
@@ -32,8 +39,6 @@ export interface ChoppahCamera {
 }
 
 let retroBuf: HTMLCanvasElement | null = null;
-let terrainCache: { key: string; canvas: HTMLCanvasElement } | null = null;
-let aftermathCache: { key: string; canvas: HTMLCanvasElement } | null = null;
 
 function ensureBuf(cur: HTMLCanvasElement | null, w: number, h: number): HTMLCanvasElement {
   const cw = Math.max(1, Math.ceil(w));
@@ -46,18 +51,33 @@ function ensureBuf(cur: HTMLCanvasElement | null, w: number, h: number): HTMLCan
   return c;
 }
 
+function posMod(n: number, m: number): number {
+  return ((n % m) + m) % m;
+}
+
+function colorHex(c: CounterColor | null): string {
+  switch (c) {
+    case 'pink':
+      return '#f472b6';
+    case 'orange':
+      return '#fb923c';
+    case 'cyan':
+      return '#38bdf8';
+    case 'emerald':
+      return '#4ade80';
+    default:
+      return '#facc15';
+  }
+}
+
 export function createChoppahCamera(run: ChoppahRunState): ChoppahCamera {
   return {
-    x: run.berserker.pos.x,
-    y: run.berserker.pos.y - 2.0,
-    tilePxOnScreen: 38,
+    x: HIGHWAY_X,
+    y: run.berserker.pos.y - 4.4,
+    tilePxOnScreen: 42,
     viewW: 1280,
     viewH: 800,
   };
-}
-
-export function resetChoppahAftermath(): void {
-  aftermathCache = null;
 }
 
 export function updateChoppahCamera(
@@ -65,38 +85,14 @@ export function updateChoppahCamera(
   run: ChoppahRunState,
   viewW: number,
   viewH: number,
-  aimAngle: number,
-  dt: number,
+  _dt: number,
 ): void {
   cam.viewW = viewW;
   cam.viewH = viewH;
-  cam.tilePxOnScreen = viewW < 640 ? 32 : 44;
-
-  const b = run.berserker;
-  const lead = 1.65;
-  const targetX = b.pos.x + Math.cos(aimAngle) * lead;
-  const targetY = b.pos.y + Math.sin(aimAngle) * lead - 0.6;
-  const k = Math.min(1, dt * 8.5);
-  cam.x += (targetX - cam.x) * k;
-  cam.y += (targetY - cam.y) * k;
-
-  const halfW = (viewW / cam.tilePxOnScreen) * 0.5;
-  const halfH = (viewH / cam.tilePxOnScreen) * 0.5;
-  cam.x = Math.max(
-    Math.min(halfW, run.map.width * 0.5),
-    Math.min(run.map.width - Math.min(halfW, run.map.width * 0.5), cam.x),
-  );
-  cam.y = Math.max(
-    Math.min(halfH, run.map.height * 0.5),
-    Math.min(run.map.height - Math.min(halfH, run.map.height * 0.5), cam.y),
-  );
-}
-
-export function screenToWorldChoppah(cam: ChoppahCamera, sx: number, sy: number): Vec2 {
-  return {
-    x: cam.x + (sx - cam.viewW * 0.5) / cam.tilePxOnScreen,
-    y: cam.y + (sy - cam.viewH * 0.5) / cam.tilePxOnScreen,
-  };
+  cam.tilePxOnScreen = viewW < 640 ? 28 : 40;
+  const leadAhead = viewW < 640 ? 4.8 : 4.2;
+  cam.x = HIGHWAY_X;
+  cam.y = run.berserker.pos.y - leadAhead;
 }
 
 function drawGridCell(
@@ -136,19 +132,17 @@ function drawGridCell(
   ctx.restore();
 }
 
-function buildStageTerrain(run: ChoppahRunState, art: PaintedArtBank): HTMLCanvasElement {
-  const key = `${run.stageId}:${run.biome}:${art.version}`;
-  if (terrainCache?.key === key) return terrainCache.canvas;
-
-  const mw = run.map.width;
-  const mh = run.map.height;
-  const c = document.createElement('canvas');
-  c.width = mw * RETRO_TILE_PX;
-  c.height = mh * RETRO_TILE_PX;
-  const tctx = c.getContext('2d');
-  if (!tctx) return c;
-  tctx.imageSmoothingEnabled = false;
-
+function drawProceduralHighway(
+  rctx: CanvasRenderingContext2D,
+  run: ChoppahRunState,
+  art: PaintedArtBank,
+  leftWorld: number,
+  topWorld: number,
+  tilesX: number,
+  tilesY: number,
+  wx: (x: number) => number,
+  wy: (y: number) => number,
+): void {
   const texGround =
     run.biome === 'volcanic_scrap'
       ? (art.crusade.biomes.volcanic ?? art.terrainAsh)
@@ -156,21 +150,34 @@ function buildStageTerrain(run: ChoppahRunState, art: PaintedArtBank): HTMLCanva
         ? (art.crusade.biomes.foundry ?? art.terrainSteel)
         : (art.crusade.biomes.voidCrater ?? art.terrainAsh);
   const texRoad = art.crusade.biomes.foundry ?? art.terrainSteel;
-  const texChasm = art.terrainLava;
+  const texLava = art.terrainLava;
 
-  for (let ty = 0; ty < mh; ty++) {
-    for (let tx = 0; tx < mw; tx++) {
-      const tile = run.map.tiles[ty * mw + tx];
-      const px = tx * RETRO_TILE_PX;
-      const py = ty * RETRO_TILE_PX;
-      const hash = ((tx * 73856093) ^ (ty * 19349663)) >>> 0;
+  const tx0 = Math.floor(leftWorld) - 1;
+  const tx1 = Math.ceil(leftWorld + tilesX) + 1;
+  const ty0 = Math.floor(topWorld) - 1;
+  const ty1 = Math.ceil(topWorld + tilesY) + 1;
 
-      if (tile === 'chasm') {
-        if (texChasm) {
-          tctx.drawImage(
-            texChasm,
-            (tx * RETRO_TILE_PX) % texChasm.width,
-            (ty * RETRO_TILE_PX) % texChasm.height,
+  for (let ty = ty0; ty <= ty1; ty++) {
+    const py = Math.round(wy(ty));
+    for (let tx = tx0; tx <= tx1; tx++) {
+      const px = Math.round(wx(tx));
+      const hash = (((tx * 73856093) ^ (ty * 19349663)) >>> 0) & 255;
+
+      // Outer lava / void abyss outside the fortress ramparts
+      if (tx < ROAD_MIN_X - 2 || tx > ROAD_MAX_X + 2) {
+        if (texLava) {
+          const sx = posMod(
+            tx * RETRO_TILE_PX,
+            Math.max(RETRO_TILE_PX, texLava.width - RETRO_TILE_PX),
+          );
+          const sy = posMod(
+            ty * RETRO_TILE_PX,
+            Math.max(RETRO_TILE_PX, texLava.height - RETRO_TILE_PX),
+          );
+          rctx.drawImage(
+            texLava,
+            sx,
+            sy,
             RETRO_TILE_PX,
             RETRO_TILE_PX,
             px,
@@ -178,36 +185,47 @@ function buildStageTerrain(run: ChoppahRunState, art: PaintedArtBank): HTMLCanva
             RETRO_TILE_PX,
             RETRO_TILE_PX,
           );
+          if (run.biome === 'void_crater') {
+            rctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
+            rctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
+          } else if (run.biome === 'gilded_foundry') {
+            rctx.fillStyle = 'rgba(202, 138, 4, 0.22)';
+            rctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
+          }
         } else {
-          tctx.fillStyle = '#9a3412';
-          tctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
-        }
-        if (run.biome === 'void_crater') {
-          tctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
-          tctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
+          rctx.fillStyle = run.biome === 'void_crater' ? '#14532d' : '#7c2d12';
+          rctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
         }
         continue;
       }
 
-      if (tile === 'wall') {
-        tctx.fillStyle = run.biome === 'void_crater' ? '#130e24' : '#18141a';
-        tctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
-        tctx.fillStyle = run.biome === 'gilded_foundry' ? '#524b3a' : '#334155';
-        tctx.fillRect(px + 1, py + 1, RETRO_TILE_PX - 2, 5);
-        tctx.fillStyle = '#07080d';
-        tctx.fillRect(px, py + RETRO_TILE_PX - 4, RETRO_TILE_PX, 4);
+      // Fortress side rampart walls flanking the highway
+      if (tx < ROAD_MIN_X || tx > ROAD_MAX_X) {
+        rctx.fillStyle = run.biome === 'void_crater' ? '#130e24' : '#18141c';
+        rctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
+        rctx.fillStyle = run.biome === 'gilded_foundry' ? '#655636' : '#334155';
+        rctx.fillRect(px + 1, py + 1, RETRO_TILE_PX - 2, 5);
+        rctx.fillStyle = '#07080d';
+        rctx.fillRect(px, py + RETRO_TILE_PX - 4, RETRO_TILE_PX, 4);
+        // Hazard curb stripe right along the highway edge
+        if (tx === ROAD_MIN_X - 1 || tx === ROAD_MAX_X + 1) {
+          rctx.fillStyle = posMod(ty, 2) === 0 ? '#ca8a04' : '#18181b';
+          rctx.fillRect(tx === ROAD_MIN_X - 1 ? px + RETRO_TILE_PX - 3 : px, py, 3, RETRO_TILE_PX);
+        }
         if ((hash & 7) === 0) {
-          tctx.fillStyle = run.biome === 'void_crater' ? '#4ade80' : '#f97316';
-          tctx.fillRect(px + 5, py + 9, 3, 2);
+          rctx.fillStyle = run.biome === 'void_crater' ? '#4ade80' : '#f97316';
+          rctx.fillRect(px + 6, py + 9, 3, 2);
         }
         continue;
       }
 
-      const tex = tile === 'road' ? texRoad : texGround;
+      // Main highway road deck vs inner shoulder
+      const isCenterDeck = tx >= HIGHWAY_X - 3 && tx <= HIGHWAY_X + 3;
+      const tex = isCenterDeck ? texRoad : texGround;
       if (tex) {
-        const sx = (tx * RETRO_TILE_PX) % Math.max(RETRO_TILE_PX, tex.width - RETRO_TILE_PX);
-        const sy = (ty * RETRO_TILE_PX) % Math.max(RETRO_TILE_PX, tex.height - RETRO_TILE_PX);
-        tctx.drawImage(
+        const sx = posMod(tx * RETRO_TILE_PX, Math.max(RETRO_TILE_PX, tex.width - RETRO_TILE_PX));
+        const sy = posMod(ty * RETRO_TILE_PX, Math.max(RETRO_TILE_PX, tex.height - RETRO_TILE_PX));
+        rctx.drawImage(
           tex,
           sx,
           sy,
@@ -218,102 +236,110 @@ function buildStageTerrain(run: ChoppahRunState, art: PaintedArtBank): HTMLCanva
           RETRO_TILE_PX,
           RETRO_TILE_PX,
         );
-        if (tile === 'road') {
-          tctx.fillStyle =
+        if (isCenterDeck) {
+          rctx.fillStyle =
             run.biome === 'void_crater'
               ? 'rgba(88, 28, 135, 0.22)'
               : run.biome === 'gilded_foundry'
                 ? 'rgba(234, 179, 8, 0.14)'
-                : 'rgba(234, 88, 12, 0.14)';
-          tctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
+                : 'rgba(234, 88, 12, 0.12)';
+          rctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
         }
       } else {
-        tctx.fillStyle = tile === 'road' ? '#36333a' : '#261e20';
-        tctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
+        rctx.fillStyle = isCenterDeck ? '#323039' : '#241d22';
+        rctx.fillRect(px, py, RETRO_TILE_PX, RETRO_TILE_PX);
       }
 
-      // Subtle highway lane chevrons guiding the rampage north!
-      if (tile === 'road' && tx === 17 && ty % 8 === 0) {
-        tctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
-        tctx.fillRect(px + 16, py + 6, 12, 3);
+      // Subtle painted highway center chevrons pointing north!
+      if (tx === HIGHWAY_X && posMod(ty, 6) === 0) {
+        rctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+        rctx.fillRect(px + 6, py + 8, 10, 2);
+        rctx.fillRect(px + 8, py + 6, 6, 2);
       }
     }
   }
 
-  terrainCache = { key, canvas: c };
-  return c;
-}
+  // Draw glowing Lava Chasm trenches across the highway for every visible lava_laser set-piece!
+  for (const sp of run.setPieces) {
+    if (sp.kind !== 'lava_laser') continue;
+    const topChasm = wy(sp.y - 1.35);
+    const botChasm = wy(sp.y + 1.35);
+    const leftRoad = wx(ROAD_MIN_X);
+    const roadW = (ROAD_MAX_X - ROAD_MIN_X + 1) * RETRO_TILE_PX;
+    const chH = Math.max(6, Math.round(botChasm - topChasm));
 
-function ensureAftermathCanvas(run: ChoppahRunState): HTMLCanvasElement {
-  const key = `${run.stageId}:${run.seed}`;
-  if (!aftermathCache || aftermathCache.key !== key) {
-    const c = document.createElement('canvas');
-    c.width = run.map.width * RETRO_TILE_PX;
-    c.height = run.map.height * RETRO_TILE_PX;
-    aftermathCache = { key, canvas: c };
+    rctx.save();
+    if (texLava) {
+      rctx.drawImage(
+        texLava,
+        0,
+        0,
+        texLava.width,
+        Math.min(texLava.height, chH),
+        Math.round(leftRoad),
+        Math.round(topChasm),
+        Math.round(roadW),
+        chH,
+      );
+    } else {
+      rctx.fillStyle = '#c2410c';
+      rctx.fillRect(Math.round(leftRoad), Math.round(topChasm), Math.round(roadW), chH);
+    }
+    rctx.fillStyle = `rgba(251, 146, 60, ${(0.25 + 0.12 * Math.sin(run.elapsed * 9 + sp.id)).toFixed(2)})`;
+    rctx.fillRect(Math.round(leftRoad), Math.round(topChasm), Math.round(roadW), chH);
+    // Steel hazard lips along top & bottom edges of chasm
+    rctx.fillStyle = '#fb923c';
+    rctx.fillRect(Math.round(leftRoad), Math.round(topChasm), Math.round(roadW), 3);
+    rctx.fillRect(Math.round(leftRoad), Math.round(botChasm) - 3, Math.round(roadW), 3);
+    rctx.restore();
   }
-  return aftermathCache.canvas;
 }
 
-function stampAftermathDecal(
-  actx: CanvasRenderingContext2D,
+function drawWorldDecal(
+  rctx: CanvasRenderingContext2D,
   d: ChoppahAftermathDecal,
+  px: number,
+  py: number,
   art: PaintedArtBank,
 ): void {
-  const px = Math.round(d.x * RETRO_TILE_PX);
-  const py = Math.round(d.y * RETRO_TILE_PX);
   const r = Math.max(8, Math.round(d.radius * RETRO_TILE_PX));
-
   if (d.kind === 'crater') {
     if (art.vfx.craters) {
-      drawGridCell(actx, art.vfx.craters, 2, 2, d.seed % 2, 0, px, py, r * 2.1, r * 1.8, {
+      drawGridCell(rctx, art.vfx.craters, 2, 2, d.seed % 2, 0, px, py, r * 2.0, r * 1.8, {
         alpha: 0.82,
       });
     } else {
-      actx.fillStyle = 'rgba(10, 8, 12, 0.7)';
-      actx.beginPath();
-      actx.arc(px, py, r, 0, Math.PI * 2);
-      actx.fill();
+      rctx.fillStyle = 'rgba(10, 8, 12, 0.65)';
+      rctx.beginPath();
+      rctx.arc(px, py, r, 0, Math.PI * 2);
+      rctx.fill();
     }
   } else if (d.kind === 'scorch') {
     if (art.vfx.craters) {
-      drawGridCell(actx, art.vfx.craters, 2, 2, 0, 1, px, py, r * 1.9, r * 1.7, { alpha: 0.72 });
-    } else {
-      actx.fillStyle = 'rgba(15, 12, 16, 0.55)';
-      actx.beginPath();
-      actx.arc(px, py, r, 0, Math.PI * 2);
-      actx.fill();
+      drawGridCell(rctx, art.vfx.craters, 2, 2, 0, 1, px, py, r * 1.9, r * 1.7, { alpha: 0.72 });
     }
   } else if (d.kind === 'bisected_remains') {
     if (art.choppah.enemyDeaths) {
-      drawGridCell(actx, art.choppah.enemyDeaths, 4, 4, 3, 0, px, py, 32, 32, {
+      drawGridCell(rctx, art.choppah.enemyDeaths, 4, 4, 3, 0, px, py, 32, 32, {
         flipX: d.seed % 2 === 0,
-        alpha: 0.85,
+        alpha: 0.86,
       });
     }
   } else if (d.kind === 'carbon_outline') {
     if (art.choppah.enemyDeaths) {
-      drawGridCell(actx, art.choppah.enemyDeaths, 4, 4, 3, 1, px, py, 28, 28, { alpha: 0.88 });
+      drawGridCell(rctx, art.choppah.enemyDeaths, 4, 4, 3, 1, px, py, 28, 28, { alpha: 0.88 });
     }
   } else if (d.kind === 'bunker_ruin') {
     if (art.choppah.bunkersHazards) {
-      drawGridCell(actx, art.choppah.bunkersHazards, 4, 2, 1, 0, px, py, 74, 74, { alpha: 0.94 });
-    } else if (art.vfx.craters) {
-      drawGridCell(actx, art.vfx.craters, 2, 2, 1, 0, px, py, r * 2.2, r * 2.0, { alpha: 0.85 });
-    }
-  } else if (d.kind === 'rubble') {
-    if (art.vfx.craters) {
-      drawGridCell(actx, art.vfx.craters, 2, 2, 1, 1, px, py, r * 1.6, r * 1.4, { alpha: 0.8 });
+      drawGridCell(rctx, art.choppah.bunkersHazards, 4, 2, 1, 0, px, py, 74, 74, { alpha: 0.94 });
     }
   } else {
-    // Crimson/oil pixel splatter drops
-    actx.fillStyle =
-      d.kind === 'splatter_oil' ? 'rgba(15, 23, 42, 0.72)' : 'rgba(153, 27, 27, 0.68)';
-    for (let i = 0; i < 7; i++) {
-      const a = d.angle + ((d.seed + i * 73) % 628) / 100;
+    rctx.fillStyle = 'rgba(153, 27, 27, 0.72)';
+    for (let i = 0; i < 6; i++) {
+      const a = ((d.seed + i * 73) % 628) / 100;
       const distPx = (((d.seed + i * 31) % 100) / 100) * r;
       const sz = 2 + ((d.seed + i) % 4);
-      actx.fillRect(
+      rctx.fillRect(
         Math.round(px + Math.cos(a) * distPx),
         Math.round(py + Math.sin(a) * distPx),
         sz,
@@ -323,24 +349,481 @@ function stampAftermathDecal(
   }
 }
 
-function drawMiniBar(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  y: number,
-  w: number,
-  hp: number,
-  maxHp: number,
-  color: string,
+function drawStrikeZone(
+  rctx: CanvasRenderingContext2D,
+  run: ChoppahRunState,
+  wx: (x: number) => number,
+  wy: (y: number) => number,
 ): void {
-  const x = Math.round(cx - w * 0.5);
-  const iy = Math.round(y);
-  ctx.fillStyle = '#05070a';
-  ctx.fillRect(x - 1, iy - 1, w + 2, 4);
-  ctx.fillStyle = '#1f2937';
-  ctx.fillRect(x, iy, w, 2);
-  const fill = Math.max(0, Math.min(w, Math.round((hp / Math.max(1, maxHp)) * w)));
-  ctx.fillStyle = color;
-  ctx.fillRect(x, iy, fill, 2);
+  const b = run.berserker;
+  const isGod = b.godBerserkTimer > 0;
+  const isWhiff = b.whiffTimer > 0;
+  const left = Math.round(wx(HIGHWAY_X - 3.6));
+  const right = Math.round(wx(HIGHWAY_X + 3.6));
+  const top = Math.round(wy(b.pos.y - 4.6));
+  const bot = Math.round(wy(b.pos.y - 0.6));
+  const w = right - left;
+  const h = bot - top;
+
+  const sweet = run.activePromptInSweetSpot && !isWhiff && !isGod;
+  const col = isGod
+    ? '#4ade80'
+    : isWhiff
+      ? '#64748b'
+      : run.activePromptColor
+        ? colorHex(run.activePromptColor)
+        : '#ca8a04';
+
+  rctx.save();
+  if (sweet) {
+    const pulse = 0.24 + 0.16 * Math.sin(run.elapsed * 26);
+    rctx.fillStyle = col;
+    rctx.globalAlpha = pulse;
+    rctx.fillRect(left, top, w, h);
+    rctx.globalAlpha = 0.98;
+    rctx.strokeStyle = col;
+    rctx.lineWidth = 3;
+    rctx.strokeRect(left, top, w, h);
+  } else {
+    rctx.fillStyle = isWhiff ? 'rgba(100, 116, 139, 0.12)' : 'rgba(250, 204, 21, 0.06)';
+    rctx.fillRect(left, top, w, h);
+    rctx.strokeStyle = col;
+    rctx.globalAlpha = isWhiff ? 0.45 : run.activePromptColor ? 0.55 : 0.3;
+    rctx.lineWidth = 1.5;
+    rctx.setLineDash([6, 5]);
+    rctx.strokeRect(left, top, w, h);
+    rctx.setLineDash([]);
+  }
+
+  // Chunky arcade corner brackets on the Strike Zone
+  rctx.globalAlpha = sweet ? 1 : 0.65;
+  rctx.fillStyle = col;
+  const br = 8;
+  rctx.fillRect(left - 1, top - 1, br, 2);
+  rctx.fillRect(left - 1, top - 1, 2, br);
+  rctx.fillRect(right - br + 1, top - 1, br, 2);
+  rctx.fillRect(right - 1, top - 1, 2, br);
+  rctx.fillRect(left - 1, bot - 1, br, 2);
+  rctx.fillRect(left - 1, bot - br + 1, 2, br);
+  rctx.fillRect(right - br + 1, bot - 1, br, 2);
+  rctx.fillRect(right - 1, bot - br + 1, 2, br);
+  rctx.restore();
+}
+
+function drawStrikeZoneTag(
+  rctx: CanvasRenderingContext2D,
+  run: ChoppahRunState,
+  wx: (x: number) => number,
+  wy: (y: number) => number,
+): void {
+  const b = run.berserker;
+  const isGod = b.godBerserkTimer > 0;
+  const isWhiff = b.whiffTimer > 0;
+  const sweet = run.activePromptInSweetSpot && !isWhiff && !isGod;
+  const cx = Math.round(wx(HIGHWAY_X));
+  const bot = Math.round(wy(b.pos.y - 0.6));
+
+  if (sweet && run.activePromptButton) {
+    const col = colorHex(run.activePromptColor);
+    const tag =
+      run.activePromptButton === 'choppa'
+        ? 'NOW! [Q] CHOPPA / PARRY!'
+        : run.activePromptButton === 'leap'
+          ? 'NOW! [W] LEAP KRUMP!'
+          : 'NOW! [E] HARPOON RIP!';
+    rctx.save();
+    rctx.fillStyle = 'rgba(5, 6, 12, 0.94)';
+    rctx.fillRect(cx - 58, bot - 11, 116, 11);
+    rctx.strokeStyle = col;
+    rctx.lineWidth = 1;
+    rctx.strokeRect(cx - 58, bot - 11, 116, 11);
+    rctx.fillStyle = col;
+    rctx.font = '900 7px ui-monospace, monospace';
+    rctx.textAlign = 'center';
+    rctx.fillText(tag, cx, bot - 3);
+    rctx.restore();
+  } else if (isWhiff) {
+    rctx.save();
+    rctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    rctx.fillRect(cx - 40, bot - 11, 80, 11);
+    rctx.fillStyle = '#94a3b8';
+    rctx.font = '900 6.5px ui-monospace, monospace';
+    rctx.textAlign = 'center';
+    rctx.fillText(`WHIFF ${b.whiffTimer.toFixed(1)}s`, cx, bot - 3);
+    rctx.restore();
+  }
+}
+
+function drawSetPiece(
+  rctx: CanvasRenderingContext2D,
+  sp: ChoppahSetPiece,
+  run: ChoppahRunState,
+  art: PaintedArtBank,
+  wx: (x: number) => number,
+  wy: (y: number) => number,
+): void {
+  const cx = Math.round(wx(HIGHWAY_X));
+  const cy = Math.round(wy(sp.y));
+  const col = colorHex(sp.color);
+  const bh = art.choppah.bunkersHazards;
+  const props = art.choppah.props;
+  const sheets = art.crusade.sheets;
+  const time = run.elapsed;
+
+  // 1. Set-Piece Floor Danger Ring / Sightlines (underneath props!)
+  if (!sp.resolved && !sp.hitPlayer) {
+    if (sp.kind === 'flame_bunker') {
+      // Roaring Molten-Orange Flame Ring encircling the pillbox!
+      const rad = Math.round(3.1 * RETRO_TILE_PX);
+      rctx.save();
+      rctx.strokeStyle = '#f97316';
+      rctx.lineWidth = 9;
+      rctx.globalAlpha = 0.68 + 0.22 * Math.sin(time * 24);
+      rctx.beginPath();
+      rctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      rctx.stroke();
+      rctx.strokeStyle = '#fef08a';
+      rctx.lineWidth = 3;
+      rctx.globalAlpha = 0.95;
+      rctx.beginPath();
+      rctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      rctx.stroke();
+      rctx.restore();
+    } else if (sp.kind === 'cyan_bunker') {
+      // Crackling Electric-Cyan Forcefield Wall spanning the lane!
+      const sr = Math.round(2.7 * RETRO_TILE_PX);
+      rctx.save();
+      rctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+      rctx.strokeStyle = '#38bdf8';
+      rctx.lineWidth = 3;
+      rctx.beginPath();
+      rctx.arc(cx, cy, sr, 0, Math.PI * 2);
+      rctx.fill();
+      rctx.stroke();
+      rctx.restore();
+    } else if (sp.kind === 'pink_rocket' && sp.launched) {
+      // Neon-Pink laser sightline straight down the highway once launched!
+      rctx.save();
+      rctx.strokeStyle = 'rgba(244, 114, 182, 0.55)';
+      rctx.lineWidth = 2;
+      rctx.setLineDash([6, 4]);
+      rctx.beginPath();
+      rctx.moveTo(cx, Math.round(wy(sp.y - 1.2)));
+      rctx.lineTo(cx, Math.round(wy(run.berserker.pos.y)));
+      rctx.stroke();
+      rctx.restore();
+    } else if (sp.kind === 'barrel_squad') {
+      // Crimson-Pink target cleave diamond on the highway
+      rctx.save();
+      rctx.strokeStyle = 'rgba(244, 114, 182, 0.65)';
+      rctx.lineWidth = 2;
+      rctx.beginPath();
+      rctx.arc(cx, cy, Math.round(2.4 * RETRO_TILE_PX), 0, Math.PI * 2);
+      rctx.stroke();
+      rctx.restore();
+    } else if (sp.kind === 'rampage_altar') {
+      const glowR = 26 + Math.sin(time * 7 + sp.id) * 4;
+      rctx.save();
+      rctx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+      rctx.lineWidth = 2.5;
+      rctx.beginPath();
+      rctx.arc(cx, cy + 2, glowR, 0, Math.PI * 2);
+      rctx.stroke();
+      rctx.restore();
+    }
+  }
+
+  // 2. Render all living visual props & enemies inside this Set-Piece
+  for (const v of sp.visuals) {
+    if (!v.alive) continue;
+    const vx = Math.round(wx(HIGHWAY_X + v.ox));
+    const vy = Math.round(wy(sp.y + v.oy));
+
+    if (v.kind === 'pylon') {
+      if (bh) {
+        drawGridCell(rctx, bh, 4, 2, sp.launched && !sp.resolved ? 3 : 2, 0, vx, vy - 4, 48, 48, {
+          flipX: v.ox > 0,
+        });
+      } else {
+        rctx.fillStyle = '#fb923c';
+        rctx.fillRect(vx - 8, vy - 16, 16, 28);
+      }
+      continue;
+    }
+
+    if (v.kind === 'bunker') {
+      rctx.fillStyle = 'rgba(5, 6, 10, 0.6)';
+      rctx.fillRect(vx - 30, vy + 10, 60, 12);
+      if (bh) {
+        drawGridCell(rctx, bh, 4, 2, 0, 0, vx, vy - 6, 74, 74);
+        if (sp.kind === 'cyan_bunker') {
+          drawGridCell(rctx, bh, 4, 2, 1, 1, vx, vy + 12, 36, 36, { additive: true });
+        }
+      } else {
+        rctx.fillStyle = '#475569';
+        rctx.fillRect(vx - 24, vy - 20, 48, 40);
+      }
+      continue;
+    }
+
+    if (v.kind === 'barrel') {
+      rctx.fillStyle = 'rgba(5, 6, 10, 0.55)';
+      rctx.fillRect(vx - 10, vy + 5, 20, 5);
+      const pulse = Math.floor(time * 12) % 2 === 0;
+      if (props) {
+        drawGridCell(rctx, props, 4, 2, pulse ? 1 : 0, 0, vx, vy - 4, 34, 34);
+      } else {
+        rctx.fillStyle = '#ef4444';
+        rctx.fillRect(vx - 7, vy - 11, 14, 18);
+      }
+      continue;
+    }
+
+    if (v.kind === 'altar') {
+      rctx.fillStyle = 'rgba(5, 6, 10, 0.6)';
+      rctx.fillRect(vx - 16, vy + 8, 32, 8);
+      if (props) {
+        drawGridCell(rctx, props, 4, 2, 0, 1, vx, vy - 8, 52, 52);
+      } else {
+        rctx.fillStyle = '#4ade80';
+        rctx.fillRect(vx - 12, vy - 16, 24, 28);
+      }
+      continue;
+    }
+
+    // Enemy sprites facing south toward the charging Berserker!
+    const img =
+      v.kind === 'walker'
+        ? sheets.siege_walker
+        : v.kind === 'warden'
+          ? sheets.shield_warden
+          : sheets.tin_trooper;
+    const sz = v.kind === 'walker' ? 60 : v.kind === 'warden' ? 40 : 32;
+    rctx.fillStyle = 'rgba(5, 6, 10, 0.55)';
+    rctx.fillRect(vx - Math.round(sz * 0.28), vy + 5, Math.round(sz * 0.56), 6);
+    if (img) {
+      const frame = Math.floor(time * 5 + sp.id) % 2 === 0 ? 0 : 3;
+      drawGridCell(rctx, img, 4, 1, frame, 0, vx, vy - Math.round(sz * 0.25), sz, sz);
+    } else {
+      rctx.fillStyle = '#ef4444';
+      rctx.fillRect(vx - 7, vy - 10, 14, 18);
+    }
+
+    // Electric Cyan frontal shield arc on Wardens
+    if (v.kind === 'warden' && !sp.resolved) {
+      rctx.save();
+      rctx.strokeStyle = '#38bdf8';
+      rctx.lineWidth = 2.5;
+      rctx.beginPath();
+      rctx.arc(vx, vy + 2, 16, 0.2, Math.PI - 0.2);
+      rctx.stroke();
+      rctx.restore();
+    }
+  }
+
+  // 3. Moving Set-Piece Threats (Molten-Orange Laser Sweep Bar & Neon-Pink Parry Mega-Orb!)
+  if (sp.kind === 'lava_laser' && !sp.resolved && !sp.hitPlayer) {
+    const x0 = wx(HIGHWAY_X - 4.7);
+    const x1 = wx(HIGHWAY_X + 4.7);
+    const ly = wy(sp.threatY);
+    rctx.save();
+    rctx.globalCompositeOperation = 'lighter';
+    rctx.strokeStyle = '#f97316';
+    rctx.lineWidth = 13 + Math.sin(time * 32) * 2;
+    rctx.beginPath();
+    rctx.moveTo(x0, ly);
+    rctx.lineTo(x1, ly);
+    rctx.stroke();
+    rctx.strokeStyle = '#fef08a';
+    rctx.lineWidth = 4;
+    rctx.stroke();
+    rctx.restore();
+  }
+
+  if (sp.kind === 'pink_rocket' && sp.launched && !sp.reflectedHit && !sp.hitPlayer) {
+    const oy = wy(sp.threatY);
+    const pulseR = 19 + Math.sin(time * 24 + sp.id) * 3;
+    rctx.save();
+    rctx.strokeStyle = sp.reflected ? '#4ade80' : '#f472b6';
+    rctx.lineWidth = 3;
+    rctx.beginPath();
+    rctx.arc(cx, oy, pulseR, 0, Math.PI * 2);
+    rctx.stroke();
+    rctx.restore();
+    if (bh) {
+      drawGridCell(rctx, bh, 4, 2, 0, 1, cx, oy, sp.reflected ? 44 : 36, sp.reflected ? 44 : 36, {
+        angle: time * 7,
+        bright: sp.reflected,
+      });
+    } else {
+      rctx.fillStyle = sp.reflected ? '#4ade80' : '#f472b6';
+      rctx.beginPath();
+      rctx.arc(cx, oy, 11, 0, Math.PI * 2);
+      rctx.fill();
+    }
+  }
+
+  // 4. Crisp Color-Coded Callout Pill beneath unresolved Set-Piece
+  if (!sp.resolved && !sp.hitPlayer) {
+    const tagY = cy + 28;
+    rctx.fillStyle = 'rgba(5, 6, 12, 0.88)';
+    rctx.fillRect(cx - 42, tagY - 8, 84, 11);
+    rctx.strokeStyle = col;
+    rctx.lineWidth = 1;
+    rctx.strokeRect(cx - 42, tagY - 8, 84, 11);
+    rctx.fillStyle = col;
+    rctx.font = '900 6.5px ui-monospace, monospace';
+    rctx.textAlign = 'center';
+    rctx.fillText(sp.label, cx, tagY);
+  }
+}
+
+function drawPacingBoss(
+  rctx: CanvasRenderingContext2D,
+  boss: PacingBossState,
+  run: ChoppahRunState,
+  art: PaintedArtBank,
+  wx: (x: number) => number,
+  wy: (y: number) => number,
+): void {
+  const bx = Math.round(wx(boss.pos.x));
+  const by = Math.round(wy(boss.pos.y));
+  const time = run.elapsed;
+  const bh = art.choppah.bunkersHazards;
+
+  // Ground shadow
+  rctx.fillStyle = 'rgba(5, 6, 10, 0.65)';
+  rctx.fillRect(bx - 36, by + 16, 72, 14);
+
+  // Boss Sprite
+  const img =
+    boss.kind === 'boss_void_maw' ? art.crusade.sheets.void_maw : art.crusade.sheets.siege_walker;
+  const sz = boss.kind === 'boss_void_maw' ? 112 : 96;
+  const wobbleX = boss.phase === 'staggered' ? Math.sin(time * 45) * 4 : 0;
+  const frame =
+    boss.phase === 'windup' || boss.phase === 'active' ? 3 : 1 + (Math.floor(time * 5) % 2);
+  if (img) {
+    drawGridCell(rctx, img, 4, 1, frame, 0, bx + wobbleX, by - 12, sz, sz, {
+      bright: boss.hitFlash > 0 || (boss.phase === 'windup' && Math.floor(time * 16) % 2 === 0),
+    });
+  } else {
+    rctx.fillStyle = '#dc2626';
+    rctx.fillRect(bx - 28, by - 36, 56, 56);
+  }
+
+  // Boss Telegraphed Attack Visuals!
+  if (boss.phase === 'windup' || (boss.phase === 'active' && !boss.attackCountered)) {
+    if (boss.attackKind === 'pink_orb') {
+      const oy = wy(boss.attackThreatY);
+      // Dashed Neon-Pink sightline
+      rctx.save();
+      rctx.strokeStyle = 'rgba(244, 114, 182, 0.65)';
+      rctx.lineWidth = 2;
+      rctx.setLineDash([6, 4]);
+      rctx.beginPath();
+      rctx.moveTo(bx, by + 16);
+      rctx.lineTo(bx, wy(run.berserker.pos.y));
+      rctx.stroke();
+      rctx.restore();
+
+      const orbSz = boss.phase === 'windup' ? 28 + Math.sin(time * 24) * 6 : 44;
+      rctx.save();
+      rctx.strokeStyle = '#f472b6';
+      rctx.lineWidth = 3;
+      rctx.beginPath();
+      rctx.arc(bx, oy, orbSz * 0.62, 0, Math.PI * 2);
+      rctx.stroke();
+      rctx.restore();
+      if (bh) {
+        drawGridCell(rctx, bh, 4, 2, 0, 1, bx, oy, orbSz, orbSz, { angle: time * 9 });
+      }
+    } else if (boss.attackKind === 'orange_wave') {
+      const ly = wy(boss.attackThreatY);
+      const x0 = wx(HIGHWAY_X - 4.8);
+      const x1 = wx(HIGHWAY_X + 4.8);
+      rctx.save();
+      if (boss.phase === 'windup') {
+        rctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
+        rctx.lineWidth = 3;
+        rctx.setLineDash([7, 4]);
+        rctx.beginPath();
+        rctx.moveTo(x0, ly);
+        rctx.lineTo(x1, ly);
+        rctx.stroke();
+      } else {
+        rctx.globalCompositeOperation = 'lighter';
+        rctx.strokeStyle = '#f97316';
+        rctx.lineWidth = 15 + Math.sin(time * 34) * 2;
+        rctx.beginPath();
+        rctx.moveTo(x0, ly);
+        rctx.lineTo(x1, ly);
+        rctx.stroke();
+        rctx.strokeStyle = '#fef08a';
+        rctx.lineWidth = 5;
+        rctx.stroke();
+      }
+      rctx.restore();
+    } else {
+      // cyan_lock: Crackling Electric-Cyan Chest Lock Barrier + Vertical Targeting Beam!
+      const lockR = boss.phase === 'active' ? 42 + Math.sin(time * 28) * 4 : 34;
+      rctx.save();
+      rctx.fillStyle =
+        boss.phase === 'active' ? 'rgba(56, 189, 248, 0.28)' : 'rgba(56, 189, 248, 0.14)';
+      rctx.strokeStyle = '#38bdf8';
+      rctx.lineWidth = boss.phase === 'active' ? 4 : 2;
+      rctx.beginPath();
+      rctx.arc(bx, by - 4, lockR, 0, Math.PI * 2);
+      rctx.fill();
+      rctx.stroke();
+
+      // Charging vertical beam line down toward Berserker
+      rctx.strokeStyle = boss.phase === 'active' ? '#38bdf8' : 'rgba(56, 189, 248, 0.55)';
+      rctx.lineWidth = boss.phase === 'active' ? 4 : 1.5;
+      rctx.setLineDash(boss.phase === 'active' ? [] : [5, 5]);
+      rctx.beginPath();
+      rctx.moveTo(bx, by + 22);
+      rctx.lineTo(bx, wy(run.berserker.pos.y));
+      rctx.stroke();
+      rctx.restore();
+
+      if (bh) {
+        drawGridCell(rctx, bh, 4, 2, 1, 1, bx, by + 4, 42, 42, { additive: true });
+      }
+    }
+  }
+
+  // Boss Floating Telegraph Pill
+  const hint =
+    boss.phase === 'staggered'
+      ? 'STAGGERED!!'
+      : boss.phase === 'pacing'
+        ? boss.name
+        : boss.attackKind === 'pink_orb'
+          ? 'PARRY PINK!! [Q]'
+          : boss.attackKind === 'orange_wave'
+            ? 'LEAP ORANGE!! [W]'
+            : boss.phase === 'active'
+              ? 'HARPOON CYAN NOW!! [E]'
+              : 'CHARGING CYAN LOCK...';
+  const hCol =
+    boss.phase === 'staggered'
+      ? '#4ade80'
+      : boss.phase === 'pacing'
+        ? '#facc15'
+        : boss.attackKind === 'pink_orb'
+          ? '#f472b6'
+          : boss.attackKind === 'orange_wave'
+            ? '#fb923c'
+            : '#38bdf8';
+  rctx.fillStyle = 'rgba(5, 6, 12, 0.9)';
+  rctx.fillRect(bx - 56, by - 58, 112, 12);
+  rctx.strokeStyle = hCol;
+  rctx.lineWidth = 1;
+  rctx.strokeRect(bx - 56, by - 58, 112, 12);
+  rctx.fillStyle = hCol;
+  rctx.font = '900 7px ui-monospace, monospace';
+  rctx.textAlign = 'center';
+  rctx.fillText(hint, bx, by - 50);
 }
 
 function resolveBerserkerCell(
@@ -364,385 +847,15 @@ function resolveBerserkerCell(
       return [Math.floor(elapsed * 20) % 4, 2];
     case 'harpoon':
       return actionFrac < 0.45 ? [0, 3] : [1, 3];
-    case 'meteor_up':
+    case 'god_roar':
       return [2, 3];
-    case 'meteor_slam':
-      return [3, 3];
+    case 'whiff':
+      return [1, 0];
+    case 'stumble':
+      return [0, 0];
     default:
       return [0, 0];
   }
-}
-
-function drawProp(
-  ctx: CanvasRenderingContext2D,
-  prop: ChoppahProp,
-  sx: number,
-  sy: number,
-  time: number,
-  art: PaintedArtBank,
-): void {
-  const x = Math.round(sx);
-  const y = Math.round(sy);
-  const propsSheet = art.choppah.props;
-
-  // Ground shadow
-  ctx.fillStyle = 'rgba(5, 6, 10, 0.55)';
-  ctx.fillRect(x - 12, y + 6, 24, 6);
-
-  if (prop.kind === 'barrel') {
-    const critical = prop.fuseTimer > 0 || prop.hp < prop.maxHp;
-    const pulse = critical && Math.floor(time * 24) % 2 === 0;
-    if (propsSheet) {
-      drawGridCell(ctx, propsSheet, 4, 2, critical ? 1 : 0, 0, x, y - 4, 34, 34, {
-        bright: prop.hitFlash > 0 || pulse,
-      });
-    } else {
-      ctx.fillStyle = critical ? '#f97316' : '#dc2626';
-      ctx.fillRect(x - 8, y - 12, 16, 20);
-    }
-    if (critical) {
-      ctx.strokeStyle = 'rgba(249, 115, 22, 0.75)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(x, y, 4.5 * RETRO_TILE_PX * 0.35, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    return;
-  }
-
-  if (prop.kind === 'barricade') {
-    const damaged = prop.hp < prop.maxHp * 0.55;
-    if (propsSheet) {
-      drawGridCell(ctx, propsSheet, 4, 2, damaged ? 3 : 2, 0, x, y - 4, 44, 44, {
-        bright: prop.hitFlash > 0,
-      });
-    } else {
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(x - 16, y - 10, 32, 20);
-    }
-    if (prop.hp < prop.maxHp) {
-      drawMiniBar(ctx, x, y - 22, 26, prop.hp, prop.maxHp, '#facc15');
-    }
-    return;
-  }
-
-  // Glowing War-God Rampage Altar!
-  const glowR = 24 + Math.sin(time * 7 + prop.id) * 4;
-  ctx.save();
-  ctx.strokeStyle = 'rgba(74, 222, 128, 0.75)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(x, y + 2, glowR, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-  if (propsSheet) {
-    drawGridCell(ctx, propsSheet, 4, 2, 0, 1, x, y - 8, 48, 48, { bright: prop.hitFlash > 0 });
-  } else {
-    ctx.fillStyle = '#4ade80';
-    ctx.fillRect(x - 12, y - 16, 24, 28);
-  }
-  if (prop.label) {
-    ctx.fillStyle = 'rgba(5, 7, 12, 0.85)';
-    ctx.fillRect(x - 24, y + 14, 48, 9);
-    ctx.fillStyle = '#4ade80';
-    ctx.font = '900 6.5px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(`SMASH: ${prop.label}`, x, y + 21);
-  }
-}
-
-function drawEnemy(
-  ctx: CanvasRenderingContext2D,
-  e: ChoppahEnemy,
-  sx: number,
-  sy: number,
-  time: number,
-  art: PaintedArtBank,
-): void {
-  const x = Math.round(sx);
-  const y = Math.round(sy);
-  const s = art.crusade.sheets;
-
-  // Ground shadow
-  const shR = Math.round(e.radius * RETRO_TILE_PX * 0.85);
-  ctx.fillStyle = 'rgba(5, 6, 10, 0.55)';
-  ctx.fillRect(x - shR, y + Math.round(shR * 0.35), shR * 2, Math.max(4, Math.round(shR * 0.55)));
-
-  // Volatile Primed Glow Ring (signals chain-detonation ready!)
-  if (e.volatileTimer > 0) {
-    const pulse = 0.5 + 0.45 * Math.sin(time * 18 + e.id);
-    ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x, y + 3, Math.max(11, Math.round(e.radius * RETRO_TILE_PX * 1.1)), 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  let img: HTMLImageElement | null = s.tin_trooper;
-  let drawSz = 30;
-  if (e.kind === 'warden') {
-    img = s.shield_warden;
-    drawSz = 38;
-  } else if (e.kind === 'walker') {
-    img = s.siege_walker;
-    drawSz = 56;
-  } else if (e.kind === 'boss_walker' || e.kind === 'boss_juggernaut') {
-    img = s.siege_walker;
-    drawSz = 88;
-  } else if (e.kind === 'boss_void_maw') {
-    img = s.void_maw;
-    drawSz = 104;
-  }
-
-  const faceLeft = Math.cos(e.heading) < -0.15;
-  const frameIdx =
-    e.attackAnimTimer > 0
-      ? 3
-      : e.walkCycleDist > 0.05
-        ? 1 + (Math.floor(e.walkCycleDist * 2.8) % 2)
-        : 0;
-
-  if (img) {
-    const fw = img.width / 4;
-    const fh = img.height;
-    ctx.save();
-    ctx.translate(x, y + Math.round(e.radius * RETRO_TILE_PX * 0.5));
-    if (faceLeft) ctx.scale(-1, 1);
-    if (e.hitFlash > 0) ctx.filter = 'brightness(2.4)';
-    else if (e.volatileTimer > 0 && Math.floor(time * 14) % 2 === 0)
-      ctx.filter = 'sepia(0.8) saturate(3) brightness(1.3)';
-    ctx.drawImage(img, frameIdx * fw, 0, fw, fh, -drawSz / 2, -drawSz + 2, drawSz, drawSz);
-    ctx.restore();
-  } else {
-    ctx.fillStyle = e.isBoss ? '#f97316' : '#ef4444';
-    ctx.fillRect(x - 8, y - 8, 16, 16);
-  }
-
-  if (e.stunTimer > 0) {
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(x - 6, y - drawSz * 0.65, 3, 2);
-    ctx.fillRect(x + 3, y - drawSz * 0.65, 3, 2);
-  }
-  if (e.hp < e.maxHp || e.isBoss) {
-    const barW = e.isBoss ? 68 : Math.max(16, Math.round(drawSz * 0.55));
-    drawMiniBar(
-      ctx,
-      x,
-      y - drawSz * 0.6 - 4,
-      barW,
-      e.hp,
-      e.maxHp,
-      e.isBoss ? '#f97316' : '#ef4444',
-    );
-  }
-
-  // ELECTRIC CYAN SHIELD BARRIER (Shock Wardens = frontal arc; Boss Phase 2 = full hex shield!)
-  if (e.cyanShieldHp > 0) {
-    const shieldR = Math.round(e.radius * RETRO_TILE_PX * 1.38);
-    ctx.save();
-    ctx.strokeStyle = '#38bdf8';
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-    ctx.lineWidth = e.isBoss ? 3 : 2.5;
-    ctx.beginPath();
-    if (e.isBoss) {
-      ctx.arc(x, y, shieldR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.arc(x, y, shieldR, e.heading - 1.15, e.heading + 1.15);
-      ctx.stroke();
-    }
-    ctx.restore();
-    if (e.isBoss) {
-      drawMiniBar(ctx, x, y - drawSz * 0.6 - 10, 68, e.cyanShieldHp, e.cyanShieldMaxHp, '#38bdf8');
-    }
-  } else if (e.vulnerableTimer > 0) {
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '900 7px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('2x VULN!', x, y - drawSz * 0.6 - 9);
-  }
-}
-
-function drawBunker(
-  ctx: CanvasRenderingContext2D,
-  bk: ChoppahBunker,
-  sx: number,
-  sy: number,
-  time: number,
-  art: PaintedArtBank,
-): void {
-  const x = Math.round(sx);
-  const y = Math.round(sy);
-  const bh = art.choppah.bunkersHazards;
-
-  // 1. Flame-Shutter Molten-Orange Rhythmic Flame Wall Ring!
-  if (bk.kind === 'flame_shutter' && bk.cyclePhase !== 'open') {
-    const rad = Math.round(bk.flameRadius * RETRO_TILE_PX);
-    ctx.save();
-    if (bk.cyclePhase === 'charge') {
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.8)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.arc(x, y, rad, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 10;
-      ctx.globalAlpha = 0.65 + 0.25 * Math.sin(time * 28);
-      ctx.beginPath();
-      ctx.arc(x, y, rad, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 3;
-      ctx.globalAlpha = 0.95;
-      ctx.beginPath();
-      ctx.arc(x, y, rad, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  ctx.fillStyle = 'rgba(5, 6, 10, 0.6)';
-  ctx.fillRect(x - 32, y + 10, 64, 14);
-
-  if (bk.kind === 'laser_gate') {
-    const firing = bk.cycleTimer < 0.55;
-    const gateSpan = Math.round(bk.gateWidth * 0.5 * RETRO_TILE_PX);
-    if (bh) {
-      drawGridCell(ctx, bh, 4, 2, firing ? 3 : 2, 0, x - gateSpan, y - 4, 48, 48, {
-        bright: bk.hitFlash > 0,
-      });
-      drawGridCell(ctx, bh, 4, 2, firing ? 3 : 2, 0, x + gateSpan, y - 4, 48, 48, {
-        flipX: true,
-        bright: bk.hitFlash > 0,
-      });
-      drawGridCell(ctx, bh, 4, 2, 0, 0, x, y - 6, 66, 66, { bright: bk.hitFlash > 0 });
-    }
-  } else if (bh) {
-    drawGridCell(ctx, bh, 4, 2, 0, 0, x, y - 6, 72, 72, { bright: bk.hitFlash > 0 });
-    if (bk.kind === 'cyan_pillbox' && bk.cyanShieldHp > 0) {
-      drawGridCell(ctx, bh, 4, 2, 1, 1, x, y + 12, 34, 34, { additive: true });
-    }
-  } else {
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(x - 24, y - 20, 48, 40);
-  }
-
-  if (bk.cyanShieldHp > 0) {
-    const sr = Math.round(bk.radius * RETRO_TILE_PX * 1.45);
-    ctx.save();
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(x, y, sr, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-    drawMiniBar(ctx, x, y - 44, 52, bk.cyanShieldHp, bk.cyanShieldMaxHp, '#38bdf8');
-  }
-
-  drawMiniBar(ctx, x, y - 38, 52, bk.hp, bk.maxHp, '#f97316');
-
-  const hint =
-    bk.cyanShieldHp > 0
-      ? 'HARPOON CYAN!'
-      : bk.kind === 'flame_shutter'
-        ? 'LEAP INSIDE!'
-        : 'LEAP LASER!';
-  const hintCol = bk.cyanShieldHp > 0 ? '#38bdf8' : '#fb923c';
-  ctx.fillStyle = 'rgba(5, 7, 12, 0.85)';
-  ctx.fillRect(x - 36, y + 22, 72, 9);
-  ctx.fillStyle = hintCol;
-  ctx.font = '900 6.5px ui-monospace, monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(hint, x, y + 29);
-}
-
-function drawMoltenHazard(
-  ctx: CanvasRenderingContext2D,
-  h: ChoppahHazard,
-  wx: (x: number) => number,
-  wy: (y: number) => number,
-  time: number,
-): void {
-  const charging = h.chargeTimer > 0;
-  ctx.save();
-  if (h.kind === 'laser_bar') {
-    const x0 = wx(h.pos.x - h.halfWidth);
-    const x1 = wx(h.pos.x + h.halfWidth);
-    const y = wy(h.pos.y);
-    if (charging) {
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.8)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(x0, y);
-      ctx.lineTo(x1, y);
-      ctx.stroke();
-    } else {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 13 + Math.sin(time * 32) * 2;
-      ctx.beginPath();
-      ctx.moveTo(x0, y);
-      ctx.lineTo(x1, y);
-      ctx.stroke();
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 4;
-      ctx.stroke();
-    }
-  } else if (h.kind === 'sweeping_beam') {
-    const x0 = wx(h.pos.x);
-    const y0 = wy(h.pos.y);
-    const x1 = wx(h.pos.x + Math.cos(h.angle) * h.length);
-    const y1 = wy(h.pos.y + Math.sin(h.angle) * h.length);
-    if (charging) {
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-    } else {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 14;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 4.5;
-      ctx.stroke();
-    }
-  } else if (h.kind === 'shock_ring') {
-    const cx = wx(h.pos.x);
-    const cy = wy(h.pos.y);
-    const r = h.radius * RETRO_TILE_PX;
-    if (charging) {
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.75)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 10;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
 }
 
 function drawEnemyDeathAnim(
@@ -758,11 +871,11 @@ function drawEnemyDeathAnim(
     da.enemyKind === 'boss_void_maw' ||
     da.enemyKind === 'boss_juggernaut' ||
     da.enemyKind === 'boss_walker'
-      ? 72
+      ? 78
       : da.enemyKind === 'walker'
-        ? 52
+        ? 54
         : da.enemyKind === 'warden'
-          ? 40
+          ? 42
           : 34;
 
   let row: number;
@@ -775,7 +888,6 @@ function drawEnemyDeathAnim(
     col = Math.floor(frac * 4);
   } else if (da.deathKind === 'electrocuted') {
     row = 2;
-    // Rapid jitter between col 0 and col 1 electric x-ray skeleton frames before popping!
     col = frac < 0.58 ? Math.floor(da.age * 28) % 2 : frac < 0.82 ? 2 : 3;
   } else if (da.deathKind === 'cratered') {
     row = 3;
@@ -788,7 +900,6 @@ function drawEnemyDeathAnim(
   const alpha = frac > 0.82 ? Math.max(0.25, 1 - (frac - 0.82) / 0.18) : 1;
   if (sheet) {
     drawGridCell(ctx, sheet, 4, 4, col, row, sx, sy, scale, scale, {
-      flipX: Math.cos(da.heading) < 0,
       alpha,
       bright: da.deathKind === 'electrocuted' && col <= 1,
     });
@@ -828,130 +939,96 @@ export function renderChoppahFrame(
 
   const leftWorld = cam.x - tilesX * 0.5 + shakeX;
   const topWorld = cam.y - tilesY * 0.5 + shakeY;
+  const bottomWorld = topWorld + tilesY;
   const wx = (x: number): number => (x - leftWorld) * RETRO_TILE_PX;
   const wy = (y: number): number => (y - topWorld) * RETRO_TILE_PX;
 
-  // 1. Baked Biome Terrain
+  // 1. Infinite Scrolling Heavy Metal Fortress Highway + Lava Chasms
   rctx.fillStyle = '#07060b';
   rctx.fillRect(0, 0, rw, rh);
-  const terrain = buildStageTerrain(run, art);
-  rctx.drawImage(
-    terrain,
-    Math.round(-leftWorld * RETRO_TILE_PX),
-    Math.round(-topWorld * RETRO_TILE_PX),
-  );
+  drawProceduralHighway(rctx, run, art, leftWorld, topWorld, tilesX, tilesY, wx, wy);
 
-  // 2. Persistent Battlefield Aftermath Buffer (drain pending decals & blit!)
-  const aftermath = ensureAftermathCanvas(run);
-  if (run.pendingDecals.length > 0) {
-    const actx = aftermath.getContext('2d');
-    if (actx) {
-      actx.imageSmoothingEnabled = false;
-      for (const d of run.pendingDecals) {
-        stampAftermathDecal(actx, d, art);
-      }
-    }
-    run.pendingDecals.length = 0;
+  // 2. Visible Persistent Battle-Aftermath Decals
+  for (const d of run.decals) {
+    if (d.y < topWorld - 5 || d.y > bottomWorld + 5) continue;
+    drawWorldDecal(rctx, d, Math.round(wx(d.x)), Math.round(wy(d.y)), art);
   }
-  rctx.drawImage(
-    aftermath,
-    Math.round(-leftWorld * RETRO_TILE_PX),
-    Math.round(-topWorld * RETRO_TILE_PX),
-  );
 
-  // 3. Drop-Choppah Extraction Landing Pad + Spinning Gunship at North end!
-  const cxPad = Math.round(wx(run.dropChoppahPos.x));
-  const cyPad = Math.round(wy(run.dropChoppahPos.y));
-  const padColor = run.bossDefeated ? '#4ade80' : '#facc15';
-  const padPulse = 0.4 + 0.35 * Math.sin(run.elapsed * (run.bossDefeated ? 10 : 4));
-  rctx.save();
-  rctx.fillStyle = run.bossDefeated
-    ? `rgba(74, 222, 128, ${(padPulse * 0.4).toFixed(2)})`
-    : 'rgba(250, 204, 21, 0.14)';
-  rctx.strokeStyle = padColor;
-  rctx.lineWidth = run.bossDefeated ? 3 : 1.5;
-  rctx.beginPath();
-  rctx.arc(cxPad, cyPad, 3.4 * RETRO_TILE_PX, 0, Math.PI * 2);
-  rctx.fill();
-  rctx.stroke();
-  rctx.restore();
+  // 3. Diegetic Heavy-Metal Strike-Zone Sweet-Spot Arc right ahead of Berserker!
+  drawStrikeZone(rctx, run, wx, wy);
 
-  const choppahFrame = Math.floor(run.elapsed * 16) % 2;
-  const hoverY = Math.sin(run.elapsed * 4.5) * 3;
-  if (art.choppah.props) {
-    drawGridCell(
-      rctx,
-      art.choppah.props,
-      4,
-      2,
-      1 + choppahFrame,
-      1,
-      cxPad,
-      cyPad - 12 + hoverY,
-      94,
-      94,
-    );
-  }
-  rctx.fillStyle = 'rgba(5, 7, 12, 0.85)';
-  rctx.fillRect(cxPad - 40, cyPad + 24, 80, 10);
-  rctx.fillStyle = padColor;
-  rctx.font = '900 7px ui-monospace, monospace';
-  rctx.textAlign = 'center';
-  rctx.fillText(run.bossDefeated ? 'BOARD CHOPPAH!!' : 'LOCKED: KILL BOSS', cxPad, cyPad + 31);
-
-  // 4. Enemy & Player Ground Telegraphs (Boss Stomp / Acid Cone / War-God Meteor!)
-  for (const t of run.telegraphs) {
-    const tx = wx(t.pos.x);
-    const ty = wy(t.pos.y);
-    const rad = t.radius * RETRO_TILE_PX;
-    const progress = 1 - Math.max(0, t.timer / Math.max(0.01, t.maxTimer));
-    const col = t.team === 'player' ? '#4ade80' : '#ef4444';
+  // 4. Drop-Choppah Extraction Gunship (when Stage Boss is obliterated!)
+  if (run.dropChoppahY !== null) {
+    const cxPad = Math.round(wx(HIGHWAY_X));
+    const cyPad = Math.round(wy(run.dropChoppahY));
+    const padPulse = 0.45 + 0.35 * Math.sin(run.elapsed * 10);
     rctx.save();
-    rctx.fillStyle = t.team === 'player' ? 'rgba(74, 222, 128, 0.22)' : 'rgba(239, 68, 68, 0.26)';
-    rctx.strokeStyle = col;
-    rctx.lineWidth = 2;
+    rctx.fillStyle = `rgba(74, 222, 128, ${(padPulse * 0.42).toFixed(2)})`;
+    rctx.strokeStyle = '#4ade80';
+    rctx.lineWidth = 3;
     rctx.beginPath();
-    if (t.coneHalfAngle < Math.PI - 0.05) {
-      rctx.moveTo(tx, ty);
-      rctx.arc(tx, ty, rad, t.dir - t.coneHalfAngle, t.dir + t.coneHalfAngle);
-      rctx.closePath();
-    } else {
-      rctx.arc(tx, ty, rad, 0, Math.PI * 2);
-    }
+    rctx.arc(cxPad, cyPad, 3.2 * RETRO_TILE_PX, 0, Math.PI * 2);
     rctx.fill();
     rctx.stroke();
-    rctx.beginPath();
-    if (t.coneHalfAngle < Math.PI - 0.05) {
-      rctx.moveTo(tx, ty);
-      rctx.arc(tx, ty, rad * progress, t.dir - t.coneHalfAngle, t.dir + t.coneHalfAngle);
-      rctx.closePath();
-    } else {
-      rctx.arc(tx, ty, rad * progress, 0, Math.PI * 2);
-    }
-    rctx.fill();
     rctx.restore();
+
+    const choppahFrame = Math.floor(run.elapsed * 16) % 2;
+    const hoverY = Math.sin(run.elapsed * 4.5) * 3;
+    if (art.choppah.props) {
+      drawGridCell(
+        rctx,
+        art.choppah.props,
+        4,
+        2,
+        1 + choppahFrame,
+        1,
+        cxPad,
+        cyPad - 12 + hoverY,
+        96,
+        96,
+      );
+    }
+    rctx.fillStyle = 'rgba(5, 7, 12, 0.9)';
+    rctx.fillRect(cxPad - 44, cyPad + 24, 88, 11);
+    rctx.fillStyle = '#4ade80';
+    rctx.font = '900 7px ui-monospace, monospace';
+    rctx.textAlign = 'center';
+    rctx.fillText('BOARD CHOPPAH!!', cxPad, cyPad + 32);
   }
 
-  // 5. Active Multi-Frame Enemy Death Animations (drawn right below live units!)
+  // 5. Choreographed Set-Pieces
+  for (const sp of run.setPieces) {
+    if (sp.y < topWorld - 7 || sp.y > bottomWorld + 7) continue;
+    drawSetPiece(rctx, sp, run, art, wx, wy);
+  }
+
+  // 6. Pacing Mega-Boss Showdown!
+  if (run.boss) {
+    drawPacingBoss(rctx, run.boss, run, art, wx, wy);
+  }
+
+  // 6b. Strike-Zone NOW!/WHIFF Tag drawn above set-pieces so bunkers never occlude it!
+  drawStrikeZoneTag(rctx, run, wx, wy);
+
+  // 7. Bespoke 5-Mode Enemy Death Animations
   for (const da of run.deathAnims) {
     drawEnemyDeathAnim(rctx, da, wx(da.pos.x), wy(da.pos.y), art);
   }
 
-  // 6. Evolving Heavy Metal Waaagh! Floor Aura beneath Berserker (HUGE during God-Berserk!)
+  // 8. Evolving Waaagh! Floor Aura & Speed Afterimages
   const b = run.berserker;
   const isGod = b.godBerserkTimer > 0;
   const bx = wx(b.pos.x);
   const by = wy(b.pos.y);
   const tierIdx = getFrenzyTierIndex(run.frenzyRank);
   if ((tierIdx >= 2 || isGod) && art.choppah.vfx) {
-    const auraSz = (isGod ? 94 : 48 + tierIdx * 8) + Math.sin(run.elapsed * 14) * 5;
+    const auraSz = (isGod ? 98 : 48 + tierIdx * 8) + Math.sin(run.elapsed * 14) * 5;
     drawGridCell(rctx, art.choppah.vfx, 4, 2, 3, 1, bx, by + 6, auraSz, auraSz * 0.72, {
       alpha: isGod ? 0.92 : 0.42 + tierIdx * 0.1,
       additive: true,
     });
   }
 
-  // 7. Motion-Blur Speed Afterimages
   for (const ai of run.afterimages) {
     const frac = 1 - ai.age / Math.max(0.01, ai.life);
     if (art.choppah.berserkerAnims) {
@@ -965,186 +1042,87 @@ export function renderChoppahFrame(
         row,
         wx(ai.x),
         wy(ai.y) - ai.z * 12,
-        52,
-        52,
-        { flipX: Math.cos(ai.facing) < -0.1, alpha: frac * 0.45, additive: true },
+        54,
+        54,
+        { alpha: frac * 0.45, additive: true },
       );
     }
   }
 
-  // 8. Y-Sorted Conceptual Bunkers, Props, Enemies, and Immortal Space Orc Berserker!
-  type RenderItem = { y: number; draw: () => void };
-  const items: RenderItem[] = [];
-  for (const bk of run.bunkers) {
-    if (bk.destroyed) continue;
-    items.push({
-      y: bk.pos.y,
-      draw: () => drawBunker(rctx, bk, wx(bk.pos.x), wy(bk.pos.y), run.elapsed, art),
-    });
-  }
-  for (const p of run.props) {
-    if (p.destroyed) continue;
-    items.push({
-      y: p.pos.y,
-      draw: () => drawProp(rctx, p, wx(p.pos.x), wy(p.pos.y), run.elapsed, art),
-    });
-  }
-  for (const e of run.enemies) {
-    if (e.hp <= 0) continue;
-    items.push({
-      y: e.pos.y,
-      draw: () => drawEnemy(rctx, e, wx(e.pos.x), wy(e.pos.y), run.elapsed, art),
-    });
-  }
-  items.push({
-    y: b.pos.y,
-    draw: () => {
-      const godScale = isGod ? 1.42 : 1.0;
-      const shScale = Math.max(0.35, 1 - b.z * 0.08) * godScale;
-      rctx.fillStyle = 'rgba(5, 6, 10, 0.6)';
-      rctx.fillRect(
-        Math.round(bx - 12 * shScale),
-        Math.round(by + 6),
-        Math.round(24 * shScale),
-        Math.round(7 * shScale),
+  // 9. Immortal Space Orc Berserker!
+  {
+    const godScale = isGod ? 1.45 : 1.0;
+    const shScale = Math.max(0.35, 1 - b.z * 0.08) * godScale;
+    rctx.fillStyle = 'rgba(5, 6, 10, 0.6)';
+    rctx.fillRect(
+      Math.round(bx - 12 * shScale),
+      Math.round(by + 6),
+      Math.round(24 * shScale),
+      Math.round(7 * shScale),
+    );
+
+    if (b.action === 'spin' && art.choppah.vfx) {
+      const spinCell = Math.floor(run.elapsed * 22) % 2;
+      drawGridCell(
+        rctx,
+        art.choppah.vfx,
+        4,
+        2,
+        spinCell === 0 ? 3 : 0,
+        spinCell === 0 ? 0 : 1,
+        bx,
+        by,
+        106 * godScale,
+        106 * godScale,
+        { angle: run.elapsed * 16, additive: true },
       );
-
-      if (b.spinTimer > 0 && art.choppah.vfx) {
-        const spinCell = Math.floor(run.elapsed * 22) % 2;
-        const col = spinCell === 0 ? 3 : 0;
-        const row = spinCell === 0 ? 0 : 1;
-        drawGridCell(
-          rctx,
-          art.choppah.vfx,
-          4,
-          2,
-          col,
-          row,
-          bx,
-          by,
-          104 * godScale,
-          104 * godScale,
-          {
-            angle: run.elapsed * 16,
-            additive: true,
-          },
-        );
-      }
-
-      const drawY = by - b.z * 14 - 4;
-      const flipX = Math.cos(b.facing) < -0.15;
-      const leapFrac = b.leapTimer > 0 ? 1 - b.leapTimer / Math.max(0.01, b.leapDuration) : 0;
-      const actionFrac =
-        b.actionTimer > 0 ? 1 - b.actionTimer / Math.max(0.01, b.actionDuration) : 0;
-      const brightFlash =
-        (b.armorCrackTimer > 0 && Math.floor(run.elapsed * 28) % 2 === 0) ||
-        (isGod && Math.floor(run.elapsed * 14) % 2 === 0);
-
-      if (b.action === 'run' && art.crusade.sheets.megaboss) {
-        const walkFrame = 1 + (Math.floor(b.walkCycleDist * 2.8) % 2);
-        drawGridCell(
-          rctx,
-          art.crusade.sheets.megaboss,
-          4,
-          1,
-          walkFrame,
-          0,
-          bx,
-          drawY,
-          Math.round(52 * godScale),
-          Math.round(52 * godScale),
-          { flipX, bright: brightFlash },
-        );
-      } else if (art.choppah.berserkerAnims) {
-        const [col, row] = resolveBerserkerCell(b.action, run.elapsed, leapFrac, actionFrac);
-        drawGridCell(
-          rctx,
-          art.choppah.berserkerAnims,
-          4,
-          4,
-          col,
-          row,
-          bx,
-          drawY,
-          Math.round(58 * godScale),
-          Math.round(58 * godScale),
-          { flipX, bright: brightFlash },
-        );
-      } else {
-        rctx.fillStyle = '#4ade80';
-        rctx.fillRect(Math.round(bx - 10), Math.round(drawY - 12), 20, 24);
-      }
-    },
-  });
-  items.sort((a, c) => a.y - c.y);
-  for (const it of items) it.draw();
-
-  // 8b. Molten-Orange Rhythmic Hazards (Laser Bars, Boss Sweeping Beams, Expanding Shock-Rings!)
-  for (const h of run.hazards) {
-    drawMoltenHazard(rctx, h, wx, wy, run.elapsed);
-  }
-
-  // 9. Projectiles (NEON PINK Parry Orbs, Piercing EX Mega-Choppa Waves, Enemy/Reflected Plasma!)
-  const projSheet = art.crusade.vfxProjectiles;
-  const bhSheet = art.choppah.bunkersHazards;
-  for (const p of run.projectiles) {
-    const px = wx(p.pos.x);
-    const py = wy(p.pos.y);
-    const ang = Math.atan2(p.vy, p.vx);
-
-    if (p.kind === 'ex_wave') {
-      if (bhSheet) {
-        drawGridCell(rctx, bhSheet, 4, 2, 2, 1, px, py, 96, 96, { angle: ang, additive: true });
-      } else {
-        rctx.fillStyle = '#4ade80';
-        rctx.fillRect(Math.round(px - 18), Math.round(py - 18), 36, 36);
-      }
-      continue;
     }
 
-    if (p.parryable || p.kind === 'pink_orb') {
-      const pulseR = 16 + Math.sin(run.elapsed * 22 + p.id) * 3;
-      rctx.save();
-      rctx.strokeStyle = p.reflected ? '#4ade80' : '#f472b6';
-      rctx.lineWidth = 2;
-      rctx.beginPath();
-      rctx.arc(px, py, pulseR, 0, Math.PI * 2);
-      rctx.stroke();
-      rctx.restore();
-      if (bhSheet) {
-        drawGridCell(
-          rctx,
-          bhSheet,
-          4,
-          2,
-          0,
-          1,
-          px,
-          py,
-          p.reflected ? 40 : 32,
-          p.reflected ? 40 : 32,
-          { angle: run.elapsed * 6, bright: p.reflected },
-        );
-      } else {
-        rctx.fillStyle = '#ec4899';
-        rctx.fillRect(Math.round(px - 7), Math.round(py - 7), 14, 14);
-      }
-      continue;
-    }
+    const drawY = by - b.z * 14 - 4;
+    const leapFrac = b.leapTimer > 0 ? 1 - b.leapTimer / Math.max(0.01, b.leapDuration) : 0;
+    const actionFrac = b.actionTimer > 0 ? 1 - b.actionTimer / Math.max(0.01, b.actionDuration) : 0;
+    const brightFlash =
+      (b.armorCrackTimer > 0 && Math.floor(run.elapsed * 28) % 2 === 0) ||
+      (isGod && Math.floor(run.elapsed * 14) % 2 === 0);
+    const whiffTilt = b.whiffTimer > 0 ? -0.18 : b.stumbleTimer > 0 ? 0.24 : 0;
 
-    if (projSheet) {
-      const cell = p.reflected ? 3 : p.kind === 'shell' ? 2 : p.kind === 'acid' ? 5 : 1;
-      drawGridCell(rctx, projSheet, 4, 2, cell % 4, Math.floor(cell / 4), px, py, 24, 15, {
-        angle: ang,
-        additive: p.reflected,
-      });
+    if (b.action === 'run' && art.crusade.sheets.megaboss) {
+      const walkFrame = 1 + (Math.floor(b.walkCycleDist * 2.8) % 2);
+      drawGridCell(
+        rctx,
+        art.crusade.sheets.megaboss,
+        4,
+        1,
+        walkFrame,
+        0,
+        bx,
+        drawY,
+        Math.round(54 * godScale),
+        Math.round(54 * godScale),
+        { angle: whiffTilt, alpha: b.whiffTimer > 0 ? 0.78 : 1, bright: brightFlash },
+      );
+    } else if (art.choppah.berserkerAnims) {
+      const [col, row] = resolveBerserkerCell(b.action, run.elapsed, leapFrac, actionFrac);
+      drawGridCell(
+        rctx,
+        art.choppah.berserkerAnims,
+        4,
+        4,
+        col,
+        row,
+        bx,
+        drawY,
+        Math.round(60 * godScale),
+        Math.round(60 * godScale),
+        { angle: whiffTilt, alpha: b.whiffTimer > 0 ? 0.78 : 1, bright: brightFlash },
+      );
     } else {
-      rctx.fillStyle = p.reflected ? '#38bdf8' : '#ef4444';
-      rctx.fillRect(Math.round(px - 3), Math.round(py - 3), 6, 6);
+      rctx.fillStyle = '#4ade80';
+      rctx.fillRect(Math.round(bx - 10), Math.round(drawY - 12), 20, 24);
     }
   }
 
-  // 10. Heavy Metal Combat VFX (Giant Choppa Slash Arcs, Harpoon Chains, Volatile Skulls, Comet Novas, Lightning!)
+  // 10. Heavy Metal Combat VFX (Giant Slash Arcs, EX Mega-Waves, Harpoon Chains, Shield Shatters, Novas!)
   for (const v of run.vfx) {
     const frac = Math.min(1, v.age / Math.max(0.01, v.duration));
     const vx = wx(v.pos.x);
@@ -1152,32 +1130,45 @@ export function renderChoppahFrame(
 
     if (v.kind === 'slash_arc' && art.choppah.vfx) {
       const col = Math.min(2, v.variant ?? 0);
-      const sz = Math.max(58, (v.radius ?? 3.1) * RETRO_TILE_PX * 1.15);
+      const sz = Math.max(60, (v.radius ?? 3.4) * RETRO_TILE_PX * 1.15);
       drawGridCell(rctx, art.choppah.vfx, 4, 2, col, 0, vx, vy, sz, sz, {
-        angle: v.angle ?? 0,
+        angle: v.angle ?? -Math.PI / 2,
         alpha: 1 - frac * 0.75,
         additive: true,
       });
+    } else if (v.kind === 'ex_wave') {
+      const ty = v.targetPos ? wy(v.targetPos.y) : vy - 180;
+      const curY = vy + (ty - vy) * frac;
+      if (art.choppah.bunkersHazards) {
+        drawGridCell(rctx, art.choppah.bunkersHazards, 4, 2, 2, 1, vx, curY, 110, 110, {
+          angle: -Math.PI / 2,
+          alpha: 1 - frac * 0.45,
+          additive: true,
+        });
+      } else {
+        rctx.fillStyle = '#4ade80';
+        rctx.fillRect(Math.round(vx - 26), Math.round(curY - 16), 52, 32);
+      }
     } else if (v.kind === 'volatile_skull' && art.choppah.vfx) {
-      const sz = Math.max(48, (v.radius ?? 3.3) * RETRO_TILE_PX * (0.7 + frac * 1.1));
+      const sz = Math.max(48, (v.radius ?? 3.5) * RETRO_TILE_PX * (0.7 + frac * 1.1));
       drawGridCell(rctx, art.choppah.vfx, 4, 2, 1, 1, vx, vy, sz, sz, {
         alpha: 1 - frac * 0.85,
         additive: true,
       });
     } else if (v.kind === 'comet_nova' && art.choppah.vfx) {
-      const sz = Math.max(76, (v.radius ?? 5.5) * RETRO_TILE_PX * (0.65 + frac * 1.3));
+      const sz = Math.max(76, (v.radius ?? 5.0) * RETRO_TILE_PX * (0.65 + frac * 1.3));
       drawGridCell(rctx, art.choppah.vfx, 4, 2, 2, 1, vx, vy, sz, sz, {
         alpha: 1 - frac * 0.85,
         additive: true,
       });
     } else if (v.kind === 'explosion') {
-      const sz = Math.max(38, (v.radius ?? 2.6) * RETRO_TILE_PX * 1.55);
+      const sz = Math.max(42, (v.radius ?? 3.2) * RETRO_TILE_PX * 1.45);
       if (art.vfx.explosion) {
         const idx = Math.min(7, Math.floor(frac * 8));
         drawGridCell(rctx, art.vfx.explosion, 4, 2, idx % 4, Math.floor(idx / 4), vx, vy, sz, sz);
       }
     } else if (v.kind === 'parry_flash' || v.kind === 'shield_shatter') {
-      const r = (v.radius ?? 3.0) * RETRO_TILE_PX * (0.4 + frac * 0.9);
+      const r = (v.radius ?? 3.4) * RETRO_TILE_PX * (0.4 + frac * 0.9);
       rctx.save();
       rctx.globalCompositeOperation = 'lighter';
       rctx.globalAlpha = Math.max(0, 1 - frac);
@@ -1188,10 +1179,10 @@ export function renderChoppahFrame(
       rctx.stroke();
       rctx.restore();
     } else if (v.kind === 'shockwave') {
-      const r = (v.radius ?? 3.3) * RETRO_TILE_PX * (0.35 + frac * 0.8);
+      const r = (v.radius ?? 3.6) * RETRO_TILE_PX * (0.35 + frac * 0.8);
       rctx.save();
       rctx.globalAlpha = Math.max(0, 1 - frac);
-      rctx.strokeStyle = v.color ?? '#facc15';
+      rctx.strokeStyle = v.color ?? '#fb923c';
       rctx.lineWidth = Math.max(1.5, 4 * (1 - frac));
       rctx.beginPath();
       rctx.arc(vx, vy, r, 0, Math.PI * 2);
@@ -1203,8 +1194,8 @@ export function renderChoppahFrame(
       const ang = Math.atan2(ty - vy, tx - vx);
       rctx.save();
       rctx.globalAlpha = Math.max(0, 1 - frac * 0.7);
-      rctx.strokeStyle = '#94a3b8';
-      rctx.lineWidth = 3;
+      rctx.strokeStyle = '#38bdf8';
+      rctx.lineWidth = 3.5;
       rctx.setLineDash([5, 3]);
       rctx.beginPath();
       rctx.moveTo(vx, vy);
@@ -1212,7 +1203,7 @@ export function renderChoppahFrame(
       rctx.stroke();
       rctx.restore();
       if (art.choppah.props) {
-        drawGridCell(rctx, art.choppah.props, 4, 2, 3, 1, tx, ty, 32, 32, { angle: ang });
+        drawGridCell(rctx, art.choppah.props, 4, 2, 3, 1, tx, ty, 34, 34, { angle: ang });
       }
     } else if (v.kind === 'lightning_bolt' && v.targetPos) {
       const tx = wx(v.targetPos.x);
@@ -1236,7 +1227,7 @@ export function renderChoppahFrame(
     }
   }
 
-  // 11. 2.5D Physics Pixel Particles (sparks, crimson arcs, embers, lightning, bouncing armor shards!)
+  // 11. 2.5D Physics Pixel Particles
   for (const p of run.particles) {
     const frac = 1 - p.age / Math.max(0.01, p.life);
     const px = Math.round(wx(p.x));
@@ -1259,9 +1250,9 @@ export function renderChoppahFrame(
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(retroBuf, 0, 0, rw, rh, 0, 0, vw, vh);
 
-  // Subtle Heavy Metal screen-edge vignettes (Pink Parry Flash, Emerald God-Berserk, Crimson Armor Crack!)
+  // Screen-Edge Heavy Metal Vignettes (Pink Parry Flash, Emerald God-Berserk, Crimson Hit!)
   if (run.parryFlashTimer > 0) {
-    ctx.fillStyle = `rgba(244, 114, 182, ${(run.parryFlashTimer * 0.45).toFixed(2)})`;
+    ctx.fillStyle = `rgba(244, 114, 182, ${(run.parryFlashTimer * 0.42).toFixed(2)})`;
     ctx.fillRect(0, 0, vw, vh);
   } else if (isGod) {
     ctx.strokeStyle = `rgba(74, 222, 128, ${(0.55 + 0.25 * Math.sin(run.elapsed * 14)).toFixed(2)})`;
@@ -1285,7 +1276,7 @@ export function renderChoppahFrame(
     if (!v.text) continue;
     const frac = Math.min(1, v.age / Math.max(0.01, v.duration));
     const sx = (v.pos.x - leftWorld) * cam.tilePxOnScreen;
-    const sy = (v.pos.y - topWorld) * cam.tilePxOnScreen - 22 - frac * 34;
+    const sy = (v.pos.y - topWorld) * cam.tilePxOnScreen - 24 - frac * 34;
     const isBanner = v.kind === 'rank_banner' || v.kind === 'comet_nova';
     ctx.font = isBanner
       ? '900 17px ui-monospace, SFMono-Regular, Menlo, monospace'
@@ -1297,28 +1288,5 @@ export function renderChoppahFrame(
     ctx.fillText(v.text, sx, sy);
   }
   ctx.globalAlpha = 1;
-
-  // 14. Pulsing Edge Chevron Pointing to Drop-Choppah when offscreen!
-  const choppahDist = Math.round(
-    Math.hypot(run.dropChoppahPos.x - b.pos.x, run.dropChoppahPos.y - b.pos.y),
-  );
-  if (choppahDist > 8) {
-    const dirAng = Math.atan2(run.dropChoppahPos.y - b.pos.y, run.dropChoppahPos.x - b.pos.x);
-    const indX = Math.max(90, Math.min(vw - 90, vw * 0.5 + Math.cos(dirAng) * (vw * 0.36)));
-    const indY = Math.max(76, Math.min(vh - 120, vh * 0.5 + Math.sin(dirAng) * (vh * 0.36)));
-    ctx.fillStyle = 'rgba(7, 8, 14, 0.85)';
-    ctx.fillRect(indX - 58, indY - 12, 116, 24);
-    ctx.strokeStyle = run.bossDefeated ? '#4ade80' : '#facc15';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(indX - 58, indY - 12, 116, 24);
-    ctx.fillStyle = run.bossDefeated ? '#4ade80' : '#facc15';
-    ctx.font = '900 11px ui-monospace, monospace';
-    ctx.fillText(
-      run.bossDefeated ? `▲ CHOPPAH ${choppahDist}m!` : `▲ CHOPPAH ${choppahDist}m`,
-      indX,
-      indY + 1,
-    );
-  }
-
   ctx.restore();
 }

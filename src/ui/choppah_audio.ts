@@ -1,14 +1,14 @@
 /**
  * Procedural Heavy-Metal WebAudio Arcade Synth SFX for GET TO DA CHOPPAH.
- * Zero external audio files — crisp sub-bass slams, axe cleaves, plasma reflects,
- * electric zaps, and ascending pentatonic power-chord combo chimes!
+ * Zero external audio files — crisp sub-bass slams, axe cleaves, plasma parries,
+ * electric shield rips, dull whiff clanks, boss horns, and ascending power chords!
  */
 import type { ChoppahAudioEvent } from '../game/choppah_types';
 
 export interface ChoppahAudio {
   unlock(): void;
   setMuted(muted: boolean): void;
-  drain(events: ChoppahAudioEvent[], comboCount: number): void;
+  drain(events: ChoppahAudioEvent[], streakCount: number): void;
 }
 
 const PENTATONIC = [220, 261.6, 293.7, 329.6, 392.0, 440, 523.3, 587.3, 659.3, 784.0] as const;
@@ -80,8 +80,8 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
     src.start();
   };
 
-  const play = (ac: AudioContext, ev: ChoppahAudioEvent, combo: number): void => {
-    const comboPitch = PENTATONIC[Math.min(PENTATONIC.length - 1, Math.floor(combo / 2))] ?? 220;
+  const play = (ac: AudioContext, ev: ChoppahAudioEvent, streak: number): void => {
+    const streakPitch = PENTATONIC[Math.min(PENTATONIC.length - 1, Math.floor(streak / 2))] ?? 220;
     switch (ev) {
       case 'choppa_1':
         tone(ac, 'sawtooth', 190, 75, 0.11, 0.13);
@@ -103,10 +103,6 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
         tone(ac, 'sine', 150, 32, 0.26, 0.26);
         noiseBurst(ac, 0.22, 0.2, 1100);
         break;
-      case 'q_reset':
-        tone(ac, 'square', 520, 880, 0.11, 0.12);
-        tone(ac, 'square', 660, 1046, 0.12, 0.1, 0.06);
-        break;
       case 'harpoon_fire':
         tone(ac, 'sawtooth', 640, 210, 0.13, 0.12);
         break;
@@ -117,9 +113,6 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
       case 'spin_start':
         tone(ac, 'sawtooth', 110, 340, 0.25, 0.15);
         noiseBurst(ac, 0.2, 0.12, 2200);
-        break;
-      case 'spin_reflect':
-        tone(ac, 'square', 880, 1480, 0.1, 0.14);
         break;
       case 'parry_slap':
         // Iconic Cuphead-style bright parry slap + rising bell chime!
@@ -152,27 +145,24 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
         tone(ac, 'sawtooth', 220, 880, 0.5, 0.18, 0.12);
         noiseBurst(ac, 0.35, 0.24, 1800);
         break;
-      case 'meteor_launch':
-        tone(ac, 'sawtooth', 180, 740, 0.36, 0.18);
-        break;
-      case 'meteor_boom':
-        tone(ac, 'sine', 160, 24, 0.55, 0.32);
-        tone(ac, 'sawtooth', 110, 28, 0.45, 0.2);
-        noiseBurst(ac, 0.48, 0.28, 950);
+      case 'whiff':
+        // Dry dull metallic clank — immediately signals mistimed press!
+        tone(ac, 'triangle', 145, 82, 0.11, 0.14);
+        noiseBurst(ac, 0.06, 0.09, 680);
         break;
       case 'barrel_boom':
         tone(ac, 'sine', 140, 30, 0.34, 0.26);
         noiseBurst(ac, 0.3, 0.24, 1200);
         break;
       case 'volatile_boom':
-        tone(ac, 'triangle', comboPitch, comboPitch * 0.4, 0.2, 0.18);
+        tone(ac, 'triangle', streakPitch, streakPitch * 0.4, 0.2, 0.18);
         noiseBurst(ac, 0.16, 0.16, 1500);
         break;
       case 'death_bisect':
-        tone(ac, 'sawtooth', comboPitch * 1.1, comboPitch * 0.5, 0.09, 0.1);
+        tone(ac, 'sawtooth', streakPitch * 1.1, streakPitch * 0.5, 0.09, 0.1);
         break;
       case 'death_vaporize':
-        tone(ac, 'triangle', comboPitch * 1.4, 90, 0.14, 0.11);
+        tone(ac, 'triangle', streakPitch * 1.4, 90, 0.14, 0.11);
         break;
       case 'death_electrocute':
         tone(ac, 'square', 920, 340, 0.13, 0.12);
@@ -182,7 +172,7 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
         tone(ac, 'sine', 130, 38, 0.16, 0.16);
         break;
       case 'death_shred':
-        tone(ac, 'sawtooth', comboPitch, comboPitch * 1.35, 0.1, 0.1);
+        tone(ac, 'sawtooth', streakPitch, streakPitch * 1.35, 0.1, 0.1);
         break;
       case 'altar_smash':
         tone(ac, 'sawtooth', 220, 440, 0.25, 0.18);
@@ -201,16 +191,14 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
         tone(ac, 'sawtooth', 120, 42, 0.45, 0.22);
         tone(ac, 'square', 95, 36, 0.42, 0.16, 0.05);
         break;
+      case 'boss_telegraph':
+        tone(ac, 'sawtooth', 180, 360, 0.22, 0.14);
+        tone(ac, 'triangle', 270, 520, 0.18, 0.1, 0.04);
+        break;
       case 'stage_clear':
         tone(ac, 'sawtooth', 261.6, 523.3, 0.22, 0.16);
         tone(ac, 'sawtooth', 329.6, 659.3, 0.24, 0.16, 0.1);
         tone(ac, 'sawtooth', 392.0, 784.0, 0.34, 0.18, 0.2);
-        break;
-      case 'clock_out':
-        tone(ac, 'sawtooth', 220, 80, 0.45, 0.2);
-        break;
-      case 'enemy_shot':
-        tone(ac, 'square', 520, 180, 0.07, 0.055);
         break;
     }
   };
@@ -222,7 +210,7 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
     setMuted(m: boolean): void {
       muted = m;
     },
-    drain(events: ChoppahAudioEvent[], comboCount: number): void {
+    drain(events: ChoppahAudioEvent[], streakCount: number): void {
       const ac = ensureCtx();
       const batch = events.splice(0, events.length);
       if (!ac) return;
@@ -230,7 +218,7 @@ export function createChoppahAudio(initialMuted: boolean): ChoppahAudio {
       for (const ev of batch) {
         if (seen.has(ev)) continue;
         seen.add(ev);
-        play(ac, ev, comboCount);
+        play(ac, ev, streakCount);
       }
     },
   };
