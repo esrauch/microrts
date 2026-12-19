@@ -25,10 +25,10 @@ export function createDirectorateAiState(
 ): DirectorateAiState {
   return {
     enabled: aiEnabled,
-    scrap: aiEnabled ? 55 + tier * 20 + (missionIndex >= 2 ? 25 : 0) : 0,
-    techTier: missionIndex >= 3 ? 2 : 1,
+    scrap: aiEnabled ? 55 + tier * 20 + (missionIndex >= 4 ? 25 : 0) : 0,
+    techTier: missionIndex >= 6 ? 2 : 1,
     produceTimer: 12,
-    attackWaveTimer: missionIndex === 2 ? 24 : 34,
+    attackWaveTimer: missionIndex === 4 ? 24 : 34,
     recaptureTimer: 22,
     defenseAlertTimer: 0,
     defenseAlertPos: null,
@@ -94,7 +94,7 @@ export function stepDirectorateAi(run: CrusadeRunState, dt: number): void {
   for (const n of run.scrapNodes) {
     if (n.owner === 'enemy') nodeIncome += n.incomePerSec;
   }
-  const baseIncome = 4.5 + run.tier * 1.4 + (run.missionIndex >= 2 ? 1.5 : 0);
+  const baseIncome = 4.5 + run.tier * 1.4 + (run.missionIndex >= 4 ? 1.5 : 0);
   ai.scrap = Math.min(450, ai.scrap + (baseIncome + nodeIncome) * dt);
 
   // 2. Tech Tier Escalation (T1 -> T2 -> T3)
@@ -109,7 +109,7 @@ export function stepDirectorateAi(run: CrusadeRunState, dt: number): void {
   // 3. Produce Balanced Counter-Squads from alive Directorate HQs / Staging Bases
   ai.produceTimer -= dt;
   const mobileEnemies = run.units.filter((u) => u.team === 'enemy' && u.hp > 0 && !u.isStructure);
-  const maxMobileAi = 14 + run.tier * 3 + (run.missionIndex >= 2 ? 3 : 0);
+  const maxMobileAi = 14 + run.tier * 3 + (run.missionIndex >= 4 ? 3 : 0);
   if (ai.produceTimer <= 0 && mobileEnemies.length < maxMobileAi) {
     ai.produceTimer = Math.max(6.5, 11.5 - run.tier * 1.0);
     const spawner = prodStructs[Math.floor(run.missionTime * 7) % prodStructs.length];
@@ -184,8 +184,7 @@ export function stepDirectorateAi(run: CrusadeRunState, dt: number): void {
   // 6. Coordinated Attack Waves toward Duel Front, Player's furthest Outpost, or War-Camp HQ!
   ai.attackWaveTimer -= dt;
   if (ai.attackWaveTimer <= 0) {
-    const quirkAggro = run.heroCandidate?.quirk.aggroBonus ?? 0;
-    ai.attackWaveTimer = Math.max(18, 32 - run.tier * 3 - quirkAggro * 1.5);
+    ai.attackWaveTimer = Math.max(18, 32 - run.tier * 3);
     let attackGoal = run.campPos;
     if (run.duel) {
       const p = run.duel.progress;

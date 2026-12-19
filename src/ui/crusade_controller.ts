@@ -3,25 +3,23 @@
  */
 import { loadAudioMuted, saveAudioMuted } from '../game/crusade_meta';
 import {
+  advanceNextCampaignMission,
   buildOnBasePad,
   castHeroAbility,
   commandHeroAttackOrMove,
   commandSelectionMove,
   createCrusadeRun,
+  deployCampaignMission,
   enterCrusadeMission,
-  patchUpAtIntermission,
-  pickCrusadeBlessing,
   placeWarbandRally,
   queueUnitTraining,
   repairBasePad,
-  rerollCrusadeDraft,
-  resumeCrusadeFromCheckpoint,
+  retryCampaignMission,
+  returnToMissionSelect,
   salvageBasePad,
-  selectCrusadeHero,
+  selectCampaignMission,
   selectSquadGroup,
   selectUnitsInBox,
-  setSelectedNextMission,
-  setSelectedStartMission,
   setSelectionHold,
   startHqTierUpgrade,
   startMekUpgrade,
@@ -60,7 +58,7 @@ export function mountSpaceOrcCrusade(
 ): CrusadeAppController {
   let muted = loadAudioMuted();
   const audio = createCrusadeAudio(muted);
-  let run: CrusadeRunState = createCrusadeRun();
+  const run: CrusadeRunState = createCrusadeRun();
   let cam = createCrusadeCamera(run);
 
   let armedSpell: CrusadeSpellSlot | null = null;
@@ -104,46 +102,33 @@ export function mountSpaceOrcCrusade(
       if (!pad) return null;
       return worldToScreenCrusade(cam, pad.pos);
     },
-    onSelectHero(idx): void {
+    onSelectMission(missionIndex: CrusadeMissionIndex): void {
+      selectCampaignMission(run, missionIndex);
+    },
+    onDeployMission(missionIndex?: CrusadeMissionIndex): void {
       audio.unlock();
-      selectCrusadeHero(run, idx);
+      deployCampaignMission(run, missionIndex);
       cam = createCrusadeCamera(run);
       resetUiModes();
       cameraFree = false;
     },
-    onSelectStartMission(missionIndex: CrusadeMissionIndex): void {
-      setSelectedStartMission(run, missionIndex);
-    },
-    onSelectNextMission(missionIndex: CrusadeMissionIndex): void {
-      setSelectedNextMission(run, missionIndex);
-    },
-    onResumeCheckpoint(snap): void {
+    onRetryMission(): void {
       audio.unlock();
-      run = resumeCrusadeFromCheckpoint(snap);
+      retryCampaignMission(run);
       cam = createCrusadeCamera(run);
       resetUiModes();
       cameraFree = false;
     },
-    onRerollDraft(): void {
+    onNextMission(): void {
       audio.unlock();
-      rerollCrusadeDraft(run);
-    },
-    onPickBlessing(idx: number): void {
-      audio.unlock();
-      pickCrusadeBlessing(run, idx);
+      advanceNextCampaignMission(run);
       cam = createCrusadeCamera(run);
       resetUiModes();
+      cameraFree = false;
     },
-    onPatchUp(): void {
+    onMissionSelect(): void {
       audio.unlock();
-      patchUpAtIntermission(run);
-      cam = createCrusadeCamera(run);
-      resetUiModes();
-    },
-    onStartNewCrusade(): void {
-      audio.unlock();
-      run = createCrusadeRun();
-      cam = createCrusadeCamera(run);
+      returnToMissionSelect(run);
       resetUiModes();
       cameraFree = false;
     },
@@ -413,11 +398,7 @@ export function mountSpaceOrcCrusade(
   (window as unknown as Record<string, unknown>)['__CRUSADE__'] = {
     getRun: () => run,
     startMission: (missionIndex: CrusadeMissionIndex) => {
-      if (!run.heroCandidate) {
-        selectCrusadeHero(run, 0, missionIndex);
-      } else {
-        enterCrusadeMission(run, missionIndex);
-      }
+      enterCrusadeMission(run, missionIndex);
       cam = createCrusadeCamera(run);
       resetUiModes();
       cameraFree = false;

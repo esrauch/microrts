@@ -28,18 +28,18 @@ import type {
 type Vec2 = CrusadePos;
 
 export function buildSc2PortMission(
-  missionIndex: 5 | 6 | 7 | 8 | 9,
+  missionIndex: 1 | 3 | 5 | 7 | 9,
   tier: number,
   idRef: { nextId: number },
 ): CrusadeMissionBlueprint {
   const next = (): number => idRef.nextId++;
 
   // =========================================================================
-  // MISSION 5 (Act 1B): THREE SHRINES OF GORK — Temple of Unification (P3)
+  // MISSION 2 (1): THREE SHRINES OF GORK — Temple of Unification (P3)
   // Hold all 3 Celestial Scrap-Shrines simultaneously for 10s while NW & SE
   // Directorate Citadels actively contest & recapture undefended shrines!
   // =========================================================================
-  if (missionIndex === 5) {
+  if (missionIndex === 1) {
     const map = createMap(54, 44);
     fillRect(map, 0, 0, 54, 2, 'cliff');
     fillRect(map, 0, 42, 54, 2, 'cliff');
@@ -165,9 +165,9 @@ export function buildSc2PortMission(
     ];
 
     return {
-      index: 5,
+      index: 1,
       id: 'sc2_temple_shrines',
-      title: 'ACT 1B: THREE SHRINES OF GORK',
+      title: 'M02: THREE SHRINES OF GORK',
       subtitle: 'Temple of Unification — Capture & hold all 3 Celestial Shrines at once!',
       biome: 'void_crater',
       hasHq: true,
@@ -192,7 +192,7 @@ export function buildSc2PortMission(
   // Two W->E rail tracks bracket your central War-Camp! Intercept 4 Armored
   // Scrap-Trains (fail if 2 escape) with fire-on-the-move Buggies & Hero!
   // =========================================================================
-  if (missionIndex === 6) {
+  if (missionIndex === 3) {
     const map = createMap(60, 42);
     fillRect(map, 0, 0, 60, 2, 'cliff');
     fillRect(map, 0, 40, 60, 2, 'cliff');
@@ -381,9 +381,9 @@ export function buildSc2PortMission(
     };
 
     return {
-      index: 6,
+      index: 3,
       id: 'sc2_scrap_train',
-      title: 'ACT 2B: DA GREAT SCRAP-TRAIN HEIST',
+      title: 'M04: DA GREAT SCRAP-TRAIN HEIST',
       subtitle: 'The Great Train Robbery — Smash 4 Armored Scrap-Trains before 2 escape!',
       biome: 'gilded_foundry',
       hasHq: true,
@@ -408,7 +408,7 @@ export function buildSc2PortMission(
   // Central fortress ringed by 12 Infested Void-Huts! 45s Day (raid & burn!)
   // / 35s Night (surviving Huts swarm your chokes; Night 2 breaks SW wall!).
   // =========================================================================
-  if (missionIndex === 7) {
+  if (missionIndex === 5) {
     const map = createMap(54, 44);
     fillRect(map, 0, 0, 54, 2, 'cliff');
     fillRect(map, 0, 42, 54, 2, 'cliff');
@@ -513,9 +513,9 @@ export function buildSc2PortMission(
     };
 
     return {
-      index: 7,
+      index: 5,
       id: 'sc2_outbreak_night',
-      title: 'ACT 3B: NIGHT OF DA VOID-SQUIGS',
+      title: 'M06: NIGHT OF DA VOID-SQUIGS',
       subtitle: 'Outbreak — Burn 12 Infested Huts by Day; hold your chokes by Night!',
       biome: 'void_crater',
       hasHq: true,
@@ -540,7 +540,7 @@ export function buildSc2PortMission(
   // Every 48s, an 18s Cryo-Coolant Freeze locks ALL Directorate units & Bunkers
   // solid while Red-Hot Space Orcs stay 100% active! Smash all 3 Coolant Spires!
   // =========================================================================
-  if (missionIndex === 8) {
+  if (missionIndex === 7) {
     const map = createMap(54, 44);
     fillRect(map, 0, 0, 54, 2, 'cliff');
     fillRect(map, 0, 42, 54, 2, 'cliff');
@@ -639,9 +639,9 @@ export function buildSc2PortMission(
     };
 
     return {
-      index: 8,
+      index: 7,
       id: 'sc2_cryo_raid',
-      title: 'ACT 4B: CRYO-FOUNDRY RAID',
+      title: 'M08: CRYO-FOUNDRY RAID',
       subtitle: 'Harvest of Screams — Blitz 3 Coolant Spires while Flash-Freezes lock foes!',
       biome: 'gilded_foundry',
       hasHq: true,
@@ -787,7 +787,7 @@ export function buildSc2PortMission(
   return {
     index: 9,
     id: 'sc2_rak_waaagh',
-    title: "ACT 5B: RAK'WAAAGH! (PIT OF KRUMP)",
+    title: "M10: RAK'WAAAGH! (PIT OF KRUMP)",
     subtitle: "Rak'Shir — Crowd the War-God's Avatar to shove the Rival Boss into the SE Pit!",
     biome: 'volcanic_scrap',
     hasHq: true,

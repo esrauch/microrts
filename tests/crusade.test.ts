@@ -1,27 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { getArmorMultiplier } from '../src/game/crusade_content';
 import { FOG_EXPLORED, FOG_VISIBLE, getFogAt, isWorldVisible } from '../src/game/crusade_fog';
-import { BASE_DRAFT_REROLLS } from '../src/game/crusade_meta';
 import {
+  advanceNextCampaignMission,
   buildOnBasePad,
   castHeroAbility,
   commandHeroMove,
   commandSelectionMove,
   createCrusadeRun,
+  deployCampaignMission,
   enterCrusadeMission,
   getActiveDropPoint,
   getCrusadeHero,
   getEffectivePopCap,
   getWarbandPop,
   getWarCampHq,
-  pickCrusadeBlessing,
   placeWarbandRally,
   queueUnitTraining,
   repairBasePad,
-  rerollCrusadeDraft,
-  resumeCrusadeFromCheckpoint,
+  retryCampaignMission,
+  returnToMissionSelect,
   salvageBasePad,
-  selectCrusadeHero,
+  selectCampaignMission,
   selectSquadGroup,
   selectUnitsInBox,
   setSelectionHold,
@@ -29,26 +29,32 @@ import {
   startMekUpgrade,
   stepCrusade,
 } from '../src/game/crusade_sim';
-import type { CrusadeSaveCheckpoint } from '../src/game/crusade_types';
 
-describe('Space Orc Crusade — Territory & Socket-Base Roguelite RTS', () => {
-  it('drafts all 3 Hero classes immediately with quirky traits, War-Camp HQ + Fog of War + Scrap Nodes', () => {
+describe('Space Orc Crusade — Linear Single-Player RTS Campaign & SC2 Hero Kits', () => {
+  it('starts in Campaign Briefing with mission-fitted SC2 Hero Kits, War-Camp HQ + Fog of War + Scrap Nodes', () => {
     const run = createCrusadeRun(4242);
-    expect(run.phase).toBe('draft');
-    expect(run.candidates.length).toBe(3);
-    expect(new Set(run.candidates.map((c) => c.classId))).toEqual(
-      new Set(['megaboss', 'kommando', 'scrapmek']),
-    );
-    expect(rerollCrusadeDraft(run)).toBe(true);
-    expect(run.rerollsLeft).toBe(BASE_DRAFT_REROLLS - 1);
+    expect(run.phase).toBe('briefing');
+    expect(run.heroClass.kitId).toBe('raider');
 
-    selectCrusadeHero(run, 0);
+    // Selecting different campaign missions previews their exact SC2-authentic Commander kit!
+    selectCampaignMission(run, 1);
+    expect(run.heroClass.kitId).toBe('highlord');
+    selectCampaignMission(run, 2);
+    expect(run.heroClass.kitId).toBe('kommando');
+    selectCampaignMission(run, 3);
+    expect(run.heroClass.kitId).toBe('mekboss');
+    selectCampaignMission(run, 7);
+    expect(run.heroClass.kitId).toBe('primal');
+
+    // Deploy M01: Scrapyard Breakout
+    deployCampaignMission(run, 0);
     expect(run.phase).toBe('playing');
     expect(run.missionIndex).toBe(0);
+    expect(run.heroClass.kitId).toBe('raider');
     expect(run.hasHq).toBe(true);
     expect(getWarCampHq(run)).toBeDefined();
     expect(getCrusadeHero(run)).toBeDefined();
-    expect(getWarbandPop(run)).toBeGreaterThanOrEqual(4);
+    expect(getWarbandPop(run)).toBeGreaterThanOrEqual(5);
     expect(run.basePads.length).toBeGreaterThanOrEqual(5);
     expect(run.scrapNodes.length).toBeGreaterThanOrEqual(4);
 
@@ -58,9 +64,9 @@ describe('Space Orc Crusade — Territory & Socket-Base Roguelite RTS', () => {
     expect(getFogAt(run, 21, 7)).toBe(0);
   });
 
-  it('captures Scrap Nodes for passive Scrap, earns Waaagh! Fury in combat, builds Pads, techs T1->T3 & trains Mega-Nobz/Battle-Wagons with zero meta locks', () => {
+  it('captures Scrap Nodes for passive Scrap, earns Waaagh! Fury in combat, builds Pads, techs T1->T3 & trains Mega-Nobz/Battle-Wagons', () => {
     const run = createCrusadeRun(1001);
-    selectCrusadeHero(run, 0);
+    deployCampaignMission(run, 0);
 
     // Capture an unguarded neutral Scrap Node
     const neutralNode = run.scrapNodes.find((n) => n.name === 'EAST SLAG NODE')!;
@@ -128,7 +134,7 @@ describe('Space Orc Crusade — Territory & Socket-Base Roguelite RTS', () => {
 
   it('supports Hybrid Squad Selection (pills + drag-box), Armor Counters, and Fog explored shroud', () => {
     const run = createCrusadeRun(2026);
-    selectCrusadeHero(run, 0);
+    deployCampaignMission(run, 0);
 
     // Armor Counter Matrix verification
     expect(getArmorMultiplier('burna', 'structure')).toBeGreaterThan(1.3);
@@ -168,9 +174,9 @@ describe('Space Orc Crusade — Territory & Socket-Base Roguelite RTS', () => {
     expect(exploredCount).toBeGreaterThan(120);
   });
 
-  it('reincarnates Hero at War-Camp HQ on death (15s timer), while HQ destruction or M2 Hero death ends Crusade', () => {
+  it('reincarnates Hero at War-Camp HQ on death (15s timer), fails on HQ destruction or M03 Hero death, and supports Retry Mission', () => {
     const run = createCrusadeRun(3333);
-    selectCrusadeHero(run, 0);
+    deployCampaignMission(run, 0);
     run.scrap = 80;
     run.fury = 60;
 
@@ -188,39 +194,54 @@ describe('Space Orc Crusade — Territory & Socket-Base Roguelite RTS', () => {
     expect(run.heroRezTimer).toBe(0);
     expect(getCrusadeHero(run)).toBeDefined();
 
-    // Destroying War-Camp HQ ends the Crusade cleanly!
+    // Destroying War-Camp HQ ends the mission cleanly & Retry restarts the same mission!
     const hq = getWarCampHq(run)!;
     hq.hp = 0;
     stepCrusade(run, 0.05);
     expect(run.phase).toBe('defeat');
     expect(run.deathRoast.length).toBeGreaterThan(10);
 
-    // Mission 2 (no HQ): Hero death ends Crusade immediately!
-    const runM2 = createCrusadeRun(4444);
-    selectCrusadeHero(runM2, 0);
-    enterCrusadeMission(runM2, 1);
-    expect(runM2.hasHq).toBe(false);
-    getCrusadeHero(runM2)!.hp = 0;
-    stepCrusade(runM2, 0.05);
-    expect(runM2.phase).toBe('defeat');
+    retryCampaignMission(run);
+    expect(run.phase).toBe('playing');
+    expect(run.missionIndex).toBe(0);
+    expect(getWarCampHq(run)).toBeDefined();
+
+    // Mission 3 (index 2, Tin-Can Hijack — no HQ): Hero death fails mission immediately!
+    enterCrusadeMission(run, 2);
+    expect(run.hasHq).toBe(false);
+    expect(run.heroClass.kitId).toBe('kommando');
+    getCrusadeHero(run)!.hp = 0;
+    stepCrusade(run, 0.05);
+    expect(run.phase).toBe('defeat');
   });
 
-  it('progresses across all 5 Crusade missions (M1->M5), resumes from checkpoint & casts all 3 Hero kits', () => {
-    // Verify all 3 Hero classes & War-God Calldowns
-    for (const clsIdx of [0, 1, 2]) {
-      const r = createCrusadeRun(700 + clsIdx);
-      selectCrusadeHero(r, clsIdx);
+  it('exercises all 5 SC2-authentic Hero Kits (Fury gating, Kerrigan, Alarak, Nova/Tosh 4.5s Nuke, Swann/Karax, Raider) and linear M01->M10 progression', () => {
+    // 1. Verify all 5 SC2 Hero Kits & Fury-gated Ultimates!
+    const kitMissions = [0, 1, 2, 3, 7] as const; // raider, highlord, kommando, mekboss, primal
+    for (const mIdx of kitMissions) {
+      const r = createCrusadeRun(700 + mIdx);
+      deployCampaignMission(r, mIdx);
       const h = getCrusadeHero(r)!;
-      if (r.heroClass.id === 'kommando') expect(h.cloaked).toBe(true);
+      if (r.heroClass.kitId === 'kommando') expect(h.cloaked).toBe(true);
+
+      // Fury-gated F calldown refuses cast at 0 Fury (except Kommando free Tactical Nuke)
+      const fCost = r.heroClass.abilities[4].furyCost;
+      if (fCost > 0) {
+        r.fury = 0;
+        expect(castHeroAbility(r, 4, { x: h.pos.x, y: h.pos.y - 5 })).toBe(false);
+        r.fury = fCost;
+      }
       expect(castHeroAbility(r, 0, { x: h.pos.x, y: h.pos.y - 3 })).toBe(true);
       expect(castHeroAbility(r, 4, { x: h.pos.x, y: h.pos.y - 5 })).toBe(true);
-      for (let i = 0; i < 45; i++) stepCrusade(r, 0.05);
+      expect(r.telegraphs.length).toBe(1);
+      // Step 5s so even 4.5s Tactical Rok-Nuke detonates cleanly!
+      for (let i = 0; i < 100; i++) stepCrusade(r, 0.05);
       expect(r.telegraphs.length).toBe(0);
     }
 
-    // Full 5-mission Campaign sweep (M1 -> M2 -> M3 -> M4 -> M5 Victory!)
+    // 2. Verify Linear Campaign Progression (M01 -> M02 -> M03 -> M05 -> M07 -> M09 -> Briefing)
     const run = createCrusadeRun(8888);
-    selectCrusadeHero(run, 0);
+    deployCampaignMission(run, 0);
 
     // Outpost 1 capture opens Outpost Base Pads & shifts drop-point north
     const op0 = run.outposts[0]!;
@@ -236,62 +257,49 @@ describe('Space Orc Crusade — Territory & Socket-Base Roguelite RTS', () => {
     expect(getActiveDropPoint(run).y).toBeLessThan(dropBefore);
     expect(run.basePads.some((p) => p.ownerSiteId === op0.id && p.team === 'player')).toBe(true);
 
-    // Clear M1 Citadel -> Intermission -> M2
+    // Clear M01 Citadel -> Victory -> Advance to M02 (Three Shrines of Gork / Highlord Kit)
     for (const u of run.units) if (u.kind === 'fortress_hq') u.hp = 0;
     stepCrusade(run, 0.05);
-    expect(run.phase).toBe('intermission');
-    pickCrusadeBlessing(run, 0);
+    expect(run.phase).toBe('victory');
+    advanceNextCampaignMission(run);
+    expect(run.phase).toBe('playing');
     expect(run.missionIndex).toBe(1);
+    expect(run.heroClass.kitId).toBe('highlord');
 
-    // Clear M2 Reactors -> Intermission -> M3 (Hold da Scrap-Fort!)
+    // Clear M03 Reactors -> Victory
+    enterCrusadeMission(run, 2);
     for (const u of run.units) if (u.kind === 'reactor_core') u.hp = 0;
     stepCrusade(run, 0.05);
-    expect(run.phase).toBe('intermission');
-    pickCrusadeBlessing(run, 0);
-    expect(run.missionIndex).toBe(2);
+    expect(run.phase).toBe('victory');
 
-    // Verify Checkpoint Resume restores Mission 3 cleanly!
-    const snap: CrusadeSaveCheckpoint = {
-      seed: run.seed,
-      tier: run.tier,
-      missionIndex: 2,
-      heroCandidate: run.heroCandidate!,
-      blessings: [...run.blessings],
-      totalTime: run.totalTime,
-      kills: run.kills,
-      outpostsCaptured: run.outpostsCaptured,
-      cagesFreed: run.cagesFreed,
-    };
-    const resumed = resumeCrusadeFromCheckpoint(snap);
-    expect(resumed.missionIndex).toBe(2);
-    expect(resumed.blessings.length).toBe(2);
-    expect(resumed.phase).toBe('playing');
+    // Clear M05 Staging Bases -> Victory
+    enterCrusadeMission(run, 4);
+    for (const u of run.units) if (u.kind === 'staging_base') u.hp = 0;
+    stepCrusade(run, 0.05);
+    expect(run.phase).toBe('victory');
 
-    // Clear M3 Staging Bases -> Intermission -> M4 (Foundry Blitz!)
-    for (const u of resumed.units) if (u.kind === 'staging_base') u.hp = 0;
-    stepCrusade(resumed, 0.05);
-    expect(resumed.phase).toBe('intermission');
-    pickCrusadeBlessing(resumed, 0);
-    expect(resumed.missionIndex).toBe(3);
+    // Clear M07 Grand Foundry Citadel -> Victory
+    enterCrusadeMission(run, 6);
+    for (const u of run.units) if (u.kind === 'fortress_hq') u.hp = 0;
+    stepCrusade(run, 0.05);
+    expect(run.phase).toBe('victory');
 
-    // Clear M4 Grand Foundry Citadel -> Intermission -> M5 (Void-Maw Boss!)
-    for (const u of resumed.units) if (u.kind === 'fortress_hq') u.hp = 0;
-    stepCrusade(resumed, 0.05);
-    expect(resumed.phase).toBe('intermission');
-    pickCrusadeBlessing(resumed, 0);
-    expect(resumed.missionIndex).toBe(4);
-
-    // Trigger Void-Maw Boss telegraph & slay Void-Maw -> Full 5-Mission Victory!
-    const boss = resumed.units.find((u) => u.kind === 'void_maw')!;
-    const h5 = getCrusadeHero(resumed)!;
-    h5.pos.x = boss.pos.x;
-    h5.pos.y = boss.pos.y + 5;
+    // M09 Void-Maw Boss (Primal Kerrigan Kit): Boss telegraph & kill -> Victory -> Return to Mission Select
+    enterCrusadeMission(run, 8);
+    expect(run.heroClass.kitId).toBe('primal');
+    const boss = run.units.find((u) => u.kind === 'void_maw')!;
+    const h9 = getCrusadeHero(run)!;
+    h9.pos.x = boss.pos.x;
+    h9.pos.y = boss.pos.y + 5;
     boss.bossAttackTimer = 0.05;
-    stepCrusade(resumed, 0.1);
-    expect(resumed.telegraphs.some((t) => t.team === 'enemy')).toBe(true);
+    stepCrusade(run, 0.1);
+    expect(run.telegraphs.some((t) => t.team === 'enemy')).toBe(true);
 
     boss.hp = 0;
-    stepCrusade(resumed, 0.05);
-    expect(resumed.phase).toBe('victory');
+    stepCrusade(run, 0.05);
+    expect(run.phase).toBe('victory');
+
+    returnToMissionSelect(run);
+    expect(run.phase).toBe('briefing');
   });
 });

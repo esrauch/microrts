@@ -28,24 +28,25 @@ pixel art** (see [GAME.md](GAME.md), [ART.md](ART.md), [UPGRADES.md](UPGRADES.md
   checkpoint auto-save), hybrid phone/desktop HUD, and Procedural Web Audio
   Retro Soundboard.
 
-### M5: 5-Act Branching Crusade & S-Tier 5-Minute SC2 Ports (Done)
+### M5: Linear 10-Mission Single-Player RTS & SC2-Authentic Hero Kits (Done)
 - Implemented 3 reusable RTS scenario primitives in `src/game/crusade_sim.ts` &
   `src/game/crusade_ai.ts`:
-  - **`P1` World Cycle**: Day/Night cycle with timed barricade breach (`Night
-    of da Void-Squigs` / *Outbreak*) and Arctic Flash-Freeze windows that lock
-    Directorate units, turrets, and AI production (`Cryo-Foundry Raid` /
-    *Harvest of Screams*).
+  - **`P1` World Cycle**: Day/Night cycle with timed barricade breach (`M06
+    Night of da Void-Squigs` / *Outbreak*) and Arctic Flash-Freeze windows
+    (`M08 Cryo-Foundry Raid` / *Harvest of Screams*).
   - **`P2` Scheduled Rail Convoys**: Multi-track armored scrap-trains with
-    escorts, trackside bunker drops, Kill-Squad escalation, and loot pinatas
-    (`Da Great Scrap-Train Heist` / *The Great Train Robbery*).
+    escorts, trackside bunker drop, Kill-Squad escalation, and loot pinatas
+    (`M04 Da Great Scrap-Train Heist` / *The Great Train Robbery*).
   - **`P3` Multi-Lock & Diagonal Tug-of-War**: Simultaneous Celestial Shrine
-    locks with AI recapture pressure (`Three Shrines of Gork` / *Temple of
+    locks with AI recapture pressure (`M02 Three Shrines of Gork` / *Temple of
     Unification*) and a live diagonal psionic duel push with checkpoint waves
-    (`Rak'Waaagh!` / *Rak'Shir*).
-- Added the **10-Mission Drop Zone Picker** on Draft and **Branch A / Branch B**
-  selection on War-God Intermissions (`src/ui/crusade_hud.ts`), full retro
-  rendering overlays (`src/render/crusade_canvas.ts`), and headless Vitest
-  verification (`tests/crusade_sc2_ports.test.ts`).
+    (`M10 Rak'Waaagh!` / *Rak'Shir*).
+- Stripped all roguelite meta currency, rerolls, random quirks, and random
+  intermission blessings to deliver a clean **Linear 10-Mission Single-Player
+  Campaign (`M01 → M10`)** with **5 Mission-Fitted SC2-Authentic Commander Kits**
+  (*WoL Raider*, *LotV Alarak + Orbital*, *WoL Tosh/Nova*, *WoL Swann/Karax*,
+  *HotS Kerrigan*), Fury-gated calldowns, Next Mission / Retry Mission flow, and
+  cleared mission tracking (`localStorage`).
 
 ---
 

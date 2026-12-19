@@ -1,26 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { isWalkable } from '../src/game/crusade_content';
 import {
+  advanceNextCampaignMission,
   castHeroAbility,
   commandSelectionMove,
   createCrusadeRun,
+  deployCampaignMission,
   getCrusadeHero,
-  pickCrusadeBlessing,
-  selectCrusadeHero,
   selectSquadGroup,
-  setSelectedNextMission,
-  setSelectedStartMission,
   stepCrusade,
 } from '../src/game/crusade_sim';
 
 describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives', () => {
-  it('Mission 5 (Three Shrines of Gork / P3 Multi-Lock): captures all 3 shrines, holds 10s & wins into Act 2 branch picker', () => {
+  it('M02 (Three Shrines of Gork / P3 Multi-Lock): uses Highlord Alarak kit, captures all 3 shrines, holds 10s & advances linearly to M03', () => {
     const run = createCrusadeRun(1001);
-    setSelectedStartMission(run, 5);
-    selectCrusadeHero(run, 0);
+    deployCampaignMission(run, 1);
 
-    expect(run.missionIndex).toBe(5);
-    expect(run.actIndex).toBe(0);
+    expect(run.missionIndex).toBe(1);
+    expect(run.heroClass.kitId).toBe('highlord');
     expect(run.lockShrines.length).toBe(3);
 
     // Clear enemy guards & bunker near shrines and station Orcs on all 3 shrines
@@ -36,25 +33,26 @@ describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives'
       u.orderHold = true;
     }
 
-    // Step through 12s enemy->player flip + 10s simultaneous hold -> Act 1 Intermission!
+    // Step through 12s enemy->player flip + 10s simultaneous hold -> Mission Complete!
     for (let i = 0; i < 650 && run.phase === 'playing'; i++) {
       stepCrusade(run, 0.05);
     }
 
-    expect(run.phase).toBe('intermission');
+    expect(run.phase).toBe('victory');
     expect(run.lockShrines.every((s) => s.owner === 'player')).toBe(true);
 
-    // Choose Branch B for Act 2 (Mission 6: Da Great Scrap-Train Heist) & pick blessing!
-    setSelectedNextMission(run, 6);
-    expect(pickCrusadeBlessing(run, 0)).toBe(true);
-    expect(run.missionIndex).toBe(6);
-    expect(run.actIndex).toBe(1);
+    // Advance linearly to M03 (Tin-Can Hijack / Kommando Stealth Kit)!
+    advanceNextCampaignMission(run);
+    expect(run.phase).toBe('playing');
+    expect(run.missionIndex).toBe(2);
+    expect(run.heroClass.kitId).toBe('kommando');
   });
 
-  it('Mission 6 (Da Great Scrap-Train Heist / P2 Rail Convoy): passive play loses when 2 trains escape; intercepting awards loot & 4 kills wins', () => {
+  it('M04 (Da Great Scrap-Train Heist / P2 Rail Convoy): passive play loses when 2 trains escape; Mekboss interception awards loot & 4 kills wins', () => {
     // 1) Passive player loses when 2 Armored Scrap-Trains escape!
     const passive = createCrusadeRun(2002);
-    selectCrusadeHero(passive, 0, 6);
+    deployCampaignMission(passive, 3);
+    expect(passive.heroClass.kitId).toBe('mekboss');
     expect(passive.convoySystem).not.toBeNull();
 
     for (let i = 0; i < 2600 && passive.phase === 'playing'; i++) {
@@ -63,22 +61,22 @@ describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives'
     expect(passive.phase).toBe('defeat');
     expect(passive.convoySystem!.escapedCount).toBeGreaterThanOrEqual(2);
 
-    // 2) Active interception: spawn & destroy 4 trains -> Intermission victory!
+    // 2) Active interception: spawn & destroy 4 trains -> Victory!
     const active = createCrusadeRun(2003);
-    selectCrusadeHero(active, 0, 6);
+    deployCampaignMission(active, 3);
     const startScrap = active.scrap;
     // Advance until Train #1 spawns at t=16s
     for (let i = 0; i < 340; i++) stepCrusade(active, 0.05);
     const train1 = active.units.find((u) => u.kind === 'scrap_train' && u.hp > 0);
     expect(train1).toBeDefined();
 
-    // Move Hero + squad onto Train #1 and focus it down!
+    // Move Mekboss + squad onto Train #1, drop Flaming Betty & Tesla Zap it down!
     selectSquadGroup(active, 'all');
     const hero = getCrusadeHero(active)!;
     hero.pos = { x: train1!.pos.x, y: train1!.pos.y + 1.4 };
     commandSelectionMove(active, train1!.pos, true);
-    castHeroAbility(active, 0, train1!.pos);
-    castHeroAbility(active, 1);
+    castHeroAbility(active, 0, train1!.pos); // Anti-Armor Tesla Zap
+    castHeroAbility(active, 1, { x: train1!.pos.x + 2, y: train1!.pos.y + 2 }); // Betty Turret
 
     for (let i = 0; i < 400 && train1!.hp > 0; i++) {
       hero.pos = { x: train1!.pos.x, y: train1!.pos.y + 1.2 };
@@ -90,13 +88,14 @@ describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives'
     // Verify win trigger at 4 destroyed trains
     active.convoySystem!.destroyedCount = 4;
     stepCrusade(active, 0.05);
-    expect(active.phase).toBe('intermission');
+    expect(active.phase).toBe('victory');
   });
 
-  it('Mission 7 (Night of da Void-Squigs / P1 Day-Night): cycles Day->Night, spawns Void Broods, breaches SW barricade on Night 2 & wins when 12 huts fall', () => {
+  it('M06 (Night of da Void-Squigs / P1 Day-Night): cycles Day->Night, spawns Void Broods, breaches SW barricade on Night 2 & wins when 12 huts fall', () => {
     const run = createCrusadeRun(3003);
-    selectCrusadeHero(run, 0, 7);
+    deployCampaignMission(run, 5);
 
+    expect(run.heroClass.kitId).toBe('raider');
     expect(run.worldCycle?.kind).toBe('day_night');
     expect(run.worldCycle?.phase).toBe('day');
     expect(isWalkable(run.map, 19, 25)).toBe(false); // SW Barricade intact!
@@ -109,25 +108,25 @@ describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives'
     // Advance through Night 1 (35s) + Day 2 (45s) -> Night 2 shatters SW barricade!
     for (let i = 0; i < 1660 && run.phase === 'playing'; i++) {
       stepCrusade(run, 0.05);
-      // Keep HQ healthy during long idle cycle verification
       const hq = run.units.find((u) => u.kind === 'war_camp_hq');
       if (hq) hq.hp = hq.maxHp;
     }
     expect(run.worldCycle?.barricadeBroken).toBe(true);
     expect(isWalkable(run.map, 19, 25)).toBe(true); // SW Barricade blown open!
 
-    // Destroy all 12 Infested Huts -> Intermission victory!
+    // Destroy all 12 Infested Huts -> Victory!
     for (const u of run.units) {
       if (u.kind === 'infested_hut') u.hp = 0;
     }
     stepCrusade(run, 0.05);
-    expect(run.phase).toBe('intermission');
+    expect(run.phase).toBe('victory');
   });
 
-  it('Mission 8 (Cryo-Foundry Raid / P1 Cryo-Freeze): freezes Directorate enemies solid while Orcs stay active & wins when 3 Spires fall', () => {
+  it('M08 (Cryo-Foundry Raid / P1 Cryo-Freeze): uses Primal Kerrigan kit, freezes Directorate enemies solid while Orcs stay active & wins when 3 Spires fall', () => {
     const run = createCrusadeRun(4004);
-    selectCrusadeHero(run, 0, 8);
+    deployCampaignMission(run, 7);
 
+    expect(run.heroClass.kitId).toBe('primal');
     expect(run.worldCycle?.kind).toBe('cryo_freeze');
     expect(run.worldCycle?.phase).toBe('clear');
 
@@ -145,19 +144,20 @@ describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives'
     expect(foe.pos.x).toBe(foeStartX);
     expect(hero.hp).toBe(heroStartHp);
 
-    // Destroy all 3 Cryo-Coolant Spires -> Intermission victory!
+    // Destroy all 3 Cryo-Coolant Spires -> Victory!
     for (const u of run.units) {
       if (u.kind === 'coolant_spire') u.hp = 0;
     }
     stepCrusade(run, 0.05);
-    expect(run.phase).toBe('intermission');
+    expect(run.phase).toBe('victory');
   });
 
-  it("Mission 9 (Rak'Waaagh! Pit of Krump / P3 Duel Finale): enemy superiority pushes back; Orc superiority pushes to SE Pit for full Crusade Victory!", () => {
+  it("M10 (Rak'Waaagh! Pit of Krump / P3 Duel Finale): Highlord Destruction Wave knocks enemies back; Orc superiority pushes to SE Pit for Campaign Victory!", () => {
     const run = createCrusadeRun(5005);
-    selectCrusadeHero(run, 0, 9);
+    deployCampaignMission(run, 9);
 
-    expect(run.actIndex).toBe(4);
+    expect(run.missionIndex).toBe(9);
+    expect(run.heroClass.kitId).toBe('highlord');
     expect(run.duel).not.toBeNull();
     const duel = run.duel!;
     const startProgress = duel.progress;
@@ -172,7 +172,7 @@ describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives'
     for (let i = 0; i < 40; i++) stepCrusade(run, 0.05);
     expect(duel.progress).toBeLessThan(startProgress);
 
-    // 2) Clear enemies & crowd our Hero + Warband onto the duel front -> triggers checkpoints & wins full Crusade!
+    // 2) Clear enemies & crowd our Hero + Warband onto the duel front -> triggers checkpoints & wins Campaign!
     for (const u of run.units) {
       if (u.team === 'enemy' && !u.isStructure) u.hp = 0;
     }
@@ -186,7 +186,6 @@ describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives'
         o.pos = { x: livePos.x, y: livePos.y };
         o.hp = o.maxHp;
       }
-      // Keep newly spawned checkpoint enemies cleared so we test the push & checkpoints cleanly
       for (const e of run.units) {
         if (e.team === 'enemy' && !e.isStructure) e.hp = 0;
       }
@@ -196,6 +195,6 @@ describe('Space Orc Crusade — S-Tier SC2 5-Minute Ports & P1/P2/P3 Primitives'
     expect(duel.checkpoint33Fired).toBe(true);
     expect(duel.checkpoint66Fired).toBe(true);
     expect(duel.progress).toBeGreaterThanOrEqual(1);
-    expect(run.phase).toBe('victory'); // Act 5B Finale completes the Crusade!
+    expect(run.phase).toBe('victory');
   });
 });

@@ -4,11 +4,10 @@ import {
   castHeroAbility,
   commandSelectionMove,
   createCrusadeRun,
-  enterCrusadeMission,
+  deployCampaignMission,
   getCrusadeHero,
   getWarCampHq,
   queueUnitTraining,
-  selectCrusadeHero,
   selectSquadGroup,
   startHqTierUpgrade,
   stepCrusade,
@@ -17,8 +16,7 @@ import {
 describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
   it('Iron Directorate AI harvests Scrap, escalates tech, produces squads & pushes passive players', () => {
     const run = createCrusadeRun(5555);
-    selectCrusadeHero(run, 0);
-    enterCrusadeMission(run, 2); // M3: Hold da Scrap-Fort (active siege AI)
+    deployCampaignMission(run, 4); // M05: Hold da Scrap-Fort (active siege AI)
 
     const hq = getWarCampHq(run)!;
     const startHqHp = hq.hp;
@@ -46,9 +44,9 @@ describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
 
   it('active macro + node capture + Hero ability bot clears Mission 1 reliably', () => {
     const run = createCrusadeRun(7777);
-    selectCrusadeHero(run, 0);
+    deployCampaignMission(run, 0);
 
-    // Simple bounded RTS bot: build Totem, queue Choppas/Shootas, push north using abilities
+    // Simple bounded RTS bot: build Totem, queue Choppas/Shootas, push north using Raider abilities
     for (let tick = 0; tick < 3600; tick++) {
       if (run.phase !== 'playing') break;
 
@@ -79,11 +77,11 @@ describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
           const d = Math.hypot(hero.pos.x - targetEnemy.pos.x, hero.pos.y - targetEnemy.pos.y);
           if (d <= 3.2) {
             castHeroAbility(run, 0, targetEnemy.pos);
-            castHeroAbility(run, 2, targetEnemy.pos);
           }
           if (d <= 8) {
             castHeroAbility(run, 1);
-            castHeroAbility(run, 4, targetEnemy.pos);
+            castHeroAbility(run, 2, targetEnemy.pos); // Drop-Pod Boyz when Fury >= 20
+            castHeroAbility(run, 4, targetEnemy.pos); // Rok-Drop when Fury >= 40
           }
         }
       }
@@ -91,8 +89,8 @@ describe('Space Orc Crusade — Tactical AI & Consequence Balance QA', () => {
       stepCrusade(run, 0.05);
     }
 
-    // Active bot must clear Mission 1 into Intermission!
-    expect(run.phase).toBe('intermission');
+    // Active bot must clear Mission 1 cleanly into Victory!
+    expect(run.phase).toBe('victory');
     expect(run.kills).toBeGreaterThanOrEqual(8);
   });
 });

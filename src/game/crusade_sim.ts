@@ -9,41 +9,34 @@ import {
 } from './crusade_ai';
 import {
   buildCrusadeMission,
-  CRUSADE_ACTS,
   fillRect,
   getArmorMultiplier,
   getBasePadSpec,
-  getHeroClassSpec,
+  getHeroKitSpec,
   getHqTierSpec,
   getMekUpgradeSpec,
-  getMissionActIndex,
+  getMissionCatalogEntry,
   getWarbandSpec,
   isWalkable,
   makeEnemyUnit,
   pickWarGodLine,
-  WAR_GOD_BLESSINGS,
 } from './crusade_content';
 import { createFogGrid, updateFogGrid } from './crusade_fog';
 import {
-  BASE_DRAFT_REROLLS,
   BASE_STARTING_SCRAP,
   BASE_WARBAND_POP_CAP,
-  clearCrusadeCheckpoint,
   HERO_REZ_SECONDS,
-  rollHeroCandidates,
-  saveCrusadeCheckpoint,
+  markMissionCleared,
 } from './crusade_meta';
 import type {
   BannerMode,
   BasePadKind,
-  BlessingId,
   CrusadeAudioEvent,
   CrusadeCage,
   CrusadeMap,
   CrusadeMissionIndex,
   CrusadePos,
   CrusadeRunState,
-  CrusadeSaveCheckpoint,
   CrusadeSpellSlot,
   CrusadeUnit,
   CrusadeVfxEvent,
@@ -51,7 +44,6 @@ import type {
   SquadGroupId,
   TrainableUnitKind,
 } from './crusade_types';
-import { createRng } from './rng';
 
 type Vec2 = CrusadePos;
 
@@ -81,10 +73,6 @@ function announceWarGod(run: CrusadeRunState, line: string, duration = 4.2): voi
   run.warGodTimer = duration;
 }
 
-export function hasBlessing(run: CrusadeRunState, id: BlessingId): boolean {
-  return run.blessings.includes(id);
-}
-
 export function hasMekUpgrade(run: CrusadeRunState, id: MekUpgradeId): boolean {
   return run.mekUpgrades.includes(id);
 }
@@ -108,15 +96,13 @@ export function getUnitSquadGroup(u: CrusadeUnit): Exclude<SquadGroupId, 'all'> 
 
 export function getEffectivePopCap(run: CrusadeRunState): number {
   const base = BASE_WARBAND_POP_CAP;
-  const perTotem = hasBlessing(run, 'double_warband') ? 8 : 6;
   let totemBonus = 0;
   for (const p of run.basePads) {
     if (p.team === 'player' && p.kind === 'waaagh_totem' && p.buildProgress >= 1 && p.hp > 0) {
-      totemBonus += perTotem;
+      totemBonus += 6;
     }
   }
-  const blessingFlat = hasBlessing(run, 'double_warband') ? 3 : 0;
-  return base + totemBonus + blessingFlat;
+  return base + totemBonus;
 }
 
 export function getWarbandPop(run: CrusadeRunState): number {
@@ -140,17 +126,15 @@ export function getActiveDropPoint(run: CrusadeRunState): Vec2 {
   return { x: run.campPos.x, y: Math.max(2, run.campPos.y - 3) };
 }
 
-export function getPadScrapCost(run: CrusadeRunState, kind: Exclude<BasePadKind, 'empty'>): number {
-  const spec = getBasePadSpec(kind);
-  const mul = run.heroCandidate?.quirk.padCostMul ?? 1;
-  return Math.max(20, Math.round(spec.scrapCost * mul));
+export function getPadScrapCost(
+  _run: CrusadeRunState,
+  kind: Exclude<BasePadKind, 'empty'>,
+): number {
+  return getBasePadSpec(kind).scrapCost;
 }
 
-export function getReinforceCost(run: CrusadeRunState, kind: TrainableUnitKind): number {
-  const spec = getWarbandSpec(kind);
-  return hasBlessing(run, 'double_warband')
-    ? Math.max(15, Math.round(spec.scrapCost * 0.85))
-    : spec.scrapCost;
+export function getReinforceCost(_run: CrusadeRunState, kind: TrainableUnitKind): number {
+  return getWarbandSpec(kind).scrapCost;
 }
 
 export function hasOperationalPad(run: CrusadeRunState, kind: 'boyz_hut' | 'mek_shop'): boolean {
@@ -273,9 +257,8 @@ function findCrusadeWaypoint(map: CrusadeMap, from: Vec2, to: Vec2): Vec2 {
 
 function makeHeroUnit(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
   const spec = run.heroClass;
-  const q = run.heroCandidate?.quirk;
-  const maxHp = Math.round(spec.maxHp * (q?.hpMul ?? 1));
-  const speed = spec.speed * (q?.speedMul ?? 1) * (hasMekUpgrade(run, 'super_fuel') ? 1.2 : 1);
+  const maxHp = spec.maxHp;
+  const speed = spec.speed * (hasMekUpgrade(run, 'super_fuel') ? 1.2 : 1);
   return {
     id: run.nextId++,
     team: 'player',
@@ -369,19 +352,15 @@ function makeWarCampHqUnit(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
 
 function makeWarbandUnit(run: CrusadeRunState, kind: TrainableUnitKind, pos: Vec2): CrusadeUnit {
   const s = getWarbandSpec(kind);
-  const speedMul =
-    (run.heroCandidate?.quirk.speedMul ?? 1) * (hasMekUpgrade(run, 'super_fuel') ? 1.2 : 1);
+  const speedMul = hasMekUpgrade(run, 'super_fuel') ? 1.2 : 1;
   const isInfantry =
     kind === 'choppa' || kind === 'shoota' || kind === 'burna' || kind === 'meganob';
-  const hpMul =
-    (hasBlessing(run, 'spiky_plates') ? 1.25 : 1) *
-    (isInfantry && hasMekUpgrade(run, 'spiky_armor') ? 1.25 : 1);
+  const hpMul = isInfantry && hasMekUpgrade(run, 'spiky_armor') ? 1.25 : 1;
   const isRanged =
     kind === 'shoota' || kind === 'burna' || kind === 'buggy' || kind === 'battlewagon';
-  const dakkaBlessing = hasBlessing(run, 'moar_dakka') && (kind === 'shoota' || kind === 'buggy');
   const dakkaMek = hasMekUpgrade(run, 'moar_dakka') && isRanged;
   const maxHp = Math.round(s.maxHp * hpMul);
-  const cdMul = (dakkaBlessing ? 0.72 : 1) * (dakkaMek ? 0.78 : 1);
+  const cdMul = dakkaMek ? 0.78 : 1;
   return {
     id: run.nextId++,
     team: 'player',
@@ -398,7 +377,7 @@ function makeWarbandUnit(run: CrusadeRunState, kind: TrainableUnitKind, pos: Vec
     shield: 0,
     radius: s.radius,
     speed: s.speed * speedMul,
-    range: s.range + (dakkaBlessing ? 1.8 : 0) + (dakkaMek ? 1.2 : 0),
+    range: s.range + (dakkaMek ? 1.2 : 0),
     damage: s.damage,
     attackCooldown: 0.15,
     maxAttackCooldown: s.attackCooldown * cdMul,
@@ -474,39 +453,36 @@ function makeGrotTurret(run: CrusadeRunState, pos: Vec2): CrusadeUnit {
 }
 
 // =============================================================================
-// Run Lifecycle: Draft -> Playing (M1..M5) -> Intermission -> Victory / Defeat
+// Linear 10-Mission Single-Player RTS Campaign Lifecycle
 // =============================================================================
 
-export function createCrusadeRun(seedOverride?: number, tier = 0): CrusadeRunState {
+export function createCrusadeRun(
+  seedOverride?: number,
+  initialMission: CrusadeMissionIndex = 0,
+  tier = 0,
+): CrusadeRunState {
   const seed = (seedOverride ?? (Date.now() ^ 0x9e3779b9) >>> 0) || 1337;
-  const candidates = rollHeroCandidates(seed ^ 0x4b1d);
-  const firstClass = getHeroClassSpec(candidates[0]?.classId ?? 'megaboss');
+  const entry = getMissionCatalogEntry(initialMission);
+  const heroClass = getHeroKitSpec(entry.kitId);
   const idRef = { nextId: 1 };
-  const bp = buildCrusadeMission(0, tier, seed, idRef);
+  const bp = buildCrusadeMission(initialMission, tier, seed, idRef);
 
   return {
     seed,
     tier,
-    phase: 'draft',
-    actIndex: 0,
-    missionIndex: 0,
-    selectedStartMission: 0,
-    selectedNextMission: 1,
+    phase: 'briefing',
+    missionIndex: initialMission,
+    selectedMission: initialMission,
+    winCondition: entry.winCondition,
     missionId: bp.id,
     missionTitle: bp.title,
     missionSubtitle: bp.subtitle,
     biome: bp.biome,
     hasHq: bp.hasHq,
 
-    candidates,
-    rerollsLeft: BASE_DRAFT_REROLLS,
-    heroCandidate: null,
-    heroClass: firstClass,
+    heroClass,
     spellCooldowns: [0, 0, 0, 0, 0],
     heroRezTimer: 0,
-
-    blessings: [],
-    intermissionOffer: [],
 
     scrap: BASE_STARTING_SCRAP,
     scrapFrac: 0,
@@ -533,7 +509,7 @@ export function createCrusadeRun(seedOverride?: number, tier = 0): CrusadeRunSta
     map: bp.map,
     fog: createFogGrid(bp.map),
     rememberedEnemyStructures: [],
-    ai: createDirectorateAiState(0, bp.aiEnabled, tier),
+    ai: createDirectorateAiState(initialMission, bp.aiEnabled, tier),
     units: bp.units,
     outposts: bp.outposts,
     basePads: bp.basePads,
@@ -564,63 +540,53 @@ export function createCrusadeRun(seedOverride?: number, tier = 0): CrusadeRunSta
   };
 }
 
-export function resumeCrusadeFromCheckpoint(snap: CrusadeSaveCheckpoint): CrusadeRunState {
-  const run = createCrusadeRun(snap.seed, snap.tier);
-  run.heroCandidate = snap.heroCandidate;
-  run.heroClass = getHeroClassSpec(snap.heroCandidate.classId);
-  run.blessings = [...snap.blessings];
-  run.totalTime = snap.totalTime;
-  run.kills = snap.kills;
-  run.outpostsCaptured = snap.outpostsCaptured;
-  run.cagesFreed = snap.cagesFreed;
-  enterCrusadeMission(run, snap.missionIndex);
-  return run;
-}
-
-export function rerollCrusadeDraft(run: CrusadeRunState): boolean {
-  if (run.phase !== 'draft' || run.rerollsLeft <= 0) return false;
-  run.rerollsLeft -= 1;
-  run.candidates = rollHeroCandidates(run.seed + (BASE_DRAFT_REROLLS + 1 - run.rerollsLeft) * 9973);
-  return true;
-}
-
-export function setSelectedStartMission(
+export function selectCampaignMission(
   run: CrusadeRunState,
   missionIndex: CrusadeMissionIndex,
 ): void {
-  if (run.phase !== 'draft') return;
-  run.selectedStartMission = missionIndex;
+  run.selectedMission = missionIndex;
+  const entry = getMissionCatalogEntry(missionIndex);
+  run.heroClass = getHeroKitSpec(entry.kitId);
 }
 
-export function setSelectedNextMission(
+export function deployCampaignMission(
   run: CrusadeRunState,
-  missionIndex: CrusadeMissionIndex,
-): void {
-  if (run.phase !== 'intermission') return;
-  run.selectedNextMission = missionIndex;
-}
-
-export function selectCrusadeHero(
-  run: CrusadeRunState,
-  candidateIndex: number,
   missionOverride?: CrusadeMissionIndex,
-): boolean {
-  const cand = run.candidates[candidateIndex];
-  if (!cand) return false;
-  clearCrusadeCheckpoint();
-  run.heroCandidate = cand;
-  run.heroClass = getHeroClassSpec(cand.classId);
-  enterCrusadeMission(run, missionOverride ?? run.selectedStartMission);
-  return true;
+): void {
+  const idx = missionOverride ?? run.selectedMission;
+  run.selectedMission = idx;
+  enterCrusadeMission(run, idx);
+}
+
+export function retryCampaignMission(run: CrusadeRunState): void {
+  enterCrusadeMission(run, run.missionIndex);
+}
+
+export function advanceNextCampaignMission(run: CrusadeRunState): void {
+  if (run.missionIndex < 9) {
+    const nextIdx = (run.missionIndex + 1) as CrusadeMissionIndex;
+    run.selectedMission = nextIdx;
+    enterCrusadeMission(run, nextIdx);
+  } else {
+    run.phase = 'briefing';
+  }
+}
+
+export function returnToMissionSelect(run: CrusadeRunState): void {
+  run.selectedMission = run.missionIndex;
+  run.phase = 'briefing';
 }
 
 export function enterCrusadeMission(run: CrusadeRunState, missionIndex: CrusadeMissionIndex): void {
+  const entry = getMissionCatalogEntry(missionIndex);
   const idRef = { nextId: run.nextId };
   const bp = buildCrusadeMission(missionIndex, run.tier, run.seed, idRef);
   run.nextId = idRef.nextId + 10;
 
   run.missionIndex = missionIndex;
-  run.actIndex = getMissionActIndex(missionIndex);
+  run.selectedMission = missionIndex;
+  run.winCondition = entry.winCondition;
+  run.heroClass = getHeroKitSpec(entry.kitId);
   run.missionId = bp.id;
   run.missionTitle = bp.title;
   run.missionSubtitle = bp.subtitle;
@@ -648,6 +614,9 @@ export function enterCrusadeMission(run: CrusadeRunState, missionIndex: CrusadeM
   run.vfx = [];
   run.audioEvents = [];
   run.missionTime = 0;
+  run.kills = 0;
+  run.outpostsCaptured = 0;
+  run.cagesFreed = 0;
   run.spellCooldowns = [0, 0, 0, 0, 0];
   run.heroRezTimer = 0;
   run.hqTier = 1;
@@ -658,7 +627,7 @@ export function enterCrusadeMission(run: CrusadeRunState, missionIndex: CrusadeM
   run.trainQueue = [];
   run.fury = 0;
   run.combatIdleTimer = 0;
-  run.scrap = BASE_STARTING_SCRAP + (missionIndex >= 2 ? 35 : 0);
+  run.scrap = BASE_STARTING_SCRAP + (missionIndex >= 4 ? 35 : 0);
   run.scrapFrac = 0;
   run.bannerMode = 'follow';
   run.activeGroup = 'all';
@@ -673,12 +642,11 @@ export function enterCrusadeMission(run: CrusadeRunState, missionIndex: CrusadeM
   const hero = makeHeroUnit(run, bp.heroSpawn);
   units.push(hero);
 
-  // Starting Warband Boyz (3 Choppas + 2 Shootas, adjusted by Klepto-Boss quirk)
-  const choppaCount = Math.max(2, 3 + (run.heroCandidate?.quirk.startingBoyzDelta ?? 0));
-  for (let i = 0; i < choppaCount; i++) {
+  // Starting Warband Boyz (3 Choppas + 2 Shootas)
+  for (let i = 0; i < 3; i++) {
     units.push(
       makeWarbandUnit(run, 'choppa', {
-        x: bp.heroSpawn.x + (i - (choppaCount - 1) / 2) * 1.4,
+        x: bp.heroSpawn.x + (i - 1) * 1.4,
         y: bp.heroSpawn.y + 1.4,
       }),
     );
@@ -710,7 +678,7 @@ export function enterCrusadeMission(run: CrusadeRunState, missionIndex: CrusadeM
   emitAudio(run, 'waaagh');
   announceWarGod(
     run,
-    missionIndex === 4
+    entry.winCondition === 'kill_void_maw'
       ? pickWarGodLine('bossIntro', run.seed)
       : pickWarGodLine('missionStart', run.seed + missionIndex * 13),
     4.6,
@@ -724,7 +692,7 @@ export function enterCrusadeMission(run: CrusadeRunState, missionIndex: CrusadeM
 function addFury(run: CrusadeRunState, rawAmount: number, nearPos?: Vec2): void {
   if (rawAmount <= 0) return;
   run.combatIdleTimer = 0;
-  let mul = run.heroCandidate?.quirk.furyMul ?? 1;
+  let mul = 1;
   if (hasMekUpgrade(run, 'super_fuel')) mul *= 1.25;
   if (nearPos) {
     const nearTotem = run.basePads.some(
@@ -968,8 +936,7 @@ export function queueUnitTraining(run: CrusadeRunState, kind: TrainableUnitKind)
   )[0];
   if (!chosenPad) return false;
 
-  const trainMul = hasBlessing(run, 'double_warband') ? 0.75 : 1;
-  const dur = Math.max(1.5, spec.trainTime * trainMul);
+  const dur = Math.max(1.5, spec.trainTime);
 
   run.scrap -= cost;
   run.fury = Math.max(0, run.fury - spec.furyCost);
@@ -1158,31 +1125,14 @@ export function placeWarbandRally(run: CrusadeRunState, worldPos: Vec2): void {
   if (run.bannerMode === 'follow') {
     run.bannerMode = 'charge';
   }
-  if (hasBlessing(run, 'purple_bucket')) {
-    for (const u of resolveSelectedUnits(run)) {
-      if (!u.isStructure) {
-        u.cloakTimer = Math.max(u.cloakTimer, 3.5);
-        u.cloaked = true;
-      }
-    }
-    pushVfx(run, {
-      kind: 'emp',
-      pos: run.rallyPos,
-      radius: 3.2,
-      text: 'SNEAKY PURPLE!',
-      color: '#c084fc',
-      duration: 0.9,
-    });
-  } else {
-    pushVfx(run, {
-      kind: 'waaagh',
-      pos: run.rallyPos,
-      radius: 2.2,
-      text: 'RALLY HERE!',
-      color: '#facc15',
-      duration: 0.7,
-    });
-  }
+  pushVfx(run, {
+    kind: 'waaagh',
+    pos: run.rallyPos,
+    radius: 2.2,
+    text: 'RALLY HERE!',
+    color: '#facc15',
+    duration: 0.7,
+  });
 }
 
 // =============================================================================
@@ -1231,22 +1181,6 @@ function dealDamage(
     dmg = Math.round(dmg * getArmorMultiplier(atkKind, target.armorClass));
   }
 
-  // Lucky Grot Mascot critical hits!
-  const critChance = run.heroCandidate?.quirk.critChance ?? 0;
-  if (attacker && attacker.team === 'player' && critChance > 0) {
-    const roll = ((run.nextId * 1103515245 + Math.floor(run.totalTime * 100)) >>> 0) % 100;
-    if (roll < critChance * 100) {
-      dmg = Math.round(dmg * 1.8);
-      pushVfx(run, {
-        kind: 'float_text',
-        pos: target.pos,
-        text: `KRIT ${dmg}!`,
-        color: '#facc15',
-        duration: 0.55,
-      });
-    }
-  }
-
   const absorbed = Math.min(target.shield, dmg);
   target.shield -= absorbed;
   const net = Math.max(0, dmg - absorbed);
@@ -1265,7 +1199,7 @@ function dealDamage(
     notifyDirectorateUnderAttack(run, target.pos);
   }
 
-  // Spiky Scrap-Plates / Spiky Armor melee thorn reflection!
+  // Spiky Armor Mek-Upgrade melee thorn reflection!
   if (
     target.team === 'player' &&
     !target.isHero &&
@@ -1273,8 +1207,7 @@ function dealDamage(
     attacker.team === 'enemy' &&
     dist(target.pos, attacker.pos) <= 2.8
   ) {
-    const thornRatio =
-      (hasBlessing(run, 'spiky_plates') ? 0.3 : 0) + (hasMekUpgrade(run, 'spiky_armor') ? 0.15 : 0);
+    const thornRatio = hasMekUpgrade(run, 'spiky_armor') ? 0.15 : 0;
     if (thornRatio > 0) {
       attacker.hp = Math.max(0, attacker.hp - Math.round(rawDamage * thornRatio));
       attacker.hitFlash = 0.12;
@@ -1282,14 +1215,13 @@ function dealDamage(
   }
 
   if (target.hp === 0 && target.team === 'enemy') {
-    onEnemyKilled(run, target, attacker);
+    onEnemyKilled(run, target);
   }
   return net;
 }
 
-function onEnemyKilled(run: CrusadeRunState, dead: CrusadeUnit, killer: CrusadeUnit | null): void {
+function onEnemyKilled(run: CrusadeRunState, dead: CrusadeUnit): void {
   run.kills += 1;
-  const scrapMul = run.heroCandidate?.quirk.scrapMul ?? 1;
   const baseScrap =
     dead.kind === 'void_maw'
       ? 140
@@ -1315,13 +1247,13 @@ function onEnemyKilled(run: CrusadeRunState, dead: CrusadeUnit, killer: CrusadeU
       : dead.kind === 'infested_hut'
         ? 15
         : dead.isStructure
-          ? 14 + (hasBlessing(run, 'loot_happy') ? 20 : 0)
+          ? 14
           : dead.kind === 'siege_walker' || dead.kind === 'void_maw' || dead.kind === 'scrap_train'
             ? 18
             : 6;
   addFury(run, furyReward, dead.pos);
 
-  const scrapGain = Math.max(4, Math.round(baseScrap * scrapMul));
+  const scrapGain = Math.max(4, baseScrap);
   run.scrap += scrapGain;
 
   // Outbreak Infested Void-Hut pops 2 angry Void Broods on collapse!
@@ -1354,7 +1286,7 @@ function onEnemyKilled(run: CrusadeRunState, dead: CrusadeUnit, killer: CrusadeU
     if (conv && !conv.escaped) {
       conv.destroyed = true;
       run.convoySystem.destroyedCount += 1;
-      const bonusScrap = Math.round(conv.scrapReward * scrapMul);
+      const bonusScrap = conv.scrapReward;
       run.scrap += bonusScrap;
       addFury(run, conv.furyReward, dead.pos);
       pushVfx(run, {
@@ -1380,24 +1312,6 @@ function onEnemyKilled(run: CrusadeRunState, dead: CrusadeUnit, killer: CrusadeU
     duration: 0.45,
   });
   emitAudio(run, 'explosion');
-
-  // Explosive Choppas blessing: Hero / Choppa / Mega-Nob melee kills explode!
-  if (
-    hasBlessing(run, 'explosive_choppas') &&
-    killer &&
-    killer.team === 'player' &&
-    (killer.isHero || killer.kind === 'choppa' || killer.kind === 'meganob')
-  ) {
-    for (const other of run.units) {
-      if (other.team === 'enemy' && other.hp > 0 && other.id !== dead.id) {
-        if (dist(dead.pos, other.pos) <= 2.6) {
-          other.hp = Math.max(0, other.hp - 35);
-          other.hitFlash = 0.16;
-        }
-      }
-    }
-    pushVfx(run, { kind: 'explosion', pos: dead.pos, radius: 2.4, duration: 0.4 });
-  }
 }
 
 export function castHeroAbility(
@@ -1411,8 +1325,11 @@ export function castHeroAbility(
   if (run.spellCooldowns[slot] > 0) return false;
 
   const spec = run.heroClass.abilities[slot];
-  const abMul = run.heroCandidate?.quirk.abilityMul ?? 1;
-  const calldownMul = run.heroCandidate?.quirk.calldownCooldownMul ?? 1;
+  if (spec.furyCost > 0 && run.fury < spec.furyCost) {
+    emitAudio(run, 'error');
+    return false;
+  }
+
   const rawTarget = targetWorld ?? {
     x: hero.pos.x + Math.cos(hero.heading) * Math.min(spec.range, 5),
     y: hero.pos.y + Math.sin(hero.heading) * Math.min(spec.range, 5),
@@ -1430,65 +1347,71 @@ export function castHeroAbility(
     ),
   };
 
-  let cd = spec.cooldown * (abMul > 1 ? 0.88 : 1);
-  if (slot === 4) cd *= calldownMul;
+  const cd = spec.cooldown;
+  const kit = run.heroClass.kitId;
   hero.attackAnimTimer = 0.34;
   if (d > 0.05) {
     hero.heading = Math.atan2(dy, dx);
   }
 
-  const applyChainZap = (origin: Vec2): void => {
-    if (!hasBlessing(run, 'chain_zap')) return;
-    const foes = run.units
-      .filter((u) => u.team === 'enemy' && u.hp > 0 && dist(origin, u.pos) <= 5.5)
-      .sort((a, b) => dist(origin, a.pos) - dist(origin, b.pos))
-      .slice(0, 3);
-    for (const f of foes) {
-      dealDamage(run, f, Math.round(28 * abMul), hero);
-      f.empDisabledTimer = Math.max(f.empDisabledTimer, 2.0);
-      pushVfx(run, { kind: 'lightning', pos: origin, targetPos: f.pos, duration: 0.28 });
+  const spendFury = (): void => {
+    if (spec.furyCost > 0) {
+      run.fury = Math.max(0, run.fury - spec.furyCost);
     }
   };
 
-  // --- SLOT 4: WAR-GOD CALLDOWN (Supercharged at T3 HQ!) ---
+  // --- SLOT 4 (F): SC2-AUTHENTIC ULTIMATE / ORBITAL CALLDOWN ---
   if (slot === 4) {
-    const t3Boost = run.hqTier >= 3 ? 1.35 : 1.0;
+    spendFury();
+    const t3Boost = run.hqTier >= 3 ? 1.25 : 1.0;
+    const isNuke = kit === 'kommando';
+    const isApoc = kit === 'primal';
     const tKind =
-      run.heroClass.id === 'megaboss'
-        ? 'rok_drop'
-        : run.heroClass.id === 'kommando'
+      kit === 'mekboss'
+        ? 'junk_heap'
+        : kit === 'kommando' || kit === 'highlord'
           ? 'artillery'
-          : 'junk_heap';
+          : 'rok_drop';
+    const fuse = isNuke ? 4.5 : isApoc ? 1.4 : 2.2;
+    const baseDmg = isNuke ? 520 : isApoc ? 320 : 250;
     run.telegraphs.push({
       id: run.nextId++,
       kind: tKind,
       team: 'player',
       pos: target,
       dir: 0,
-      radius: spec.radius * (run.hqTier >= 3 ? 1.2 : 1),
+      radius: spec.radius * (run.hqTier >= 3 ? 1.15 : 1),
       coneHalfAngle: Math.PI,
-      timer: 1.6,
-      maxTimer: 1.6,
-      damage: Math.round(235 * abMul * t3Boost),
+      timer: fuse,
+      maxTimer: fuse,
+      damage: Math.round(baseDmg * t3Boost),
       sourceId: hero.id,
     });
     emitAudio(run, 'waaagh');
-    announceWarGod(run, pickWarGodLine('calldown', run.nextId), 3.2);
+    announceWarGod(
+      run,
+      isNuke
+        ? 'NUCLEAR ROK-LAUNCH DETECTED!! CLEAR DA BLAST ZONE (4.5s)!!'
+        : isApoc
+          ? 'APOKALYPSE WAR-STORM!! KRUMP EVERYTHING IN SIGHT!!'
+          : pickWarGodLine('calldown', run.nextId),
+      3.4,
+    );
     run.spellCooldowns[slot] = cd;
     return true;
   }
 
-  // --- MEGA-BOSS KIT ---
-  if (run.heroClass.id === 'megaboss') {
+  // --- 1. WoL RAIDER KIT (Warboss Gorgutz: Cleave, Stim, Drop-Pod Boyz, Jump Slam) ---
+  if (kit === 'raider') {
     if (slot === 0) {
       for (const e of run.units) {
         if (e.team === 'enemy' && e.hp > 0 && dist(hero.pos, e.pos) <= spec.radius) {
-          dealDamage(run, e, Math.round(88 * abMul), hero);
+          dealDamage(run, e, 90, hero);
         }
       }
       for (const c of run.cages) {
         if (!c.freed && dist(hero.pos, c.pos) <= spec.radius + 0.5) {
-          damageCage(run, c, Math.round(88 * abMul));
+          damageCage(run, c, 90);
         }
       }
       pushVfx(run, {
@@ -1500,7 +1423,6 @@ export function castHeroAbility(
         duration: 0.4,
       });
       emitAudio(run, 'choppa');
-      applyChainZap(hero.pos);
     } else if (slot === 1) {
       for (const a of run.units) {
         if (a.team === 'player' && a.hp > 0 && dist(hero.pos, a.pos) <= spec.radius) {
@@ -1508,42 +1430,39 @@ export function castHeroAbility(
           a.shield = Math.max(a.shield, a.isHero ? 95 : 42);
         }
       }
-      addFury(run, 12, hero.pos);
+      addFury(run, 10, hero.pos);
       pushVfx(run, {
         kind: 'waaagh',
         pos: hero.pos,
         radius: 5.5,
-        text: 'WAAAGH!!',
+        text: 'WAAAGH! STIM!',
         color: '#facc15',
         duration: 0.9,
       });
       emitAudio(run, 'waaagh');
     } else if (slot === 2) {
-      for (const e of run.units) {
-        if (e.team === 'enemy' && e.hp > 0 && dist(hero.pos, e.pos) <= spec.radius) {
-          dealDamage(run, e, Math.round(45 * abMul), hero);
-          if (!e.isStructure) {
-            e.stunTimer = Math.max(e.stunTimer, e.kind === 'void_maw' ? 1.4 : 3.5);
-            const ang = Math.atan2(e.pos.y - hero.pos.y, e.pos.x - hero.pos.x);
-            const nx = e.pos.x + Math.cos(ang) * 1.4;
-            const ny = e.pos.y + Math.sin(ang) * 1.4;
-            if (isWalkable(run.map, Math.floor(nx), Math.floor(ny))) {
-              e.pos.x = nx;
-              e.pos.y = ny;
-            }
-          }
-        }
+      // WoL Drop-Pod Reinforcements (2 instant Choppa Boyz!)
+      spendFury();
+      const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
+        ? target
+        : hero.pos;
+      for (let k = 0; k < 2; k++) {
+        const u = makeWarbandUnit(run, 'choppa', {
+          x: clamp(land.x + (k === 0 ? -0.8 : 0.8), 2, run.map.width - 2),
+          y: clamp(land.y, 2, run.map.height - 2),
+        });
+        u.attackMoveTarget = { x: land.x, y: land.y };
+        run.units.push(u);
       }
       pushVfx(run, {
-        kind: 'emp',
-        pos: hero.pos,
-        radius: spec.radius,
-        text: 'BONK!!',
-        color: '#facc15',
-        duration: 0.5,
+        kind: 'drop_pod',
+        pos: land,
+        radius: 2.5,
+        text: 'DROP-POD BOYZ!',
+        color: '#4ade80',
+        duration: 0.9,
       });
-      emitAudio(run, 'explosion');
-      applyChainZap(hero.pos);
+      emitAudio(run, 'train_done');
     } else {
       const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
         ? target
@@ -1553,29 +1472,138 @@ export function castHeroAbility(
       hero.moveTarget = null;
       for (const e of run.units) {
         if (e.team === 'enemy' && e.hp > 0 && dist(land, e.pos) <= spec.radius) {
-          dealDamage(run, e, Math.round(70 * abMul), hero);
-          if (!e.isStructure) e.stunTimer = Math.max(e.stunTimer, 1.5);
+          dealDamage(run, e, 75, hero);
+          if (!e.isStructure) e.stunTimer = Math.max(e.stunTimer, 2.2);
         }
       }
       pushVfx(run, {
         kind: 'explosion',
         pos: land,
         radius: spec.radius,
-        text: 'SLAM!!',
+        text: 'JUMP SLAM!!',
         color: '#f97316',
         duration: 0.55,
       });
       emitAudio(run, 'explosion');
-      applyChainZap(land);
     }
-  } else if (run.heroClass.id === 'kommando') {
+  } else if (kit === 'highlord') {
+    // --- 2. LotV ALARAK + SPEAR OF ADUN KIT (Deadly Charge, Destruction Wave, Shield Overcharge, Warp-In) ---
+    if (slot === 0) {
+      // Deadly Charge: lunge straight onto target enemy or point!
+      const foe = run.units
+        .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= 3.6)
+        .sort((a, b) => dist(target, a.pos) - dist(target, b.pos))[0];
+      const dest = foe
+        ? {
+            x: clamp(foe.pos.x - Math.cos(hero.heading) * 1.1, 2, run.map.width - 2),
+            y: clamp(foe.pos.y - Math.sin(hero.heading) * 1.1, 2, run.map.height - 2),
+          }
+        : target;
+      const land = isWalkable(run.map, Math.floor(dest.x), Math.floor(dest.y)) ? dest : hero.pos;
+      hero.pos.x = land.x;
+      hero.pos.y = land.y;
+      hero.moveTarget = null;
+      if (foe) {
+        dealDamage(run, foe, 125, hero);
+        if (!foe.isStructure) foe.stunTimer = Math.max(foe.stunTimer, 1.5);
+      } else {
+        for (const e of run.units) {
+          if (e.team === 'enemy' && e.hp > 0 && dist(land, e.pos) <= spec.radius) {
+            dealDamage(run, e, 90, hero);
+          }
+        }
+      }
+      pushVfx(run, {
+        kind: 'explosion',
+        pos: land,
+        radius: spec.radius,
+        text: 'DEADLY CHARGE!',
+        color: '#ef4444',
+        duration: 0.5,
+      });
+      emitAudio(run, 'choppa');
+    } else if (slot === 1) {
+      // Destruction Wave: massive knockback + stun to clear Shrines & Rak'Waaagh! clashes!
+      for (const e of run.units) {
+        if (e.team === 'enemy' && e.hp > 0 && dist(hero.pos, e.pos) <= spec.radius) {
+          dealDamage(run, e, 65, hero);
+          if (!e.isStructure && e.kind !== 'void_maw') {
+            e.stunTimer = Math.max(e.stunTimer, 2.0);
+            const ang = Math.atan2(e.pos.y - hero.pos.y, e.pos.x - hero.pos.x);
+            for (let step = 3; step >= 1; step--) {
+              const nx = clamp(e.pos.x + Math.cos(ang) * step, 2, run.map.width - 2);
+              const ny = clamp(e.pos.y + Math.sin(ang) * step, 2, run.map.height - 2);
+              if (isWalkable(run.map, Math.floor(nx), Math.floor(ny))) {
+                e.pos.x = nx;
+                e.pos.y = ny;
+                break;
+              }
+            }
+          }
+        }
+      }
+      pushVfx(run, {
+        kind: 'emp',
+        pos: hero.pos,
+        radius: spec.radius,
+        text: 'KRUMP WAVE!!',
+        color: '#f97316',
+        duration: 0.55,
+      });
+      emitAudio(run, 'explosion');
+    } else if (slot === 2) {
+      // Spear of Adun Shield Overcharge!
+      for (const a of run.units) {
+        if (a.team === 'player' && a.hp > 0 && dist(hero.pos, a.pos) <= spec.radius) {
+          a.shield = Math.max(a.shield, a.isHero ? 160 : 110);
+          a.buffTimer = Math.max(a.buffTimer, 6.0);
+        }
+      }
+      pushVfx(run, {
+        kind: 'waaagh',
+        pos: hero.pos,
+        radius: 6.0,
+        text: 'SHIELD OVERCHARGE!',
+        color: '#38bdf8',
+        duration: 0.9,
+      });
+      emitAudio(run, 'waaagh');
+    } else {
+      // Spear of Adun Warp-In Boyz (1 Choppa + 1 Shoota directly into the fight!)
+      spendFury();
+      const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
+        ? target
+        : hero.pos;
+      const kinds: readonly TrainableUnitKind[] = ['choppa', 'shoota'];
+      for (let k = 0; k < kinds.length; k++) {
+        const uk = kinds[k];
+        if (!uk) continue;
+        const u = makeWarbandUnit(run, uk, {
+          x: clamp(land.x + (k === 0 ? -0.9 : 0.9), 2, run.map.width - 2),
+          y: clamp(land.y, 2, run.map.height - 2),
+        });
+        u.attackMoveTarget = { x: land.x, y: land.y };
+        run.units.push(u);
+      }
+      pushVfx(run, {
+        kind: 'drop_pod',
+        pos: land,
+        radius: 2.6,
+        text: 'WARP-IN BOYZ!',
+        color: '#38bdf8',
+        duration: 0.9,
+      });
+      emitAudio(run, 'train_done');
+    }
+  } else if (kit === 'kommando') {
+    // --- 3. WoL TOSH / NOVA STEALTH KIT (Snipe, Domination, Mind-EMP, Shadow Roll) ---
     if (slot === 0) {
       const foe = run.units
         .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= 4.5)
         .sort((a, b) => dist(target, a.pos) - dist(target, b.pos))[0];
       const aim = foe ? foe.pos : target;
       if (foe) {
-        const dmg = Math.round((foe.kind === 'sensor_turret' ? 190 : 125) * abMul);
+        const dmg = foe.kind === 'sensor_turret' ? 195 : 135;
         dealDamage(run, foe, dmg, hero);
         pushVfx(run, {
           kind: 'float_text',
@@ -1601,7 +1629,6 @@ export function castHeroAbility(
         maxAge: 0.25,
       });
       emitAudio(run, 'snipe');
-      applyChainZap(aim);
     } else if (slot === 1) {
       const victim = run.units
         .filter(
@@ -1610,6 +1637,7 @@ export function castHeroAbility(
             e.hp > 0 &&
             !e.isStructure &&
             e.kind !== 'void_maw' &&
+            e.kind !== 'scrap_train' &&
             dist(target, e.pos) <= 4.5,
         )
         .sort((a, b) => {
@@ -1645,22 +1673,22 @@ export function castHeroAbility(
     } else if (slot === 2) {
       for (const e of run.units) {
         if (e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= spec.radius) {
-          dealDamage(run, e, Math.round(32 * abMul), hero);
-          e.empDisabledTimer = Math.max(e.empDisabledTimer, 4.5);
-          if (!e.isStructure)
-            e.stunTimer = Math.max(e.stunTimer, e.kind === 'void_maw' ? 1.2 : 3.2);
+          dealDamage(run, e, 45, hero);
+          e.empDisabledTimer = Math.max(e.empDisabledTimer, 5.0);
+          if (!e.isStructure) {
+            e.stunTimer = Math.max(e.stunTimer, e.kind === 'void_maw' ? 1.4 : 3.5);
+          }
         }
       }
       pushVfx(run, {
         kind: 'emp',
         pos: target,
         radius: spec.radius,
-        text: 'SMOKE-SQUIG!',
+        text: 'MIND-EMP!',
         color: '#a855f7',
         duration: 0.8,
       });
       emitAudio(run, 'zap');
-      applyChainZap(target);
     } else {
       const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
         ? target
@@ -1668,20 +1696,20 @@ export function castHeroAbility(
       hero.pos.x = land.x;
       hero.pos.y = land.y;
       hero.moveTarget = null;
-      hero.cloakTimer = Math.max(hero.cloakTimer, 3.0);
+      hero.cloakTimer = Math.max(hero.cloakTimer, 2.5);
       hero.cloaked = true;
       pushVfx(run, {
         kind: 'emp',
         pos: land,
         radius: 1.8,
-        text: 'SNEAKY!',
+        text: 'SHADOW ROLL!',
         color: '#c084fc',
         duration: 0.5,
       });
       emitAudio(run, 'snipe');
     }
-  } else {
-    // --- SCRAP-MEK KIT ---
+  } else if (kit === 'mekboss') {
+    // --- 4. WoL SWANN / LotV KARAX KIT (Anti-Armor Tesla Zap, Flaming Betty Turret, Repair Beam, Telly-Mine) ---
     if (slot === 0) {
       const targets = run.units
         .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= spec.radius + 1.5)
@@ -1689,7 +1717,8 @@ export function castHeroAbility(
         .slice(0, 4);
       let prev = hero.pos;
       for (const t of targets) {
-        dealDamage(run, t, Math.round(74 * abMul), hero);
+        const dmg = t.armorClass === 'armored' ? 105 : 74;
+        dealDamage(run, t, dmg, hero);
         t.empDisabledTimer = Math.max(t.empDisabledTimer, 2.5);
         pushVfx(run, { kind: 'lightning', pos: prev, targetPos: t.pos, duration: 0.35 });
         prev = t.pos;
@@ -1711,7 +1740,7 @@ export function castHeroAbility(
         kind: 'drop_pod',
         pos,
         radius: 1.8,
-        text: 'TURRET UP!',
+        text: 'BETTY UP!',
         color: '#38bdf8',
         duration: 0.7,
       });
@@ -1719,11 +1748,10 @@ export function castHeroAbility(
     } else if (slot === 2) {
       for (const a of run.units) {
         if (a.team === 'player' && a.hp > 0 && dist(hero.pos, a.pos) <= spec.radius) {
-          a.hp = Math.min(a.maxHp, a.hp + Math.round(85 * abMul));
+          a.hp = Math.min(a.maxHp, a.hp + 95);
           a.buffTimer = Math.max(a.buffTimer, 5.0);
         }
       }
-      // Also duct-tape nearby damaged player Base Pads!
       for (const p of run.basePads) {
         if (
           p.team === 'player' &&
@@ -1731,14 +1759,14 @@ export function castHeroAbility(
           p.hp > 0 &&
           dist(hero.pos, p.pos) <= spec.radius
         ) {
-          p.hp = Math.min(p.maxHp, p.hp + Math.round(110 * abMul));
+          p.hp = Math.min(p.maxHp, p.hp + 120);
         }
       }
       pushVfx(run, {
         kind: 'heal',
         pos: hero.pos,
         radius: 4.5,
-        text: 'DUCT-TAPED!!',
+        text: 'REPAIR BEAM!',
         color: '#4ade80',
         duration: 0.85,
       });
@@ -1753,7 +1781,8 @@ export function castHeroAbility(
       hero.moveTarget = null;
       for (const e of run.units) {
         if (e.team === 'enemy' && e.hp > 0 && dist(oldPos, e.pos) <= spec.radius) {
-          dealDamage(run, e, Math.round(82 * abMul), hero);
+          const mineDmg = e.armorClass === 'armored' ? 120 : 85;
+          dealDamage(run, e, mineDmg, hero);
           if (!e.isStructure) e.stunTimer = Math.max(e.stunTimer, 2.0);
         }
       }
@@ -1766,7 +1795,129 @@ export function castHeroAbility(
         duration: 0.55,
       });
       emitAudio(run, 'explosion');
-      applyChainZap(oldPos);
+    }
+  } else {
+    // --- 5. HotS PRIMAL KERRIGAN KIT (Leaping Strike, Kinetic Blast, Mend, Psionic Shift) ---
+    if (slot === 0) {
+      // Leaping Strike: leap straight to target foe/point for high single-target burst!
+      const foe = run.units
+        .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= 3.6)
+        .sort((a, b) => dist(target, a.pos) - dist(target, b.pos))[0];
+      const dest = foe
+        ? {
+            x: clamp(foe.pos.x - Math.cos(hero.heading) * 1.0, 2, run.map.width - 2),
+            y: clamp(foe.pos.y - Math.sin(hero.heading) * 1.0, 2, run.map.height - 2),
+          }
+        : target;
+      const land = isWalkable(run.map, Math.floor(dest.x), Math.floor(dest.y)) ? dest : hero.pos;
+      hero.pos.x = land.x;
+      hero.pos.y = land.y;
+      hero.moveTarget = null;
+      if (foe) {
+        dealDamage(run, foe, 115, hero);
+        if (!foe.isStructure) foe.stunTimer = Math.max(foe.stunTimer, 1.5);
+      } else {
+        for (const e of run.units) {
+          if (e.team === 'enemy' && e.hp > 0 && dist(land, e.pos) <= spec.radius) {
+            dealDamage(run, e, 85, hero);
+          }
+        }
+      }
+      pushVfx(run, {
+        kind: 'explosion',
+        pos: land,
+        radius: spec.radius,
+        text: 'LEAP KRUMP!',
+        color: '#4ade80',
+        duration: 0.5,
+      });
+      emitAudio(run, 'choppa');
+    } else if (slot === 1) {
+      // Kinetic Blast: long-range 145-dmg spike against Coolant Spires & Void-Maw!
+      const foe = run.units
+        .filter((e) => e.team === 'enemy' && e.hp > 0 && dist(target, e.pos) <= 4.2)
+        .sort((a, b) => dist(target, a.pos) - dist(target, b.pos))[0];
+      const aim = foe ? foe.pos : target;
+      if (foe) {
+        dealDamage(run, foe, 145, hero);
+        pushVfx(run, {
+          kind: 'float_text',
+          pos: foe.pos,
+          text: 'KINETIC -145!',
+          color: '#facc15',
+          duration: 0.85,
+        });
+      }
+      pushVfx(run, {
+        kind: 'explosion',
+        pos: aim,
+        radius: spec.radius,
+        text: 'KINETIC BLAST!',
+        color: '#c084fc',
+        duration: 0.45,
+      });
+      emitAudio(run, 'explosion');
+    } else if (slot === 2) {
+      // Mend: instant Hero + nearby army AoE heal!
+      for (const a of run.units) {
+        if (a.team === 'player' && a.hp > 0 && dist(hero.pos, a.pos) <= spec.radius) {
+          a.hp = Math.min(a.maxHp, a.hp + (a.isHero ? 115 : 85));
+          a.buffTimer = Math.max(a.buffTimer, 4.0);
+        }
+      }
+      pushVfx(run, {
+        kind: 'heal',
+        pos: hero.pos,
+        radius: 5.0,
+        text: 'WAAAGH! MEND!',
+        color: '#4ade80',
+        duration: 0.85,
+      });
+      emitAudio(run, 'build_done');
+    } else {
+      // Psionic Shift: dash through foes dealing AoE trail damage!
+      const startPos = { ...hero.pos };
+      const land = isWalkable(run.map, Math.floor(target.x), Math.floor(target.y))
+        ? target
+        : hero.pos;
+      hero.pos.x = land.x;
+      hero.pos.y = land.y;
+      hero.moveTarget = null;
+      for (const e of run.units) {
+        if (e.team === 'enemy' && e.hp > 0) {
+          // Check proximity to dash line segment
+          const segLen = Math.max(0.01, dist(startPos, land));
+          const tProj = clamp(
+            ((e.pos.x - startPos.x) * (land.x - startPos.x) +
+              (e.pos.y - startPos.y) * (land.y - startPos.y)) /
+              (segLen * segLen),
+            0,
+            1,
+          );
+          const closest = {
+            x: startPos.x + (land.x - startPos.x) * tProj,
+            y: startPos.y + (land.y - startPos.y) * tProj,
+          };
+          if (dist(e.pos, closest) <= spec.radius) {
+            dealDamage(run, e, 55, hero);
+          }
+        }
+      }
+      pushVfx(run, {
+        kind: 'lightning',
+        pos: startPos,
+        targetPos: land,
+        duration: 0.45,
+      });
+      pushVfx(run, {
+        kind: 'emp',
+        pos: land,
+        radius: spec.radius,
+        text: 'PSI-CHARGE!',
+        color: '#a855f7',
+        duration: 0.5,
+      });
+      emitAudio(run, 'zap');
     }
   }
 
@@ -1775,78 +1926,24 @@ export function castHeroAbility(
 }
 
 // =============================================================================
-// Intermission & Progression Transitions (5-Mission Crusade + Auto-Save)
+// Linear Campaign Transitions (Mission Complete / Mission Failed)
 // =============================================================================
 
-function buildIntermissionOffer(run: CrusadeRunState): BlessingId[] {
-  const rng = createRng(run.seed + (run.missionIndex + 1) * 5113);
-  const avail = WAR_GOD_BLESSINGS.map((b) => b.id).filter((id) => !run.blessings.includes(id));
-  const pool = avail.length >= 3 ? avail : WAR_GOD_BLESSINGS.map((b) => b.id);
-  const picked: BlessingId[] = [];
-  for (let i = 0; i < 3 && pool.length > 0; i++) {
-    const idx = rng.int(pool.length);
-    const id = pool.splice(idx, 1)[0];
-    if (id) picked.push(id);
-  }
-  return picked;
-}
-
-export function pickCrusadeBlessing(
-  run: CrusadeRunState,
-  offerIndex: number,
-  nextMissionOverride?: CrusadeMissionIndex,
-): boolean {
-  if (run.phase !== 'intermission') return false;
-  const id = run.intermissionOffer[offerIndex];
-  if (!id) return false;
-  if (!run.blessings.includes(id)) run.blessings.push(id);
-  const nextIdx = nextMissionOverride ?? run.selectedNextMission;
-  saveCrusadeCheckpoint(run, nextIdx);
-  enterCrusadeMission(run, nextIdx);
-  return true;
-}
-
-export function patchUpAtIntermission(
-  run: CrusadeRunState,
-  nextMissionOverride?: CrusadeMissionIndex,
-): boolean {
-  if (run.phase !== 'intermission') return false;
-  const nextIdx = nextMissionOverride ?? run.selectedNextMission;
-  saveCrusadeCheckpoint(run, nextIdx);
-  enterCrusadeMission(run, nextIdx);
-  run.scrap += 60;
-  return true;
-}
-
 function finishMissionVictory(run: CrusadeRunState): void {
-  if (run.actIndex < 4) {
-    const nextAct = CRUSADE_ACTS[run.actIndex + 1];
-    const defaultNext = nextAct
-      ? nextAct.classicMission
-      : (Math.min(4, run.actIndex + 1) as CrusadeMissionIndex);
-    run.selectedNextMission = defaultNext;
-    run.intermissionOffer = buildIntermissionOffer(run);
-    run.phase = 'intermission';
-    saveCrusadeCheckpoint(run, defaultNext);
-    emitAudio(run, 'tier_up');
-    announceWarGod(
-      run,
-      `ACT ${run.actIndex + 1} KRUMPED!! PICK A WAR-GOD BLESSING & CHOOSE ACT ${run.actIndex + 2}!!`,
-      6,
-    );
-    return;
-  }
-
-  // FULL 5-ACT CRUSADE VICTORY!
-  clearCrusadeCheckpoint();
+  markMissionCleared(run.missionIndex);
   run.phase = 'victory';
   emitAudio(run, 'tier_up');
-  announceWarGod(run, pickWarGodLine('victory', run.seed), 8);
+  announceWarGod(
+    run,
+    run.missionIndex >= 9
+      ? pickWarGodLine('victory', run.seed)
+      : `MISSION ${run.missionIndex + 1}/10 COMPLETE!! ONWARD TO DA NEXT FIGHT!!`,
+    6,
+  );
 }
 
 function finishMissionDefeat(run: CrusadeRunState): void {
   run.deathRoast = pickWarGodLine('deathRoasts', run.seed + run.kills * 17);
-  clearCrusadeCheckpoint();
   run.phase = 'defeat';
   emitAudio(run, 'explosion');
 }
@@ -1972,7 +2069,6 @@ function fireWeapon(run: CrusadeRunState, attacker: CrusadeUnit, target: Crusade
 }
 
 function stepScrapNodes(run: CrusadeRunState, dt: number): void {
-  const scrapMul = run.heroCandidate?.quirk.scrapMul ?? 1;
   let incomePerSec = 0;
 
   for (const n of run.scrapNodes) {
@@ -1992,7 +2088,7 @@ function stepScrapNodes(run: CrusadeRunState, dt: number): void {
         n.captureProgress = Math.min(1, n.captureProgress + (0.28 + playerCount * 0.06) * dt);
         if (n.captureProgress >= 1 && n.owner !== 'player') {
           n.owner = 'player';
-          addFury(run, 12 + (hasBlessing(run, 'loot_happy') ? 20 : 0), n.pos);
+          addFury(run, 12, n.pos);
           pushVfx(run, {
             kind: 'waaagh',
             pos: n.pos,
@@ -2025,7 +2121,7 @@ function stepScrapNodes(run: CrusadeRunState, dt: number): void {
     }
 
     if (n.owner === 'player') {
-      incomePerSec += n.incomePerSec * scrapMul;
+      incomePerSec += n.incomePerSec;
     }
   }
 
@@ -2346,15 +2442,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
     }
   }
 
-  // Hero out-of-combat regen ("Too Angry to Die" quirk)
-  const hero = getCrusadeHero(run);
-  const regen = run.heroCandidate?.quirk.outOfCombatRegen ?? 0;
-  if (hero && regen > 0 && hero.hitFlash <= 0 && hero.hp < hero.maxHp) {
-    hero.hp = Math.min(hero.maxHp, hero.hp + regen * clampedDt);
-  }
-
   // 4. Auto-collect nearby Scrap Drops
-  const scrapMul = run.heroCandidate?.quirk.scrapMul ?? 1;
   for (let i = run.scrapDrops.length - 1; i >= 0; i--) {
     const s = run.scrapDrops[i];
     if (!s) continue;
@@ -2363,7 +2451,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
       (u) => u.team === 'player' && !u.isStructure && u.hp > 0 && dist(u.pos, s.pos) <= 2.6,
     );
     if (collector) {
-      const amt = Math.round(s.amount * scrapMul);
+      const amt = s.amount;
       run.scrap += amt;
       pushVfx(run, {
         kind: 'float_text',
@@ -2376,7 +2464,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
     }
   }
 
-  // 5. Outpost Capture (unlocks Outpost Base Pads!) & Turbo-Grot Healing
+  // 5. Outpost Capture (unlocks Outpost Base Pads!)
   for (const o of run.outposts) {
     if (!o.captured) {
       const guardsAlive = run.units.some(
@@ -2389,7 +2477,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         o.captured = true;
         run.outpostsCaptured += 1;
         run.scrap += 40;
-        addFury(run, 18 + (hasBlessing(run, 'loot_happy') ? 20 : 0), o.pos);
+        addFury(run, 18, o.pos);
         // Flip Outpost Base Pads to player control!
         for (const pad of run.basePads) {
           if (pad.ownerSiteId === o.id) pad.team = 'player';
@@ -2405,30 +2493,11 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         emitAudio(run, 'capture');
         announceWarGod(run, pickWarGodLine('outpostCaptured', run.outpostsCaptured), 4.0);
       }
-    } else if (hasBlessing(run, 'turbo_grots')) {
-      o.healPulseTimer += clampedDt;
-      if (o.healPulseTimer >= 18) {
-        o.healPulseTimer = 0;
-        run.scrap += 12;
-        for (const p of run.units) {
-          if (p.team === 'player' && p.hp > 0 && dist(p.pos, o.pos) <= 7.0) {
-            p.hp = Math.min(p.maxHp, p.hp + 30);
-          }
-        }
-        pushVfx(run, {
-          kind: 'heal',
-          pos: o.pos,
-          radius: 3.5,
-          text: '+12⚙',
-          color: '#4ade80',
-          duration: 0.8,
-        });
-      }
     }
   }
 
   // 6. Unit AI & Combat (Hero, Squad-Controlled Army, Structures, Directorate, Void-Maw)
-  const aggroBonus = run.heroCandidate?.quirk.aggroBonus ?? 0;
+  const hero = getCrusadeHero(run);
   for (const u of run.units) {
     if (u.hp <= 0 || u.stunTimer > 0) continue;
 
@@ -2532,7 +2601,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         stepVoidMawBoss(run, u, clampedDt);
       }
 
-      const aggroRange = (u.isStructure ? u.range : Math.max(u.range + 3.2, 8.2)) + aggroBonus;
+      const aggroRange = u.isStructure ? u.range : Math.max(u.range + 3.2, 8.2);
       const target = run.units
         .filter(
           (p) =>
@@ -2687,7 +2756,9 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
           while (diff < -Math.PI) diff += Math.PI * 2;
           if (Math.abs(diff) > t.coneHalfAngle) continue;
         }
-        dealDamage(run, u, t.damage, src);
+        const structBonus =
+          t.kind === 'artillery' && run.heroClass.kitId === 'kommando' && u.isStructure ? 200 : 0;
+        dealDamage(run, u, t.damage + structBonus, src);
       }
       if (t.team === 'player') {
         for (const c of run.cages) {
@@ -2696,23 +2767,26 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
           }
         }
         if (t.kind === 'junk_heap') {
-          run.scrap += 55;
+          run.scrap += 50;
           pushVfx(run, {
             kind: 'float_text',
             pos: t.pos,
-            text: '+55⚙ JUNK WINDFALL!',
+            text: '+50⚙ JUNK WINDFALL!',
             color: '#facc15',
             duration: 1.0,
           });
         }
-        if (hasBlessing(run, 'overcharged_rok')) {
-          for (let k = 0; k < 3; k++) {
-            run.units.push(
-              makeWarbandUnit(run, 'choppa', {
-                x: clamp(t.pos.x + (k - 1) * 1.1, 2, run.map.width - 2),
-                y: clamp(t.pos.y, 2, run.map.height - 2),
-              }),
-            );
+        // Primal Apocalypse stuns enemies hit!
+        if (t.kind === 'rok_drop' && run.heroClass.kitId === 'primal') {
+          for (const e of run.units) {
+            if (
+              e.team === 'enemy' &&
+              e.hp > 0 &&
+              !e.isStructure &&
+              dist(t.pos, e.pos) <= t.radius
+            ) {
+              e.stunTimer = Math.max(e.stunTimer, e.kind === 'void_maw' ? 1.2 : 2.5);
+            }
           }
         }
       }
@@ -2773,22 +2847,22 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
     return;
   }
 
-  // Mission-Specific Win Conditions (M1..M5 Classic + M6..M10 S-Tier SC2 Ports!)
-  if (run.missionIndex === 0 || run.missionIndex === 3) {
+  // Mission-Specific Win Conditions (M01..M10 Linear Campaign)
+  if (run.winCondition === 'destroy_citadel') {
     const citadelAlive = run.units.some((u) => u.kind === 'fortress_hq' && u.hp > 0);
     if (!citadelAlive) finishMissionVictory(run);
-  } else if (run.missionIndex === 1) {
+  } else if (run.winCondition === 'destroy_reactors') {
     const reactorsLeft = run.units.filter((u) => u.kind === 'reactor_core' && u.hp > 0).length;
     run.objectiveText = `No HQ (keep Hero alive!) — Destroy Gilded Reactors (${3 - reactorsLeft}/3)`;
     if (reactorsLeft === 0) finishMissionVictory(run);
-  } else if (run.missionIndex === 2) {
+  } else if (run.winCondition === 'destroy_staging_bases') {
     const basesLeft = run.units.filter((u) => u.kind === 'staging_base' && u.hp > 0).length;
     run.objectiveText = `Defend War-Camp & crush Artillery Staging Bases (${2 - basesLeft}/2)`;
     if (basesLeft === 0) finishMissionVictory(run);
-  } else if (run.missionIndex === 4) {
+  } else if (run.winCondition === 'kill_void_maw') {
     const bossAlive = run.units.some((u) => u.kind === 'void_maw' && u.hp > 0);
     if (!bossAlive) finishMissionVictory(run);
-  } else if (run.missionIndex === 5) {
+  } else if (run.winCondition === 'hold_shrines') {
     const owned = run.lockShrines.filter((s) => s.owner === 'player').length;
     const total = run.lockShrines.length;
     if (owned >= total && total > 0) {
@@ -2798,7 +2872,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
     } else {
       run.objectiveText = `Capture & hold all 3 Celestial Shrines simultaneously (${owned}/${total})`;
     }
-  } else if (run.missionIndex === 6 && run.convoySystem) {
+  } else if (run.winCondition === 'derail_trains' && run.convoySystem) {
     const cs = run.convoySystem;
     run.objectiveText = `Scrap-Trains Looted ${cs.destroyedCount}/${cs.targetDestroyed} · Escaped ${cs.escapedCount}/${cs.maxEscaped}`;
     if (cs.destroyedCount >= cs.targetDestroyed) {
@@ -2806,7 +2880,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
     } else if (cs.escapedCount >= cs.maxEscaped) {
       finishMissionDefeat(run);
     }
-  } else if (run.missionIndex === 7 && run.worldCycle) {
+  } else if (run.winCondition === 'burn_huts' && run.worldCycle) {
     const hutsLeft = run.units.filter((u) => u.kind === 'infested_hut' && u.hp > 0).length;
     const tag =
       run.worldCycle.phase === 'night'
@@ -2814,7 +2888,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         : `DAY ${run.worldCycle.cycleCount + 1} (${Math.ceil(run.worldCycle.phaseTimer)}s)`;
     run.objectiveText = `${tag} — Burn Infested Void-Huts (${12 - hutsLeft}/12)`;
     if (hutsLeft === 0) finishMissionVictory(run);
-  } else if (run.missionIndex === 8 && run.worldCycle) {
+  } else if (run.winCondition === 'destroy_spires' && run.worldCycle) {
     const spiresLeft = run.units.filter((u) => u.kind === 'coolant_spire' && u.hp > 0).length;
     const tag =
       run.worldCycle.phase === 'freeze'
@@ -2822,7 +2896,7 @@ export function stepCrusade(run: CrusadeRunState, dt: number): void {
         : `Next Freeze: ${Math.ceil(run.worldCycle.phaseTimer)}s`;
     run.objectiveText = `${tag} — Smash Cryo-Coolant Spires (${3 - spiresLeft}/3)`;
     if (spiresLeft === 0) finishMissionVictory(run);
-  } else if (run.missionIndex === 9 && run.duel) {
+  } else if (run.winCondition === 'push_duel' && run.duel) {
     const pct = Math.round(run.duel.progress * 100);
     run.objectiveText = `DUEL ${pct}% (ORCS +${run.duel.playerPower} vs FOES -${run.duel.enemyPower}) — Shove Rival to SE Pit!`;
     if (run.duel.progress >= 1) {

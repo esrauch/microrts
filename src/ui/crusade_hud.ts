@@ -6,17 +6,15 @@
  */
 import {
   BASE_PAD_SPECS,
-  CRUSADE_ACTS,
   CRUSADE_MISSION_CATALOG,
   getBasePadSpec,
-  getBlessingSpec,
-  getHeroClassSpec,
+  getHeroKitSpec,
   getHqTierSpec,
   getMissionCatalogEntry,
   MEK_UPGRADE_SPECS,
   WARBAND_SPECS,
 } from '../game/crusade_content';
-import { loadCrusadeCheckpoint } from '../game/crusade_meta';
+import { loadClearedMissions } from '../game/crusade_meta';
 import {
   getCrusadeHero,
   getEffectivePopCap,
@@ -30,7 +28,6 @@ import type {
   BasePadKind,
   CrusadeMissionIndex,
   CrusadeRunState,
-  CrusadeSaveCheckpoint,
   CrusadeSpellSlot,
   MekUpgradeId,
   SquadGroupId,
@@ -49,14 +46,11 @@ export interface CrusadeHudCallbacks {
   readonly getDockMode: () => HudDockMode;
   readonly getSelectedPadId: () => number | null;
   readonly getPadScreenPos: (padId: number) => Vec2 | null;
-  readonly onSelectHero: (index: number) => void;
-  readonly onSelectStartMission: (missionIndex: CrusadeMissionIndex) => void;
-  readonly onSelectNextMission: (missionIndex: CrusadeMissionIndex) => void;
-  readonly onResumeCheckpoint: (snap: CrusadeSaveCheckpoint) => void;
-  readonly onRerollDraft: () => void;
-  readonly onPickBlessing: (index: number) => void;
-  readonly onPatchUp: () => void;
-  readonly onStartNewCrusade: () => void;
+  readonly onSelectMission: (missionIndex: CrusadeMissionIndex) => void;
+  readonly onDeployMission: (missionIndex?: CrusadeMissionIndex) => void;
+  readonly onRetryMission: () => void;
+  readonly onNextMission: () => void;
+  readonly onMissionSelect: () => void;
   readonly onPressSpell: (slot: CrusadeSpellSlot) => void;
   readonly onSelectSquadGroup: (group: SquadGroupId) => void;
   readonly onToggleAttackMoveArm: () => void;
@@ -587,183 +581,120 @@ export function createCrusadeHud(root: HTMLElement, cb: CrusadeHudCallbacks): Cr
       return;
     }
 
-    const savedSnap = run.phase === 'draft' ? loadCrusadeCheckpoint() : null;
-    const sig = `${run.phase}:${run.rerollsLeft}:${run.selectedStartMission}:${run.selectedNextMission}:${savedSnap?.missionIndex ?? -1}:${run.candidates.map((c) => c.name).join(',')}:${run.intermissionOffer.join(',')}`;
+    const cleared = loadClearedMissions();
+    const sig = `${run.phase}:${run.missionIndex}:${run.selectedMission}:${cleared.join(',')}`;
     if (sig === lastModalSig) return;
     lastModalSig = sig;
 
-    if (run.phase === 'draft') {
-      const resumeHtml = savedSnap
-        ? `<button class="cr-card resume" id="cr-resume-btn">
-             <img class="cr-portrait" src="${getHeroClassSpec(savedSnap.heroCandidate.classId).portrait}" alt="Resume" />
-             <div class="cr-card-body">
-               <div class="cr-card-head">
-                 <span>RESUME CRUSADE — ACT ${(savedSnap.actIndex ?? Math.min(4, savedSnap.missionIndex)) + 1}/5</span>
-                 <span style="color:#4ade80">PLAY</span>
-               </div>
-               <div class="cr-sub">${savedSnap.heroCandidate.name} · ${getMissionCatalogEntry(savedSnap.missionIndex).title}</div>
-             </div>
-           </button>`
-        : '';
+    if (run.phase === 'briefing') {
+      const selectedEntry = getMissionCatalogEntry(run.selectedMission);
+      const kit = getHeroKitSpec(selectedEntry.kitId);
 
-      const selectedEntry = getMissionCatalogEntry(run.selectedStartMission);
       const missionChips = CRUSADE_MISSION_CATALOG.map((m) => {
-        const on = run.selectedStartMission === m.index ? 'on' : '';
-        return `<button class="cr-btn-sm ${on}" data-start-mission="${m.index}" style="text-align:left;padding:3px 5px;overflow:hidden;text-overflow:ellipsis">${m.shortTag.split('·')[0]?.trim()} ${m.title}</button>`;
+        const on = run.selectedMission === m.index ? 'on' : '';
+        const doneMark = cleared.includes(m.index) ? '✓ ' : '';
+        return `<button class="cr-btn-sm ${on}" data-select-mission="${m.index}" style="text-align:left;padding:4px 5px;overflow:hidden;text-overflow:ellipsis">${doneMark}${m.shortTag} ${m.title}</button>`;
       }).join('');
-      const missionPickerHtml = `
-        <div style="display:flex;flex-direction:column;gap:4px;background:#111520;border:1px solid #3c4657;padding:5px 6px">
-          <div class="cr-row">
-            <span class="cr-sub" style="color:#facc15;font-weight:900">DROP ZONE (5 ACTS · CLASSIC & SC2 PORTS):</span>
-            <span class="cr-sub" style="color:#38bdf8">${selectedEntry.sc2Origin}</span>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px">${missionChips}</div>
-          <div class="cr-sub" style="color:#e2e8f0">${selectedEntry.summary}</div>
-        </div>
-      `;
 
-      const cards = run.candidates
-        .map((c, idx) => {
-          const spec = getHeroClassSpec(c.classId);
-          return `
-            <button class="cr-card" data-pick-hero="${idx}">
-              <img class="cr-portrait" src="${spec.portrait}" alt="${spec.name}" />
-              <div class="cr-card-body">
-                <div class="cr-card-head">
-                  <span>${c.name}</span>
-                  <span style="color:#facc15">${spec.name.toUpperCase()}</span>
-                </div>
-                <div class="cr-sub">${spec.playstyle}</div>
-                <div class="cr-up">+ ${c.quirk.name}: ${c.quirk.upside}</div>
-                <div class="cr-down">− ${c.quirk.downside}</div>
-              </div>
-            </button>
-          `;
+      const powersHtml = kit.abilities
+        .map((ab) => {
+          const costTag =
+            ab.furyCost > 0 ? ` <span style="color:#fb923c">(${ab.furyCost}🔥)</span>` : '';
+          return `<div class="cr-sub"><strong style="color:#facc15">[${ab.key}] ${ab.name}</strong>${costTag} — ${ab.shortDesc}</div>`;
         })
         .join('');
 
       modalEl.innerHTML = `
         <div class="cr-panel">
-          <h2 class="cr-marquee">SPACE ORC CRUSADE</h2>
+          <h2 class="cr-marquee">SPACE ORC CRUSADE · CAMPAIGN</h2>
           <div class="cr-splash-wrap">
             <img class="cr-splash" src="./art/crusade/crusade_splash.png" alt="Space Orc Crusade" />
           </div>
-          <div class="cr-quote">“5 ACTS · 10 MISSIONS! PICK CLASSIC OR S-TIER SC2 PORTS, CAPTURE NODES, BRAWL FER FURY, AN’ KRUMP EM ALL!!”</div>
-          ${resumeHtml}
-          ${missionPickerHtml}
-          ${cards}
+          <div style="display:flex;flex-direction:column;gap:4px;background:#111520;border:1px solid #3c4657;padding:6px">
+            <div class="cr-row">
+              <span class="cr-sub" style="color:#facc15;font-weight:900">CAMPAIGN MISSIONS (${cleared.length}/10 CLEARED):</span>
+              <span class="cr-sub" style="color:#38bdf8">${selectedEntry.sc2Origin}</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px">${missionChips}</div>
+            <div class="cr-sub" style="color:#e2e8f0;margin-top:2px"><strong>${selectedEntry.shortTag}: ${selectedEntry.title}</strong> — ${selectedEntry.summary}</div>
+          </div>
+
+          <div class="cr-card" style="cursor:default">
+            <img class="cr-portrait" src="${kit.portrait}" alt="${kit.commanderName}" />
+            <div class="cr-card-body">
+              <div class="cr-card-head">
+                <span>${kit.commanderName.toUpperCase()}</span>
+                <span style="color:#38bdf8">${kit.sc2KitTag}</span>
+              </div>
+              ${powersHtml}
+            </div>
+          </div>
+
           <div class="cr-actions">
-            <button class="cr-action-btn" id="cr-reroll" ${run.rerollsLeft <= 0 ? 'disabled' : ''}>REROLL HEROES (${run.rerollsLeft})</button>
+            <button class="cr-action-btn primary" id="cr-deploy-btn">DEPLOY ${selectedEntry.shortTag}: ${selectedEntry.title.toUpperCase()}</button>
             <button class="cr-action-btn" id="cr-draft-arc">SC2 ARCHIVES</button>
           </div>
         </div>
       `;
 
-      if (savedSnap) {
-        modalEl
-          .querySelector('#cr-resume-btn')
-          ?.addEventListener('click', () => cb.onResumeCheckpoint(savedSnap));
-      }
-      modalEl.querySelectorAll<HTMLButtonElement>('[data-start-mission]').forEach((b) => {
+      modalEl.querySelectorAll<HTMLButtonElement>('[data-select-mission]').forEach((b) => {
         b.addEventListener('click', () =>
-          cb.onSelectStartMission(Number(b.dataset['startMission']) as CrusadeMissionIndex),
+          cb.onSelectMission(Number(b.dataset['selectMission']) as CrusadeMissionIndex),
         );
       });
-      modalEl.querySelectorAll<HTMLButtonElement>('[data-pick-hero]').forEach((b) => {
-        b.addEventListener('click', () => cb.onSelectHero(Number(b.dataset['pickHero'])));
-      });
-      modalEl.querySelector('#cr-reroll')?.addEventListener('click', () => cb.onRerollDraft());
+      modalEl
+        .querySelector('#cr-deploy-btn')
+        ?.addEventListener('click', () => cb.onDeployMission(run.selectedMission));
       modalEl.querySelector('#cr-draft-arc')?.addEventListener('click', () => cb.onOpenArchives());
       return;
     }
 
-    if (run.phase === 'intermission') {
-      const nextAct = CRUSADE_ACTS[Math.min(4, run.actIndex + 1)];
-      const branchHtml = nextAct
-        ? (() => {
-            const mA = getMissionCatalogEntry(nextAct.classicMission);
-            const mB = getMissionCatalogEntry(nextAct.sc2Mission);
-            const btn = (m: typeof mA): string => {
-              const on = run.selectedNextMission === m.index;
-              return `
-                <button class="cr-card" data-next-mission="${m.index}" style="${on ? 'border-color:#facc15;background:#262015' : ''}">
-                  <div class="cr-card-body">
-                    <div class="cr-card-head">
-                      <span>${m.title}</span>
-                      <span style="color:${on ? '#4ade80' : '#38bdf8'}">${on ? '✓ SELECTED' : m.sc2Origin}</span>
-                    </div>
-                    <div class="cr-sub">${m.summary}</div>
-                  </div>
-                </button>
-              `;
-            };
-            return `
-              <div class="cr-sub" style="color:#facc15;font-weight:900">CHOOSE ACT ${run.actIndex + 2}/5 MISSION:</div>
-              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">${btn(mA)}${btn(mB)}</div>
-            `;
-          })()
-        : '';
-
-      const offers = run.intermissionOffer
-        .map((id, idx) => {
-          const b = getBlessingSpec(id);
-          return `
-            <button class="cr-card" data-blessing="${idx}">
-              <div class="cr-card-body">
-                <div class="cr-card-head">
-                  <span>${b.name}</span>
-                  <span style="color:#facc15">[${b.tag}]</span>
-                </div>
-                <div class="cr-sub">${b.desc}</div>
-              </div>
-            </button>
-          `;
-        })
-        .join('');
-
-      modalEl.innerHTML = `
-        <div class="cr-panel">
-          <h2 class="cr-marquee">ACT ${run.actIndex + 1}/5 KRUMPED!!</h2>
-          <div class="cr-head">
-            <img class="cr-portrait" src="./art/crusade/portrait_wargod.png" alt="War-God" />
-            <div class="cr-quote">“PROGRESS AUTO-SAVED! PICK YER NEXT BATTLEFIELD AN’ ONE OF MY RIDICULOUS BLESSIN’S FER ACT ${run.actIndex + 2}!!”</div>
-          </div>
-          ${branchHtml}
-          <div class="cr-sub" style="color:#facc15;font-weight:900">PICK WAR-GOD BLESSING TO DEPLOY:</div>
-          ${offers}
-          <button class="cr-action-btn" id="cr-patchup">SKIP BLESSING → +60 STARTING SCRAP</button>
-        </div>
-      `;
-      modalEl.querySelectorAll<HTMLButtonElement>('[data-next-mission]').forEach((b) => {
-        b.addEventListener('click', () =>
-          cb.onSelectNextMission(Number(b.dataset['nextMission']) as CrusadeMissionIndex),
-        );
-      });
-      modalEl.querySelectorAll<HTMLButtonElement>('[data-blessing]').forEach((b) => {
-        b.addEventListener('click', () => cb.onPickBlessing(Number(b.dataset['blessing'])));
-      });
-      modalEl.querySelector('#cr-patchup')?.addEventListener('click', () => cb.onPatchUp());
-      return;
-    }
-
-    // VICTORY or DEFEAT
+    // MISSION COMPLETE (VICTORY) or MISSION FAILED (DEFEAT)
     const isWin = run.phase === 'victory';
+    const curEntry = getMissionCatalogEntry(run.missionIndex);
+    const hasNext = run.missionIndex < 9;
+    const nextEntry = hasNext
+      ? getMissionCatalogEntry((run.missionIndex + 1) as CrusadeMissionIndex)
+      : null;
+
     modalEl.innerHTML = `
       <div class="cr-panel">
-        <h2 class="cr-marquee">${isWin ? '5-SECTOR CRUSADE CHAMPION!!' : 'GLORIOUS SPLAT!!'}</h2>
+        <h2 class="cr-marquee">${
+          isWin
+            ? hasNext
+              ? `${curEntry.shortTag} COMPLETE!!`
+              : 'ALL 10 CAMPAIGN MISSIONS COMPLETE!!'
+            : `${curEntry.shortTag} FAILED!!`
+        }</h2>
         <div class="cr-head">
           <img class="cr-portrait" src="./art/crusade/portrait_wargod.png" alt="War-God" />
           <div class="cr-quote">“${isWin ? run.warGodLine : run.deathRoast}”</div>
         </div>
         <div class="cr-sub">
-          Hero: ${run.heroCandidate?.name ?? run.heroClass.name} · Act ${run.actIndex + 1}${run.missionIndex >= 5 ? 'B' : 'A'}/5 · Kills: ${run.kills} · Outposts: ${run.outpostsCaptured} · Time: ${Math.floor(run.totalTime / 60)}m ${Math.floor(run.totalTime % 60)}s
+          Commander: ${run.heroClass.commanderName} · Mission: ${curEntry.shortTag} ${curEntry.title} · Kills: ${run.kills} · Outposts: ${run.outpostsCaptured} · Time: ${Math.floor(run.missionTime / 60)}m ${Math.floor(run.missionTime % 60)}s
         </div>
         <div class="cr-actions">
-          <button class="cr-action-btn primary" id="cr-end-again">NEW CRUSADE</button>
+          ${
+            isWin && nextEntry
+              ? `<button class="cr-action-btn primary" id="cr-next-mission">NEXT: ${nextEntry.shortTag} ${nextEntry.title.toUpperCase()}</button>`
+              : `<button class="cr-action-btn primary" id="cr-retry-mission">${isWin ? 'REPLAY MISSION' : 'RETRY MISSION'}</button>`
+          }
+          ${
+            isWin && nextEntry
+              ? `<button class="cr-action-btn" id="cr-retry-mission">REPLAY</button>`
+              : ''
+          }
+          <button class="cr-action-btn" id="cr-mission-select">MISSION SELECT</button>
         </div>
       </div>
     `;
-    modalEl.querySelector('#cr-end-again')?.addEventListener('click', () => cb.onStartNewCrusade());
+    modalEl.querySelector('#cr-next-mission')?.addEventListener('click', () => cb.onNextMission());
+    modalEl
+      .querySelector('#cr-retry-mission')
+      ?.addEventListener('click', () => cb.onRetryMission());
+    modalEl
+      .querySelector('#cr-mission-select')
+      ?.addEventListener('click', () => cb.onMissionSelect());
   };
 
   return {
@@ -773,8 +704,8 @@ export function createCrusadeHud(root: HTMLElement, cb: CrusadeHudCallbacks): Cr
       const hero = getCrusadeHero(run);
 
       // Top bar stats
-      const branch = run.missionIndex >= 5 ? 'B' : 'A';
-      setTxt(stageEl, `A${run.actIndex + 1}${branch}·T${run.hqTier}`);
+      const mTag = getMissionCatalogEntry(run.missionIndex).shortTag;
+      setTxt(stageEl, `${mTag}·T${run.hqTier}`);
       const pop = getWarbandPop(run);
       const popCap = getEffectivePopCap(run);
       setTxt(popEl, `${pop}/${popCap}`);
@@ -836,11 +767,14 @@ export function createCrusadeHud(root: HTMLElement, cb: CrusadeHudCallbacks): Cr
       dockToggleBtn.classList.toggle('base-on', dockMode === 'base');
       setTxt(dockToggleBtn, dockMode === 'base' ? 'COMBAT' : 'BASE');
 
-      // Hero Spell Buttons
-      if (lastClassSig !== run.heroClass.id) {
-        lastClassSig = run.heroClass.id;
+      // Hero Spell Buttons (keyed by kitId + live Fury-cost gating!)
+      if (lastClassSig !== run.heroClass.kitId) {
+        lastClassSig = run.heroClass.kitId;
         for (const ab of run.heroClass.abilities) {
-          setTxt(req(`#cr-skey-${ab.slot}`), ab.key);
+          setTxt(
+            req(`#cr-skey-${ab.slot}`),
+            ab.furyCost > 0 ? `${ab.key}·${ab.furyCost}🔥` : ab.key,
+          );
           setTxt(req(`#cr-snm-${ab.slot}`), ab.name);
           req<HTMLImageElement>(`#cr-sico-${ab.slot}`).src = `./art/icons/${ab.iconKey}.png`;
         }
@@ -848,9 +782,11 @@ export function createCrusadeHud(root: HTMLElement, cb: CrusadeHudCallbacks): Cr
       const armed = cb.getArmedSpell();
       for (const btn of spellBtns) {
         const s = Number(btn.dataset['spell']) as CrusadeSpellSlot;
+        const ab = run.heroClass.abilities[s];
         const cd = run.spellCooldowns[s] ?? 0;
+        const lowFury = ab.furyCost > 0 && run.fury < ab.furyCost;
         btn.classList.toggle('armed', armed === s);
-        btn.disabled = !hero || cd > 0;
+        btn.disabled = !hero || cd > 0 || lowFury;
         const cdEl = req(`#cr-scd-${s}`);
         cdEl.classList.toggle('show', cd > 0);
         if (cd > 0) setTxt(cdEl, `${Math.ceil(cd)}s`);

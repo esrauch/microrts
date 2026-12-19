@@ -1,20 +1,18 @@
 # microrts: Space Orc Crusade — Game Design
 
-An **over-the-top, light-hearted Space Orc Territory & Socket-Base Roguelite
-RTS** for phone and desktop, built in TypeScript + HTML5 Canvas 2D with gritty
-*StarCraft 1*–era retro pixel art inspired by Boris Vallejo, Earl Norem, Ken
-Kelly, Michael Whelan, Gerald Brom, and Frank Frazetta (see [ART.md](ART.md)).
+An **over-the-top, light-hearted Space Orc Territory & Socket-Base
+Single-Player RTS** for phone and desktop, built in TypeScript + HTML5 Canvas 2D
+with gritty *StarCraft 1*–era retro pixel art inspired by Boris Vallejo, Earl
+Norem, Ken Kelly, Michael Whelan, Gerald Brom, and Frank Frazetta (see
+[ART.md](ART.md)).
 
-You are a Space Orc Warboss leading a glorious **5-Act Branching Crusade** (10
-playable missions: **5 Classic Space Orc Missions + 5 S-Tier 5-Minute StarCraft
-II Port Missions**) for **one booming, unhinged Cosmic War-God** who narrates
-every battle like a cosmic pro-wrestling announcer. Capture **Scrap Nodes**,
-build **Base Pads**, fuel your **Waaagh! Fury** through nonstop brawling to
-tech from `T1 → T3`, and command both your Hero and multi-squad Orc army
-against a real **Iron Directorate AI Commander** and the **Void-Maw
-Leviathan**. All 3 Hero classes and all 6 Orc units (`T1 → T3`) are unlocked
-immediately — when your Crusade falls, the War-God roasts your splat and drops
-your soul straight into a fresh, quirky Space Orc Hero.
+Lead a **Linear 10-Mission Single-Player Space Orc RTS Campaign** (`M01 → M10`)
+with **mission-fitted StarCraft II–authentic Hero Power Kits** and zero
+roguelite RNG (no rerolls, no random quirks, no random blessings, no meta
+currency). Capture **Scrap Nodes**, build **Base Pads**, fuel your **Waaagh!
+Fury** through nonstop brawling to tech from `T1 → T3`, and command your
+mission Commander and multi-squad Orc army against a real **Iron Directorate AI
+Commander** and the **Void-Maw Leviathan**.
 
 ---
 
@@ -55,16 +53,18 @@ your soul straight into a fresh, quirky Space Orc Hero.
      to your **Rally Flag**.
    - **Interactive Tap/Click Minimap**: Tap/click to snap camera across the map
      or issue cross-map squad move/attack orders.
-5. **Expanded 5-Mission Roguelite Reincarnation Crusade (Campaign-Only)**:
-   - Five handcrafted RTS missions with distinct twists across **3 planetary
-     biomes**, separated by **War-God Intermission Blessings** and auto-saved
-     between missions in `localStorage`.
-   - **War-Camp Rez + HQ Loss Rule**: If your Hero falls while your **War-Camp
-     HQ** still stands, Da War-God mocks you and drops a fresh body at HQ after
-     a `15s` timer (draining Scrap and resetting your Fury streak) while your
-     army holds the line. Losing your **War-Camp HQ** — or losing your Hero on
-     **Mission 2's forward stealth raid (no HQ)** — ends the Crusade and drops
-     you straight back into a fresh **3-Hero Draft**.
+5. **Linear 10-Mission Single-Player RTS Campaign (`M01 → M10`)**:
+   - Ten handcrafted RTS missions alternating classic base/boss scenarios and
+     S-Tier 5-minute StarCraft II ports across **3 planetary biomes**, all
+     accessible from the **Campaign Mission Select** screen with cleared (`✓`)
+     tracking in `localStorage`.
+   - **Mission Complete → Next Mission** and **Mission Failed → Retry Mission**
+     — zero roguelite run resets, zero rerolls, zero random stat modifiers.
+   - **War-Camp Rez + HQ Loss Rule**: If your Commander falls while your
+     **War-Camp HQ** still stands, Da War-God drops them back at HQ after a
+     `15s` timer (draining Scrap and halving Fury) while your army holds the
+     line. Losing your **War-Camp HQ** — or losing Snagga on **M03's no-HQ
+     stealth raid** — fails the mission for an instant **Retry Mission**.
 6. **Real Tactical Iron Directorate AI Commander**:
    - In base missions (`M1`, `M3`, `M4`), the Iron Directorate runs an active
      AI commander that collects its own Scrap from owned nodes, trains balanced
@@ -80,40 +80,24 @@ your soul straight into a fresh, quirky Space Orc Hero.
 
 ---
 
-## 1. The 5-Act Branching Reincarnation Crusade (10 Missions)
+## 1. The Linear 10-Mission Campaign (`M01 → M10`)
 
-Each of the 5 Crusade Acts offers a **Branch A (Classic)** or **Branch B (SC2
-S-Tier 5-Minute Port)** deployment — selectable at the **Drop Zone** picker
-before starting a run, and at every **War-God Intermission** between Acts:
+Powered by the socket-base RTS core plus three reusable scenario primitives in
+`src/game/crusade_sim.ts`: **`P1` World Cycle** (`day_night` & `cryo_freeze`),
+**`P2` Scheduled Rail Convoys**, and **`P3` Multi-Lock & Diagonal Tug-of-War**.
 
-### Branch A — Classic Space Orc Crusade (`M1–M5`)
-
-| Act | Mission | Archetype & RTS Twist | Biome | HQ / Win Condition |
+| # | Mission | SC2 Blueprint | Assigned Commander Kit | Win Condition |
 | :-: | :--- | :--- | :--- | :--- |
-| **1A** | **Scrapyard Breakout** | *Expansion & Economy* — Capture Scrap Nodes & 2 Outposts, build your first Base Pads, out-produce an active T1–T2 Directorate garrison, and smash their Citadel. | Volcanic Scrapyard | War-Camp HQ active; destroy Directorate Citadel. |
-| **2A** | **Tin-Can Hijack** | *Stealth, Sabotage & Vehicle Looting* — Forward infiltration drop (**no HQ — Hero survival critical!**). Navigate Fog of War & Sensor Turrets, free caged Boyz, hijack Siege Walkers, and blow 3 Gilded Reactor Cores. | Gilded Iron Foundry | No HQ (Hero death ends run); destroy all 3 Reactor Cores. |
-| **3A** | **Hold da Scrap-Fort** | *Defense & Counter-Push* — Fortify choke pads with Scrap-Turrets and Waaagh! Totems, survive escalating Directorate siege waves from 2 flanks, then counter-push to destroy their Forward Artillery Staging Bases. | Volcanic Scrapyard | War-Camp HQ active; hold out & destroy both Staging Bases. |
-| **4A** | **Foundry Blitz** | *Full `T1 → T3` Base-vs-Base Siege* — Active Iron Directorate AI commander contesting mid-map Scrap Nodes and escalating to Siege Walkers. Tech to `T3` **Mega-Nobz** & **Kustom Battle-Wagons** to crack the Grand Foundry Citadel. | Gilded Iron Foundry | War-Camp HQ active; destroy Grand Foundry Citadel. |
-| **5A** | **Krump da Void-Beast!** | *Territory Survival & Apex Boss* — Establish a forward War-Camp under Fog of War, hold Scrap Nodes to fuel reinforcements against Void Brood Nests and a Directorate escort, and slay the telegraphed **Void-Maw Leviathan**. | Bioluminescent Void Crater | War-Camp HQ active; kill the Void-Maw Leviathan. |
-
-### Branch B — S-Tier 5-Minute StarCraft II Ports (`M6–M10`)
-
-Powered by three reusable RTS primitives in `src/game/crusade_sim.ts`:
-**`P1` World Cycle** (`day_night` & `cryo_freeze`), **`P2` Scheduled Rail
-Convoys**, and **`P3` Multi-Lock & Tug-of-War Zones**.
-
-| Act | Mission | SC2 Inspiration & Primitive | Biome | HQ / Win Condition |
-| :-: | :--- | :--- | :--- | :--- |
-| **1B** | **Three Shrines of Gork** | *Temple of Unification* (`P3` Multi-Lock) — Capture and hold all 3 Celestial Shrines simultaneously for `10s` while fending off Directorate recapture squads. | Gilded Iron Foundry | War-Camp HQ active; lock & hold all 3 Shrines (`10s`). |
-| **2B** | **Da Great Scrap-Train Heist** | *The Great Train Robbery* (`P2` Rail Convoys) — Ambush 4 Armored Scrap-Trains racing W→E across North/South iron tracks with escorts and a mid-match Kill-Squad; don't let 2 escape! | Volcanic Scrapyard | War-Camp HQ active; derail 4 Scrap-Trains (<2 escaped). |
-| **3B** | **Night of da Void-Squigs** | *Outbreak* (`P1` Day/Night Cycle) — Burn 12 Infested Scrap-Huts during `40s` Day windows while defending barricaded chokes against `30s` Night swarms (Night 2 breaches the SW barricade!). | Bioluminescent Void Crater | War-Camp HQ active; destroy all 12 Infested Huts. |
-| **4B** | **Cryo-Foundry Raid** | *Harvest of Screams* (`P1` Cryo-Freeze Windows) — Smash 3 Coolant Spires while exploiting `22s` Arctic Flash-Freezes that lock Directorate turrets, defenders, and AI production solid! | Gilded Iron Foundry | War-Camp HQ active; smash all 3 Coolant Spires. |
-| **5B** | **Rak'Waaagh! (Pit of Krump)** | *Rak'Shir* (`P3` Diagonal Duel Tug-of-War) — Escort the War-God's Avatar across a diagonal psionic duel trench, winning clash power against the Gilded Arch-Warden & checkpoint counter-waves! | Bioluminescent Void Crater | War-Camp HQ active; push duel to `100%` (SE Pit). |
-
-Clearing Acts 1–4 triggers a **War-God Intermission** (pick 1 of 3
-game-bending **War-God Blessings**, choose Branch A or B for the next Act, and
-auto-save Crusade progress to `localStorage`). Clearing Act 5A or 5B wins the
-Crusade!
+| **M01** | **Scrapyard Breakout** | *WoL · The Outlaws* | **Warboss Gorgutz** (*WoL Raider*) | Destroy Directorate Citadel |
+| **M02** | **Three Shrines of Gork** | *LotV · Temple of Unification* (`P3`) | **Highlord Gorgutz** (*LotV Alarak + Orbital*) | Lock & hold all 3 Shrines (`10s`) |
+| **M03** | **Tin-Can Hijack** | *WoL · Breakout / Ghost* | **Snagga da Sneaky** (*WoL Tosh / Nova*) | No HQ; destroy 3 Reactor Cores |
+| **M04** | **Da Great Scrap-Train Heist** | *WoL · The Great Train Robbery* (`P2`) | **Mekboss Zog-Wrench** (*WoL Swann / Karax*) | Derail 4 Scrap-Trains (<2 escaped) |
+| **M05** | **Hold da Scrap-Fort** | *WoL · Zero Hour* | **Warboss Gorgutz** (*WoL Raider*) | Hold & crush 2 Staging Bases |
+| **M06** | **Night of da Void-Squigs** | *WoL · Outbreak* (`P1`) | **Warboss Gorgutz** (*WoL Raider*) | Burn 12 Infested Huts (Day/Night) |
+| **M07** | **Foundry Blitz** | *LotV · The Host* | **Mekboss Zog-Wrench** (*WoL Swann / Karax*) | Full `T1→T3` siege; crush Citadel |
+| **M08** | **Cryo-Foundry Raid** | *HotS · Harvest of Screams* (`P1`) | **Primal Gorgutz** (*HotS Kerrigan*) | Smash 3 Coolant Spires (Cryo windows) |
+| **M09** | **Krump da Void-Beast!** | *HotS · Supreme* | **Primal Gorgutz** (*HotS Kerrigan*) | Slay the Void-Maw Leviathan |
+| **M10** | **Rak'Waaagh! Pit of Krump** | *LotV · Rak'Shir* (`P3`) | **Highlord Gorgutz** (*LotV Alarak + Orbital*) | Push diagonal duel to `100%` SE Pit |
 
 ---
 
@@ -180,17 +164,19 @@ composition:
 
 ---
 
-## 4. The 3 Reincarnation Hero Classes
+## 4. Five Mission-Fitted SC2-Authentic Commander Kits
 
-Every reincarnation drafts **3 Hero Candidates** combining one of **3 Hero
-Classes** + a random **Reincarnation Quirk** (1 funny upside + 1 funny downside,
-*Rogue Legacy* style; see [UPGRADES.md](UPGRADES.md)).
+Each mission assigns the Space Orc Commander whose powers match the original
+StarCraft II mission archetype (zero random quirks or stat rolls; heavy
+drop-pods and orbital calldowns spend earned **Waaagh! Fury 🔥**):
 
-| Class | Playstyle | Q (Core Strike) | W (Signature Trick) | E (Disrupt / Utility) | R (Mobility / Dodge) | F (War-God Calldown) |
+| Commander & SC2 Kit | Missions | Q | W | E | R | F (Ultimate) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Mega-Boss** | Loud frontline brawler & army buffer | **Big Choppa Cleave** — wide armor-breaking smash | **Waaagh! Horn** — nearby army `+45%` speed & shields (`6s`) | **Headbutt Stun** — heavy AoE stun + knockback | **Jump-Pack Slam** — rocket-leap over cliffs/chokes & crush landing | **Meteor Rok-Drop** — flaming asteroid onto painted target |
-| **Purple Kommando** | Perma-cloak scout, sniper & vehicle looter | **Silenced Dakka Snipe** — long-range priority kill on detectors & elites | **Loot & Hijack** — steal 1 enemy Siege Walker/Turret into your army | **Smoke-Squig EMP** — stuns foes & blinds Sensor Turrets (`4.5s`) | **Sneaky Tumble** — phase-roll through fire, cliffs, and boss AoEs | **Dakka-Bomb Barrage** — heavy orbital saturation strike |
-| **Scrap-Mek** | Mad duct-tape inventor & base multiplier | **Kustom Zap-Blasta** — piercing chain-lightning arc | **Drop Grot-Turret** — deploys a temporary field Scrap Turret (max 2) | **Duct-Tape Repair Wave** — heals Hero, army, vehicles & nearby Base Pads | **Tellyporta Hop** — blink teleport leaving a live **Squig-Mine** | **Orbital Junk-Heap** — explosive scrap rain + instant Scrap windfall |
+| **Warboss Gorgutz** (*WoL Raider*) | `M01`, `M05`, `M06` | **Choppa Cleave** (AoE smash) | **Waaagh! Stim** (`+45%` speed/DPS + shield) | **Drop-Pod Boyz** (`20🔥` · 2 Choppas) | **Jump Slam** (leap + `2.2s` stun) | **Rok-Drop** (`40🔥` · orbital siege blast) |
+| **Highlord Gorgutz** (*LotV Alarak + Orbital*) | `M02`, `M10` | **Deadly Charge** (`125` burst lunge) | **Krump Wave** (3-tile knockback + stun) | **Overcharge** (`+110` AoE shields) | **Warp-In Boyz** (`20🔥` · Choppa + Shoota) | **Solar Lance** (`40🔥` · orbital sweep) |
+| **Snagga da Sneaky** (*WoL Tosh / Nova*, perma-cloak) | `M03` | **Sneaky Snipe** (`135` / `195` vs sensors) | **Loot Ride** (Domination hijack) | **Mind-EMP** (blinds detectors `5s` + stun) | **Shadow Roll** (phase dash + stealth) | **Rok-Nuke** (`4.5s` paint, `520` + `200` struct) |
+| **Mekboss Zog-Wrench** (*WoL Swann / Karax*) | `M04`, `M07` | **Tesla Zap** (4-target, bonus vs Armored) | **Betty Turret** (field Grot-Turret, max 2) | **Repair Beam** (`+95` army/pad heal) | **Telly-Mine** (blink + anti-armor mine) | **Junk-Strike** (`35🔥` · blast + `+50⚙`) |
+| **Primal Gorgutz** (*HotS Kerrigan*) | `M08`, `M09` | **Leap Krump** (`115` burst lunge) | **Kinetic Blast** (`145` long-range nuke) | **Waaagh! Mend** (`+115` Hero / `+85` army heal) | **Psi-Charge** (dash + `55` AoE trail) | **Apokalypse** (`40🔥` · `320` dmg + `2.5s` stun) |
 
 ---
 

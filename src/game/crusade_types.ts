@@ -19,35 +19,46 @@ export interface CrusadeMap {
 type Vec2 = CrusadePos;
 type GameMap = CrusadeMap;
 
-export type CrusadePhase = 'draft' | 'playing' | 'intermission' | 'victory' | 'defeat';
+export type CrusadePhase = 'briefing' | 'playing' | 'victory' | 'defeat';
 
 /**
- * 0..4: Classic Crusade Acts 1..5 (Branch A)
- * 5..9: New S-Tier SC2 5-Minute Ports (Branch B of Acts 1..5):
- *   5 = Three Shrines of Gork (Temple of Unification, P3)
- *   6 = Da Great Scrap-Train Heist (The Great Train Robbery, P2)
- *   7 = Night of da Void-Squigs (Outbreak, P1)
- *   8 = Cryo-Foundry Raid (Harvest of Screams, P1)
- *   9 = Rak'Waaagh! Pit of Krump (Rak'Shir, P3)
+ * Linear 10-Mission Single-Player RTS Campaign (M01..M10):
+ *   0 = M01 Scrapyard Breakout (WoL · The Outlaws)
+ *   1 = M02 Three Shrines of Gork (LotV · Temple of Unification, P3)
+ *   2 = M03 Tin-Can Hijack (WoL · Breakout / Ghost of a Chance)
+ *   3 = M04 Da Great Scrap-Train Heist (WoL · The Great Train Robbery, P2)
+ *   4 = M05 Hold da Scrap-Fort (WoL · Zero Hour)
+ *   5 = M06 Night of da Void-Squigs (WoL · Outbreak, P1)
+ *   6 = M07 Foundry Blitz (WoL · Base-vs-Base Siege)
+ *   7 = M08 Cryo-Foundry Raid (HotS · Harvest of Screams, P1)
+ *   8 = M09 Krump da Void-Beast! (HotS · Supreme Apex Boss)
+ *   9 = M10 Rak'Waaagh! Pit of Krump (LotV · Rak'Shir Finale, P3)
  */
 export type CrusadeMissionIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
-export type CrusadeActIndex = 0 | 1 | 2 | 3 | 4;
+export type HeroKitId = 'raider' | 'highlord' | 'kommando' | 'mekboss' | 'primal';
 
-export interface CrusadeActChoice {
-  readonly actIndex: CrusadeActIndex;
-  readonly classicMission: CrusadeMissionIndex;
-  readonly sc2Mission: CrusadeMissionIndex;
-}
+export type MissionWinCondition =
+  | 'destroy_citadel'
+  | 'hold_shrines'
+  | 'destroy_reactors'
+  | 'derail_trains'
+  | 'destroy_staging_bases'
+  | 'burn_huts'
+  | 'destroy_spires'
+  | 'kill_void_maw'
+  | 'push_duel';
 
 export interface CrusadeMissionCatalogEntry {
   readonly index: CrusadeMissionIndex;
-  readonly actIndex: CrusadeActIndex;
+  readonly missionNum: number;
   readonly shortTag: string;
   readonly title: string;
   readonly sc2Origin: string;
   readonly summary: string;
   readonly biome: BiomeTheme;
+  readonly kitId: HeroKitId;
+  readonly winCondition: MissionWinCondition;
 }
 
 export type HeroClassId = 'megaboss' | 'kommando' | 'scrapmek';
@@ -98,6 +109,7 @@ export interface HeroAbilitySpec {
   readonly shortDesc: string;
   readonly targeting: 'instant' | 'point' | 'enemy';
   readonly cooldown: number;
+  readonly furyCost: number;
   readonly range: number;
   readonly radius: number;
   readonly iconKey: string;
@@ -105,7 +117,10 @@ export interface HeroAbilitySpec {
 
 export interface HeroClassSpec {
   readonly id: HeroClassId;
+  readonly kitId: HeroKitId;
   readonly name: string;
+  readonly commanderName: string;
+  readonly sc2KitTag: string;
   readonly title: string;
   readonly playstyle: string;
   readonly portrait: string;
@@ -122,49 +137,6 @@ export interface HeroClassSpec {
     HeroAbilitySpec,
     HeroAbilitySpec,
   ];
-}
-
-export interface ReincarnationQuirkSpec {
-  readonly id: string;
-  readonly name: string;
-  readonly upside: string;
-  readonly downside: string;
-  readonly speedMul?: number;
-  readonly hpMul?: number;
-  readonly abilityMul?: number;
-  readonly scrapMul?: number;
-  readonly furyMul?: number;
-  readonly padCostMul?: number;
-  readonly calldownCooldownMul?: number;
-  readonly critChance?: number;
-  readonly startingBoyzDelta?: number;
-  readonly aggroBonus?: number;
-  readonly outOfCombatRegen?: number;
-}
-
-export interface RolledHeroCandidate {
-  readonly classId: HeroClassId;
-  readonly name: string;
-  readonly quirk: ReincarnationQuirkSpec;
-  readonly seed: number;
-}
-
-export type BlessingId =
-  | 'explosive_choppas'
-  | 'moar_dakka'
-  | 'purple_bucket'
-  | 'spiky_plates'
-  | 'turbo_grots'
-  | 'overcharged_rok'
-  | 'chain_zap'
-  | 'double_warband'
-  | 'loot_happy';
-
-export interface WarGodBlessingSpec {
-  readonly id: BlessingId;
-  readonly name: string;
-  readonly desc: string;
-  readonly tag: string;
 }
 
 export interface WarbandReinforceSpec {
@@ -541,45 +513,24 @@ export interface CrusadeMissionBlueprint {
   readonly duel?: CrusadeDuelState | undefined;
 }
 
-export interface CrusadeSaveCheckpoint {
-  readonly seed: number;
-  readonly tier: number;
-  readonly actIndex?: CrusadeActIndex | undefined;
-  readonly missionIndex: CrusadeMissionIndex;
-  readonly heroCandidate: RolledHeroCandidate;
-  readonly blessings: BlessingId[];
-  readonly totalTime: number;
-  readonly kills: number;
-  readonly outpostsCaptured: number;
-  readonly cagesFreed: number;
-}
-
 export interface CrusadeRunState {
   readonly seed: number;
   readonly tier: number;
   phase: CrusadePhase;
-  actIndex: CrusadeActIndex;
   missionIndex: CrusadeMissionIndex;
-  /** Selected opening mission on the Draft screen (defaults to 0 = Breakout; can pick 5..9!). */
-  selectedStartMission: CrusadeMissionIndex;
-  /** Selected next mission during Intermission (Branch A vs. Branch B for next Act). */
-  selectedNextMission: CrusadeMissionIndex;
+  /** Selected mission on the Campaign Briefing / Mission Select screen. */
+  selectedMission: CrusadeMissionIndex;
+  winCondition: MissionWinCondition;
   missionId: string;
   missionTitle: string;
   missionSubtitle: string;
   biome: BiomeTheme;
   hasHq: boolean;
 
-  candidates: RolledHeroCandidate[];
-  rerollsLeft: number;
-  heroCandidate: RolledHeroCandidate | null;
   heroClass: HeroClassSpec;
   spellCooldowns: [number, number, number, number, number];
-  /** 0 when Hero is alive; >0 countdown until War-God slams a fresh Hero at War-Camp HQ. */
+  /** 0 when Hero is alive; >0 countdown until War-God slams Hero back at War-Camp HQ. */
   heroRezTimer: number;
-
-  blessings: BlessingId[];
-  intermissionOffer: BlessingId[];
 
   scrap: number;
   scrapFrac: number;

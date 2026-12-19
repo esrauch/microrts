@@ -8,9 +8,6 @@ import type {
   ArmorClass,
   BasePadKind,
   BasePadSpec,
-  BlessingId,
-  CrusadeActChoice,
-  CrusadeActIndex,
   CrusadeBasePad,
   CrusadeCage,
   CrusadeMap,
@@ -27,13 +24,12 @@ import type {
   EnemyUnitKind,
   HeroClassId,
   HeroClassSpec,
+  HeroKitId,
   HqTierSpec,
   MekUpgradeId,
   MekUpgradeSpec,
-  ReincarnationQuirkSpec,
   TrainableUnitKind,
   WarbandReinforceSpec,
-  WarGodBlessingSpec,
 } from './crusade_types';
 import { createRng } from './rng';
 
@@ -75,15 +71,18 @@ export function isWalkable(map: CrusadeMap, tx: number, ty: number): boolean {
 }
 
 // =============================================================================
-// 1. Three Reincarnation Hero Classes
+// 1. Five Mission-Fitted SC2-Authentic Space Orc Commander Kits
 // =============================================================================
 
-export const HERO_CLASSES: readonly HeroClassSpec[] = [
-  {
+export const HERO_KITS: Record<HeroKitId, HeroClassSpec> = {
+  raider: {
     id: 'megaboss',
+    kitId: 'raider',
     name: 'Mega-Boss',
-    title: 'Loud Scrap Juggernaut',
-    playstyle: 'Frontline brawler & Warband hype machine',
+    commanderName: 'Warboss Gorgutz',
+    sc2KitTag: 'WoL Raider / Field Commander Kit',
+    title: 'Frontline Warboss & Drop-Pod Raider',
+    playstyle: 'Frontline cleave, Waaagh! Stim, Drop-Pod Boyz & Orbital Rok-Drop',
     portrait: './art/crusade/portrait_megaboss.png',
     maxHp: 350,
     speed: 4.5,
@@ -95,10 +94,11 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
       {
         slot: 0,
         key: 'Q',
-        name: 'BIG CHOPPA',
-        shortDesc: 'Heavy cleave arc + armor crunch around Hero',
+        name: 'CHOPPA CLEAVE',
+        shortDesc: 'Heavy 3.1-tile melee cleave & armor crunch around Hero',
         targeting: 'instant',
-        cooldown: 5.5,
+        cooldown: 5.0,
+        furyCost: 0,
         range: 3.1,
         radius: 3.1,
         iconKey: 'icon_leap_strike',
@@ -106,10 +106,11 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
       {
         slot: 1,
         key: 'W',
-        name: 'WAAAGH! HORN',
-        shortDesc: 'Hero + nearby army +45% speed/DPS & shield (6s)',
+        name: 'WAAAGH! STIM',
+        shortDesc: 'Hero + nearby Orcs gain +45% speed/DPS & shield (6s)',
         targeting: 'instant',
-        cooldown: 14,
+        cooldown: 15,
+        furyCost: 0,
         range: 12,
         radius: 12,
         iconKey: 'icon_squad_order',
@@ -117,21 +118,23 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
       {
         slot: 2,
         key: 'E',
-        name: 'HEADBUTT',
-        shortDesc: 'AoE stun (3.5s) + knockback on nearby foes',
-        targeting: 'instant',
-        cooldown: 10,
-        range: 3.2,
-        radius: 3.2,
-        iconKey: 'icon_mind_blast',
+        name: 'DROP-POD BOYZ',
+        shortDesc: 'Calls down 2 Choppa Boyz onto target zone',
+        targeting: 'point',
+        cooldown: 20,
+        furyCost: 20,
+        range: 12,
+        radius: 2.2,
+        iconKey: 'icon_roach',
       },
       {
         slot: 3,
         key: 'R',
         name: 'JUMP SLAM',
-        shortDesc: 'Rocket-leap to target point & crush landing',
+        shortDesc: 'Rocket-leap over walls/chokes & stun landing (2.2s)',
         targeting: 'point',
-        cooldown: 9,
+        cooldown: 10,
+        furyCost: 0,
         range: 10,
         radius: 2.8,
         iconKey: 'icon_psi_shift',
@@ -140,22 +143,104 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
         slot: 4,
         key: 'F',
         name: 'ROK-DROP',
-        shortDesc: 'War-God hurls a flaming meteor at painted zone',
+        shortDesc: 'Orbital meteor siege strike on painted target',
         targeting: 'point',
-        cooldown: 28,
+        cooldown: 42,
+        furyCost: 40,
         range: 16,
-        radius: 4.4,
+        radius: 4.5,
         iconKey: 'icon_nuke',
       },
     ],
   },
-  {
+  highlord: {
+    id: 'megaboss',
+    kitId: 'highlord',
+    name: 'Highlord Boss',
+    commanderName: 'Highlord Gorgutz',
+    sc2KitTag: 'LotV Alarak + Spear of Adun Kit',
+    title: 'Duelist Champion & Orbital Overlord',
+    playstyle: 'Deadly Charge, Destruction Wave knockback, Shield Overcharge & Warp-In',
+    portrait: './art/crusade/portrait_megaboss.png',
+    maxHp: 370,
+    speed: 4.6,
+    range: 1.9,
+    damage: 36,
+    attackCooldown: 0.7,
+    permaCloak: false,
+    abilities: [
+      {
+        slot: 0,
+        key: 'Q',
+        name: 'DEADLY CHARGE',
+        shortDesc: 'Rocket-lunge onto target foe/zone for 125 burst dmg',
+        targeting: 'point',
+        cooldown: 6.5,
+        furyCost: 0,
+        range: 8.5,
+        radius: 2.2,
+        iconKey: 'icon_leap_strike',
+      },
+      {
+        slot: 1,
+        key: 'W',
+        name: 'KRUMP WAVE',
+        shortDesc: 'Destruction Wave: knocks foes back 3 tiles + 2s stun',
+        targeting: 'instant',
+        cooldown: 9,
+        furyCost: 0,
+        range: 4.4,
+        radius: 4.4,
+        iconKey: 'icon_mind_blast',
+      },
+      {
+        slot: 2,
+        key: 'E',
+        name: 'OVERCHARGE',
+        shortDesc: 'Spear of Adun Shield Overcharge: +110 shield to nearby Orcs',
+        targeting: 'instant',
+        cooldown: 16,
+        furyCost: 0,
+        range: 12,
+        radius: 12,
+        iconKey: 'icon_psi_shield',
+      },
+      {
+        slot: 3,
+        key: 'R',
+        name: 'WARP-IN BOYZ',
+        shortDesc: 'Drops 2 reinforcements directly into the clash',
+        targeting: 'point',
+        cooldown: 20,
+        furyCost: 20,
+        range: 13,
+        radius: 2.2,
+        iconKey: 'icon_squad_order',
+      },
+      {
+        slot: 4,
+        key: 'F',
+        name: 'SOLAR LANCE',
+        shortDesc: 'Precision orbital barrage scorching target lane',
+        targeting: 'point',
+        cooldown: 42,
+        furyCost: 40,
+        range: 16,
+        radius: 4.8,
+        iconKey: 'icon_nuke',
+      },
+    ],
+  },
+  kommando: {
     id: 'kommando',
+    kitId: 'kommando',
     name: 'Purple Kommando',
-    title: 'Badly-Painted Stealth Boss',
-    playstyle: 'Perma-cloak scout, detector sniper & tank looter',
+    commanderName: 'Snagga da Sneaky',
+    sc2KitTag: 'WoL Tosh / Nova Stealth Kit',
+    title: 'Perma-Cloak Spec-Ops Boss',
+    playstyle: 'Perma-cloak, Snipe, Domination Hijack, EMP Mind-Blast & 4.5s Nuke',
     portrait: './art/crusade/portrait_kommando.png',
-    maxHp: 240,
+    maxHp: 245,
     speed: 5.1,
     range: 7.2,
     damage: 26,
@@ -166,9 +251,10 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
         slot: 0,
         key: 'Q',
         name: 'SNEAKY SNIPE',
-        shortDesc: 'Huge long-range shot to delete Turrets & Elites',
+        shortDesc: '135 armor-ignoring rail-shot (195 vs Sensor Turrets)',
         targeting: 'point',
-        cooldown: 6,
+        cooldown: 4.5,
+        furyCost: 0,
         range: 11.5,
         radius: 1.5,
         iconKey: 'icon_snipe',
@@ -177,9 +263,10 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
         slot: 1,
         key: 'W',
         name: 'LOOT RIDE',
-        shortDesc: 'Hijack 1 enemy Walker/Trooper to fight for you!',
+        shortDesc: 'Domination: hijack 1 enemy Walker/Warden/Trooper permanently',
         targeting: 'point',
         cooldown: 16,
+        furyCost: 0,
         range: 9.5,
         radius: 2.4,
         iconKey: 'icon_domination',
@@ -187,10 +274,11 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
       {
         slot: 2,
         key: 'E',
-        name: 'SMOKE-SQUIG',
-        shortDesc: 'Blinds detectors/turrets & stuns foes (4.5s)',
+        name: 'MIND-EMP',
+        shortDesc: 'Mind Blast: 45 AoE dmg, 3.5s stun & blinds Detectors (5s)',
         targeting: 'point',
-        cooldown: 11,
+        cooldown: 10,
+        furyCost: 0,
         range: 9.5,
         radius: 3.6,
         iconKey: 'icon_mind_blast',
@@ -198,10 +286,11 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
       {
         slot: 3,
         key: 'R',
-        name: 'PURPLE ROLL',
-        shortDesc: 'Instant phase-tumble across cliffs & boss AoEs',
+        name: 'SHADOW ROLL',
+        shortDesc: 'Phase-tumble across hazards with 2.5s stealth burst',
         targeting: 'point',
-        cooldown: 7,
+        cooldown: 7.5,
+        furyCost: 0,
         range: 8.5,
         radius: 1.2,
         iconKey: 'icon_psi_shift',
@@ -209,211 +298,183 @@ export const HERO_CLASSES: readonly HeroClassSpec[] = [
       {
         slot: 4,
         key: 'F',
-        name: 'DAKKA BOMB',
-        shortDesc: 'Painted orbital heavy artillery barrage',
+        name: 'ROK-NUKE',
+        shortDesc: 'Tactical Nuke: 4.5s laser paint, 520 dmg (+200 struct) blast',
         targeting: 'point',
-        cooldown: 28,
-        range: 16,
-        radius: 4.5,
+        cooldown: 45,
+        furyCost: 0,
+        range: 14,
+        radius: 5.6,
         iconKey: 'icon_nuke',
       },
     ],
   },
-  {
+  mekboss: {
     id: 'scrapmek',
+    kitId: 'mekboss',
     name: 'Scrap-Mek',
-    title: 'Duct-Tape Tesla Inventor',
-    playstyle: 'Chain-lightning, turrets, pad & vehicle field repair',
+    commanderName: 'Mekboss Zog-Wrench',
+    sc2KitTag: 'WoL Swann / LotV Karax Kit',
+    title: 'Heavy Ordnance & Mech Commander',
+    playstyle: 'Anti-armor Tesla Zap, Flaming Betty Turrets, Repair Beam & Mines',
     portrait: './art/crusade/portrait_scrapmek.png',
-    maxHp: 270,
+    maxHp: 280,
     speed: 4.7,
     range: 6.4,
-    damage: 24,
+    damage: 25,
     attackCooldown: 0.74,
     permaCloak: false,
     abilities: [
       {
         slot: 0,
         key: 'Q',
-        name: 'ZAP-BLASTA',
-        shortDesc: 'Chain-lightning arc hitting up to 4 foes',
+        name: 'TESLA ZAP',
+        shortDesc: 'Chain-lightning (4 foes, bonus vs Armored trains & walkers)',
         targeting: 'point',
-        cooldown: 6,
+        cooldown: 5.5,
+        furyCost: 0,
         range: 9.5,
-        radius: 3.4,
+        radius: 3.6,
         iconKey: 'icon_mind_blast',
       },
       {
         slot: 1,
         key: 'W',
-        name: 'GROT TURRET',
-        shortDesc: 'Slams down an auto-firing Scrap Turret (max 2)',
+        name: 'BETTY TURRET',
+        shortDesc: 'Drops an auto-firing Grot-Turret on target ground (max 2)',
         targeting: 'point',
         cooldown: 13,
-        range: 7,
+        furyCost: 0,
+        range: 7.5,
         radius: 1.2,
         iconKey: 'icon_roach',
       },
       {
         slot: 2,
         key: 'E',
-        name: 'DUCT-TAPE FIX',
-        shortDesc: 'Heals Hero, army, vehicles & nearby Base Pads',
+        name: 'REPAIR BEAM',
+        shortDesc: 'Heals Hero, nearby rigs/army & Base Pads (+95 HP)',
         targeting: 'instant',
-        cooldown: 13,
-        range: 10,
-        radius: 10,
+        cooldown: 12,
+        furyCost: 0,
+        range: 10.5,
+        radius: 10.5,
         iconKey: 'icon_mend',
       },
       {
         slot: 3,
         key: 'R',
-        name: 'TELLY-HOP',
-        shortDesc: 'Blink to point & leave an exploding Squig-Mine!',
+        name: 'TELLY-MINE',
+        shortDesc: 'Blink to target & detonate an anti-armor Squig-Mine behind you',
         targeting: 'point',
         cooldown: 8.5,
-        range: 9,
-        radius: 2.5,
+        furyCost: 0,
+        range: 9.5,
+        radius: 2.8,
         iconKey: 'icon_banelings',
       },
       {
         slot: 4,
         key: 'F',
-        name: 'JUNK-HEAP',
-        shortDesc: 'Drops explosive orbital scrap + +55 Scrap bonus!',
+        name: 'JUNK-STRIKE',
+        shortDesc: 'Orbital bombardment + +50 Scrap windfall',
         targeting: 'point',
-        cooldown: 28,
+        cooldown: 42,
+        furyCost: 35,
         range: 16,
         radius: 4.6,
         iconKey: 'icon_nuke',
       },
     ],
   },
-];
+  primal: {
+    id: 'megaboss',
+    kitId: 'primal',
+    name: 'Primal Warboss',
+    commanderName: 'Primal Gorgutz',
+    sc2KitTag: 'HotS Primal Kerrigan Kit',
+    title: 'Apex Boss-Hunter & Swarm Breaker',
+    playstyle: 'Leaping Strike, Kinetic Blast, Army Mend, Psionic Shift & Apocalypse',
+    portrait: './art/crusade/portrait_megaboss.png',
+    maxHp: 380,
+    speed: 4.8,
+    range: 1.9,
+    damage: 38,
+    attackCooldown: 0.68,
+    permaCloak: false,
+    abilities: [
+      {
+        slot: 0,
+        key: 'Q',
+        name: 'LEAP KRUMP',
+        shortDesc: 'Leaping Strike: lunge 8.5 tiles onto target for 115 burst dmg',
+        targeting: 'point',
+        cooldown: 6.0,
+        furyCost: 0,
+        range: 8.5,
+        radius: 2.0,
+        iconKey: 'icon_leap_strike',
+      },
+      {
+        slot: 1,
+        key: 'W',
+        name: 'KINETIC BLAST',
+        shortDesc: 'Long-range 145-dmg concussive spike (melts Spires & Bosses)',
+        targeting: 'point',
+        cooldown: 8.0,
+        furyCost: 0,
+        range: 9.8,
+        radius: 2.0,
+        iconKey: 'icon_snipe',
+      },
+      {
+        slot: 2,
+        key: 'E',
+        name: 'WAAAGH! MEND',
+        shortDesc: 'Mend: instant +115 Hero heal & +85 AoE army heal',
+        targeting: 'instant',
+        cooldown: 14,
+        furyCost: 0,
+        range: 10.5,
+        radius: 10.5,
+        iconKey: 'icon_mend',
+      },
+      {
+        slot: 3,
+        key: 'R',
+        name: 'PSI-CHARGE',
+        shortDesc: 'Psionic Shift: fast dash through foes (55 AoE trail dmg)',
+        targeting: 'point',
+        cooldown: 7.5,
+        furyCost: 0,
+        range: 9.0,
+        radius: 2.4,
+        iconKey: 'icon_psi_shift',
+      },
+      {
+        slot: 4,
+        key: 'F',
+        name: 'APOKALYPSE',
+        shortDesc: 'Apocalypse Storm: massive 320-dmg + 2.5s stun war-storm',
+        targeting: 'point',
+        cooldown: 45,
+        furyCost: 40,
+        range: 14,
+        radius: 5.5,
+        iconKey: 'icon_nuke',
+      },
+    ],
+  },
+};
 
-export function getHeroClassSpec(id: HeroClassId): HeroClassSpec {
-  const found = HERO_CLASSES.find((h) => h.id === id) ?? HERO_CLASSES[0];
-  if (!found) throw new Error('HERO_CLASSES must not be empty');
-  return found;
+export const HERO_CLASSES: readonly HeroClassSpec[] = Object.values(HERO_KITS);
+
+export function getHeroKitSpec(kitId: HeroKitId): HeroClassSpec {
+  return HERO_KITS[kitId];
 }
 
-// =============================================================================
-// 2. Reincarnation Quirks & War-God Blessings
-// =============================================================================
-
-export const REINCARNATION_QUIRKS: readonly ReincarnationQuirkSpec[] = [
-  {
-    id: 'red_painted',
-    name: 'Red-Painted',
-    upside: '+22% Hero & army move speed ("RED WUNZ GO FASTA!")',
-    downside: '-15% Hero Max HP (forgot to bolt chestplate on)',
-    speedMul: 1.22,
-    hpMul: 0.85,
-  },
-  {
-    id: 'big_headed',
-    name: 'Big-Headed',
-    upside: '+25% Ability Damage & faster cooldowns',
-    downside: 'Directorate patrols spot you from +2 tiles away',
-    abilityMul: 1.25,
-    aggroBonus: 2,
-  },
-  {
-    id: 'too_angry',
-    name: 'Too Angry to Die',
-    upside: '+30% Hero Max HP & strong out-of-combat regen',
-    downside: '-15% Scrap looted (smashes everything too flat)',
-    hpMul: 1.3,
-    outOfCombatRegen: 9,
-    scrapMul: 0.85,
-  },
-  {
-    id: 'klepto_boss',
-    name: 'Klepto-Boss',
-    upside: '+35% Scrap from kills, crates & Scrap Nodes',
-    downside: 'Starts each mission with 1 fewer Choppa Boy',
-    scrapMul: 1.35,
-    startingBoyzDelta: -1,
-  },
-  {
-    id: 'loud_mouth',
-    name: 'Loud-Mouth',
-    upside: '+30% Waaagh! Fury gain & faster Calldown recharge',
-    downside: 'Constantly yells — enemies aggro from +2.5 tiles',
-    furyMul: 1.3,
-    calldownCooldownMul: 0.72,
-    aggroBonus: 2.5,
-  },
-  {
-    id: 'lucky_grot',
-    name: 'Lucky Grot Mascot',
-    upside: '+20% critical hit chance (1.8× dmg) for Hero & army',
-    downside: 'Base Pads cost +10% Scrap (grots keep nicking bolts)',
-    critChance: 0.2,
-    padCostMul: 1.1,
-  },
-];
-
-export const WAR_GOD_BLESSINGS: readonly WarGodBlessingSpec[] = [
-  {
-    id: 'explosive_choppas',
-    name: 'Explosive Choppas',
-    desc: 'Hero, Choppa & Mega-Nob melee kills erupt in fiery splash bursts.',
-    tag: 'KABOOM',
-  },
-  {
-    id: 'moar_dakka',
-    name: 'Moar Dakka!',
-    desc: 'Shootas & Scrap Buggies gain +30% fire rate & +1.8 range.',
-    tag: 'DAKKA',
-  },
-  {
-    id: 'purple_bucket',
-    name: 'Purple Paint Bucket',
-    desc: 'Planting a Rally Flag cloaks your selected squad for 3.5s!',
-    tag: 'SNEAKY',
-  },
-  {
-    id: 'spiky_plates',
-    name: 'Spiky Scrap-Plates',
-    desc: 'Army units gain +25% Max HP & reflect 30% melee damage.',
-    tag: 'TOUGH',
-  },
-  {
-    id: 'turbo_grots',
-    name: 'Turbo-Grot Mechanics',
-    desc: 'Captured Outposts & Nodes heal nearby Orcs & drop +12 Scrap every 18s.',
-    tag: 'SCRAP',
-  },
-  {
-    id: 'overcharged_rok',
-    name: 'Overcharged Rok-Drop',
-    desc: 'Your War-God Calldown drops 3 free Choppa Boyz out of the crater!',
-    tag: 'WAAAGH',
-  },
-  {
-    id: 'chain_zap',
-    name: 'Chain-Zap Scrap',
-    desc: 'Hero abilities arc +28 War-God lightning to 3 nearby foes, stunning turrets.',
-    tag: 'ZAPPY',
-  },
-  {
-    id: 'double_warband',
-    name: 'Double-Size Waaagh!',
-    desc: 'Waaagh! Totems grant +8 Pop Cap (up from +6) & +25% faster training.',
-    tag: 'HORDE',
-  },
-  {
-    id: 'loot_happy',
-    name: 'Loot-Happy Grots',
-    desc: 'Capturing a Scrap Node or smashing an enemy building awards +20🔥 Fury!',
-    tag: 'FURY',
-  },
-];
-
-export function getBlessingSpec(id: BlessingId): WarGodBlessingSpec {
-  const found = WAR_GOD_BLESSINGS.find((b) => b.id === id) ?? WAR_GOD_BLESSINGS[0];
-  if (!found) throw new Error('WAR_GOD_BLESSINGS must not be empty');
+export function getHeroClassSpec(id: HeroClassId): HeroClassSpec {
+  const found = HERO_CLASSES.find((h) => h.id === id) ?? HERO_KITS.raider;
   return found;
 }
 
@@ -452,7 +513,7 @@ export const BASE_PAD_SPECS: readonly BasePadSpec[] = [
     kind: 'waaagh_totem',
     name: 'Waaagh! Totem',
     shortName: 'TOTEM',
-    desc: '+6 Pop Cap (+8 w/ Blessing) & +15% speed/DPS aura +25% Fury nearby.',
+    desc: '+6 Pop Cap & +15% speed/DPS aura +25% Fury nearby.',
     requiredTier: 1,
     scrapCost: 55,
     furyCost: 0,
@@ -1056,104 +1117,116 @@ export function makeEnemyUnit(
   };
 }
 
-export const CRUSADE_ACTS: readonly CrusadeActChoice[] = [
-  { actIndex: 0, classicMission: 0, sc2Mission: 5 },
-  { actIndex: 1, classicMission: 1, sc2Mission: 6 },
-  { actIndex: 2, classicMission: 2, sc2Mission: 7 },
-  { actIndex: 3, classicMission: 3, sc2Mission: 8 },
-  { actIndex: 4, classicMission: 4, sc2Mission: 9 },
-];
-
 export const CRUSADE_MISSION_CATALOG: readonly CrusadeMissionCatalogEntry[] = [
   {
     index: 0,
-    actIndex: 0,
-    shortTag: '1A · CLASSIC',
+    missionNum: 1,
+    shortTag: 'M01',
     title: 'Scrapyard Breakout',
     sc2Origin: 'WoL · The Outlaws',
     summary: 'Capture Scrap Nodes, build your first Pads & crush the Citadel.',
     biome: 'volcanic_scrap',
+    kitId: 'raider',
+    winCondition: 'destroy_citadel',
   },
   {
-    index: 5,
-    actIndex: 0,
-    shortTag: '1B · SC2 PORT',
+    index: 1,
+    missionNum: 2,
+    shortTag: 'M02',
     title: 'Three Shrines of Gork',
     sc2Origin: 'LotV · Temple of Unification',
     summary: 'Capture & hold all 3 Celestial Shrines simultaneously for 10s!',
     biome: 'void_crater',
+    kitId: 'highlord',
+    winCondition: 'hold_shrines',
   },
   {
-    index: 1,
-    actIndex: 1,
-    shortTag: '2A · CLASSIC',
+    index: 2,
+    missionNum: 3,
+    shortTag: 'M03',
     title: 'Tin-Can Hijack',
-    sc2Origin: 'WoL · Ghost of a Chance',
-    summary: 'No-HQ stealth sabotage: loot Walkers & blow 3 Reactor Cores.',
+    sc2Origin: 'WoL · Breakout / Ghost',
+    summary: 'No-HQ stealth sabotage: Snipe detectors, hijack Walkers & nuke 3 Reactors.',
     biome: 'gilded_foundry',
+    kitId: 'kommando',
+    winCondition: 'destroy_reactors',
   },
   {
-    index: 6,
-    actIndex: 1,
-    shortTag: '2B · SC2 PORT',
+    index: 3,
+    missionNum: 4,
+    shortTag: 'M04',
     title: 'Da Great Scrap-Train Heist',
     sc2Origin: 'WoL · Great Train Robbery',
     summary: 'Intercept 4 Armored Scrap-Trains across 2 tracks (max 1 escape)!',
     biome: 'gilded_foundry',
+    kitId: 'mekboss',
+    winCondition: 'derail_trains',
   },
   {
-    index: 2,
-    actIndex: 2,
-    shortTag: '3A · CLASSIC',
+    index: 4,
+    missionNum: 5,
+    shortTag: 'M05',
     title: 'Hold da Scrap-Fort',
     sc2Origin: 'WoL · Zero Hour',
     summary: 'Fortify 2 chokes vs. siege waves, then counter-push 2 Staging Bases.',
     biome: 'volcanic_scrap',
+    kitId: 'raider',
+    winCondition: 'destroy_staging_bases',
   },
   {
-    index: 7,
-    actIndex: 2,
-    shortTag: '3B · SC2 PORT',
+    index: 5,
+    missionNum: 6,
+    shortTag: 'M06',
     title: 'Night of da Void-Squigs',
     sc2Origin: 'WoL · Outbreak',
     summary: '45s Day / 35s Night! Burn 12 Infested Huts by Day; hold chokes by Night!',
     biome: 'void_crater',
+    kitId: 'raider',
+    winCondition: 'burn_huts',
   },
   {
-    index: 3,
-    actIndex: 3,
-    shortTag: '4A · CLASSIC',
+    index: 6,
+    missionNum: 7,
+    shortTag: 'M07',
     title: 'Foundry Blitz',
     sc2Origin: 'LotV · The Host',
     summary: 'Full T1→T3 base-vs-base war against an escalating AI Commander.',
     biome: 'gilded_foundry',
+    kitId: 'mekboss',
+    winCondition: 'destroy_citadel',
   },
   {
-    index: 8,
-    actIndex: 3,
-    shortTag: '4B · SC2 PORT',
+    index: 7,
+    missionNum: 8,
+    shortTag: 'M08',
     title: 'Cryo-Foundry Raid',
     sc2Origin: 'HotS · Harvest of Screams',
     summary: 'Periodic 18s Flash-Freezes lock all foes solid — blitz 3 Coolant Spires!',
     biome: 'gilded_foundry',
+    kitId: 'primal',
+    winCondition: 'destroy_spires',
   },
   {
-    index: 4,
-    actIndex: 4,
-    shortTag: '5A · FINALE',
+    index: 8,
+    missionNum: 9,
+    shortTag: 'M09',
     title: 'Krump da Void-Beast!',
     sc2Origin: 'HotS · Supreme',
     summary: 'Hold Crater Nodes, burn Brood Nests & slay the Void-Maw Leviathan.',
     biome: 'void_crater',
+    kitId: 'primal',
+    winCondition: 'kill_void_maw',
   },
   {
     index: 9,
-    actIndex: 4,
-    shortTag: '5B · SC2 FINALE',
+    missionNum: 10,
+    shortTag: 'M10',
     title: "Rak'Waaagh! Pit of Krump",
     sc2Origin: "LotV · Rak'Shir",
     summary: "Crowd Da War-God's Avatar to shove the Rival Boss into the SE Pit!",
     biome: 'volcanic_scrap',
+    kitId: 'highlord',
+    winCondition: 'push_duel',
   },
 ];
 
@@ -1162,10 +1235,6 @@ export function getMissionCatalogEntry(index: CrusadeMissionIndex): CrusadeMissi
     CRUSADE_MISSION_CATALOG.find((m) => m.index === index) ?? CRUSADE_MISSION_CATALOG[0];
   if (!found) throw new Error('CRUSADE_MISSION_CATALOG must not be empty');
   return found;
-}
-
-export function getMissionActIndex(index: CrusadeMissionIndex): CrusadeActIndex {
-  return getMissionCatalogEntry(index).actIndex;
 }
 
 export function makePad(
@@ -1215,8 +1284,14 @@ export function buildCrusadeMission(
   seed: number,
   idRef: { nextId: number },
 ): CrusadeMissionBlueprint {
-  if (missionIndex >= 5) {
-    return buildSc2PortMission(missionIndex as 5 | 6 | 7 | 8 | 9, tier, idRef);
+  if (
+    missionIndex === 1 ||
+    missionIndex === 3 ||
+    missionIndex === 5 ||
+    missionIndex === 7 ||
+    missionIndex === 9
+  ) {
+    return buildSc2PortMission(missionIndex, tier, idRef);
   }
   const rng = createRng(seed + missionIndex * 7919);
   const next = (): number => idRef.nextId++;
@@ -1341,7 +1416,7 @@ export function buildCrusadeMission(
     return {
       index: 0,
       id: 'crusade_m1_scrapyard',
-      title: 'M1: SCRAPYARD BREAKOUT',
+      title: 'M01: SCRAPYARD BREAKOUT',
       subtitle: 'Capture Scrap Nodes, build Base Pads & smash the Citadel!',
       biome: 'volcanic_scrap',
       hasHq: true,
@@ -1363,7 +1438,7 @@ export function buildCrusadeMission(
   // =========================================================================
   // MISSION 2 (1): TIN-CAN HIJACK — Stealth, Sabotage & Vehicle Looting (NO HQ!)
   // =========================================================================
-  if (missionIndex === 1) {
+  if (missionIndex === 2) {
     const map = createMap(44, 52);
     fillRect(map, 0, 0, 44, 2, 'wall');
     fillRect(map, 0, 50, 44, 2, 'wall');
@@ -1470,9 +1545,9 @@ export function buildCrusadeMission(
     ];
 
     return {
-      index: 1,
+      index: 2,
       id: 'crusade_m2_hijack',
-      title: 'M2: TIN-CAN HIJACK',
+      title: 'M03: TIN-CAN HIJACK',
       subtitle: 'Forward raid (NO HQ!) — dodge detectors, loot Walkers & blow 3 Reactors!',
       biome: 'gilded_foundry',
       hasHq: false,
@@ -1494,7 +1569,7 @@ export function buildCrusadeMission(
   // =========================================================================
   // MISSION 3 (2): HOLD DA SCRAP-FORT — Defense & Counter-Push (Volcanic Scrap)
   // =========================================================================
-  if (missionIndex === 2) {
+  if (missionIndex === 4) {
     const map = createMap(46, 48);
     fillRect(map, 0, 0, 46, 2, 'cliff');
     fillRect(map, 0, 46, 46, 2, 'cliff');
@@ -1597,9 +1672,9 @@ export function buildCrusadeMission(
     ];
 
     return {
-      index: 2,
+      index: 4,
       id: 'crusade_m3_scrapfort',
-      title: 'M3: HOLD DA SCRAP-FORT',
+      title: 'M05: HOLD DA SCRAP-FORT',
       subtitle: 'Fortify both flanks, break the siege & crush both Staging Bases!',
       biome: 'volcanic_scrap',
       hasHq: true,
@@ -1622,7 +1697,7 @@ export function buildCrusadeMission(
   // =========================================================================
   // MISSION 4 (3): FOUNDRY BLITZ — Full T1->T3 Base-vs-Base Siege (Foundry)
   // =========================================================================
-  if (missionIndex === 3) {
+  if (missionIndex === 6) {
     const map = createMap(48, 58);
     fillRect(map, 0, 0, 48, 2, 'wall');
     fillRect(map, 0, 56, 48, 2, 'wall');
@@ -1723,9 +1798,9 @@ export function buildCrusadeMission(
     ];
 
     return {
-      index: 3,
+      index: 6,
       id: 'crusade_m4_foundry',
-      title: 'M4: FOUNDRY BLITZ',
+      title: 'M07: FOUNDRY BLITZ',
       subtitle: 'Full T1→T3 base-vs-base war — tech to Mega-Nobz & Battle-Wagons!',
       biome: 'gilded_foundry',
       hasHq: true,
@@ -1840,9 +1915,9 @@ export function buildCrusadeMission(
   ];
 
   return {
-    index: 4,
+    index: 8,
     id: 'crusade_m5_voidmaw',
-    title: 'M5: KRUMP DA VOID-BEAST!',
+    title: 'M09: KRUMP DA VOID-BEAST!',
     subtitle: 'Hold Crater Scrap Nodes, burn the Brood Nests & slay the Void-Maw!',
     biome: 'void_crater',
     hasHq: true,
