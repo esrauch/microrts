@@ -46,6 +46,40 @@ export interface BoonSpec {
   readonly summary: string;
 }
 
+export interface OrcAfterimage {
+  readonly x: number;
+  readonly y: number;
+  readonly facing: number;
+  readonly pose: OrcState['dashPose'];
+  readonly isWaaagh: boolean;
+  age: number;
+  duration: number;
+}
+
+export interface OrcDashInterp {
+  readonly startX: number;
+  readonly startY: number;
+  readonly endX: number;
+  readonly endY: number;
+  elapsed: number;
+  readonly duration: number;
+}
+
+export interface CalloutBannerItem {
+  readonly id: number;
+  readonly text: string;
+  readonly color: string;
+  age: number;
+  readonly duration: number;
+}
+
+export interface DamageIndicator {
+  readonly angle: number | null;
+  readonly label: string;
+  age: number;
+  readonly duration: number;
+}
+
 export interface OrcState {
   pos: Vec2;
   radius: number;
@@ -57,15 +91,18 @@ export interface OrcState {
   // Genji 3-Pip Swift Strike economy
   dashPips: number; // Float 0..maxDashPips
   maxDashPips: number;
-  // Katana Zero Bullet-Time Focus Gauge
+  // Katana Zero Bullet-Time Focus Gauge + Clutch Parry Grace
   focus: number; // Seconds remaining (0..maxFocus)
   maxFocus: number;
+  parryGraceTimer: number;
   // Genji Dragonblade -> WAAAGH!! Overdrive
   rage: number; // 0..100
   waaaghTimer: number;
-  // Visual animation timers
+  // Visual animation timers + smooth dash interpolation & afterimage trail
   dashAnimTimer: number;
   dashPose: 'slash_a' | 'slash_b' | 'dive' | 'spin' | 'roar';
+  dashInterp: OrcDashInterp | null;
+  dashTrail: OrcAfterimage[];
   // Fruit-Ninja Blitz momentum
   blitzTier: number; // 0..5
   blitzTimer: number;
@@ -325,10 +362,13 @@ export interface BlitzRunState {
   chamberClearDelay: number;
   elapsed: number;
   totalRunElapsed: number;
-  // Hitstop & Bullet-time feel
+  // Hitstop, Bullet-time & Rhythmic Combat Director
   hitstopTimer: number;
   timeScale: number; // 1.0 normal, ~0.22 during hold-drag Focus
   shakeIntensity: number;
+  rangedDirectorCd: number;
+  damageIndicator: DamageIndicator | null;
+  calloutRail: CalloutBannerItem[];
   // Hero & Entities
   orc: OrcState;
   enemies: BlitzEnemy[];
@@ -354,6 +394,7 @@ export interface BlitzRunState {
   score: number;
   totalKills: number;
   totalDeflects: number;
+  totalBackstabs: number;
   totalMultiSlices: number;
   bossesDefeated: number;
 }

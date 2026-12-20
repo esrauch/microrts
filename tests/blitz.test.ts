@@ -9,6 +9,7 @@ import {
   selectBoon,
   startBlitzRun,
   stepBlitz,
+  triggerParryGraceIfNear,
 } from '../src/game/blitz_sim';
 
 describe('CHOPPA BLITZ simulation', () => {
@@ -343,5 +344,98 @@ describe('CHOPPA BLITZ simulation', () => {
     for (let i = 0; i < 40; i++) stepBlitz(run, 0.05, false);
     expect(run.boss).toBeNull();
     expect(run.phase).toBe('victory');
+  });
+
+  it('Phase 1: populates dash ghosts & callout rail, staggers ranged Attack Director, tracks damage direction, and grants free Parry Grace', () => {
+    const run = createBlitzRun(77);
+    startBlitzRun(run, 0);
+
+    // 1. Dash interpolation, 4 afterimages, & dedicated Callout Rail
+    run.orc.pos = { x: 3.5, y: 12.6 };
+    run.enemies = run.enemies.filter((e) => e.archetype === 'trooper');
+    run.enemies[0]!.pos = { x: 6.0, y: 11.35 };
+    run.enemies[1]!.pos = { x: 8.5, y: 10.1 };
+    run.enemies[2]!.pos = { x: 11.0, y: 8.85 };
+    executeSwipeCut(run, 9.5, -4.75);
+    expect(run.orc.dashInterp).not.toBeNull();
+    expect(run.orc.dashTrail.length).toBe(4);
+    expect(run.calloutRail.some((c) => c.text.includes('KRUMP BLITZ'))).toBe(true);
+    expect(run.calloutRail.length).toBeLessThanOrEqual(2);
+
+    // 2. Token-Based Ranged Attack Director (at most 2 ranged windups simultaneously!)
+    startBlitzRun(run, 1);
+    run.rangedDirectorCd = 0;
+    run.enemies = [
+      {
+        ...run.enemies[0]!,
+        id: 501,
+        archetype: 'gunner',
+        attackTimer: 0,
+        windupTimer: 0,
+        shieldFront: false,
+        repulsorBubble: false,
+      },
+      {
+        ...run.enemies[0]!,
+        id: 502,
+        archetype: 'gunner',
+        attackTimer: 0,
+        windupTimer: 0,
+        shieldFront: false,
+        repulsorBubble: false,
+      },
+      {
+        ...run.enemies[0]!,
+        id: 503,
+        archetype: 'sniper',
+        attackTimer: 0,
+        windupTimer: 0,
+        shieldFront: false,
+        repulsorBubble: false,
+      },
+      {
+        ...run.enemies[0]!,
+        id: 504,
+        archetype: 'repulsor',
+        attackTimer: 0,
+        windupTimer: 0,
+        shieldFront: false,
+        repulsorBubble: true,
+      },
+    ];
+    stepBlitz(run, 0.05, false);
+    const windups = run.enemies.filter((e) => e.windupTimer > 0).length;
+    expect(windups).toBe(1); // Director staggered the remaining 3 shooters!
+
+    // 3. Clutch Parry Bullet-Time Grace (free slow-mo without draining Focus!)
+    run.orc.focus = run.orc.maxFocus;
+    run.projectiles.push({
+      id: 601,
+      team: 'enemy',
+      pos: { x: run.orc.pos.x + 2.0, y: run.orc.pos.y },
+      vel: { x: -7, y: 0 },
+      radius: 0.45,
+      damage: 1,
+      deflectable: true,
+      color: '#e879f9',
+      bouncesLeft: 0,
+      homing: false,
+      sourceId: null,
+      age: 0,
+      life: 3,
+    });
+    expect(triggerParryGraceIfNear(run)).toBe(true);
+    const focusBefore = run.orc.focus;
+    stepBlitz(run, 0.05, true);
+    expect(run.timeScale).toBeLessThan(0.5);
+    expect(run.orc.focus).toBe(focusBefore);
+
+    // 4. Directional Damage Indicator + Hitstop on Hurt
+    run.orc.invulnTimer = 0;
+    run.projectiles[run.projectiles.length - 1]!.pos = { x: run.orc.pos.x + 0.4, y: run.orc.pos.y };
+    stepBlitz(run, 0.05, false);
+    expect(run.damageIndicator).not.toBeNull();
+    expect(run.damageIndicator?.label).toBe('SHOT!');
+    expect(run.hitstopTimer).toBeGreaterThanOrEqual(0.1);
   });
 });

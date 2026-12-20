@@ -13,6 +13,7 @@ import {
   selectBoon,
   startBlitzRun,
   stepBlitz,
+  triggerParryGraceIfNear,
 } from '../game/blitz_sim';
 import type { BlitzRunState, BoonId, SwipePreview, Vec2 } from '../game/blitz_types';
 import type { PaintedArtBank } from '../render/art_bank';
@@ -156,6 +157,8 @@ export function mountChoppaBlitz(
     dragAnchorScreen = { x: sx, y: sy };
     dragCurrentScreen = { x: sx, y: sy };
     dragStartMs = performance.now();
+    // Clutch Parry Assist: free 0.28s slow-mo grace when grabbing aim near an incoming bullet!
+    triggerParryGraceIfNear(run);
   });
 
   canvas.addEventListener('pointermove', (e) => {
@@ -251,7 +254,10 @@ export function mountChoppaBlitz(
         const heldMs = nowMs - dragStartMs;
         const delta = getDragDeltaArena();
         if (delta) {
-          if (heldMs >= HOLD_SLOWMO_MS && (delta.pxLen >= 10 || heldMs >= 165)) {
+          if (
+            run.orc.parryGraceTimer > 0 ||
+            (heldMs >= HOLD_SLOWMO_MS && (delta.pxLen >= 10 || heldMs >= 165))
+          ) {
             aimingSlowMo = true;
           }
           if (delta.pxLen >= 14) {

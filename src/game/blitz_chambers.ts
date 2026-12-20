@@ -30,12 +30,11 @@ export const BLITZ_CHAMBERS: readonly ChamberMeta[] = [
         ],
       },
       {
-        // Wave 2 introduces 1 Aegis Repulsor at the back so you immediately learn Parry-to-Kill!
+        // Wave 2 introduces 1 solo Aegis Repulsor + 1 flank trooper so your first Parry-to-Kill is 100% readable!
         enemies: [
-          { archetype: 'trooper', x: 4.4, y: 8.5 },
-          { archetype: 'trooper', x: 13.6, y: 8.5 },
-          { archetype: 'gunner', x: 5.0, y: 12.6 },
-          { archetype: 'repulsor', x: 9.0, y: 4.8 },
+          { archetype: 'repulsor', x: 9.0, y: 5.2 },
+          { archetype: 'trooper', x: 4.5, y: 9.2 },
+          { archetype: 'trooper', x: 13.5, y: 9.2 },
         ],
       },
     ],

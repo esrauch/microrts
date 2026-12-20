@@ -78,6 +78,24 @@ function pushBanner(run: BlitzRunState, text: string, color: string, duration = 
   run.bannerTimer = duration;
 }
 
+function pushCallout(run: BlitzRunState, text: string, color: string, duration = 1.35): void {
+  const existing = run.calloutRail.find((c) => c.text === text && c.age < 0.35);
+  if (existing) {
+    existing.age = 0;
+    return;
+  }
+  run.calloutRail.push({
+    id: run.nextId++,
+    text,
+    color,
+    age: 0,
+    duration,
+  });
+  if (run.calloutRail.length > 2) {
+    run.calloutRail.shift();
+  }
+}
+
 function pushVfx(run: BlitzRunState, vfx: Omit<BlitzRunState['vfx'][number], 'id' | 'age'>): void {
   if (run.vfx.length >= MAX_VFX) run.vfx.shift();
   run.vfx.push({ ...vfx, id: run.nextId++, age: 0 });
@@ -220,20 +238,20 @@ function spawnEnemy(run: BlitzRunState, archetype: EnemyArchetype, x: number, y:
     repulsor: 130,
   };
   const spdMap: Record<EnemyArchetype, number> = {
-    trooper: 2.3,
-    swarmer: 3.6,
-    gunner: 1.9,
-    shield_warden: 1.75,
-    sniper: 1.7,
-    repulsor: 1.15,
+    trooper: 1.85,
+    swarmer: 2.85,
+    gunner: 1.5,
+    shield_warden: 1.4,
+    sniper: 1.35,
+    repulsor: 0.92,
   };
   const cdMap: Record<EnemyArchetype, number> = {
-    trooper: 1.5,
-    swarmer: 1.15,
-    gunner: 1.75,
-    shield_warden: 1.85,
-    sniper: 2.15,
-    repulsor: 2.0,
+    trooper: 1.65,
+    swarmer: 1.25,
+    gunner: 2.05,
+    shield_warden: 1.95,
+    sniper: 2.45,
+    repulsor: 2.25,
   };
   const maxHp = hpMap[archetype];
   run.enemies.push({
@@ -272,7 +290,7 @@ function spawnWave(run: BlitzRunState, waveIdx: number): void {
       run.mines.push({
         id: run.nextId++,
         pos: clampArena({ x: m.x, y: m.y }),
-        vel: { x: m.vx ?? 0, y: m.vy ?? 0 },
+        vel: { x: (m.vx ?? 0) * 0.72, y: (m.vy ?? 0) * 0.72 },
         radius: 0.72,
         pulsePhase: nextRand(run) * Math.PI * 2,
       });
@@ -293,13 +311,19 @@ function loadChamber(run: BlitzRunState, chamberIndex: number): void {
   run.elapsed = 0;
   run.hitstopTimer = 0;
   run.timeScale = 1;
+  run.rangedDirectorCd = 0.25;
+  run.damageIndicator = null;
+  run.calloutRail = [];
 
   run.orc.pos = { x: ARENA_W * 0.5, y: ARENA_H - 4.2 };
   run.orc.facing = -Math.PI / 2;
   run.orc.dashPips = run.orc.maxDashPips;
   run.orc.focus = run.orc.maxFocus;
+  run.orc.parryGraceTimer = 0;
   run.orc.invulnTimer = 0.6;
   run.orc.dashAnimTimer = 0;
+  run.orc.dashInterp = null;
+  run.orc.dashTrail = [];
 
   run.enemies = [];
   run.mines = [];
@@ -349,6 +373,9 @@ export function createBlitzRun(seed = 1981): BlitzRunState {
     hitstopTimer: 0,
     timeScale: 1,
     shakeIntensity: 0,
+    rangedDirectorCd: 0,
+    damageIndicator: null,
+    calloutRail: [],
     orc: {
       pos: { x: ARENA_W * 0.5, y: ARENA_H - 4.2 },
       radius: 0.72,
@@ -361,10 +388,13 @@ export function createBlitzRun(seed = 1981): BlitzRunState {
       maxDashPips: 3,
       focus: BASE_FOCUS_MAX,
       maxFocus: BASE_FOCUS_MAX,
+      parryGraceTimer: 0,
       rage: 0,
       waaaghTimer: 0,
       dashAnimTimer: 0,
       dashPose: 'slash_a',
+      dashInterp: null,
+      dashTrail: [],
       blitzTier: 0,
       blitzTimer: 0,
       comboCount: 0,
@@ -390,6 +420,7 @@ export function createBlitzRun(seed = 1981): BlitzRunState {
     score: 0,
     totalKills: 0,
     totalDeflects: 0,
+    totalBackstabs: 0,
     totalMultiSlices: 0,
     bossesDefeated: 0,
   };
@@ -407,6 +438,7 @@ export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
   run.score = 0;
   run.totalKills = 0;
   run.totalDeflects = 0;
+  run.totalBackstabs = 0;
   run.totalMultiSlices = 0;
   run.bossesDefeated = 0;
 
@@ -416,6 +448,9 @@ export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
   run.orc.dashPips = 3;
   run.orc.maxFocus = BASE_FOCUS_MAX;
   run.orc.focus = BASE_FOCUS_MAX;
+  run.orc.parryGraceTimer = 0;
+  run.orc.dashInterp = null;
+  run.orc.dashTrail = [];
   run.orc.rage = 0;
   run.orc.waaaghTimer = 0;
   run.orc.blitzTier = 0;
@@ -796,16 +831,35 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
 // Damage, Deaths, Coils, Mines & Duo Triggers
 // =============================================================================
 
-function hurtOrc(run: BlitzRunState, hearts: number): void {
+export function triggerParryGraceIfNear(run: BlitzRunState): boolean {
+  if (run.phase !== 'playing') return false;
+  const nearThreat = run.projectiles.some(
+    (pr) => pr.team === 'enemy' && pr.deflectable && dist(pr.pos, run.orc.pos) <= 3.6,
+  );
+  if (nearThreat) {
+    run.orc.parryGraceTimer = Math.max(run.orc.parryGraceTimer, 0.28);
+    return true;
+  }
+  return false;
+}
+
+function hurtOrc(run: BlitzRunState, hearts: number, sourcePos?: Vec2, sourceLabel = 'HIT!'): void {
   if (run.phase !== 'playing' || run.orc.invulnTimer > 0) return;
   run.orc.hp = Math.max(0, run.orc.hp - hearts);
   run.orc.invulnTimer = 1.15;
   run.orc.hitFlash = 0.28;
   run.orc.blitzTier = 0;
   run.orc.comboCount = 0;
+  run.hitstopTimer = Math.max(run.hitstopTimer, 0.11);
+  run.damageIndicator = {
+    angle: sourcePos ? Math.atan2(sourcePos.y - run.orc.pos.y, sourcePos.x - run.orc.pos.x) : null,
+    label: sourceLabel,
+    age: 0,
+    duration: 0.85,
+  };
   emitAudio(run, 'hurt');
   pushShake(run, 13);
-  pushFloatText(run, run.orc.pos, `-${hearts} HEART!!`, '#ef4444', true);
+  pushFloatText(run, run.orc.pos, `-${hearts} ♥ (${sourceLabel})`, '#ef4444', true);
   spawnParticles(run, run.orc.pos, 14, '#ef4444', '#facc15', 3, 10, 2.5, 4.5, 0.2, 0.5);
 
   if (run.orc.hp <= 0) {
@@ -982,7 +1036,7 @@ function detonateMercifulMarks(run: BlitzRunState): void {
     damageBoss(run, 130, 'electrocute');
   }
   if (detonated > 0) {
-    pushFloatText(run, run.orc.pos, `MERCIFUL KRUMP x${detonated}!!`, '#e879f9', true);
+    pushCallout(run, `MERCIFUL KRUMP x${detonated}!!`, '#e879f9', 1.45);
   }
 }
 
@@ -1001,7 +1055,7 @@ function detonatePlasmaCoil(run: BlitzRunState, prop: BlitzProp): number {
   });
   pushSplatter(run, prop.pos.x, prop.pos.y, 2.2, '#0284c7', 'scorch');
   spawnParticles(run, prop.pos, 24, '#38bdf8', '#fef08a', 4, 14, 2.5, 5.5, 0.25, 0.7, true);
-  pushFloatText(run, prop.pos, 'COIL DETONATED!!', '#38bdf8', true);
+  pushCallout(run, 'COIL DETONATED!!', '#38bdf8', 1.25);
 
   let coilKills = 0;
   for (let i = run.mines.length - 1; i >= 0; i--) {
@@ -1036,8 +1090,33 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
   const slashAngle = Math.atan2(end.y - start.y, end.x - start.x);
   run.orc.facing = slashAngle;
   run.orc.pos = { ...end };
+  run.orc.parryGraceTimer = 0;
   run.orc.dashAnimTimer = 0.28;
   run.orc.dashPose = isWaaagh ? 'spin' : run.orc.dashPose === 'slash_a' ? 'slash_b' : 'slash_a';
+  // Smooth 75ms visual dash travel + 4 fading pixel-art afterimage ghosts so your eye never loses the Orc!
+  run.orc.dashInterp = {
+    startX: start.x,
+    startY: start.y,
+    endX: end.x,
+    endY: end.y,
+    elapsed: 0,
+    duration: 0.075,
+  };
+  for (let g = 0; g < 4; g++) {
+    const frac = g / 4;
+    run.orc.dashTrail.push({
+      x: start.x + (end.x - start.x) * frac,
+      y: start.y + (end.y - start.y) * frac,
+      facing: slashAngle,
+      pose: run.orc.dashPose,
+      isWaaagh,
+      age: g * 0.015,
+      duration: 0.24,
+    });
+  }
+  if (run.orc.dashTrail.length > 10) {
+    run.orc.dashTrail.splice(0, run.orc.dashTrail.length - 10);
+  }
 
   // Tapered Fruit-Ninja Blade Ribbon along the exact strike stroke!
   const ribbonColor = isWaaagh
@@ -1082,8 +1161,15 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         y: mineTarget.pos.y - Math.sin(slashAngle) * 2.1,
       });
       pushOutOfPillars(run.orc.pos, run.orc.radius, run.props);
-      run.hitstopTimer = Math.max(run.hitstopTimer, 0.08);
-      hurtOrc(run, 1);
+      run.orc.dashInterp = {
+        startX: start.x,
+        startY: start.y,
+        endX: run.orc.pos.x,
+        endY: run.orc.pos.y,
+        elapsed: 0,
+        duration: 0.06,
+      };
+      hurtOrc(run, 1, mineTarget.pos, 'MINE!');
       return true;
     }
   }
@@ -1220,7 +1306,10 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         color: isWaaagh ? '#4ade80' : isCrit ? '#facc15' : '#f97316',
         duration: 0.22,
       });
-      if (t.backstab) pushFloatText(run, e.pos, `BACKSTAB -${dmg}!!`, '#4ade80', true);
+      if (t.backstab) {
+        run.totalBackstabs += 1;
+        pushFloatText(run, e.pos, `BACKSTAB -${dmg}!`, '#4ade80', false);
+      }
       // Wall-Slam Shockwave boon knockback!
       if (hasBoon(run, 'wall_slam_shockwave')) {
         e.vel.x += Math.cos(slashAngle) * 14.5;
@@ -1307,22 +1396,22 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     run.orc.blitzTier = Math.min(5, run.orc.blitzTier + 1);
     run.orc.blitzTimer = 4.0;
     addRage(run, 24);
-    run.hitstopTimer = Math.max(run.hitstopTimer, 0.08);
-    pushShake(run, 13);
+    run.hitstopTimer = Math.max(run.hitstopTimer, 0.075);
+    pushShake(run, 12);
     emitAudio(run, 'kill_3');
-    pushFloatText(run, end, `${totalAction}x KRUMP BLITZ!!`, '#facc15', true);
+    pushCallout(run, `${totalAction}x KRUMP BLITZ!!`, '#facc15', 1.4);
     if (hasBoon(run, 'god_blade_overdrive')) {
       run.orc.waaaghTimer = Math.max(run.orc.waaaghTimer, 1.8);
-      pushFloatText(run, run.orc.pos, 'GOD-BLADE!!', '#e879f9', true);
+      pushCallout(run, 'GOD-BLADE OVERDRIVE!!', '#e879f9', 1.45);
     }
   } else if (totalAction === 2) {
     run.totalMultiSlices += 1;
     run.orc.blitzTimer = Math.max(run.orc.blitzTimer, 3.2);
     addRage(run, 12);
-    run.hitstopTimer = Math.max(run.hitstopTimer, 0.055);
-    pushShake(run, 9);
+    run.hitstopTimer = Math.max(run.hitstopTimer, 0.05);
+    pushShake(run, 8);
     emitAudio(run, 'kill_2');
-    pushFloatText(run, end, 'DOUBLE SLICE!!', '#4ade80', true);
+    pushCallout(run, 'DOUBLE SLICE!!', '#4ade80', 1.2);
   } else if (kills === 1) {
     run.orc.blitzTimer = Math.max(run.orc.blitzTimer, 2.5);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.042);
@@ -1488,7 +1577,7 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
   if (cast.kind === 'gatling_fan' || cast.kind === 'fireball_volley') {
     const count = 5;
     const spread = 0.88;
-    const spd = cast.kind === 'fireball_volley' ? 9.8 : 9.0;
+    const spd = cast.kind === 'fireball_volley' ? 8.0 : 7.4;
     const col = cast.kind === 'fireball_volley' ? '#f97316' : '#f472b6';
     for (let i = 0; i < count; i++) {
       const ang = cast.angle - spread * 0.5 + (spread * i) / (count - 1);
@@ -1532,9 +1621,31 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
   const realDt = clamp(rawDtInput, 0, 0.05);
   run.totalRunElapsed += realDt;
 
-  // Screen shake & banners decay in real time
+  // Screen shake, banners, callout rail, damage indicator & smooth dash ghosts always tick in real time!
   run.shakeIntensity = Math.max(0, run.shakeIntensity - 34 * realDt);
   if (run.bannerTimer > 0) run.bannerTimer = Math.max(0, run.bannerTimer - realDt);
+  if (run.damageIndicator) {
+    run.damageIndicator.age += realDt;
+    if (run.damageIndicator.age >= run.damageIndicator.duration) run.damageIndicator = null;
+  }
+  for (let i = run.calloutRail.length - 1; i >= 0; i--) {
+    const item = run.calloutRail[i];
+    if (!item) continue;
+    item.age += realDt;
+    if (item.age >= item.duration) run.calloutRail.splice(i, 1);
+  }
+  if (run.orc.dashInterp) {
+    run.orc.dashInterp.elapsed += realDt;
+    if (run.orc.dashInterp.elapsed >= run.orc.dashInterp.duration) {
+      run.orc.dashInterp = null;
+    }
+  }
+  for (let i = run.orc.dashTrail.length - 1; i >= 0; i--) {
+    const g = run.orc.dashTrail[i];
+    if (!g) continue;
+    g.age += realDt;
+    if (g.age >= g.duration) run.orc.dashTrail.splice(i, 1);
+  }
 
   // Hitstop micro-freeze (preserves crisp physical impact crunch!)
   if (run.hitstopTimer > 0) {
@@ -1542,18 +1653,23 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     return;
   }
 
-  // Katana Zero Bullet-Time Focus Gauge while hold-dragging
-  if (aimingSlowMo && run.orc.focus > 0.03) {
+  // Katana Zero Bullet-Time Focus Gauge + Free Clutch Parry Grace while hold-dragging
+  if (aimingSlowMo && run.orc.parryGraceTimer > 0) {
+    run.timeScale = 0.22;
+    run.orc.parryGraceTimer = Math.max(0, run.orc.parryGraceTimer - realDt);
+  } else if (aimingSlowMo && run.orc.focus > 0.03) {
     run.timeScale = 0.22;
     run.orc.focus = Math.max(0, run.orc.focus - realDt);
   } else {
     run.timeScale = 1.0;
+    run.orc.parryGraceTimer = Math.max(0, run.orc.parryGraceTimer - realDt);
     const focusRegen = hasBoon(run, 'chronos_master') ? BASE_FOCUS_REGEN * 1.5 : BASE_FOCUS_REGEN;
     run.orc.focus = Math.min(run.orc.maxFocus, run.orc.focus + focusRegen * realDt);
   }
 
   const dt = realDt * run.timeScale;
   run.elapsed += dt;
+  if (run.rangedDirectorCd > 0) run.rangedDirectorCd = Math.max(0, run.rangedDirectorCd - dt);
 
   // 1. Orc Timers, Dash Pip Recharge & Blitz Decay
   const orc = run.orc;
@@ -1707,7 +1823,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             id: run.nextId++,
             team: 'enemy',
             pos: { x: e.pos.x + Math.cos(angToOrc) * 1.0, y: e.pos.y + Math.sin(angToOrc) * 1.0 },
-            vel: { x: Math.cos(angToOrc) * 9.2, y: Math.sin(angToOrc) * 9.2 },
+            vel: { x: Math.cos(angToOrc) * 7.4, y: Math.sin(angToOrc) * 7.4 },
             radius: 0.56,
             damage: 1,
             deflectable: true,
@@ -1716,10 +1832,10 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             homing: false,
             sourceId: e.id,
             age: 0,
-            life: 3.8,
+            life: 4.2,
           });
         } else {
-          const speed = e.archetype === 'sniper' ? 12.6 : 8.8;
+          const speed = e.archetype === 'sniper' ? 10.2 : 7.0;
           const shots = e.archetype === 'gunner' ? [-0.15, 0.15] : [0];
           for (const off of shots) {
             const a = angToOrc + off;
@@ -1736,7 +1852,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
               homing: false,
               sourceId: e.id,
               age: 0,
-              life: 3.6,
+              life: 4.0,
             });
           }
         }
@@ -1745,11 +1861,16 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
       e.attackTimer -= dt;
       if (e.attackTimer <= 0) {
         if (isRanged) {
-          e.windupTimer =
-            e.archetype === 'sniper' ? 0.62 : e.archetype === 'repulsor' ? 0.55 : 0.36;
+          // Token-Based Attack Director: max 2 ranged windups at once, staggered >= 0.38s!
+          const activeWindups = run.enemies.filter((x) => x.hp > 0 && x.windupTimer > 0).length;
+          if (activeWindups < 2 && run.rangedDirectorCd <= 0) {
+            e.windupTimer =
+              e.archetype === 'sniper' ? 0.68 : e.archetype === 'repulsor' ? 0.6 : 0.42;
+            run.rangedDirectorCd = 0.38;
+          }
         } else if (dToOrc <= e.radius + orc.radius + 0.5) {
           e.attackTimer = e.attackCd;
-          hurtOrc(run, 1);
+          hurtOrc(run, 1, e.pos, 'MELEE!');
         }
       }
     }
@@ -1787,14 +1908,14 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             duration: 0.55,
           });
           damageBoss(run, 120, 'pancake');
-          pushFloatText(run, b.pos, 'PILLAR CRASH!! 2x STUN!!', '#facc15', true);
+          pushCallout(run, 'PILLAR CRASH!! 2x STUN!!', '#facc15', 1.6);
           run.orc.dashPips = run.orc.maxDashPips;
           crashed = true;
           break;
         }
       }
       if (!crashed) {
-        if (dist(b.pos, orc.pos) <= b.radius + orc.radius) hurtOrc(run, 1);
+        if (dist(b.pos, orc.pos) <= b.radius + orc.radius) hurtOrc(run, 1, b.pos, 'BOSS!');
         if (b.chargeTimer <= 0 || hitWall) b.charging = false;
       }
     } else if (b.cast) {
@@ -1862,7 +1983,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
 
     if (pr.team === 'enemy') {
       if (dist(pr.pos, orc.pos) <= pr.radius + orc.radius * 0.8) {
-        hurtOrc(run, pr.damage);
+        hurtOrc(run, pr.damage, pr.pos, 'SHOT!');
         run.projectiles.splice(i, 1);
       }
     } else {
@@ -1924,7 +2045,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
                 color: '#e879f9',
                 duration: 0.35,
               });
-              pushFloatText(run, e.pos, 'PARRY KRUMP!!', '#e879f9', true);
+              pushCallout(run, 'PARRY KRUMP!!', '#e879f9', 1.4);
               damageEnemy(run, e, Math.max(pr.damage, 180), ang, 'electrocute');
             } else if (e.shieldFront) {
               // Deflected shot SHATTERS Shield-Warden's front barrier!
@@ -1939,7 +2060,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
                 color: '#facc15',
                 duration: 0.3,
               });
-              pushFloatText(run, e.pos, 'SHIELD SHATTERED!!', '#facc15', true);
+              pushCallout(run, 'SHIELD SHATTERED!!', '#facc15', 1.35);
               damageEnemy(run, e, pr.damage, ang, 'gib');
             } else {
               damageEnemy(run, e, pr.damage, ang, 'gib');
@@ -2008,14 +2129,16 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             color: t.color,
             duration: 0.4,
           });
-          if (dist(orc.pos, t.pos) <= t.radius) hurtOrc(run, t.damage);
+          if (dist(orc.pos, t.pos) <= t.radius) hurtOrc(run, t.damage, t.pos, 'SLAM!');
         } else if (t.kind === 'band' && t.bandXMin !== undefined && t.bandXMax !== undefined) {
           pushShake(run, 9);
-          if (orc.pos.x >= t.bandXMin && orc.pos.x <= t.bandXMax) hurtOrc(run, t.damage);
+          if (orc.pos.x >= t.bandXMin && orc.pos.x <= t.bandXMax) {
+            hurtOrc(run, t.damage, { x: (t.bandXMin + t.bandXMax) * 0.5, y: orc.pos.y }, 'MAGMA!');
+          }
         } else if (t.kind === 'donut' && t.innerRadius !== undefined) {
           pushShake(run, 9);
           const d = dist(orc.pos, t.pos);
-          if (d >= t.innerRadius && d <= t.radius) hurtOrc(run, t.damage);
+          if (d >= t.innerRadius && d <= t.radius) hurtOrc(run, t.damage, t.pos, 'DONUT!');
         }
       }
       run.telegraphs.splice(i, 1);

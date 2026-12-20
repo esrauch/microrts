@@ -785,8 +785,23 @@ function drawMine(
   const { tile } = vp;
   const flash = Math.sin(mine.pulsePhase) > 0.2;
 
-  // Crisp danger perimeter ring so you never slice into a mine by accident!
+  // Crisp danger perimeter ring + subtle movement track vector on patrol mines!
   ctx.save();
+  const spd = Math.hypot(mine.vel.x, mine.vel.y);
+  if (spd > 0.05) {
+    const ux = mine.vel.x / spd;
+    const uy = mine.vel.y / spd;
+    const tx = p.x + ux * tile * 2.2;
+    const ty = p.y + uy * tile * 2.2;
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   ctx.strokeStyle = flash ? 'rgba(239, 68, 68, 0.92)' : 'rgba(220, 38, 38, 0.45)';
   ctx.fillStyle = flash ? 'rgba(239, 68, 68, 0.16)' : 'rgba(127, 29, 29, 0.1)';
   ctx.lineWidth = flash ? 2.2 : 1.5;
@@ -1106,9 +1121,51 @@ function drawOrc(
   art: PaintedArtBank,
 ): void {
   const { orc } = run;
-  const p = arenaToScreen(vp, orc.pos.x, orc.pos.y);
   const { tile } = vp;
   const isWaaagh = orc.waaaghTimer > 0;
+  const sheet = art.choppah.berserkerAnims;
+
+  // 1. Render fading pixel-art dash afterimage ghosts along the Swift-Strike path!
+  if (sheet && sheet.naturalWidth > 0 && orc.dashTrail.length > 0) {
+    for (const g of orc.dashTrail) {
+      const fade = Math.max(0, 1 - g.age / Math.max(0.05, g.duration));
+      const gp = arenaToScreen(vp, g.x, g.y);
+      const gSz = tile * (g.isWaaagh ? 2.55 : 2.3);
+      const gFlip = Math.cos(g.facing) < -0.1;
+      const gRow = g.pose === 'spin' ? 2 : g.pose === 'dive' ? 1 : 0;
+      const gCol = g.pose === 'slash_b' ? 2 : 1;
+      ctx.save();
+      ctx.globalAlpha = fade * 0.42;
+      ctx.filter = g.isWaaagh
+        ? 'hue-rotate(50deg) brightness(1.5)'
+        : 'hue-rotate(155deg) brightness(1.4)';
+      drawGridCell(
+        ctx,
+        sheet,
+        4,
+        4,
+        gCol,
+        gRow,
+        gp.x - gSz * 0.5,
+        gp.y - gSz * 0.64,
+        gSz,
+        gSz,
+        gFlip,
+      );
+      ctx.restore();
+    }
+  }
+
+  // 2. Smooth 75ms ease-out visual travel so the eye effortlessly follows the Orc!
+  let renderX = orc.pos.x;
+  let renderY = orc.pos.y;
+  if (orc.dashInterp) {
+    const rawT = Math.min(1, orc.dashInterp.elapsed / Math.max(0.01, orc.dashInterp.duration));
+    const ease = 1 - Math.pow(1 - rawT, 3);
+    renderX = orc.dashInterp.startX + (orc.dashInterp.endX - orc.dashInterp.startX) * ease;
+    renderY = orc.dashInterp.startY + (orc.dashInterp.endY - orc.dashInterp.startY) * ease;
+  }
+  const p = arenaToScreen(vp, renderX, renderY);
 
   // Ground shadow
   ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
@@ -1173,7 +1230,6 @@ function drawOrc(
   }
 
   // Berserker Space Orc Sprite (4x4 choppah_berserker_anims.png)
-  const sheet = art.choppah.berserkerAnims;
   const sz = tile * (isWaaagh ? 2.65 : 2.38);
   const flipX = Math.cos(orc.facing) < -0.1;
 
@@ -1332,11 +1388,12 @@ function drawParticlesAndVfx(
         const frame = Math.min(7, Math.floor(prog * 8));
         const col = frame % 4;
         const row = Math.floor(frame / 4);
-        const sz = r * 2.25;
-        ctx.globalAlpha = Math.min(1, alpha * 1.4);
+        const sz = r * 2.1;
+        // Soften late explosion frames so incoming bullets & mines stay clearly readable!
+        ctx.globalAlpha = prog > 0.35 ? Math.max(0.14, alpha * 0.85) : 0.9;
         drawGridCell(ctx, expSheet, 4, 2, col, row, p.x - sz * 0.5, p.y - sz * 0.55, sz, sz, false);
       } else {
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = alpha * 0.8;
         ctx.fillStyle = v.color;
         ctx.beginPath();
         ctx.arc(p.x, p.y, r * (0.4 + prog * 0.6), 0, Math.PI * 2);
@@ -1366,21 +1423,201 @@ function drawParticlesAndVfx(
         const col = v.color === '#4ade80' ? 2 : v.color === '#ef4444' ? 1 : 0;
         drawGridCell(ctx, arcSheet, 4, 2, col, 0, -sz * 0.5, -sz * 0.5, sz, sz, false);
       }
-    } else if (v.kind === 'float_text' && v.text) {
-      const rise = prog * tile * (v.big ? 1.55 : 1.1);
-      const fontSize = Math.round(tile * (v.big ? 0.72 : 0.52));
-      ctx.globalAlpha = prog > 0.7 ? (1 - prog) / 0.3 : 1;
-      ctx.font = `900 ${Math.max(12, fontSize)}px 'Segoe UI', Impact, system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#090608';
-      ctx.strokeText(v.text, p.x, p.y - rise);
-      ctx.fillStyle = v.color;
-      ctx.fillText(v.text, p.x, p.y - rise);
     }
     ctx.restore();
   }
+}
+
+function drawFloatTexts(
+  ctx: CanvasRenderingContext2D,
+  vp: BlitzViewport,
+  run: BlitzRunState,
+): void {
+  const { tile } = vp;
+  for (const v of run.vfx) {
+    if (v.kind !== 'float_text' || !v.text) continue;
+    const prog = Math.min(1, v.age / Math.max(0.05, v.duration));
+    const p = arenaToScreen(vp, v.pos.x, v.pos.y);
+    const rise = prog * tile * (v.big ? 1.4 : 1.0);
+    const fontSize = Math.round(tile * (v.big ? 0.62 : 0.48));
+    ctx.save();
+    ctx.globalAlpha = prog > 0.7 ? (1 - prog) / 0.3 : 1;
+    ctx.font = `900 ${Math.max(11, fontSize)}px 'Segoe UI', Impact, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#090608';
+    ctx.strokeText(v.text, p.x, p.y - rise);
+    ctx.fillStyle = v.color;
+    ctx.fillText(v.text, p.x, p.y - rise);
+    ctx.restore();
+  }
+}
+
+function drawCalloutRail(
+  ctx: CanvasRenderingContext2D,
+  vp: BlitzViewport,
+  run: BlitzRunState,
+): void {
+  if (run.calloutRail.length === 0) return;
+  const cx = vp.originX + vp.arenaPxW * 0.5;
+  const baseY = vp.originY + vp.tile * (run.boss ? 3.2 : 1.9);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let i = 0; i < run.calloutRail.length; i++) {
+    const item = run.calloutRail[i];
+    if (!item) continue;
+    const prog = Math.min(1, item.age / Math.max(0.1, item.duration));
+    const pop = prog < 0.12 ? 0.82 + (prog / 0.12) * 0.24 : 1.0;
+    const alpha = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 1;
+    const y = baseY + i * 26;
+
+    ctx.save();
+    ctx.translate(cx, y);
+    ctx.scale(pop, pop);
+    ctx.globalAlpha = alpha;
+    ctx.font = `900 ${Math.max(13, Math.round(vp.tile * 0.62))}px Impact, 'Segoe UI', system-ui, sans-serif`;
+    const w = ctx.measureText(item.text).width + 20;
+    ctx.fillStyle = 'rgba(10, 6, 8, 0.84)';
+    ctx.fillRect(-w * 0.5, -11, w, 22);
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(-w * 0.5, -11, w, 22);
+    ctx.fillStyle = item.color;
+    ctx.fillText(item.text, 0, 1);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawDamageIndicator(
+  ctx: CanvasRenderingContext2D,
+  vp: BlitzViewport,
+  run: BlitzRunState,
+): void {
+  const ind = run.damageIndicator;
+  if (!ind) return;
+  const prog = Math.min(1, ind.age / Math.max(0.1, ind.duration));
+  const alpha = Math.max(0, 1 - prog);
+
+  // Brief crimson hit-border flash
+  if (prog < 0.55) {
+    const edgeA = (1 - prog / 0.55) * 0.42;
+    const grad = ctx.createRadialGradient(
+      vp.cssW * 0.5,
+      vp.cssH * 0.5,
+      Math.min(vp.cssW, vp.cssH) * 0.28,
+      vp.cssW * 0.5,
+      vp.cssH * 0.5,
+      Math.max(vp.cssW, vp.cssH) * 0.72,
+    );
+    grad.addColorStop(0, 'rgba(220, 38, 38, 0)');
+    grad.addColorStop(1, `rgba(220, 38, 38, ${edgeA})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, vp.cssW, vp.cssH);
+  }
+
+  // Directional crimson chevron pointing directly at WHAT hurt the Orc!
+  if (ind.angle !== null) {
+    const p = arenaToScreen(vp, run.orc.pos.x, run.orc.pos.y);
+    const r = vp.tile * 1.55;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(ind.angle);
+    ctx.strokeStyle = '#ef4444';
+    ctx.shadowColor = '#ef4444';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, -0.58, 0.58);
+    ctx.stroke();
+
+    // Outward pointer arrow
+    ctx.fillStyle = '#fecaca';
+    ctx.beginPath();
+    ctx.moveTo(r + 10, 0);
+    ctx.lineTo(r - 2, -7);
+    ctx.lineTo(r - 2, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawOnboardingCues(
+  ctx: CanvasRenderingContext2D,
+  vp: BlitzViewport,
+  run: BlitzRunState,
+): void {
+  if (run.phase !== 'playing') return;
+  const { tile } = vp;
+  const bob = Math.sin(run.elapsed * 6) * 4;
+
+  ctx.save();
+  ctx.font = `900 ${Math.max(10, Math.round(tile * 0.48))}px ui-monospace, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Cue 1: Chamber 1-1 Wave 1 (before 1st kill) -> show diagonal Multi-Slice line across the 3 troopers!
+  if (run.chamberIndex === 0 && run.waveIndex === 0 && run.totalKills === 0) {
+    const a = arenaToScreen(vp, 5.2, 11.8);
+    const b = arenaToScreen(vp, 12.8, 7.2);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawPillTag(
+      ctx,
+      (a.x + b.x) * 0.5,
+      (a.y + b.y) * 0.5 - tile * 1.4 + bob,
+      'SWIPE THROUGH ALL 3!',
+      '#854d0e',
+      '#fef08a',
+    );
+  }
+
+  // Cue 2: Chamber 1-1 Wave 2 (before 1st deflect) -> highlight the Repulsor's Plasma Orb!
+  if (run.chamberIndex === 0 && run.waveIndex === 1 && run.totalDeflects === 0) {
+    const orb = run.projectiles.find((p) => p.team === 'enemy' && p.deflectable);
+    if (orb) {
+      const op = arenaToScreen(vp, orb.pos.x, orb.pos.y);
+      drawPillTag(ctx, op.x, op.y - tile * 1.25 + bob, 'SLICE ORB TO PARRY!', '#0369a1', '#e0f2fe');
+    } else {
+      const rep = run.enemies.find((e) => e.archetype === 'repulsor' && e.repulsorBubble);
+      if (rep) {
+        const rp = arenaToScreen(vp, rep.pos.x, rep.pos.y);
+        drawPillTag(
+          ctx,
+          rp.x,
+          rp.y - tile * 1.65 + bob,
+          'WAIT & PARRY ITS ORB!',
+          '#701a75',
+          '#f5d0fe',
+        );
+      }
+    }
+  }
+
+  // Cue 3: Chamber 1-2 Wave 1 (before 1st backstab) -> point at the Shield-Warden's open back!
+  if (run.chamberIndex === 1 && run.waveIndex === 0 && run.totalBackstabs === 0) {
+    const warden = run.enemies.find((e) => e.archetype === 'shield_warden' && e.shieldFront);
+    if (warden) {
+      const bx = warden.pos.x - Math.cos(warden.facing) * 1.3;
+      const by = warden.pos.y - Math.sin(warden.facing) * 1.3;
+      const bp = arenaToScreen(vp, bx, by);
+      drawPillTag(ctx, bp.x, bp.y - tile * 0.5 + bob, 'FLANK BACK!', '#15803d', '#dcfce7');
+    }
+  }
+
+  ctx.restore();
 }
 
 function drawVignettes(
@@ -1493,12 +1730,17 @@ export function renderBlitzFrame(
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.draw();
 
-  drawProjectiles(ctx, vp, run);
+  // Explosions & sparks first, then Projectiles ON TOP so incoming bullets are NEVER hidden!
   drawParticlesAndVfx(ctx, vp, run, art);
+  drawProjectiles(ctx, vp, run);
+  drawFloatTexts(ctx, vp, run);
+  drawOnboardingCues(ctx, vp, run);
   // Crisp tactical pill tags drawn OVER sprites so KILL / DEFLECT / MINE! are never occluded!
   if (hasPreview && ui.swipePreview) {
     drawSwipePreviewTags(ctx, vp, ui.swipePreview);
   }
+  drawCalloutRail(ctx, vp, run);
+  drawDamageIndicator(ctx, vp, run);
   drawVignettes(ctx, vp, run, ui);
 
   ctx.restore();
