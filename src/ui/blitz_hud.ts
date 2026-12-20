@@ -675,32 +675,35 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
       ? `<div class="bz-sc" style="border-color:#f97316">
            <span class="bz-sc-k" style="color:#fb923c">🔥 FIRE</span>
            <span class="bz-sc-v" style="color:#fed7aa">${formatNum(s.fireDmg)}</span>
-           <span class="bz-sc-s">r${s.fireRadius.toFixed(1)} AoE</span>
+           <span class="bz-sc-s">${s.fireRadius.toFixed(1)}m AoE</span>
          </div>`
       : `<div class="bz-sc locked">
            <span class="bz-sc-k" style="color:#fb923c">🔥 FIRE</span>
-           <span class="bz-sc-v" style="color:#94a3b8">—</span>
-           <span class="bz-sc-s">LOCKED</span>
+           <span class="bz-sc-v" style="color:#94a3b8">OFF</span>
+           <span class="bz-sc-s">AoE</span>
          </div>`;
 
     const boltHtml = s.lightningUnlocked
       ? `<div class="bz-sc" style="border-color:#38bdf8">
            <span class="bz-sc-k" style="color:#38bdf8">⚡ BOLT</span>
            <span class="bz-sc-v" style="color:#bae6fd">${formatNum(s.lightningDmg)}</span>
-           <span class="bz-sc-s">${s.lightningMinJumps}-${s.lightningMaxJumps}x</span>
+           <span class="bz-sc-s">${s.lightningMinJumps}-${s.lightningMaxJumps} foes</span>
          </div>`
       : `<div class="bz-sc locked">
            <span class="bz-sc-k" style="color:#38bdf8">⚡ BOLT</span>
-           <span class="bz-sc-v" style="color:#94a3b8">—</span>
-           <span class="bz-sc-s">LOCKED</span>
+           <span class="bz-sc-v" style="color:#94a3b8">OFF</span>
+           <span class="bz-sc-s">CHAIN</span>
          </div>`;
 
+    const meleeSub = s.critMult > 2.05 ? `${s.critMult.toFixed(1)}x CRIT` : 'SLASH';
     const parrySub =
-      s.parrySplits > 1
-        ? `×${s.parrySplits}${s.parryBounces > 0 ? ` +${s.parryBounces}B` : ''}`
-        : s.parryBounces > 0
-          ? `+${s.parryBounces}B`
-          : `B:${formatNum(s.parryBossDmg)}`;
+      s.parrySplits > 1 && s.parryBounces > 0
+        ? `×${s.parrySplits} +${s.parryBounces}B`
+        : s.parrySplits > 1
+          ? `×${s.parrySplits} SPLIT`
+          : s.parryBounces > 0
+            ? `+${s.parryBounces} BOUNCE`
+            : 'DEFLECT';
 
     return `
       <div class="bz-stat-strip">
@@ -712,7 +715,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         <div class="bz-sc" style="border-color:#facc15">
           <span class="bz-sc-k" style="color:#fde047">⚔ MELEE</span>
           <span class="bz-sc-v" style="color:#fef9c3">${formatNum(s.meleeDmg)}</span>
-          <span class="bz-sc-s">${s.critMult.toFixed(1)}x CRIT</span>
+          <span class="bz-sc-s">${meleeSub}</span>
         </div>
         ${fireHtml}
         ${boltHtml}
@@ -740,13 +743,13 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     if (meleeChanged || critChanged) {
       const parts: string[] = [];
       if (meleeChanged) parts.push(`${formatNum(before.meleeDmg)} → ${formatNum(after.meleeDmg)}`);
-      if (critChanged) parts.push(`${before.critMult.toFixed(1)}x → ${after.critMult.toFixed(1)}x`);
+      if (critChanged) parts.push(`${after.critMult.toFixed(1)}x CRIT`);
       pills.push(`<span class="bz-delta-pill">⚔ ${parts.join(' · ')}</span>`);
     }
 
     if (!before.fireUnlocked && after.fireUnlocked) {
       pills.push(
-        `<span class="bz-delta-pill">🔥 UNLOCK ${formatNum(after.fireDmg)} · r${after.fireRadius.toFixed(1)}</span>`,
+        `<span class="bz-delta-pill">🔥 UNLOCK AoE · ${formatNum(after.fireDmg)} (${after.fireRadius.toFixed(1)}m)</span>`,
       );
     } else if (after.fireUnlocked) {
       const fdChanged = after.fireDmg !== before.fireDmg;
@@ -755,14 +758,14 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         const parts: string[] = [];
         if (fdChanged) parts.push(`${formatNum(before.fireDmg)} → ${formatNum(after.fireDmg)}`);
         if (frChanged)
-          parts.push(`r${before.fireRadius.toFixed(1)} → r${after.fireRadius.toFixed(1)}`);
+          parts.push(`${before.fireRadius.toFixed(1)}m → ${after.fireRadius.toFixed(1)}m`);
         pills.push(`<span class="bz-delta-pill">🔥 ${parts.join(' · ')}</span>`);
       }
     }
 
     if (!before.lightningUnlocked && after.lightningUnlocked) {
       pills.push(
-        `<span class="bz-delta-pill">⚡ UNLOCK ${formatNum(after.lightningDmg)} · ${after.lightningMinJumps}-${after.lightningMaxJumps}x</span>`,
+        `<span class="bz-delta-pill">⚡ UNLOCK · ${formatNum(after.lightningDmg)} (${after.lightningMinJumps}-${after.lightningMaxJumps} foes)</span>`,
       );
     } else if (after.lightningUnlocked) {
       const ldChanged = after.lightningDmg !== before.lightningDmg;
@@ -775,7 +778,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
           parts.push(`${formatNum(before.lightningDmg)} → ${formatNum(after.lightningDmg)}`);
         if (ljChanged)
           parts.push(
-            `${before.lightningMinJumps}-${before.lightningMaxJumps} → ${after.lightningMinJumps}-${after.lightningMaxJumps} jumps`,
+            `${before.lightningMinJumps}-${before.lightningMaxJumps} → ${after.lightningMinJumps}-${after.lightningMaxJumps} foes`,
           );
         pills.push(`<span class="bz-delta-pill">⚡ ${parts.join(' · ')}</span>`);
       }
@@ -787,8 +790,8 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     if (pdChanged || psChanged || pbChanged) {
       const parts: string[] = [];
       if (pdChanged) parts.push(`${formatNum(before.parryDmg)} → ${formatNum(after.parryDmg)}`);
-      if (psChanged) parts.push(`×${after.parrySplits}`);
-      if (pbChanged) parts.push(`+${after.parryBounces - before.parryBounces} bounce`);
+      if (psChanged) parts.push(`×${after.parrySplits} SPLIT`);
+      if (pbChanged) parts.push(`+${after.parryBounces - before.parryBounces} BOUNCE`);
       pills.push(`<span class="bz-delta-pill">🛡 ${parts.join(' · ')}</span>`);
     }
 

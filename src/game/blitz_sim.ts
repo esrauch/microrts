@@ -864,7 +864,7 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
       id: 'door_right',
       kind: 'elite_room',
       title: '☠ ELITE SKULL ROOM',
-      subtitle: 'Mini-Boss! Guaranteed EPIC/DUO Boon + 35 Teef!',
+      subtitle: 'Mini-Boss! Guaranteed EPIC/DUO Boon + Bonus Teef!',
       color: '#e879f9',
       targetChamberIndex,
     };
@@ -933,8 +933,8 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
       items.push({
         id: 'shop_upgrade',
         kind: 'upgrade',
-        title: `ANVIL: ${spec.name} Lv.${nextLv}`,
-        subtitle: 'Compounds boon damage, radius & chain jumps!',
+        title: `UPGRADE: ${spec.name} Lv.${nextLv}`,
+        subtitle: spec.summary,
         cost: price(165),
         color: spec.color,
         boonId: upId,

@@ -629,6 +629,9 @@ describe('CHOPPA BLITZ simulation', () => {
     const afterFire1 = computeOrcStats(run);
     expect(afterFire1.fireDmg).toBe(firePrev.fireDmg);
     expect(afterFire1.fireRadius).toBe(firePrev.fireRadius);
+    // Clean single-channel isolation: a Fire boon does NOT secretly mutate Melee or Parry!
+    expect(afterFire1.meleeDmg).toBe(base.meleeDmg);
+    expect(afterFire1.parryDmg).toBe(base.parryDmg);
 
     // 2nd Fire boon compounds Fire damage AND widens Fire AoE Radius!
     run.phase = 'boon_draft';

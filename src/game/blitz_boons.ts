@@ -17,152 +17,151 @@ import type {
 } from './blitz_types';
 
 export const BLITZ_BOONS: readonly BoonSpec[] = [
-  // GORK-THUNDER (⚡ LIGHTNING — Always M–N Chain Jumps!)
+  // ⚡ BOLT (Chain Lightning — jumps M–N enemies on every swipe!)
   {
     id: 'storm_wake',
-    name: 'STORM WAKE',
+    name: 'SWIPE BOLT',
     aspect: 'gork_thunder',
     color: '#38bdf8',
-    tagLabel: '⚡ LIGHTNING',
-    summary: 'Unlocks/scales ⚡ Chain Lightning on every swipe (+1–2 jumps, massive ⚡ dmg)!',
+    tagLabel: '⚡ BOLT',
+    summary: 'Swipes arc Chain Lightning to nearby foes.',
   },
   {
     id: 'static_deflect',
-    name: 'STATIC DEFLECT',
+    name: 'PARRY BOLT',
     aspect: 'gork_thunder',
     color: '#38bdf8',
-    tagLabel: '⚡ LIGHTNING',
-    summary: 'Every Parry unleashes ⚡ Chain Lightning (+2 jumps & huge ⚡ multiplier)!',
+    tagLabel: '⚡ BOLT',
+    summary: 'Every Parry fires an extra Chain Lightning.',
   },
   {
     id: 'overcharged_pips',
-    name: 'OVERCHARGED PIPS',
+    name: 'OVERCHARGED PIP',
     aspect: 'gork_thunder',
     color: '#38bdf8',
-    tagLabel: '⚡ LIGHTNING',
-    summary: '+1 Max Dash Pip (4 Pips!), +30% Pip recharge & boosts ⚡ Lightning power (+1 jump)!',
+    tagLabel: '⚡ BOLT',
+    summary: '+1 Max Dash Pip (4) & +30% faster recharge.',
   },
   {
     id: 'arc_surge',
-    name: 'ARC SURGE',
+    name: 'DOUBLE ARC',
     aspect: 'gork_thunder',
     color: '#38bdf8',
-    tagLabel: '⚡ LIGHTNING',
-    summary: 'Every 2nd slash calls extra ⚡ Chain Lightning (+2–3 jumps & huge ⚡ multiplier)!',
+    tagLabel: '⚡ BOLT',
+    summary: 'Every 2nd swipe fires a 2nd Lightning chain.',
   },
 
-  // MORK-KREEP (🛡 PARRY & ⚔ CRIT)
+  // 🛡 PARRY & ⚔ PRECISION
   {
     id: 'triple_split_deflect',
-    name: 'TRIPLE-SPLIT DEFLECT',
+    name: 'TRIPLE PARRY',
     aspect: 'mork_kreep',
     color: '#4ade80',
     tagLabel: '🛡 PARRY',
-    summary: 'Parried shots split into +2 extra homing rokkits & massively multiply 🛡 Parry dmg!',
+    summary: 'Parried shots split into 3 homing rokkits.',
   },
   {
     id: 'backstab_butcher',
-    name: 'BACKSTAB BUTCHER',
+    name: 'BACKSTAB CRIT',
     aspect: 'mork_kreep',
     color: '#4ade80',
-    tagLabel: '⚔ CRIT / PARRY',
-    summary: 'Boosts Backstab & 3x+ Blitz Crit to 2.6x and multiplies both ⚔ Melee & 🛡 Parry dmg!',
+    tagLabel: '⚔ MELEE',
+    summary: 'Backstabs & 3x Blitz deal 2.5x Crit damage.',
   },
   {
     id: 'chronos_master',
-    name: 'CHRONOS MASTER',
+    name: 'BULLET-TIME',
     aspect: 'mork_kreep',
     color: '#4ade80',
     tagLabel: '🛡 PARRY',
-    summary: '+60% Bullet-Time Focus capacity, +50% Focus recharge & boosts 🛡 Parry dmg!',
+    summary: '+60% Slow-Mo Focus & +50% faster recharge.',
   },
   {
     id: 'phantom_edge',
-    name: 'PHANTOM EDGE',
+    name: 'LONG BLADE',
     aspect: 'mork_kreep',
     color: '#4ade80',
     tagLabel: '⚔ MELEE',
-    summary: '+28% longer Swift-Strike reach, wider cleave arc & big ⚔ Melee damage multiplier!',
+    summary: '+28% longer slash reach & wider cleave.',
   },
 
-  // PYRO-WAAAGH (🔥 FIRE — Always AoE Nova + Blazing Trail!)
+  // 🔥 FIRE (Always AoE — burning swipe trail + fiery kill blast!)
   {
     id: 'magma_trail',
-    name: 'MAGMA WAKE',
+    name: 'BLAZE TRAIL',
     aspect: 'pyro_waaagh',
     color: '#f97316',
-    tagLabel: '🔥 FIRE AoE',
-    summary: 'Unlocks/scales 🔥 blazing AoE Fire Trail & Nova (+0.65 radius & huge 🔥 dmg)!',
+    tagLabel: '🔥 FIRE',
+    summary: 'Swipes leave a burning AoE Fire Trail.',
   },
   {
     id: 'cinder_nova',
-    name: 'CINDER NOVA',
+    name: 'KILL NOVA',
     aspect: 'pyro_waaagh',
     color: '#f97316',
-    tagLabel: '🔥 FIRE AoE',
-    summary: 'Kills erupt huge 🔥 Fire Novas that also clear Mines (+0.8 radius & massive 🔥 dmg)!',
+    tagLabel: '🔥 FIRE',
+    summary: 'Kills erupt in Fire AoE & destroy Mines.',
   },
   {
     id: 'fury_furnace',
-    name: 'FURY FURNACE',
+    name: 'RAGE FURNACE',
     aspect: 'pyro_waaagh',
     color: '#f97316',
-    tagLabel: '🔥 FIRE AoE',
-    summary: '+45% WAAAGH!! Rage buildup, +2s Overdrive & boosts 🔥 Fire AoE dmg + radius!',
+    tagLabel: '🔥 FIRE',
+    summary: '+45% WAAAGH!! charge & +2s Overdrive.',
   },
   {
     id: 'blazing_warcry',
-    name: 'BLAZING WARCRY',
+    name: 'WAAAGH INFERNO',
     aspect: 'pyro_waaagh',
     color: '#f97316',
-    tagLabel: '🔥 FIRE AoE',
-    summary:
-      'WAAAGH!! erupts an arena-wide 🔥 Firestorm clearing Mines/bullets (+0.7 radius & 🔥 dmg)!',
+    tagLabel: '🔥 FIRE',
+    summary: 'WAAAGH!! blasts the whole arena in Fire.',
   },
 
-  // IRON-CRUSHER (⚔ MELEE & ♥ HEARTS)
+  // ⚔ MELEE & ♥ HEARTS
   {
     id: 'wall_slam_shockwave',
-    name: 'WALL-SLAM CRUNCH',
+    name: 'WALL SLAM',
     aspect: 'iron_crusher',
     color: '#facc15',
     tagLabel: '⚔ MELEE',
-    summary: 'Swipes launch foes into walls for 2.2x ⚔ Melee crunch & multiplies ⚔ Melee dmg!',
+    summary: 'Swipes slam foes into walls for 2x damage.',
   },
   {
     id: 'iron_hide',
     name: 'IRON HIDE',
     aspect: 'iron_crusher',
     color: '#facc15',
-    tagLabel: '♥ HEARTS / ⚔',
-    summary: '+2 Max Hearts immediately, restore +2 Hearts & boosts ⚔ Melee damage!',
+    tagLabel: '♥ HP · ⚔',
+    summary: 'Gain +2 Max Hearts & restore +2 Hearts.',
   },
   {
     id: 'aftershock_dive',
-    name: 'AFTERSHOCK DIVE',
+    name: 'LANDING SLAM',
     aspect: 'iron_crusher',
     color: '#facc15',
     tagLabel: '⚔ MELEE',
-    summary: 'Landing unleashes a 2.9-tile stun shockwave & multiplies ⚔ Melee damage!',
+    summary: 'Landing unleashes a stun shockwave.',
   },
   {
     id: 'titan_breaker',
-    name: 'TITAN BREAKER',
+    name: 'BOSS SLAYER',
     aspect: 'iron_crusher',
     color: '#facc15',
     tagLabel: '⚔ MELEE',
-    summary: 'Huge ⚔ Melee damage multiplier & +35% bonus crunch vs Bosses, Elites & stunned foes!',
+    summary: '+35% bonus Melee vs Bosses & Elites.',
   },
 
-  // 6 EMERGENT DUO SYNERGIES (Every Pair of War-God Aspects!)
+  // ★ 6 DUO SYNERGIES (Pair 2 exact channels!)
   {
     id: 'merciful_krump',
     name: '★ MERCIFUL KRUMP',
     aspect: 'duo',
     duoRequires: ['gork_thunder', 'pyro_waaagh'],
     color: '#e879f9',
-    tagLabel: 'DUO: ⚡ × 🔥',
-    summary: 'Massive ⚡ & 🔥 multiplier (+2 jumps, +0.7 radius); ⚡ detonates DOOM-SPARK marks!',
+    tagLabel: 'DUO · ⚡×🔥',
+    summary: 'Lightning detonates Fire marks on foes.',
   },
   {
     id: 'rokkit_pinball',
@@ -170,17 +169,17 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     aspect: 'duo',
     duoRequires: ['mork_kreep', 'iron_crusher'],
     color: '#e879f9',
-    tagLabel: 'DUO: 🛡 × ⚔',
-    summary: 'Parried shots bounce +2 extra times & massively multiply both 🛡 Parry & ⚔ Melee!',
+    tagLabel: 'DUO · 🛡×⚔',
+    summary: 'Parried shots ricochet +2 extra times.',
   },
   {
     id: 'god_blade_overdrive',
-    name: '★ GOD-BLADE OVERDRIVE',
+    name: '★ GOD-BLADE',
     aspect: 'duo',
     duoRequires: ['pyro_waaagh', 'mork_kreep'],
     color: '#e879f9',
-    tagLabel: 'DUO: 🔥 × 🛡',
-    summary: '3x+ Blitz auto-triggers 1.8s WAAAGH!! & massively multiplies 🔥 Fire & ⚔ Melee!',
+    tagLabel: 'DUO · 🔥×⚔',
+    summary: '3x Blitz triggers a free 1.8s WAAAGH!!',
   },
   {
     id: 'thunder_quake',
@@ -188,8 +187,8 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     aspect: 'duo',
     duoRequires: ['gork_thunder', 'iron_crusher'],
     color: '#e879f9',
-    tagLabel: 'DUO: ⚡ × ⚔',
-    summary: 'Wall-Slams & Aftershocks fire ⚡ Chain Lightning (+2 jumps) & multiply ⚡ & ⚔!',
+    tagLabel: 'DUO · ⚡×⚔',
+    summary: 'Wall-Slams & Landings fire Chain Lightning.',
   },
   {
     id: 'tempest_blade',
@@ -197,43 +196,43 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     aspect: 'duo',
     duoRequires: ['gork_thunder', 'mork_kreep'],
     color: '#e879f9',
-    tagLabel: 'DUO: ⚡ × 🛡',
-    summary: 'Parries refund +2 Pips, call ⚡ Lightning (+2 jumps) & multiply ⚡ & 🛡!',
+    tagLabel: 'DUO · ⚡×🛡',
+    summary: 'Parries refund +2 Pips & fire Chain Lightning.',
   },
   {
     id: 'molten_juggernaut',
-    name: '★ MOLTEN JUGGERNAUT',
+    name: '★ MOLTEN RAGE',
     aspect: 'duo',
     duoRequires: ['pyro_waaagh', 'iron_crusher'],
     color: '#e879f9',
-    tagLabel: 'DUO: 🔥 × ⚔',
-    summary: 'Taking a hit erupts a huge 🔥 Revenge Nova (+0.8 radius) & multiplies 🔥 & ⚔!',
+    tagLabel: 'DUO · 🔥×⚔',
+    summary: 'Taking a hit erupts a Fire Revenge Nova.',
   },
 
-  // 3 HIGH-RISK / HIGH-REWARD CURSED BOONS
+  // ☠ 3 CURSED BOONS (High Reward + Clear Curse!)
   {
     id: 'blood_drunk',
     name: '☠ BLOOD-DRUNK',
     aspect: 'cursed',
     color: '#f43f5e',
-    tagLabel: 'CURSED BOON',
-    summary: '2.1x ALL ⚔ Melee Damage & +1 Max Pip — CURSE: Max Hearts capped at 3!',
+    tagLabel: 'CURSED',
+    summary: '+1 Max Pip · CURSE: Max Hearts capped at 3.',
   },
   {
     id: 'glass_berserker',
-    name: '☠ GLASS BERSERKER',
+    name: '☠ GLASS CANNON',
     aspect: 'cursed',
     color: '#f43f5e',
-    tagLabel: 'CURSED BOON',
-    summary: '1.65x ALL Damage, +35% Teef & +13 Rage/kill — CURSE: Mines & Bosses deal 2 Hearts!',
+    tagLabel: 'CURSED',
+    summary: '+35% Teef & Rage · CURSE: Bosses/Mines deal 2 ♥.',
   },
   {
     id: 'greed_choppa',
     name: '☠ GREED CHOPPA',
     aspect: 'cursed',
     color: '#f43f5e',
-    tagLabel: 'CURSED BOON',
-    summary: '+50% Teef & +1.6x ⚔ Melee (+scaling with Teef!) — CURSE: Costs 1 Heart now!',
+    tagLabel: 'CURSED',
+    summary: '+50% Teef & Melee grows with Teef · CURSE: Lose 1 ♥.',
   },
 ] as const;
 
@@ -309,8 +308,8 @@ export function computeStatsSnapshot(input: {
   let parrySplits = 1;
   let parryBounces = 0;
 
-  // Modest baseline chamber progression (+6% per chamber; real power comes from your Boon build!)
-  const chamberBase = Math.pow(1.06, Math.max(0, input.chamberIndex));
+  // Clean per-chamber baseline (+13% per chamber) while each Boon ONLY grows its own channel!
+  const chamberBase = Math.pow(1.13, Math.max(0, input.chamberIndex));
   melee *= chamberBase;
   fireDmg *= chamberBase;
   lightningDmg *= chamberBase;
@@ -319,29 +318,24 @@ export function computeStatsSnapshot(input: {
 
   for (const id of input.boons) {
     const spec = BOON_MAP[id];
-    const pwr = getBoonPowerMultiplier(input.boonLevels, input.boonRarities, id);
     const lvl = Math.max(1, input.boonLevels[id] ?? 1);
 
-    // Every owned boon contributes a clean geometric might step (+8.5% scaled by rarity/level)
-    const universalStep = 1 + 0.085 * pwr;
-    melee *= universalStep;
-    fireDmg *= universalStep;
-    lightningDmg *= universalStep;
-    parryDmg *= universalStep;
-    parryBossDmg *= 1 + 0.075 * pwr;
-
-    const primaryStep = 1.26 + 0.1 * (pwr - 1);
+    // One boon = one clear channel multiplier (and Lv.2-3 upgrades cleanly add +28% per level!)
+    const rarMult = RARITY_MULT[input.boonRarities[id] ?? 'common'];
+    const lvlScale = Math.pow(1.28, lvl - 1);
+    const channelStep = (1.34 + 0.16 * (rarMult - 1)) * lvlScale;
+    const meleeStep = (1.28 + 0.14 * (rarMult - 1)) * Math.pow(1.24, lvl - 1);
 
     if (spec.aspect === 'pyro_waaagh') {
       fireUnlocked = true;
-      fireDmg *= primaryStep;
+      fireDmg *= channelStep;
       if (id === 'magma_trail') fireRadius += 0.5 + (lvl - 1) * 0.3;
       else if (id === 'cinder_nova') fireRadius += 0.65 + (lvl - 1) * 0.35;
       else if (id === 'blazing_warcry') fireRadius += 0.55 + (lvl - 1) * 0.3;
       else fireRadius += 0.35 + (lvl - 1) * 0.25;
     } else if (spec.aspect === 'gork_thunder') {
       lightningUnlocked = true;
-      lightningDmg *= primaryStep;
+      lightningDmg *= channelStep;
       if (id === 'arc_surge') {
         lightningMinJumps += 1 + (lvl - 1);
         lightningMaxJumps += 3 + (lvl - 1);
@@ -352,22 +346,24 @@ export function computeStatsSnapshot(input: {
         lightningMinJumps += 1;
         lightningMaxJumps += 1 + (lvl - 1);
       }
-    } else if (spec.aspect === 'mork_kreep') {
-      parryDmg *= primaryStep;
-      parryBossDmg *= primaryStep * 0.95;
-      if (id === 'triple_split_deflect') {
-        parrySplits += 2;
-      } else if (id === 'backstab_butcher') {
-        critMult = Math.max(critMult, 2.5);
-        melee *= 1.12;
-      } else if (id === 'phantom_edge') {
-        melee *= 1.16;
-      }
     } else if (spec.aspect === 'iron_crusher') {
-      melee *= primaryStep;
+      melee *= meleeStep;
+    } else if (spec.aspect === 'mork_kreep') {
+      if (id === 'backstab_butcher') {
+        critMult = Math.max(critMult, 2.5);
+        melee *= meleeStep;
+      } else if (id === 'phantom_edge') {
+        melee *= meleeStep;
+      } else {
+        parryDmg *= channelStep;
+        parryBossDmg *= channelStep * 0.96;
+        if (id === 'triple_split_deflect') {
+          parrySplits += 2;
+        }
+      }
     } else if (spec.aspect === 'duo') {
-      // Duo synergies compound BOTH their aspects cleanly (and scale further on War-Anvil Lv.2-3!)
-      const duoStep = 1.35 * (1 + (lvl - 1) * 0.16);
+      // Duo synergies clearly multiply their exact 2 paired channels!
+      const duoStep = 1.44 * (1 + (lvl - 1) * 0.2);
       if (id === 'merciful_krump') {
         fireUnlocked = true;
         lightningUnlocked = true;
@@ -379,47 +375,47 @@ export function computeStatsSnapshot(input: {
       } else if (id === 'rokkit_pinball') {
         parryBounces += 2 + (lvl - 1);
         parryDmg *= duoStep;
-        parryBossDmg *= duoStep * 0.94;
-        melee *= 1.22 * (1 + (lvl - 1) * 0.1);
+        parryBossDmg *= duoStep * 0.95;
+        melee *= duoStep * 0.92;
       } else if (id === 'god_blade_overdrive') {
         fireUnlocked = true;
         fireDmg *= duoStep;
         fireRadius += 0.5 + (lvl - 1) * 0.35;
-        melee *= duoStep;
+        melee *= duoStep * 0.92;
       } else if (id === 'thunder_quake') {
         lightningUnlocked = true;
         lightningDmg *= duoStep;
         lightningMinJumps += 2 + (lvl - 1);
         lightningMaxJumps += 3 + (lvl - 1) * 2;
-        melee *= duoStep;
+        melee *= duoStep * 0.92;
       } else if (id === 'tempest_blade') {
         lightningUnlocked = true;
         lightningDmg *= duoStep;
         lightningMinJumps += 2 + (lvl - 1);
         lightningMaxJumps += 2 + (lvl - 1) * 2;
         parryDmg *= duoStep;
-        parryBossDmg *= duoStep * 0.94;
+        parryBossDmg *= duoStep * 0.95;
       } else if (id === 'molten_juggernaut') {
         fireUnlocked = true;
         fireDmg *= duoStep;
         fireRadius += 0.65 + (lvl - 1) * 0.4;
-        melee *= duoStep;
+        melee *= duoStep * 0.92;
       }
     } else if (spec.aspect === 'cursed') {
       if (id === 'blood_drunk') {
-        melee *= 1.48;
+        melee *= 1.55;
         maxHp = Math.min(maxHp, 3);
         hp = Math.min(hp, 3);
       } else if (id === 'glass_berserker') {
-        melee *= 1.34;
-        fireDmg *= 1.34;
-        lightningDmg *= 1.34;
-        parryDmg *= 1.34;
-        parryBossDmg *= 1.25;
+        melee *= 1.38;
+        fireDmg *= 1.38;
+        lightningDmg *= 1.38;
+        parryDmg *= 1.38;
+        parryBossDmg *= 1.3;
       } else if (id === 'greed_choppa') {
         const scaleTier = Math.max(1, getChamberGoldScale(input.chamberIndex));
         const greedStacks = Math.min(4, Math.floor(input.teef / (120 * scaleTier)));
-        melee *= 1.22 * (1 + greedStacks * 0.08);
+        melee *= 1.28 * (1 + greedStacks * 0.08);
       }
     }
   }
