@@ -34,7 +34,7 @@ const MIN_SWIPE_LEN = 3.6;
 const MAX_SWIPE_LEN = 11.5;
 const BASE_SWIPE_CD = 0.28;
 const WAAAGH_SWIPE_CD = 0.18;
-const BASE_PIP_REGEN = 1 / 0.9; // 0.9s per pip
+const BASE_PIP_REGEN = 1 / 1.15; // 1.15s per pip so Kill/Deflect resets truly matter!
 const BASE_FOCUS_MAX = 1.3;
 const BASE_FOCUS_REGEN = 0.85;
 const MAX_SPLATTERS = 48;
@@ -83,17 +83,17 @@ function boonPower(run: BlitzRunState, id: BoonId): number {
 
 function addTeef(run: BlitzRunState, baseAmount: number): void {
   let mult = 1.0;
-  if (hasBoon(run, 'glass_berserker')) mult *= 1.5;
-  if (hasBoon(run, 'greed_choppa')) mult *= 2.0;
+  if (hasBoon(run, 'glass_berserker')) mult *= 1.35;
+  if (hasBoon(run, 'greed_choppa')) mult *= 1.5;
   run.teef += Math.round(baseAmount * mult);
 }
 
 function getSlashDamageMult(run: BlitzRunState): number {
   let m = 1.0;
-  if (hasBoon(run, 'blood_drunk')) m *= 1.65;
+  if (hasBoon(run, 'blood_drunk')) m *= 1.5;
   if (hasBoon(run, 'greed_choppa')) {
     const greedStacks = Math.min(4, Math.floor(run.teef / 100));
-    m *= 1 + greedStacks * 0.25;
+    m *= 1 + greedStacks * 0.15;
   }
   return m;
 }
@@ -296,7 +296,10 @@ function spawnEnemy(
     repulsor: 2.65,
     grot: 99,
   };
-  const maxHp = Math.round(hpMap[archetype] * (isElite ? 2.2 : 1.0));
+  const biomeHpScale = run.biome === 'void' ? 1.65 : run.biome === 'foundry' ? 1.35 : 1.0;
+  const maxHp = Math.round(
+    hpMap[archetype] * (archetype === 'grot' ? 1.0 : biomeHpScale) * (isElite ? 2.2 : 1.0),
+  );
   run.enemies.push({
     id: run.nextId++,
     archetype,
@@ -686,7 +689,7 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
       id: 'door_right',
       kind: 'elite_room',
       title: '☠ ELITE SKULL ROOM',
-      subtitle: 'Mini-Boss! Guaranteed EPIC/DUO Boon + 80 Teef!',
+      subtitle: 'Mini-Boss! Guaranteed EPIC/DUO Boon + 35 Teef!',
       color: '#e879f9',
       targetChamberIndex,
     };
@@ -717,13 +720,14 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
 }
 
 function buildShopItems(run: BlitzRunState): ShopItem[] {
+  const biomeTier = run.biome === 'void' ? 2 : run.biome === 'foundry' ? 1 : 0;
   const items: ShopItem[] = [
     {
       id: 'shop_heal',
       kind: 'heal',
       title: 'SQUIG STEW (+2 ♥)',
       subtitle: 'Restore 2 Hearts immediately.',
-      cost: 45,
+      cost: 85 + biomeTier * 20,
       color: '#4ade80',
       purchased: false,
     },
@@ -732,7 +736,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
       kind: 'max_hp',
       title: 'IRON PLATING (+1 MAX ♥)',
       subtitle: 'Gain +1 Max Heart & restore 1 Heart.',
-      cost: 70,
+      cost: 130 + biomeTier * 25,
       color: '#facc15',
       purchased: false,
     },
@@ -752,7 +756,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
         kind: 'upgrade',
         title: `ANVIL: ${spec.name} Lv.${nextLv}`,
         subtitle: 'Boosts boon damage & power by +28%!',
-        cost: 60,
+        cost: 120 + biomeTier * 25,
         color: spec.color,
         boonId: upId,
         purchased: false,
@@ -773,7 +777,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
       kind: 'boon',
       title: `${rarity.toUpperCase()} · ${spec.name}`,
       subtitle: spec.summary,
-      cost: rarity === 'duo' ? 110 : rarity === 'epic' ? 95 : 80,
+      cost: (rarity === 'duo' ? 250 : rarity === 'epic' ? 200 : 150) + biomeTier * 30,
       color: spec.color,
       boonId: sale.id,
       rarity,
@@ -1318,12 +1322,12 @@ function killEnemy(
   if (run.orc.comboCount > run.orc.bestCombo) run.orc.bestCombo = run.orc.comboCount;
   run.score +=
     (enemy.isElite ? 450 : enemy.archetype === 'grot' ? 200 : 100) * (1 + run.orc.blitzTier);
-  addRage(run, hasBoon(run, 'glass_berserker') ? 27 : 12);
-  addTeef(run, enemy.isElite ? 80 : enemy.archetype === 'grot' ? 35 : 6);
+  addRage(run, hasBoon(run, 'glass_berserker') ? 24 : 11);
+  addTeef(run, enemy.isElite ? 35 : enemy.archetype === 'grot' ? 12 : 4);
   if (enemy.archetype === 'grot') {
-    pushFloatText(run, enemy.pos, '+35 TEEF!', '#facc15', false);
+    pushFloatText(run, enemy.pos, '+12 TEEF!', '#facc15', false);
   } else if (enemy.isElite) {
-    pushCallout(run, 'ELITE KRUMPED! +80 TEEF!', '#e879f9', 1.45);
+    pushCallout(run, 'ELITE KRUMPED! +35 TEEF!', '#e879f9', 1.45);
   }
 
   const splatColor =
@@ -1429,7 +1433,7 @@ function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind
     run.boss = null;
     run.bossesDefeated += 1;
     run.score += 1500;
-    addTeef(run, 120);
+    addTeef(run, 55);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.12);
     pushShake(run, 18);
     emitAudio(run, 'coil_boom');
@@ -1625,7 +1629,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
   }
 
   // Grant crisp Swift-Strike dash i-frames when NOT slicing into a Mine!
-  run.orc.invulnTimer = Math.max(run.orc.invulnTimer, 0.2);
+  run.orc.invulnTimer = Math.max(run.orc.invulnTimer, 0.12);
 
   // Resolve Deflects, Coils, Enemies, & Boss in spatial order!
   let kills = 0;
@@ -1654,8 +1658,8 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         deflects += 1;
         run.totalDeflects += 1;
         hitAny = true;
-        addRage(run, 22);
-        addTeef(run, 12);
+        addRage(run, 16);
+        if (deflects <= 3) addTeef(run, 5);
         if (hasBoon(run, 'tempest_blade')) {
           run.orc.dashPips = Math.min(run.orc.maxDashPips, run.orc.dashPips + 1.0);
           const shooter = run.enemies.find((x) => x.hp > 0 && x.id === pr.sourceId);
@@ -1787,7 +1791,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
       });
       if (t.backstab) {
         run.totalBackstabs += 1;
-        addTeef(run, 10);
+        addTeef(run, 6);
         pushFloatText(run, e.pos, `BACKSTAB -${dmg}!`, '#4ade80', false);
       }
       // Wall-Slam Shockwave boon knockback!
@@ -1914,8 +1918,8 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     run.totalMultiSlices += 1;
     run.orc.blitzTier = Math.min(5, run.orc.blitzTier + 1);
     run.orc.blitzTimer = 4.0;
-    addRage(run, 24);
-    addTeef(run, 30);
+    addRage(run, 22);
+    addTeef(run, 14);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.075);
     pushShake(run, 12);
     emitAudio(run, 'kill_3');
@@ -1927,8 +1931,8 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
   } else if (totalAction === 2) {
     run.totalMultiSlices += 1;
     run.orc.blitzTimer = Math.max(run.orc.blitzTimer, 3.2);
-    addRage(run, 12);
-    addTeef(run, 15);
+    addRage(run, 11);
+    addTeef(run, 8);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.05);
     pushShake(run, 8);
     emitAudio(run, 'kill_2');
@@ -2169,8 +2173,9 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
   if (!cast) return;
 
   if (cast.kind === 'void_orb_barrage') {
-    const count = 4;
-    const spread = 0.95;
+    const enraged = b.hp <= b.maxHp * 0.5;
+    const count = enraged ? 5 : 4;
+    const spread = 0.98;
     for (let i = 0; i < count; i++) {
       const ang = cast.angle - spread * 0.5 + (spread * i) / (count - 1);
       run.projectiles.push({
@@ -2190,13 +2195,14 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
       });
     }
     emitAudio(run, 'boss_slam');
-    b.abilityCd = 3.2;
+    b.abilityCd = enraged ? 2.6 : 3.2;
     return;
   }
 
   if (cast.kind === 'gatling_fan' || cast.kind === 'fireball_volley') {
-    const count = 5;
-    const spread = 0.88;
+    const enraged = b.hp <= b.maxHp * 0.5;
+    const count = enraged ? 6 : 5;
+    const spread = enraged ? 1.02 : 0.88;
     const spd = cast.kind === 'fireball_volley' ? 6.5 : 6.0;
     const col = cast.kind === 'fireball_volley' ? '#f97316' : '#f472b6';
     for (let i = 0; i < count; i++) {
@@ -2217,8 +2223,13 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
         life: 4.2,
       });
     }
+    if (enraged && run.enemies.length === 0) {
+      // Phase-2 Boss Enrage summons a flank escort so you can't just stand still!
+      spawnEnemy(run, b.bossId === 'magma_pyrox' ? 'repulsor' : 'shield_warden', 9.0, 12.2, false);
+      pushCallout(run, 'BOSS ENRAGED!! ESCORT DEPLOYED!', '#ef4444', 1.45);
+    }
     emitAudio(run, 'boss_slam');
-    b.abilityCd = 3.2;
+    b.abilityCd = enraged ? 2.6 : 3.2;
   } else if (cast.kind === 'overhead_slam') {
     emitAudio(run, 'boss_slam');
     pushShake(run, 12);
@@ -2677,10 +2688,10 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         run.boss.hp > 0 &&
         dist(pr.pos, run.boss.pos) <= run.boss.radius + pr.radius
       ) {
-        const killedBoss = damageBoss(run, pr.damage, 'gib');
-        if (!killedBoss && run.boss && run.boss.hp > 0) {
-          run.boss.staggerTimer = Math.max(run.boss.staggerTimer, 0.6);
-        }
+        // Bosses resist single-volley deflect cheese: main deflected shots deal 38 (split rokkits 20)
+        // and don't self-multiply stagger within the same volley!
+        const bossBulletDmg = pr.damage >= 100 ? 38 : 20;
+        const killedBoss = damageBoss(run, bossBulletDmg, 'gib');
         consumed = true;
         if (killedBoss) break;
       }

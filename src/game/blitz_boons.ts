@@ -204,7 +204,7 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     aspect: 'cursed',
     color: '#f43f5e',
     tagLabel: 'CURSED BOON',
-    summary: '+65% ALL Slash Damage & +1 Max Pip — CURSE: Max Hearts capped at 3!',
+    summary: '+50% ALL Slash Damage & +1 Max Pip — CURSE: Max Hearts capped at 3!',
   },
   {
     id: 'glass_berserker',
@@ -212,7 +212,7 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     aspect: 'cursed',
     color: '#f43f5e',
     tagLabel: 'CURSED BOON',
-    summary: '+50% Teef & +15 bonus Rage per kill — CURSE: Mines & Bosses deal 2 Hearts!',
+    summary: '+35% Teef & +13 bonus Rage per kill — CURSE: Mines & Bosses deal 2 Hearts!',
   },
   {
     id: 'greed_choppa',
@@ -221,7 +221,7 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     color: '#f43f5e',
     tagLabel: 'CURSED BOON',
     summary:
-      '2x Teef & +25% Slash Damage per 100 Teef held (max +100%) — CURSE: Costs 1 Heart now!',
+      '+50% Teef & +15% Slash Damage per 100 Teef held (max +60%) — CURSE: Costs 1 Heart now!',
   },
 ] as const;
 

@@ -335,18 +335,19 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.boss).toBeNull();
     expect(run.bossesDefeated).toBe(1);
 
-    // Verify Boss 2 (Magma Overlord Pyrox) defeat via deflected fireball volley advances cleanly (no null crash)!
+    // Verify Boss 2 (Magma Overlord Pyrox) survives a full-HP 5-fireball deflected volley (no 1-volley cheese!),
+    // AND when weakened to 160 HP, lethal deflected volley finishes him cleanly with zero null crash!
     startBlitzRun(run, 7);
     expect(run.boss?.bossId).toBe('magma_pyrox');
     run.boons.push('cinder_nova', 'rokkit_pinball', 'aftershock_dive', 'god_blade_overdrive');
     if (run.boss) {
-      run.boss.hp = 400;
+      const fullHp = run.boss.hp;
       for (let k = 0; k < 5; k++) {
         run.projectiles.push({
           id: 9000 + k,
           team: 'enemy',
           pos: { x: run.boss.pos.x + (k - 2) * 0.4, y: run.boss.pos.y + 3.5 },
-          vel: { x: 0, y: 9.8 },
+          vel: { x: 0, y: 6.5 },
           radius: 0.45,
           damage: 1,
           deflectable: true,
@@ -360,8 +361,32 @@ describe('CHOPPA BLITZ simulation', () => {
       }
       run.orc.pos = { x: run.boss.pos.x, y: run.boss.pos.y + 7.5 };
       executeSwipeCut(run, 0, -9);
+      for (let i = 0; i < 20; i++) stepBlitz(run, 0.05, false);
+      // Boss took solid damage from the deflected volley + slash, but is STILL very much alive!
+      expect(run.boss).not.toBeNull();
+      expect(run.boss!.hp).toBeLessThan(fullHp);
+      expect(run.boss!.hp).toBeGreaterThan(fullHp * 0.45);
+
+      // Now finish Boss 2 at low HP with a deflected fireball to verify zero null crash!
+      run.boss!.hp = 35;
+      run.orc.swipeCd = 0;
+      run.projectiles.push({
+        id: 9100,
+        team: 'player',
+        pos: { x: run.boss!.pos.x, y: run.boss!.pos.y + 2.2 },
+        vel: { x: 0, y: -20 },
+        radius: 0.45,
+        damage: 150,
+        deflectable: false,
+        color: '#38bdf8',
+        bouncesLeft: 0,
+        homing: true,
+        sourceId: run.boss!.id,
+        age: 0,
+        life: 2.0,
+      });
     }
-    for (let i = 0; i < 40; i++) stepBlitz(run, 0.05, false);
+    for (let i = 0; i < 35; i++) stepBlitz(run, 0.05, false);
     expect(run.boss).toBeNull();
     expect(run.phase).toBe('boon_draft');
 
@@ -383,8 +408,8 @@ describe('CHOPPA BLITZ simulation', () => {
     const run = createBlitzRun(123);
     startBlitzRun(run, 0);
 
-    // 1. Mek-Shop purchase & leaveShop flow
-    run.teef = 200;
+    // 1. Mek-Shop purchase & leaveShop flow (tightened economy: 220 Teef buys ~2 items, not whole shop!)
+    run.teef = 220;
     run.orc.hp = 3;
     run.boons = ['storm_wake'];
     run.boonLevels = { storm_wake: 1 };
@@ -464,7 +489,7 @@ describe('CHOPPA BLITZ simulation', () => {
     const grot = run.enemies[0]!;
     run.orc.pos = { x: grot.pos.x, y: grot.pos.y + 2.5 };
     executeSwipeCut(run, 0, -5);
-    expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 35);
+    expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 12);
 
     // 5. Blazing Warcry clears mines & enemy bullets on WAAAGH!!
     run.boons.push('blazing_warcry');
