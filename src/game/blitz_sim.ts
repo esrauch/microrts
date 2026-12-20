@@ -45,6 +45,10 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
 function dist(a: Vec2, b: Vec2): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
@@ -1658,9 +1662,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     const angToOrc = Math.atan2(orc.pos.y - e.pos.y, orc.pos.x - e.pos.x);
     // Shield-Wardens turn slowly so you can cleanly sidestep-flank their shield!
     if (e.shieldFront) {
-      let diff = angToOrc - e.facing;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
+      const diff = wrapAngle(angToOrc - e.facing);
       e.facing += clamp(diff, -1.25 * dt, 1.25 * dt);
     } else {
       e.facing = angToOrc;
@@ -1831,9 +1833,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         const spd = Math.hypot(pr.vel.x, pr.vel.y);
         const curAng = Math.atan2(pr.vel.y, pr.vel.x);
         const desAng = Math.atan2(target.y - pr.pos.y, target.x - pr.pos.x);
-        let diff = desAng - curAng;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
+        const diff = wrapAngle(desAng - curAng);
         const nextAng = curAng + clamp(diff, -7.5 * dt, 7.5 * dt);
         pr.vel.x = Math.cos(nextAng) * spd;
         pr.vel.y = Math.sin(nextAng) * spd;
@@ -1899,9 +1899,12 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         run.boss.hp > 0 &&
         dist(pr.pos, run.boss.pos) <= run.boss.radius + pr.radius
       ) {
-        damageBoss(run, pr.damage, 'gib');
-        if (run.boss.hp > 0) run.boss.staggerTimer = Math.max(run.boss.staggerTimer, 0.6);
+        const killedBoss = damageBoss(run, pr.damage, 'gib');
+        if (!killedBoss && run.boss && run.boss.hp > 0) {
+          run.boss.staggerTimer = Math.max(run.boss.staggerTimer, 0.6);
+        }
         consumed = true;
+        if (killedBoss) break;
       }
       if (!consumed) {
         for (const e of run.enemies) {

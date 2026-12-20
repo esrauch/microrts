@@ -314,15 +314,34 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.boss).toBeNull();
     expect(run.bossesDefeated).toBe(1);
 
-    // Verify Boss 2 (Magma Overlord Pyrox) defeat triggers Victory!
+    // Verify Boss 2 (Magma Overlord Pyrox) defeat via deflected fireball volley triggers Victory cleanly (no null crash)!
     startBlitzRun(run, 7);
     expect(run.boss?.bossId).toBe('magma_pyrox');
+    run.boons.push('cinder_nova', 'rokkit_pinball', 'aftershock_dive', 'god_blade_overdrive');
     if (run.boss) {
-      run.boss.hp = 40;
-      run.orc.pos = { x: run.boss.pos.x, y: run.boss.pos.y + 4 };
-      executeSwipeCut(run, 0, -8);
+      run.boss.hp = 400;
+      for (let k = 0; k < 5; k++) {
+        run.projectiles.push({
+          id: 9000 + k,
+          team: 'enemy',
+          pos: { x: run.boss.pos.x + (k - 2) * 0.4, y: run.boss.pos.y + 3.5 },
+          vel: { x: 0, y: 9.8 },
+          radius: 0.45,
+          damage: 1,
+          deflectable: true,
+          color: '#f97316',
+          bouncesLeft: 0,
+          homing: false,
+          sourceId: run.boss.id,
+          age: 0,
+          life: 3.4,
+        });
+      }
+      run.orc.pos = { x: run.boss.pos.x, y: run.boss.pos.y + 7.5 };
+      executeSwipeCut(run, 0, -9);
     }
-    for (let i = 0; i < 25; i++) stepBlitz(run, 0.05, false);
+    for (let i = 0; i < 40; i++) stepBlitz(run, 0.05, false);
+    expect(run.boss).toBeNull();
     expect(run.phase).toBe('victory');
   });
 });

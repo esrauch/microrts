@@ -170,7 +170,11 @@ export function createBlitzAudio(initialMuted: boolean): BlitzAudio {
       for (const ev of batch) {
         if (seen.has(ev)) continue;
         seen.add(ev);
-        play(ac, ev);
+        try {
+          play(ac, ev);
+        } catch {
+          // Never allow mobile WebAudio quirks to interrupt the game loop
+        }
       }
     },
   };

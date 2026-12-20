@@ -178,6 +178,11 @@ export function mountChoppaBlitz(
 
   canvas.addEventListener('pointerup', (e) => finishPointer(e, true));
   canvas.addEventListener('pointercancel', (e) => finishPointer(e, false));
+  canvas.addEventListener('lostpointercapture', () => cancelDrag());
+  window.addEventListener('blur', cancelDrag);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelDrag();
+  });
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
