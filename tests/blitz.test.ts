@@ -495,18 +495,26 @@ describe('CHOPPA BLITZ simulation', () => {
     executeSwipeCut(run, 0, -5);
     expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 7);
 
-    // 5. Blazing Warcry clears mines & enemy bullets on WAAAGH!!
+    // 5. Auto-WAAAGH!! Frenzy: hitting 100% Rage on kill auto-erupts WAAAGH!! & clears nearby Mines!
+    startBlitzRun(run, 0);
+    run.orc.rage = 92;
+    run.orc.waaaghTimer = 0;
+    run.orc.swipeCd = 0;
+    run.orc.dashPips = 3;
     run.boons.push('blazing_warcry');
+    const targetFoe = run.enemies[0]!;
+    targetFoe.hp = 40;
+    run.orc.pos = { x: targetFoe.pos.x, y: targetFoe.pos.y + 2.5 };
     run.mines.push({
       id: 9999,
-      pos: { x: 9, y: 9 },
+      pos: { x: run.orc.pos.x + 2, y: run.orc.pos.y },
       vel: { x: 0, y: 0 },
       radius: 0.72,
       pulsePhase: 0,
     });
-    run.orc.rage = 100;
-    run.orc.waaaghTimer = 0;
-    expect(activateWaaagh(run)).toBe(true);
+    executeSwipeCut(run, 0, -5);
+    expect(run.orc.waaaghTimer).toBeGreaterThan(0);
+    expect(run.orc.rage).toBe(0);
     expect(run.mines.length).toBe(0);
   });
 

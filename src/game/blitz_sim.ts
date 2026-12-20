@@ -1073,22 +1073,26 @@ export function choosePainboy(run: BlitzRunState, choice: 'heal' | 'max_hp'): bo
 }
 
 // =============================================================================
-// Rage / WAAAGH!! Dragonblade Overdrive
+// Rage / Auto-WAAAGH!! Dragonblade Frenzy (Zero Button — 100% Rage Auto-Erupts!)
 // =============================================================================
 
 function addRage(run: BlitzRunState, baseAmount: number): void {
   if (run.orc.waaaghTimer > 0) return;
   const mult = hasBoon(run, 'fury_furnace') ? 1.45 : 1.0;
   run.orc.rage = Math.min(100, run.orc.rage + baseAmount * mult);
+  const hasHostiles = (run.boss !== null && run.boss.hp > 0) || run.enemies.some((e) => e.hp > 0);
+  if (run.orc.rage >= 100 && run.phase === 'playing' && hasHostiles) {
+    activateWaaagh(run);
+  }
 }
 
 export function activateWaaagh(run: BlitzRunState): boolean {
   if (run.phase !== 'playing') return false;
   if (run.orc.rage < 100 || run.orc.waaaghTimer > 0) return false;
   run.orc.rage = 0;
-  run.orc.waaaghTimer = hasBoon(run, 'fury_furnace') ? 7.5 : 5.5;
+  run.orc.waaaghTimer = hasBoon(run, 'fury_furnace') ? 7.0 : 5.0;
   run.orc.dashPips = run.orc.maxDashPips;
-  run.orc.invulnTimer = Math.max(run.orc.invulnTimer, 0.8);
+  run.orc.invulnTimer = Math.max(run.orc.invulnTimer, 0.85);
   run.orc.dashAnimTimer = 0.45;
   run.orc.dashPose = 'roar';
   emitAudio(run, 'waaagh');
@@ -1096,20 +1100,28 @@ export function activateWaaagh(run: BlitzRunState): boolean {
   pushVfx(run, {
     kind: 'ring_burst',
     pos: { ...run.orc.pos },
-    radius: 7.5,
+    radius: 6.5,
     color: '#4ade80',
     duration: 0.55,
   });
   spawnParticles(run, run.orc.pos, 26, '#4ade80', '#facc15', 4, 14, 2.5, 5.5, 0.3, 0.75, true);
-  pushBanner(run, 'WAAAGH!! DRAGONBLADE OVERDRIVE — PIERCE ALL SHIELDS!!', '#4ade80', 3.0);
+  pushCallout(run, 'WAAAGH!! FRENZY!!', '#4ade80', 1.5);
+  pushBanner(run, 'WAAAGH!! FRENZY — INFINITE PIPS & SHIELD PIERCE!!', '#4ade80', 2.6);
 
-  // Blazing Warcry boon: activating WAAAGH!! erupts a massive 🔥 Fire AoE clearing Mines & bullets!
+  // Built-in shockwave clears nearby mines & enemy shots so auto-trigger always opens a safe window!
+  const shockRad = 5.5;
+  run.mines = run.mines.filter((m) => dist(m.pos, run.orc.pos) > shockRad);
+  run.projectiles = run.projectiles.filter(
+    (p) => p.team === 'player' || dist(p.pos, run.orc.pos) > shockRad,
+  );
+
+  // Blazing Warcry boon: auto-WAAAGH!! upgrades into an arena-wide 🔥 Firestorm!
   if (hasBoon(run, 'blazing_warcry')) {
     const stats = computeOrcStats(run);
     const fireDmg = Math.max(stats.fireDmg, stats.meleeDmg) * 2;
     run.mines = [];
     run.projectiles = run.projectiles.filter((p) => p.team === 'player');
-    pushCallout(run, 'BLAZING WARCRY FIRESTORM!!', '#f97316', 1.45);
+    pushCallout(run, 'WAAAGH INFERNO!!', '#f97316', 1.45);
     triggerFireAoE(run, run.orc.pos, Math.round(fireDmg), Math.max(7.5, stats.fireRadius * 2.2));
   }
   return true;

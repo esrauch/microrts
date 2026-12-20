@@ -14,7 +14,6 @@ export interface BlitzHudActions {
   buyShopItem(itemId: string): void;
   leaveShop(): void;
   choosePainboy(choice: 'heal' | 'max_hp'): void;
-  triggerWaaagh(): void;
   toggleMute(): boolean;
   returnToTitle(): void;
 }
@@ -209,6 +208,32 @@ const HUD_STYLES = `
     height: 100%;
     background: linear-gradient(90deg, #0284c7, #38bdf8, #e0f2fe);
   }
+  .bz-rage-track {
+    flex: 1;
+    height: 9px;
+    background: #0d1f14;
+    border: 1px solid #15803d;
+    overflow: hidden;
+  }
+  .bz-rage-track.active {
+    border-color: #facc15;
+    box-shadow: 0 0 12px rgba(74, 222, 128, 0.75);
+  }
+  .bz-rage-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #16a34a, #4ade80, #facc15);
+  }
+  .bz-rage-val {
+    font: 900 9.5px ui-monospace, monospace;
+    color: #86efac;
+    width: 34px;
+    text-align: right;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .bz-rage-val.active {
+    color: #fef08a;
+  }
   .bz-boon-strip {
     display: flex;
     flex-wrap: nowrap;
@@ -221,62 +246,6 @@ const HUD_STYLES = `
     border: 1px solid currentColor;
     background: rgba(12, 10, 14, 0.9);
     white-space: nowrap;
-  }
-  .bz-waaagh-btn {
-    pointer-events: auto;
-    cursor: pointer;
-    position: relative;
-    width: 126px;
-    flex-shrink: 0;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    background: #1a1114;
-    border: 2px solid #57534e;
-    color: #d6d3d1;
-    font-family: ui-monospace, monospace;
-    padding: 4px 6px;
-  }
-  .bz-waaagh-fill {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    background: linear-gradient(90deg, rgba(22, 163, 74, 0.52), rgba(250, 204, 21, 0.62));
-    pointer-events: none;
-  }
-  .bz-waaagh-btn.ready {
-    border-color: #4ade80;
-    color: #fef08a;
-    box-shadow: 0 0 16px rgba(74, 222, 128, 0.8), inset 0 0 10px rgba(74, 222, 128, 0.4);
-    animation: bzPulse 0.85s ease-in-out infinite alternate;
-  }
-  .bz-waaagh-btn.active {
-    border-color: #facc15;
-    color: #ffffff;
-    background: #14532d;
-    box-shadow: 0 0 20px rgba(250, 204, 21, 0.9);
-  }
-  .bz-waaagh-title {
-    position: relative;
-    z-index: 2;
-    font-size: 13px;
-    font-weight: 900;
-    letter-spacing: 0.04em;
-    text-shadow: 0 1px 3px #000;
-  }
-  .bz-waaagh-sub {
-    position: relative;
-    z-index: 2;
-    font-size: 9.5px;
-    font-weight: 800;
-    text-shadow: 0 1px 3px #000;
-  }
-  @keyframes bzPulse {
-    from { transform: scale(1); }
-    to { transform: scale(1.035); }
   }
   .bz-overlay {
     position: fixed;
@@ -609,7 +578,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
   banner.className = 'bz-banner hidden';
   root.appendChild(banner);
 
-  // Bottom Bar
+  // Bottom Bar (Full-Width Pips + Focus + Auto-WAAAGH!! Rage Bar + Boons)
   const bottomBar = document.createElement('div');
   bottomBar.className = 'bz-bottom hidden';
   bottomBar.innerHTML = `
@@ -622,13 +591,13 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         <span class="bz-lbl">FOCUS</span>
         <div class="bz-focus-track"><div class="bz-focus-fill" id="bz-focus-fill"></div></div>
       </div>
+      <div class="bz-pip-row">
+        <span class="bz-lbl" id="bz-rage-lbl" style="color:#4ade80">RAGE</span>
+        <div class="bz-rage-track" id="bz-rage-track"><div class="bz-rage-fill" id="bz-rage-fill"></div></div>
+        <span class="bz-rage-val" id="bz-rage-val">0%</span>
+      </div>
       <div class="bz-boon-strip" id="bz-boons"></div>
     </div>
-    <button class="bz-waaagh-btn" id="bz-waaagh" type="button">
-      <div class="bz-waaagh-fill" id="bz-waaagh-fill"></div>
-      <span class="bz-waaagh-title">WAAAGH!!</span>
-      <span class="bz-waaagh-sub" id="bz-waaagh-sub">0%</span>
-    </button>
   `;
   root.appendChild(bottomBar);
 
@@ -650,20 +619,16 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
   const bossCastFill = bossWrap.querySelector('#bz-boss-cast-fill') as HTMLDivElement;
   const pipsEl = bottomBar.querySelector('#bz-pips') as HTMLDivElement;
   const focusFill = bottomBar.querySelector('#bz-focus-fill') as HTMLDivElement;
+  const rageLbl = bottomBar.querySelector('#bz-rage-lbl') as HTMLSpanElement;
+  const rageTrack = bottomBar.querySelector('#bz-rage-track') as HTMLDivElement;
+  const rageFill = bottomBar.querySelector('#bz-rage-fill') as HTMLDivElement;
+  const rageVal = bottomBar.querySelector('#bz-rage-val') as HTMLSpanElement;
   const boonsEl = bottomBar.querySelector('#bz-boons') as HTMLDivElement;
-  const waaaghBtn = bottomBar.querySelector('#bz-waaagh') as HTMLButtonElement;
-  const waaaghFill = bottomBar.querySelector('#bz-waaagh-fill') as HTMLDivElement;
-  const waaaghSub = bottomBar.querySelector('#bz-waaagh-sub') as HTMLSpanElement;
 
   muteBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     const muted = actions.toggleMute();
     muteBtn.textContent = muted ? 'SFX OFF' : 'SFX ON';
-  });
-
-  waaaghBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    actions.triggerWaaagh();
   });
 
   let renderedOverlayKey = '';
@@ -809,7 +774,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         <div class="bz-hints">
           <div>⚡ <b>SWIPE ANYWHERE</b>: Swift Strike from your Orc — <b>Kills, Deflects &amp; Coils refund +1 PIP!</b></div>
           <div>⏱ <b>HOLD-DRAG</b>: Katana-Zero <b>Bullet-Time</b> aim with live <b>☠ KILL</b>, <b>DEFLECT</b> &amp; <b>MINE!</b> laser!</div>
-          <div>🛡 <b>FLANK SHIELDS · PARRY PURPLE DOMES · DODGE MINES</b> · Tap <b>WAAAGH!!</b> at 100%!</div>
+          <div>🛡 <b>FLANK SHIELDS · PARRY PURPLE DOMES · DODGE MINES</b> · <b>100% RAGE</b> auto-erupts <b>WAAAGH!!</b></div>
         </div>
         <button class="bz-btn-main" id="bz-start-btn" type="button">START CHOPPA BLITZ!!</button>
         <div class="bz-btn-row">
@@ -1133,12 +1098,12 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
       );
       focusFill.style.width = `${focusPct}%`;
 
-      // Active Boons strip
+      // Active Boons strip (full width fits up to 5 pills cleanly!)
       const boonKey = run.boons.join(',');
       if (boonKey !== renderedBoonKey) {
         renderedBoonKey = boonKey;
         boonsEl.innerHTML = run.boons
-          .slice(-4)
+          .slice(-5)
           .map((id) => {
             const b = BOON_MAP[id];
             return `<span class="bz-boon-pill" style="color:${b.color}">${b.name}</span>`;
@@ -1146,19 +1111,18 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
           .join('');
       }
 
-      // WAAAGH!! Button
+      // Auto-WAAAGH!! Rage Bar
       const isWaaagh = run.orc.waaaghTimer > 0;
       const ragePct = Math.floor(Math.max(0, Math.min(100, run.orc.rage)));
-      waaaghBtn.classList.toggle('active', isWaaagh);
-      waaaghBtn.classList.toggle('ready', !isWaaagh && ragePct >= 100);
-      waaaghFill.style.width = isWaaagh
-        ? `${Math.min(100, (run.orc.waaaghTimer / 6.0) * 100)}%`
+      const maxDur = run.boons.includes('fury_furnace') ? 7.0 : 5.0;
+      rageTrack.classList.toggle('active', isWaaagh);
+      rageVal.classList.toggle('active', isWaaagh);
+      rageLbl.textContent = isWaaagh ? 'WAAAGH' : 'RAGE';
+      rageLbl.style.color = isWaaagh ? '#fef08a' : '#4ade80';
+      rageFill.style.width = isWaaagh
+        ? `${Math.min(100, (run.orc.waaaghTimer / maxDur) * 100)}%`
         : `${ragePct}%`;
-      waaaghSub.textContent = isWaaagh
-        ? `${run.orc.waaaghTimer.toFixed(1)}s ACTIVE!`
-        : ragePct >= 100
-          ? 'READY! [SPACE]'
-          : `${ragePct}% RAGE`;
+      rageVal.textContent = isWaaagh ? `${run.orc.waaaghTimer.toFixed(1)}s` : `${ragePct}%`;
 
       // Overlays (only rebuild DOM when phase/draft/shop/stats change!)
       const overlayKey =

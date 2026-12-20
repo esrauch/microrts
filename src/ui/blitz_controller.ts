@@ -131,10 +131,6 @@ export function mountChoppaBlitz(
       cancelDrag();
       choosePainboy(run, choice);
     },
-    triggerWaaagh(): void {
-      audio.unlock();
-      activateWaaagh(run);
-    },
     toggleMute(): boolean {
       muted = !muted;
       audio.setMuted(muted);
@@ -215,13 +211,7 @@ export function mountChoppaBlitz(
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Space') {
-      if (run.phase === 'playing') {
-        e.preventDefault();
-        audio.unlock();
-        activateWaaagh(run);
-      }
-    } else if (e.code === 'Escape') {
+    if (e.code === 'Escape') {
       cancelDrag();
     } else if (e.code === 'KeyM') {
       muted = !muted;
