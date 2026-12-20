@@ -1464,7 +1464,7 @@ function hurtOrc(run: BlitzRunState, hearts: number, sourcePos?: Vec2, sourceLab
   };
   emitAudio(run, 'hurt');
   pushShake(run, 13);
-  pushFloatText(run, run.orc.pos, `-${actualHearts} ♥ (${sourceLabel})`, '#ef4444', true);
+  pushFloatText(run, run.orc.pos, `-${actualHearts} ♥`, '#ef4444', true);
   spawnParticles(run, run.orc.pos, 14, '#ef4444', '#facc15', 3, 10, 2.5, 4.5, 0.2, 0.5);
 
   // Molten Juggernaut Duo: taking a hit erupts a huge 🔥 Revenge Fire Nova & +40% Rage!
@@ -1935,7 +1935,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         blockedCount += 1;
         emitAudio(run, 'shield_clang');
         pushShake(run, 6);
-        pushFloatText(run, e.pos, 'PARRY ITS SHOT!!', '#e879f9', true);
+        pushFloatText(run, e.pos, 'PARRY!', '#e879f9', true);
         spawnParticles(run, e.pos, 10, '#e879f9', '#38bdf8', 3, 10, 2, 3.8, 0.15, 0.38, true);
         continue;
       }
@@ -1943,7 +1943,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         blockedCount += 1;
         emitAudio(run, 'shield_clang');
         pushShake(run, 6);
-        pushFloatText(run, e.pos, 'SHIELD RECOIL!', '#facc15', true);
+        pushFloatText(run, e.pos, 'SHIELD!', '#facc15', true);
         spawnParticles(run, e.pos, 10, '#38bdf8', '#facc15', 3, 9, 2, 3.5, 0.15, 0.35, true);
         continue;
       }
@@ -1972,7 +1972,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
       if (t.backstab) {
         run.totalBackstabs += 1;
         addTeef(run, 3);
-        pushFloatText(run, e.pos, `BACKSTAB -${formatNum(dmg)}!`, '#4ade80', false);
+        pushFloatText(run, e.pos, `CRIT -${formatNum(dmg)}`, '#4ade80', false);
       }
       // Wall-Slam Shockwave boon knockback!
       if (hasBoon(run, 'wall_slam_shockwave')) {
@@ -2578,7 +2578,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         e.vel.y = 0;
         emitAudio(run, 'wall_slam');
         pushShake(run, 8);
-        pushFloatText(run, e.pos, `WALL SLAM -${formatNum(wsDmg)}!!`, '#facc15', true);
+        pushFloatText(run, e.pos, `SLAM -${formatNum(wsDmg)}`, '#facc15', true);
         damageEnemy(run, e, wsDmg, 0, 'pancake');
         if (hasBoon(run, 'thunder_quake') && wsStats.lightningUnlocked) {
           triggerChainLightning(

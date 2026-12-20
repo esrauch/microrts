@@ -1551,37 +1551,26 @@ function drawCalloutRail(
   vp: BlitzViewport,
   run: BlitzRunState,
 ): void {
-  if (run.calloutRail.length === 0) return;
+  const item = run.calloutRail[run.calloutRail.length - 1];
+  if (!item) return;
   const cx = vp.originX + vp.arenaPxW * 0.5;
-  const baseY = vp.originY + vp.tile * (run.boss ? 3.2 : 1.9);
+  const baseY = vp.originY + vp.tile * (run.boss ? 2.6 : 1.5);
+  const prog = Math.min(1, item.age / Math.max(0.1, item.duration));
+  const pop = prog < 0.12 ? 0.84 + (prog / 0.12) * 0.22 : 1.0;
+  const alpha = prog > 0.68 ? Math.max(0, (1 - prog) / 0.32) : 1;
 
   ctx.save();
+  ctx.translate(cx, baseY);
+  ctx.scale(pop, pop);
+  ctx.globalAlpha = alpha;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-
-  for (let i = 0; i < run.calloutRail.length; i++) {
-    const item = run.calloutRail[i];
-    if (!item) continue;
-    const prog = Math.min(1, item.age / Math.max(0.1, item.duration));
-    const pop = prog < 0.12 ? 0.82 + (prog / 0.12) * 0.24 : 1.0;
-    const alpha = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 1;
-    const y = baseY + i * 26;
-
-    ctx.save();
-    ctx.translate(cx, y);
-    ctx.scale(pop, pop);
-    ctx.globalAlpha = alpha;
-    ctx.font = `900 ${Math.max(13, Math.round(vp.tile * 0.62))}px Impact, 'Segoe UI', system-ui, sans-serif`;
-    const w = ctx.measureText(item.text).width + 20;
-    ctx.fillStyle = 'rgba(10, 6, 8, 0.84)';
-    ctx.fillRect(-w * 0.5, -11, w, 22);
-    ctx.strokeStyle = item.color;
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(-w * 0.5, -11, w, 22);
-    ctx.fillStyle = item.color;
-    ctx.fillText(item.text, 0, 1);
-    ctx.restore();
-  }
+  ctx.font = `900 ${Math.max(14, Math.round(vp.tile * 0.68))}px Impact, 'Segoe UI', system-ui, sans-serif`;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(8, 4, 6, 0.92)';
+  ctx.strokeText(item.text, 0, 0);
+  ctx.fillStyle = item.color;
+  ctx.fillText(item.text, 0, 0);
   ctx.restore();
 }
 
@@ -1670,7 +1659,7 @@ function drawOnboardingCues(
       ctx,
       (a.x + b.x) * 0.5,
       (a.y + b.y) * 0.5 - tile * 1.4 + bob,
-      'SWIPE THROUGH ALL 3!',
+      'SWIPE ALL 3',
       '#854d0e',
       '#fef08a',
     );
@@ -1681,19 +1670,12 @@ function drawOnboardingCues(
     const orb = run.projectiles.find((p) => p.team === 'enemy' && p.deflectable);
     if (orb) {
       const op = arenaToScreen(vp, orb.pos.x, orb.pos.y);
-      drawPillTag(ctx, op.x, op.y - tile * 1.25 + bob, 'SLICE ORB TO PARRY!', '#0369a1', '#e0f2fe');
+      drawPillTag(ctx, op.x, op.y - tile * 1.25 + bob, 'PARRY ORB', '#0369a1', '#e0f2fe');
     } else {
       const rep = run.enemies.find((e) => e.archetype === 'repulsor' && e.repulsorBubble);
       if (rep) {
         const rp = arenaToScreen(vp, rep.pos.x, rep.pos.y);
-        drawPillTag(
-          ctx,
-          rp.x,
-          rp.y - tile * 1.65 + bob,
-          'WAIT & PARRY ITS ORB!',
-          '#701a75',
-          '#f5d0fe',
-        );
+        drawPillTag(ctx, rp.x, rp.y - tile * 1.65 + bob, 'PARRY SHOT', '#701a75', '#f5d0fe');
       }
     }
   }
@@ -1705,7 +1687,7 @@ function drawOnboardingCues(
       const bx = warden.pos.x - Math.cos(warden.facing) * 1.3;
       const by = warden.pos.y - Math.sin(warden.facing) * 1.3;
       const bp = arenaToScreen(vp, bx, by);
-      drawPillTag(ctx, bp.x, bp.y - tile * 0.5 + bob, 'FLANK BACK!', '#15803d', '#dcfce7');
+      drawPillTag(ctx, bp.x, bp.y - tile * 0.5 + bob, 'BACKSTAB', '#15803d', '#dcfce7');
     }
   }
 
