@@ -32,8 +32,9 @@ import type {
 
 const MIN_SWIPE_LEN = 3.6;
 const MAX_SWIPE_LEN = 11.5;
-const BASE_SWIPE_CD = 0.28;
-const WAAAGH_SWIPE_CD = 0.18;
+const WORLD_TIME_SCALE = 0.8; // Calmer, more deliberate tactical tempo
+const BASE_SWIPE_CD = 0.34;
+const WAAAGH_SWIPE_CD = 0.22;
 const BASE_PIP_REGEN = 1 / 1.15; // 1.15s per pip so Kill/Deflect resets truly matter!
 const BASE_FOCUS_MAX = 1.3;
 const BASE_FOCUS_REGEN = 0.85;
@@ -2299,7 +2300,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     run.orc.focus = Math.min(run.orc.maxFocus, run.orc.focus + focusRegen * realDt);
   }
 
-  const dt = realDt * run.timeScale;
+  const dt = realDt * run.timeScale * WORLD_TIME_SCALE;
   run.elapsed += dt;
   if (run.rangedDirectorCd > 0) run.rangedDirectorCd = Math.max(0, run.rangedDirectorCd - dt);
 

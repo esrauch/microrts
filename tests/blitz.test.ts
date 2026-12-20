@@ -176,7 +176,7 @@ describe('CHOPPA BLITZ simulation', () => {
     // Move Orc back South and step until the Repulsor winds up & fires its Plasma Orb!
     run.orc.pos = { x: 9.0, y: 15.0 };
     run.orc.dashPips = 3;
-    for (let i = 0; i < 35; i++) {
+    for (let i = 0; i < 45; i++) {
       stepBlitz(run, 0.05, false);
       if (run.projectiles.some((p) => p.team === 'enemy' && p.sourceId === rep.id)) break;
     }
