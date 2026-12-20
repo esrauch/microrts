@@ -90,6 +90,10 @@ export interface RaidArtSheets {
   readonly splash: HTMLImageElement | null;
 }
 
+export interface BlitzArtSheets {
+  readonly hazards: HTMLImageElement | null;
+}
+
 export interface PaintedArtBank {
   readonly terrainSteel: HTMLImageElement | null;
   readonly terrainAsh: HTMLImageElement | null;
@@ -98,6 +102,7 @@ export interface PaintedArtBank {
   readonly crusade: CrusadeArtSprites;
   readonly choppah: ChoppahArtSheets;
   readonly raid: RaidArtSheets;
+  readonly blitz: BlitzArtSheets;
   readonly vfx: VfxArtSheets;
   readonly hdSprites: SpriteBank | null;
   readonly version: number;
@@ -184,6 +189,9 @@ export const EMPTY_ART_BANK: PaintedArtBank = {
     props: null,
     splash: null,
   },
+  blitz: {
+    hazards: null,
+  },
   hdSprites: null,
   version: 0,
 };
@@ -252,6 +260,7 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     raidBosses3,
     raidProps,
     raidSplash,
+    blitzHazards,
     hdSprites,
   ] = await Promise.all([
     tryLoadImage('./art/retro/terrain_steel_deck.png'),
@@ -316,6 +325,7 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
     tryLoadImage('./art/raid/raid_bosses_3.png'),
     tryLoadImage('./art/raid/raid_props.png'),
     tryLoadImage('./art/raid/raid_splash.png'),
+    tryLoadImage('./art/blitz/blitz_hazards.png'),
     loadSprites('./sprites/hd').catch(() => null),
   ]);
 
@@ -398,6 +408,9 @@ export async function loadPaintedArtBank(): Promise<PaintedArtBank> {
       bosses3: raidBosses3,
       props: raidProps,
       splash: raidSplash,
+    },
+    blitz: {
+      hazards: blitzHazards,
     },
     hdSprites,
     version: 2,

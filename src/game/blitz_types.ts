@@ -1,0 +1,355 @@
+/**
+ * Pure simulation types for CHOPPA BLITZ —
+ * Portrait Fruit Ninja x Hades x Genji Single-Hero Space Orc Berserker Slasher.
+ */
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export type BlitzPhase = 'title' | 'playing' | 'boon_draft' | 'victory' | 'defeat';
+export type BlitzBiome = 'volcanic' | 'foundry';
+export type DeathKind = 'bisect' | 'incinerate' | 'electrocute' | 'pancake' | 'gib';
+
+export type BoonAspect = 'gork_thunder' | 'mork_kreep' | 'pyro_waaagh' | 'iron_crusher';
+
+export type BoonId =
+  // Gork-Thunder (Lightning)
+  | 'storm_wake'
+  | 'static_deflect'
+  | 'overcharged_pips'
+  // Mork-Kreep (Execution / Deflect)
+  | 'triple_split_deflect'
+  | 'backstab_butcher'
+  | 'chronos_master'
+  // Pyro-Waaagh (Inferno / Rage)
+  | 'magma_trail'
+  | 'cinder_nova'
+  | 'fury_furnace'
+  // Iron-Crusher (Wall-Slam / Toughness)
+  | 'wall_slam_shockwave'
+  | 'iron_hide'
+  | 'aftershock_dive'
+  // 3 Emergent Duo Synergies
+  | 'merciful_krump'
+  | 'rokkit_pinball'
+  | 'god_blade_overdrive';
+
+export interface BoonSpec {
+  readonly id: BoonId;
+  readonly name: string;
+  readonly aspect: BoonAspect | 'duo';
+  readonly duoRequires?: readonly [BoonAspect, BoonAspect];
+  readonly color: string;
+  readonly tagLabel: string;
+  readonly summary: string;
+}
+
+export interface OrcState {
+  pos: Vec2;
+  radius: number;
+  facing: number;
+  hp: number; // Hearts (base 5)
+  maxHp: number;
+  invulnTimer: number;
+  hitFlash: number;
+  // Genji 3-Pip Swift Strike economy
+  dashPips: number; // Float 0..maxDashPips
+  maxDashPips: number;
+  // Katana Zero Bullet-Time Focus Gauge
+  focus: number; // Seconds remaining (0..maxFocus)
+  maxFocus: number;
+  // Genji Dragonblade -> WAAAGH!! Overdrive
+  rage: number; // 0..100
+  waaaghTimer: number;
+  // Visual animation timers
+  dashAnimTimer: number;
+  dashPose: 'slash_a' | 'slash_b' | 'dive' | 'spin' | 'roar';
+  // Fruit-Ninja Blitz momentum
+  blitzTier: number; // 0..5
+  blitzTimer: number;
+  comboCount: number;
+  bestCombo: number;
+}
+
+export type EnemyArchetype = 'trooper' | 'gunner' | 'shield_warden' | 'swarmer' | 'sniper';
+
+export interface BlitzEnemy {
+  readonly id: number;
+  readonly archetype: EnemyArchetype;
+  pos: Vec2;
+  vel: Vec2;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  facing: number;
+  moveSpeed: number;
+  attackCd: number;
+  attackTimer: number;
+  windupTimer: number;
+  shieldFront: boolean;
+  doomMarked: boolean;
+  hitFlash: number;
+  stunTimer: number;
+  walkCycle: number;
+}
+
+export interface BlitzMine {
+  readonly id: number;
+  pos: Vec2;
+  vel: Vec2;
+  radius: number;
+  pulsePhase: number;
+}
+
+export interface BlitzProp {
+  readonly id: number;
+  readonly kind: 'pillar' | 'plasma_coil';
+  readonly pos: Vec2;
+  readonly radius: number;
+  intact: boolean;
+  respawnTimer: number;
+  hitFlash: number;
+}
+
+export interface BlitzProjectile {
+  readonly id: number;
+  team: 'enemy' | 'player';
+  pos: Vec2;
+  vel: Vec2;
+  radius: number;
+  damage: number;
+  deflectable: boolean;
+  color: string;
+  bouncesLeft: number;
+  homing: boolean;
+  sourceId: number | null;
+  age: number;
+  life: number;
+}
+
+export type BossId = 'scrap_colossus' | 'magma_pyrox';
+export type BossCastKind =
+  | 'gatling_fan'
+  | 'overhead_slam'
+  | 'bull_charge'
+  | 'magma_dance'
+  | 'fireball_volley'
+  | 'molten_donut';
+
+export interface BlitzBoss {
+  readonly id: number;
+  readonly bossId: BossId;
+  readonly name: string;
+  readonly subtitle: string;
+  pos: Vec2;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  facing: number;
+  walkCycle: number;
+  hitFlash: number;
+  staggerTimer: number;
+  abilityCd: number;
+  scriptStep: number;
+  doomMarked: boolean;
+  cast: {
+    readonly kind: BossCastKind;
+    readonly name: string;
+    elapsed: number;
+    duration: number;
+    targetPos: Vec2;
+    angle: number;
+  } | null;
+  charging: boolean;
+  chargeDir: Vec2;
+  chargeTimer: number;
+}
+
+export interface BlitzTelegraph {
+  readonly id: number;
+  readonly team: 'enemy' | 'player';
+  readonly kind: 'circle' | 'line' | 'band' | 'donut' | 'fire_trail' | 'lightning_trail';
+  readonly pos: Vec2;
+  readonly endPos?: Vec2;
+  readonly radius: number;
+  readonly innerRadius?: number;
+  readonly bandXMin?: number;
+  readonly bandXMax?: number;
+  readonly width?: number;
+  readonly damage: number;
+  readonly color: string;
+  age: number;
+  duration: number;
+  tickTimer?: number;
+}
+
+export interface SlashRibbon {
+  readonly id: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly color: string;
+  readonly coreColor: string;
+  readonly width: number;
+  readonly isWaaagh: boolean;
+  age: number;
+  duration: number;
+}
+
+export interface DeathCorpse {
+  readonly id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  readonly angle: number;
+  readonly kind: DeathKind;
+  age: number;
+  duration: number;
+}
+
+export interface FloorSplatter {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly color: string;
+  readonly kind: 'blood' | 'scorch' | 'crater';
+  readonly seed: number;
+}
+
+export interface BlitzParticle {
+  readonly id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  color: string;
+  size: number;
+  age: number;
+  life: number;
+  additive?: boolean;
+}
+
+export interface BlitzVfx {
+  readonly id: number;
+  readonly kind: 'ring_burst' | 'explosion' | 'lightning' | 'slash_arc' | 'float_text';
+  readonly pos: Vec2;
+  readonly targetPos?: Vec2;
+  readonly radius?: number;
+  readonly angle?: number;
+  readonly color: string;
+  readonly text?: string;
+  readonly big?: boolean;
+  age: number;
+  duration: number;
+}
+
+export type BlitzAudioEvent =
+  | 'slash'
+  | 'slash_crit'
+  | 'kill_1'
+  | 'kill_2'
+  | 'kill_3'
+  | 'deflect'
+  | 'shield_clang'
+  | 'mine_boom'
+  | 'coil_boom'
+  | 'wall_slam'
+  | 'waaagh'
+  | 'boon_pick'
+  | 'hurt'
+  | 'boss_slam'
+  | 'pillar_crash'
+  | 'chamber_clear'
+  | 'victory';
+
+export interface SwipePreviewTarget {
+  readonly id: number;
+  readonly pos: Vec2;
+  readonly kind: 'enemy' | 'boss' | 'bullet' | 'mine' | 'coil';
+  readonly willKill?: boolean;
+  readonly blockedByShield?: boolean;
+  readonly backstab?: boolean;
+  readonly deflectDir?: Vec2;
+}
+
+export interface SwipePreview {
+  readonly start: Vec2;
+  readonly end: Vec2;
+  readonly valid: boolean;
+  readonly hasPip: boolean;
+  readonly targets: readonly SwipePreviewTarget[];
+  readonly killCount: number;
+  readonly deflectCount: number;
+  readonly hitsMine: boolean;
+  readonly willRefundPip: boolean;
+}
+
+export interface ChamberWave {
+  readonly enemies: readonly { archetype: EnemyArchetype; x: number; y: number }[];
+  readonly mines?: readonly { x: number; y: number; vx?: number; vy?: number }[];
+}
+
+export interface ChamberMeta {
+  readonly index: number; // 0..7 (0-2 Biome 1, 3 Boss 1, 4-6 Biome 2, 7 Boss 2)
+  readonly biome: BlitzBiome;
+  readonly code: string; // e.g., "1-1", "1-2", "1-3", "BOSS 1", "2-1"...
+  readonly title: string;
+  readonly isBoss: boolean;
+  readonly bossId?: BossId;
+  readonly props: readonly { kind: 'pillar' | 'plasma_coil'; x: number; y: number }[];
+  readonly waves: readonly ChamberWave[];
+}
+
+export interface BlitzRunState {
+  seed: number;
+  rngState: number;
+  nextId: number;
+  phase: BlitzPhase;
+  chamberIndex: number; // 0..7
+  biome: BlitzBiome;
+  chamberCode: string;
+  chamberTitle: string;
+  waveIndex: number;
+  totalWaves: number;
+  chamberClearDelay: number;
+  elapsed: number;
+  totalRunElapsed: number;
+  // Hitstop & Bullet-time feel
+  hitstopTimer: number;
+  timeScale: number; // 1.0 normal, ~0.22 during hold-drag Focus
+  shakeIntensity: number;
+  // Hero & Entities
+  orc: OrcState;
+  enemies: BlitzEnemy[];
+  boss: BlitzBoss | null;
+  mines: BlitzMine[];
+  props: BlitzProp[];
+  projectiles: BlitzProjectile[];
+  telegraphs: BlitzTelegraph[];
+  // Juice layers
+  ribbons: SlashRibbon[];
+  corpses: DeathCorpse[];
+  splatters: FloorSplatter[];
+  particles: BlitzParticle[];
+  vfx: BlitzVfx[];
+  audioEvents: BlitzAudioEvent[];
+  // Hades War-God Boons
+  boons: BoonId[];
+  draftChoices: BoonId[];
+  // Callouts & Run Stats
+  bannerText: string;
+  bannerColor: string;
+  bannerTimer: number;
+  score: number;
+  totalKills: number;
+  totalDeflects: number;
+  totalMultiSlices: number;
+  bossesDefeated: number;
+}

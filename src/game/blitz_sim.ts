@@ -1,0 +1,1903 @@
+/**
+ * Pure Headless Fixed-Timestep Simulation for CHOPPA BLITZ —
+ * Portrait (18x24) Fruit Ninja x Hades x Genji Space Orc Berserker Slasher.
+ * Strictly zero Canvas/DOM/WebAudio dependencies so it stays 100% deterministic & testable.
+ */
+import { BLITZ_BOONS, BOON_MAP, rollBoonChoices } from './blitz_boons';
+import { ARENA_H, ARENA_W, BLITZ_CHAMBERS, buildBlitzBoss, TOTAL_CHAMBERS } from './blitz_chambers';
+import type {
+  BlitzAudioEvent,
+  BlitzBoss,
+  BlitzEnemy,
+  BlitzProp,
+  BlitzRunState,
+  BoonId,
+  DeathKind,
+  EnemyArchetype,
+  SwipePreview,
+  SwipePreviewTarget,
+  Vec2,
+} from './blitz_types';
+
+const MIN_SWIPE_LEN = 3.6;
+const MAX_SWIPE_LEN = 11.5;
+const BASE_PIP_REGEN = 1 / 0.9; // 0.9s per pip
+const BASE_FOCUS_MAX = 1.3;
+const BASE_FOCUS_REGEN = 0.85;
+const MAX_SPLATTERS = 48;
+const MAX_PARTICLES = 150;
+const MAX_VFX = 64;
+const MAX_CORPSES = 24;
+
+// =============================================================================
+// Deterministic PRNG & Math Helpers
+// =============================================================================
+
+function nextRand(run: BlitzRunState): number {
+  let t = (run.rngState + 0x6d2b79f5) | 0;
+  run.rngState = t;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function dist(a: Vec2, b: Vec2): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function clampArena(pos: Vec2): Vec2 {
+  return {
+    x: clamp(pos.x, 1.2, ARENA_W - 1.2),
+    y: clamp(pos.y, 1.3, ARENA_H - 1.2),
+  };
+}
+
+function hasBoon(run: BlitzRunState, id: BoonId): boolean {
+  return run.boons.includes(id);
+}
+
+function emitAudio(run: BlitzRunState, ev: BlitzAudioEvent): void {
+  run.audioEvents.push(ev);
+}
+
+function pushShake(run: BlitzRunState, intensity: number): void {
+  if (intensity > run.shakeIntensity) run.shakeIntensity = Math.min(18, intensity);
+}
+
+function pushBanner(run: BlitzRunState, text: string, color: string, duration = 2.6): void {
+  run.bannerText = text;
+  run.bannerColor = color;
+  run.bannerTimer = duration;
+}
+
+function pushVfx(run: BlitzRunState, vfx: Omit<BlitzRunState['vfx'][number], 'id' | 'age'>): void {
+  if (run.vfx.length >= MAX_VFX) run.vfx.shift();
+  run.vfx.push({ ...vfx, id: run.nextId++, age: 0 });
+}
+
+function pushFloatText(
+  run: BlitzRunState,
+  pos: Vec2,
+  text: string,
+  color: string,
+  big = false,
+): void {
+  pushVfx(run, {
+    kind: 'float_text',
+    pos: { x: pos.x, y: pos.y - 0.5 },
+    color,
+    text,
+    big,
+    duration: big ? 1.15 : 0.85,
+  });
+}
+
+function pushSplatter(
+  run: BlitzRunState,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  kind: 'blood' | 'scorch' | 'crater',
+): void {
+  if (run.splatters.length >= MAX_SPLATTERS) run.splatters.shift();
+  run.splatters.push({
+    id: run.nextId++,
+    x,
+    y,
+    radius,
+    color,
+    kind,
+    seed: Math.floor(nextRand(run) * 9999),
+  });
+}
+
+function pushCorpse(
+  run: BlitzRunState,
+  pos: Vec2,
+  vx: number,
+  vy: number,
+  angle: number,
+  kind: DeathKind,
+): void {
+  if (run.corpses.length >= MAX_CORPSES) run.corpses.shift();
+  run.corpses.push({
+    id: run.nextId++,
+    x: pos.x,
+    y: pos.y,
+    vx,
+    vy,
+    angle,
+    kind,
+    age: 0,
+    duration: 1.05,
+  });
+}
+
+function spawnParticles(
+  run: BlitzRunState,
+  pos: Vec2,
+  count: number,
+  color1: string,
+  color2: string,
+  spdMin: number,
+  spdMax: number,
+  sizeMin: number,
+  sizeMax: number,
+  lifeMin: number,
+  lifeMax: number,
+  additive = false,
+): void {
+  for (let i = 0; i < count; i++) {
+    if (run.particles.length >= MAX_PARTICLES) run.particles.shift();
+    const ang = nextRand(run) * Math.PI * 2;
+    const spd = spdMin + nextRand(run) * (spdMax - spdMin);
+    run.particles.push({
+      id: run.nextId++,
+      x: pos.x + (nextRand(run) - 0.5) * 0.35,
+      y: pos.y + (nextRand(run) - 0.5) * 0.35,
+      z: 0.2 + nextRand(run) * 0.45,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      vz: 2.5 + nextRand(run) * 5.0,
+      color: i % 2 === 0 ? color1 : color2,
+      size: sizeMin + nextRand(run) * (sizeMax - sizeMin),
+      age: 0,
+      life: lifeMin + nextRand(run) * (lifeMax - lifeMin),
+      additive,
+    });
+  }
+}
+
+/** Closest point parameter t in [0, 1] and distance from point p to segment a->b. */
+function pointToSegment(p: Vec2, a: Vec2, b: Vec2): { t: number; dist: number; closest: Vec2 } {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-6) {
+    return { t: 0, dist: dist(p, a), closest: { ...a } };
+  }
+  const t = clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq, 0, 1);
+  const cx = a.x + vx * t;
+  const cy = a.y + vy * t;
+  return { t, dist: Math.hypot(p.x - cx, p.y - cy), closest: { x: cx, y: cy } };
+}
+
+function pushOutOfPillars(pos: Vec2, radius: number, props: readonly BlitzProp[]): void {
+  for (const p of props) {
+    if (!p.intact || p.kind !== 'pillar') continue;
+    const minD = radius + p.radius;
+    const dx = pos.x - p.pos.x;
+    const dy = pos.y - p.pos.y;
+    const d = Math.hypot(dx, dy);
+    if (d < minD) {
+      const ang = d > 0.001 ? Math.atan2(dy, dx) : Math.PI / 2;
+      pos.x = p.pos.x + Math.cos(ang) * minD;
+      pos.y = p.pos.y + Math.sin(ang) * minD;
+    }
+  }
+}
+
+// =============================================================================
+// Initialization, Chambers & Wave Spawning
+// =============================================================================
+
+function spawnEnemy(run: BlitzRunState, archetype: EnemyArchetype, x: number, y: number): void {
+  const hpMap: Record<EnemyArchetype, number> = {
+    trooper: 60,
+    swarmer: 48,
+    gunner: 65,
+    shield_warden: 95,
+    sniper: 58,
+  };
+  const spdMap: Record<EnemyArchetype, number> = {
+    trooper: 2.3,
+    swarmer: 3.6,
+    gunner: 1.7,
+    shield_warden: 1.8,
+    sniper: 1.4,
+  };
+  const cdMap: Record<EnemyArchetype, number> = {
+    trooper: 1.6,
+    swarmer: 1.2,
+    gunner: 2.2,
+    shield_warden: 1.9,
+    sniper: 2.7,
+  };
+  const maxHp = hpMap[archetype];
+  run.enemies.push({
+    id: run.nextId++,
+    archetype,
+    pos: clampArena({ x, y }),
+    vel: { x: 0, y: 0 },
+    radius: archetype === 'shield_warden' ? 0.82 : 0.68,
+    hp: maxHp,
+    maxHp,
+    facing: Math.PI / 2,
+    moveSpeed: spdMap[archetype],
+    attackCd: cdMap[archetype],
+    attackTimer: 0.7 + nextRand(run) * 0.9,
+    windupTimer: 0,
+    shieldFront: archetype === 'shield_warden',
+    doomMarked: false,
+    hitFlash: 0,
+    stunTimer: 0,
+    walkCycle: 0,
+  });
+}
+
+function spawnWave(run: BlitzRunState, waveIdx: number): void {
+  const meta = BLITZ_CHAMBERS[run.chamberIndex];
+  if (!meta) return;
+  const wave = meta.waves[waveIdx];
+  if (!wave) return;
+  run.waveIndex = waveIdx;
+  for (const e of wave.enemies) {
+    spawnEnemy(run, e.archetype, e.x, e.y);
+  }
+  if (wave.mines) {
+    for (const m of wave.mines) {
+      run.mines.push({
+        id: run.nextId++,
+        pos: clampArena({ x: m.x, y: m.y }),
+        vel: { x: m.vx ?? 0, y: m.vy ?? 0 },
+        radius: 0.72,
+        pulsePhase: nextRand(run) * Math.PI * 2,
+      });
+    }
+  }
+}
+
+function loadChamber(run: BlitzRunState, chamberIndex: number): void {
+  const meta = BLITZ_CHAMBERS[chamberIndex] ?? BLITZ_CHAMBERS[0];
+  if (!meta) throw new Error(`Invalid chamberIndex ${chamberIndex}`);
+  run.chamberIndex = meta.index;
+  run.biome = meta.biome;
+  run.chamberCode = meta.code;
+  run.chamberTitle = meta.title;
+  run.waveIndex = 0;
+  run.totalWaves = meta.waves.length;
+  run.chamberClearDelay = 0;
+  run.elapsed = 0;
+  run.hitstopTimer = 0;
+  run.timeScale = 1;
+
+  run.orc.pos = { x: ARENA_W * 0.5, y: ARENA_H - 4.2 };
+  run.orc.facing = -Math.PI / 2;
+  run.orc.dashPips = run.orc.maxDashPips;
+  run.orc.focus = run.orc.maxFocus;
+  run.orc.invulnTimer = 0.6;
+  run.orc.dashAnimTimer = 0;
+
+  run.enemies = [];
+  run.mines = [];
+  run.projectiles = [];
+  run.telegraphs = [];
+  run.ribbons = [];
+  run.corpses = [];
+  run.splatters = [];
+  run.particles = [];
+  run.vfx = [];
+
+  run.props = meta.props.map((p) => ({
+    id: run.nextId++,
+    kind: p.kind,
+    pos: { x: p.x, y: p.y },
+    radius: p.kind === 'pillar' ? 1.0 : 0.82,
+    intact: true,
+    respawnTimer: 0,
+    hitFlash: 0,
+  }));
+
+  if (meta.isBoss && meta.bossId) {
+    run.boss = buildBlitzBoss(meta.bossId, () => run.nextId++);
+    pushBanner(run, `${run.boss.name} — ${run.boss.subtitle}`, '#facc15', 4.5);
+  } else {
+    run.boss = null;
+    spawnWave(run, 0);
+    pushBanner(run, `CHAMBER ${meta.code}: ${meta.title}`, '#4ade80', 2.8);
+  }
+}
+
+export function createBlitzRun(seed = 1981): BlitzRunState {
+  const run: BlitzRunState = {
+    seed,
+    rngState: seed | 0,
+    nextId: 10,
+    phase: 'title',
+    chamberIndex: 0,
+    biome: 'volcanic',
+    chamberCode: '1-1',
+    chamberTitle: 'SCRAP-YARD WARM-UP',
+    waveIndex: 0,
+    totalWaves: 2,
+    chamberClearDelay: 0,
+    elapsed: 0,
+    totalRunElapsed: 0,
+    hitstopTimer: 0,
+    timeScale: 1,
+    shakeIntensity: 0,
+    orc: {
+      pos: { x: ARENA_W * 0.5, y: ARENA_H - 4.2 },
+      radius: 0.72,
+      facing: -Math.PI / 2,
+      hp: 5,
+      maxHp: 5,
+      invulnTimer: 0,
+      hitFlash: 0,
+      dashPips: 3,
+      maxDashPips: 3,
+      focus: BASE_FOCUS_MAX,
+      maxFocus: BASE_FOCUS_MAX,
+      rage: 0,
+      waaaghTimer: 0,
+      dashAnimTimer: 0,
+      dashPose: 'slash_a',
+      blitzTier: 0,
+      blitzTimer: 0,
+      comboCount: 0,
+      bestCombo: 0,
+    },
+    enemies: [],
+    boss: null,
+    mines: [],
+    props: [],
+    projectiles: [],
+    telegraphs: [],
+    ribbons: [],
+    corpses: [],
+    splatters: [],
+    particles: [],
+    vfx: [],
+    audioEvents: [],
+    boons: [],
+    draftChoices: [],
+    bannerText: '',
+    bannerColor: '#facc15',
+    bannerTimer: 0,
+    score: 0,
+    totalKills: 0,
+    totalDeflects: 0,
+    totalMultiSlices: 0,
+    bossesDefeated: 0,
+  };
+  loadChamber(run, 0);
+  run.phase = 'title';
+  return run;
+}
+
+export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
+  run.rngState = (run.seed + Math.floor(run.totalRunElapsed * 100) + 31) | 0;
+  run.nextId = 10;
+  run.totalRunElapsed = 0;
+  run.boons = [];
+  run.draftChoices = [];
+  run.score = 0;
+  run.totalKills = 0;
+  run.totalDeflects = 0;
+  run.totalMultiSlices = 0;
+  run.bossesDefeated = 0;
+
+  run.orc.maxHp = 5;
+  run.orc.hp = 5;
+  run.orc.maxDashPips = 3;
+  run.orc.dashPips = 3;
+  run.orc.maxFocus = BASE_FOCUS_MAX;
+  run.orc.focus = BASE_FOCUS_MAX;
+  run.orc.rage = 0;
+  run.orc.waaaghTimer = 0;
+  run.orc.blitzTier = 0;
+  run.orc.blitzTimer = 0;
+  run.orc.comboCount = 0;
+  run.orc.bestCombo = 0;
+
+  // Give starter boons if jumping straight to a Boss practice chamber
+  if (startChamber === 3) {
+    run.boons = ['storm_wake', 'triple_split_deflect'];
+  } else if (startChamber === 7) {
+    run.boons = ['storm_wake', 'triple_split_deflect', 'cinder_nova', 'wall_slam_shockwave'];
+  }
+
+  loadChamber(run, clamp(startChamber, 0, TOTAL_CHAMBERS - 1));
+  run.phase = 'playing';
+}
+
+export function selectBoon(run: BlitzRunState, boonId: BoonId): boolean {
+  if (run.phase !== 'boon_draft') return false;
+  if (!run.draftChoices.includes(boonId)) return false;
+  run.boons.push(boonId);
+  emitAudio(run, 'boon_pick');
+
+  // Immediate stat-mutating boons
+  if (boonId === 'overcharged_pips') {
+    run.orc.maxDashPips = 4;
+    run.orc.dashPips = 4;
+  } else if (boonId === 'chronos_master') {
+    run.orc.maxFocus = BASE_FOCUS_MAX * 1.6;
+    run.orc.focus = run.orc.maxFocus;
+  } else if (boonId === 'iron_hide') {
+    run.orc.maxHp += 2;
+    run.orc.hp = Math.min(run.orc.maxHp, run.orc.hp + 2);
+  }
+
+  // Biome transition heal (+1 Heart after beating Boss 1!)
+  if (run.chamberIndex === 3) {
+    run.orc.hp = Math.min(run.orc.maxHp, run.orc.hp + 1);
+  }
+
+  const nextIdx = run.chamberIndex + 1;
+  if (nextIdx >= TOTAL_CHAMBERS) {
+    run.phase = 'victory';
+    emitAudio(run, 'victory');
+    return true;
+  }
+
+  loadChamber(run, nextIdx);
+  run.phase = 'playing';
+  return true;
+}
+
+// =============================================================================
+// Rage / WAAAGH!! Dragonblade Overdrive
+// =============================================================================
+
+function addRage(run: BlitzRunState, baseAmount: number): void {
+  if (run.orc.waaaghTimer > 0) return;
+  const mult = hasBoon(run, 'fury_furnace') ? 1.45 : 1.0;
+  run.orc.rage = Math.min(100, run.orc.rage + baseAmount * mult);
+}
+
+export function activateWaaagh(run: BlitzRunState): boolean {
+  if (run.phase !== 'playing') return false;
+  if (run.orc.rage < 100 || run.orc.waaaghTimer > 0) return false;
+  run.orc.rage = 0;
+  run.orc.waaaghTimer = hasBoon(run, 'fury_furnace') ? 7.5 : 5.5;
+  run.orc.dashPips = run.orc.maxDashPips;
+  run.orc.invulnTimer = Math.max(run.orc.invulnTimer, 0.8);
+  run.orc.dashAnimTimer = 0.45;
+  run.orc.dashPose = 'roar';
+  emitAudio(run, 'waaagh');
+  pushShake(run, 14);
+  pushVfx(run, {
+    kind: 'ring_burst',
+    pos: { ...run.orc.pos },
+    radius: 7.5,
+    color: '#4ade80',
+    duration: 0.55,
+  });
+  spawnParticles(run, run.orc.pos, 26, '#4ade80', '#facc15', 4, 14, 2.5, 5.5, 0.3, 0.75, true);
+  pushBanner(run, 'WAAAGH!! DRAGONBLADE OVERDRIVE — PIERCE ALL SHIELDS!!', '#4ade80', 3.0);
+  return true;
+}
+
+// =============================================================================
+// Orc-Anchored Swift Strike Preview & Execution (Fruit Ninja x Genji x Katana Zero)
+// =============================================================================
+
+function computeSwipeEnd(
+  run: BlitzRunState,
+  dx: number,
+  dy: number,
+): { end: Vec2; valid: boolean } {
+  const rawLen = Math.hypot(dx, dy);
+  if (rawLen < 0.75) {
+    return { end: { ...run.orc.pos }, valid: false };
+  }
+  const len = clamp(rawLen * 1.15, MIN_SWIPE_LEN, MAX_SWIPE_LEN);
+  const ux = dx / rawLen;
+  const uy = dy / rawLen;
+  const start = run.orc.pos;
+  let bestT = 1.0;
+
+  // Stop cleanly in front of any intact Obsidian Pillar directly blocking the landing path
+  for (const p of run.props) {
+    if (!p.intact || p.kind !== 'pillar') continue;
+    const rawEnd = { x: start.x + ux * len, y: start.y + uy * len };
+    const hit = pointToSegment(p.pos, start, rawEnd);
+    const blockRad = p.radius + run.orc.radius * 0.65;
+    if (hit.dist < blockRad && hit.t > 0.05) {
+      const backoff = Math.sqrt(Math.max(0, blockRad * blockRad - hit.dist * hit.dist)) / len;
+      const stopT = Math.max(0.05, hit.t - backoff);
+      if (stopT < bestT) bestT = stopT;
+    }
+  }
+
+  const end = clampArena({
+    x: start.x + ux * len * bestT,
+    y: start.y + uy * len * bestT,
+  });
+  pushOutOfPillars(end, run.orc.radius, run.props);
+  return { end: clampArena(end), valid: dist(start, end) >= 0.8 };
+}
+
+function getNearestHostilePos(
+  run: BlitzRunState,
+  from: Vec2,
+  preferId: number | null,
+): Vec2 | null {
+  if (preferId !== null) {
+    if (run.boss && run.boss.hp > 0 && run.boss.id === preferId) return run.boss.pos;
+    const pref = run.enemies.find((e) => e.hp > 0 && e.id === preferId);
+    if (pref) return pref.pos;
+  }
+  let bestD = Infinity;
+  let best: Vec2 | null = null;
+  for (const e of run.enemies) {
+    if (e.hp <= 0) continue;
+    const d = dist(from, e.pos);
+    if (d < bestD) {
+      bestD = d;
+      best = e.pos;
+    }
+  }
+  if (run.boss && run.boss.hp > 0) {
+    const bd = dist(from, run.boss.pos);
+    if (bd < bestD) best = run.boss.pos;
+  }
+  return best;
+}
+
+export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): SwipePreview {
+  const start = { ...run.orc.pos };
+  const { end, valid } = computeSwipeEnd(run, dx, dy);
+  const hasPip = run.orc.dashPips >= 0.99 || run.orc.waaaghTimer > 0;
+  if (!valid) {
+    return {
+      start,
+      end,
+      valid: false,
+      hasPip,
+      targets: [],
+      killCount: 0,
+      deflectCount: 0,
+      hitsMine: false,
+      willRefundPip: false,
+    };
+  }
+
+  const segLen = Math.max(0.01, dist(start, end));
+  const dirX = (end.x - start.x) / segLen;
+  const dirY = (end.y - start.y) / segLen;
+  const isWaaagh = run.orc.waaaghTimer > 0;
+  const slashWidth = isWaaagh ? 1.75 : 1.18;
+
+  const hits: { t: number; item: SwipePreviewTarget }[] = [];
+  let mineStopT = 2.0;
+
+  // Check Mines first so preview truncates visually at mine danger if needed
+  for (const m of run.mines) {
+    const seg = pointToSegment(m.pos, start, end);
+    if (seg.dist <= m.radius + 0.45) {
+      if (seg.t < mineStopT) mineStopT = seg.t;
+      hits.push({ t: seg.t, item: { id: m.id, pos: { ...m.pos }, kind: 'mine' } });
+    }
+  }
+
+  // Count how many enemies are in the cut for accurate multi-slice kill preview!
+  const enemyHits: { t: number; e: BlitzEnemy; blocked: boolean; backstab: boolean }[] = [];
+  for (const e of run.enemies) {
+    if (e.hp <= 0) continue;
+    const seg = pointToSegment(e.pos, start, end);
+    if (seg.dist <= e.radius + slashWidth && seg.t <= mineStopT + 0.02) {
+      const faceDot = Math.cos(e.facing) * dirX + Math.sin(e.facing) * dirY;
+      const blocked = e.shieldFront && !isWaaagh && faceDot < -0.25;
+      const backstab = e.shieldFront && !blocked && faceDot > 0.22;
+      enemyHits.push({ t: seg.t, e, blocked, backstab });
+    }
+  }
+
+  const unblockedCount = enemyHits.filter((x) => !x.blocked).length;
+  const baseDmg = isWaaagh ? 112 : 68;
+  const multiBonus = 1 + Math.max(0, unblockedCount - 1) * 0.25;
+  const butcherMult = hasBoon(run, 'backstab_butcher') ? 2.5 : 2.0;
+
+  let killCount = 0;
+  for (const eh of enemyHits) {
+    const critMult =
+      eh.backstab || (unblockedCount >= 3 && hasBoon(run, 'backstab_butcher')) ? butcherMult : 1.0;
+    const dmg = eh.blocked ? 0 : Math.round(baseDmg * multiBonus * critMult);
+    const willKill = !eh.blocked && dmg >= eh.e.hp;
+    if (willKill) killCount += 1;
+    hits.push({
+      t: eh.t,
+      item: {
+        id: eh.e.id,
+        pos: { ...eh.e.pos },
+        kind: 'enemy',
+        willKill,
+        blockedByShield: eh.blocked,
+        backstab: eh.backstab,
+      },
+    });
+  }
+
+  // Boss in cut
+  if (run.boss && run.boss.hp > 0) {
+    const seg = pointToSegment(run.boss.pos, start, end);
+    if (seg.dist <= run.boss.radius + slashWidth && seg.t <= mineStopT + 0.02) {
+      const stagMult = run.boss.staggerTimer > 0 ? 2.0 : 1.0;
+      const dmg = Math.round(baseDmg * multiBonus * stagMult);
+      const willKill = dmg >= run.boss.hp;
+      if (willKill) killCount += 1;
+      hits.push({
+        t: seg.t,
+        item: { id: run.boss.id, pos: { ...run.boss.pos }, kind: 'boss', willKill },
+      });
+    }
+  }
+
+  // Deflectable Projectiles in cut
+  let deflectCount = 0;
+  for (const pr of run.projectiles) {
+    if (pr.team !== 'enemy' || !pr.deflectable) continue;
+    const seg = pointToSegment(pr.pos, start, end);
+    if (seg.dist <= pr.radius + slashWidth + 0.55 && seg.t <= mineStopT + 0.02) {
+      deflectCount += 1;
+      const targetPos = getNearestHostilePos(run, pr.pos, pr.sourceId);
+      const ang = targetPos
+        ? Math.atan2(targetPos.y - pr.pos.y, targetPos.x - pr.pos.x)
+        : Math.atan2(-pr.vel.y, -pr.vel.x);
+      hits.push({
+        t: seg.t,
+        item: {
+          id: pr.id,
+          pos: { ...pr.pos },
+          kind: 'bullet',
+          deflectDir: { x: Math.cos(ang), y: Math.sin(ang) },
+        },
+      });
+    }
+  }
+
+  // Plasma Coils in cut
+  let hitsCoil = false;
+  for (const p of run.props) {
+    if (!p.intact || p.kind !== 'plasma_coil') continue;
+    const seg = pointToSegment(p.pos, start, end);
+    if (seg.dist <= p.radius + slashWidth * 0.85 && seg.t <= mineStopT + 0.02) {
+      hitsCoil = true;
+      hits.push({ t: seg.t, item: { id: p.id, pos: { ...p.pos }, kind: 'coil' } });
+    }
+  }
+
+  hits.sort((a, b) => a.t - b.t);
+  const hitsMine = mineStopT <= 1.0;
+  return {
+    start,
+    end: hitsMine
+      ? {
+          x: start.x + (end.x - start.x) * mineStopT,
+          y: start.y + (end.y - start.y) * mineStopT,
+        }
+      : end,
+    valid: true,
+    hasPip,
+    targets: hits.map((h) => h.item),
+    killCount,
+    deflectCount,
+    hitsMine,
+    willRefundPip: !hitsMine && (killCount > 0 || deflectCount > 0 || hitsCoil),
+  };
+}
+
+// =============================================================================
+// Damage, Deaths, Coils, Mines & Duo Triggers
+// =============================================================================
+
+function hurtOrc(run: BlitzRunState, hearts: number): void {
+  if (run.phase !== 'playing' || run.orc.invulnTimer > 0) return;
+  run.orc.hp = Math.max(0, run.orc.hp - hearts);
+  run.orc.invulnTimer = 1.15;
+  run.orc.hitFlash = 0.28;
+  run.orc.blitzTier = 0;
+  run.orc.comboCount = 0;
+  emitAudio(run, 'hurt');
+  pushShake(run, 13);
+  pushFloatText(run, run.orc.pos, `-${hearts} HEART!!`, '#ef4444', true);
+  spawnParticles(run, run.orc.pos, 14, '#ef4444', '#facc15', 3, 10, 2.5, 4.5, 0.2, 0.5);
+
+  if (run.orc.hp <= 0) {
+    run.phase = 'defeat';
+    pushBanner(run, 'KRUMPED IN GLORY!! TAP RETRY FOR INSTANT REVENGE!', '#ef4444', 6);
+  }
+}
+
+function killEnemy(
+  run: BlitzRunState,
+  enemy: BlitzEnemy,
+  slashAngle: number,
+  deathKind: DeathKind,
+): void {
+  enemy.hp = 0;
+  run.totalKills += 1;
+  run.orc.comboCount += 1;
+  if (run.orc.comboCount > run.orc.bestCombo) run.orc.bestCombo = run.orc.comboCount;
+  run.score += 100 * (1 + run.orc.blitzTier);
+  addRage(run, 12);
+
+  const splatColor =
+    deathKind === 'electrocute' ? '#38bdf8' : deathKind === 'incinerate' ? '#f97316' : '#991b1b';
+  pushSplatter(
+    run,
+    enemy.pos.x,
+    enemy.pos.y,
+    deathKind === 'pancake' ? 1.3 : 1.1,
+    splatColor,
+    deathKind === 'pancake' ? 'crater' : deathKind === 'incinerate' ? 'scorch' : 'blood',
+  );
+  pushCorpse(
+    run,
+    enemy.pos,
+    Math.cos(slashAngle) * 3.8,
+    Math.sin(slashAngle) * 3.8,
+    slashAngle,
+    deathKind,
+  );
+  spawnParticles(
+    run,
+    enemy.pos,
+    12,
+    deathKind === 'electrocute' ? '#38bdf8' : deathKind === 'incinerate' ? '#f97316' : '#ef4444',
+    '#fef08a',
+    3,
+    11,
+    2,
+    4.5,
+    0.2,
+    0.55,
+    deathKind === 'electrocute' || deathKind === 'incinerate',
+  );
+
+  // Cinder Nova boon: every kill erupts in a fiery nova that ALSO clears nearby Mines!
+  if (hasBoon(run, 'cinder_nova')) {
+    pushVfx(run, {
+      kind: 'explosion',
+      pos: { ...enemy.pos },
+      radius: 3.1,
+      color: '#f97316',
+      duration: 0.4,
+    });
+    for (let i = run.mines.length - 1; i >= 0; i--) {
+      const m = run.mines[i];
+      if (m && dist(enemy.pos, m.pos) <= 3.4) {
+        pushFloatText(run, m.pos, 'MINE CLEARED!', '#4ade80');
+        run.mines.splice(i, 1);
+      }
+    }
+    for (const other of run.enemies) {
+      if (other.hp > 0 && other.id !== enemy.id && dist(enemy.pos, other.pos) <= 3.1) {
+        damageEnemy(run, other, 65, slashAngle, 'incinerate');
+      }
+    }
+    if (run.boss && run.boss.hp > 0 && dist(enemy.pos, run.boss.pos) <= 3.1 + run.boss.radius) {
+      damageBoss(run, 65, 'incinerate');
+    }
+  }
+}
+
+function damageEnemy(
+  run: BlitzRunState,
+  enemy: BlitzEnemy,
+  amount: number,
+  slashAngle: number,
+  deathKind: DeathKind,
+): boolean {
+  if (run.phase !== 'playing' || enemy.hp <= 0) return false;
+  enemy.hp = Math.max(0, enemy.hp - amount);
+  enemy.hitFlash = 0.16;
+  if (enemy.hp <= 0) {
+    killEnemy(run, enemy, slashAngle, deathKind);
+    return true;
+  }
+  return false;
+}
+
+function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind): boolean {
+  const b = run.boss;
+  if (run.phase !== 'playing' || !b || b.hp <= 0) return false;
+  const mult = b.staggerTimer > 0 ? 2.0 : 1.0;
+  const dmg = Math.max(1, Math.round(rawAmount * mult));
+  b.hp = Math.max(0, b.hp - dmg);
+  b.hitFlash = 0.16;
+  run.score += dmg;
+  addRage(run, Math.min(18, dmg * 0.12));
+
+  if (dmg >= 55) {
+    pushFloatText(
+      run,
+      { x: b.pos.x + (nextRand(run) - 0.5) * 1.4, y: b.pos.y - 1.1 },
+      `-${dmg}${mult > 1 ? '!!' : ''}`,
+      mult > 1 ? '#facc15' : '#f8fafc',
+      mult > 1,
+    );
+  }
+
+  if (b.hp <= 0) {
+    const bossName = b.name;
+    const bossPos = { ...b.pos };
+    run.boss = null;
+    run.bossesDefeated += 1;
+    run.score += 1500;
+    run.hitstopTimer = Math.max(run.hitstopTimer, 0.12);
+    pushShake(run, 18);
+    emitAudio(run, 'coil_boom');
+    pushVfx(run, {
+      kind: 'explosion',
+      pos: bossPos,
+      radius: 5.5,
+      color: '#facc15',
+      duration: 0.75,
+    });
+    spawnParticles(run, bossPos, 36, '#f97316', '#facc15', 4, 16, 3, 6, 0.35, 0.9, true);
+    run.enemies = [];
+    run.mines = [];
+    run.projectiles = [];
+    run.telegraphs = [];
+    run.chamberClearDelay = 0.95;
+    pushBanner(run, `${bossName} OBLITERATED!!`, '#4ade80', 2.5);
+    return true;
+  }
+  return false;
+}
+
+function detonateMercifulMarks(run: BlitzRunState): void {
+  if (!hasBoon(run, 'merciful_krump')) return;
+  let detonated = 0;
+  for (const e of run.enemies) {
+    if (e.hp > 0 && e.doomMarked) {
+      e.doomMarked = false;
+      detonated += 1;
+      pushVfx(run, {
+        kind: 'explosion',
+        pos: { ...e.pos },
+        radius: 2.4,
+        color: '#e879f9',
+        duration: 0.35,
+      });
+      damageEnemy(run, e, 130, 0, 'electrocute');
+    }
+  }
+  if (run.boss && run.boss.hp > 0 && run.boss.doomMarked) {
+    run.boss.doomMarked = false;
+    detonated += 1;
+    pushVfx(run, {
+      kind: 'explosion',
+      pos: { ...run.boss.pos },
+      radius: 3.0,
+      color: '#e879f9',
+      duration: 0.4,
+    });
+    damageBoss(run, 130, 'electrocute');
+  }
+  if (detonated > 0) {
+    pushFloatText(run, run.orc.pos, `MERCIFUL KRUMP x${detonated}!!`, '#e879f9', true);
+  }
+}
+
+function detonatePlasmaCoil(run: BlitzRunState, prop: BlitzProp): number {
+  if (!prop.intact || prop.kind !== 'plasma_coil') return 0;
+  prop.intact = false;
+  prop.respawnTimer = 14.0;
+  emitAudio(run, 'coil_boom');
+  pushShake(run, 13);
+  pushVfx(run, {
+    kind: 'explosion',
+    pos: { ...prop.pos },
+    radius: 4.3,
+    color: '#38bdf8',
+    duration: 0.5,
+  });
+  pushSplatter(run, prop.pos.x, prop.pos.y, 2.2, '#0284c7', 'scorch');
+  spawnParticles(run, prop.pos, 24, '#38bdf8', '#fef08a', 4, 14, 2.5, 5.5, 0.25, 0.7, true);
+  pushFloatText(run, prop.pos, 'COIL DETONATED!!', '#38bdf8', true);
+
+  let coilKills = 0;
+  for (let i = run.mines.length - 1; i >= 0; i--) {
+    const m = run.mines[i];
+    if (m && dist(prop.pos, m.pos) <= 4.5) run.mines.splice(i, 1);
+  }
+  for (const e of run.enemies) {
+    if (e.hp > 0 && dist(prop.pos, e.pos) <= 4.3 + e.radius) {
+      if (damageEnemy(run, e, 165, 0, 'gib')) coilKills += 1;
+    }
+  }
+  if (run.boss && run.boss.hp > 0 && dist(prop.pos, run.boss.pos) <= 4.3 + run.boss.radius) {
+    if (damageBoss(run, 175, 'gib')) coilKills += 1;
+  }
+  return coilKills;
+}
+
+export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boolean {
+  if (run.phase !== 'playing') return false;
+  const preview = previewSwipeCut(run, dx, dy);
+  if (!preview.valid || !preview.hasPip) return false;
+
+  const isWaaagh = run.orc.waaaghTimer > 0;
+  if (!isWaaagh) {
+    run.orc.dashPips = Math.max(0, run.orc.dashPips - 1.0);
+  }
+
+  const start = preview.start;
+  const end = preview.end;
+  const slashAngle = Math.atan2(end.y - start.y, end.x - start.x);
+  run.orc.facing = slashAngle;
+  run.orc.pos = { ...end };
+  run.orc.dashAnimTimer = 0.28;
+  run.orc.dashPose = isWaaagh ? 'spin' : run.orc.dashPose === 'slash_a' ? 'slash_b' : 'slash_a';
+
+  // Tapered Fruit-Ninja Blade Ribbon along the exact strike stroke!
+  const ribbonColor = isWaaagh
+    ? '#4ade80'
+    : hasBoon(run, 'storm_wake')
+      ? '#38bdf8'
+      : hasBoon(run, 'magma_trail')
+        ? '#f97316'
+        : '#facc15';
+  run.ribbons.push({
+    id: run.nextId++,
+    x1: start.x,
+    y1: start.y,
+    x2: end.x,
+    y2: end.y,
+    color: ribbonColor,
+    coreColor: '#ffffff',
+    width: isWaaagh ? 1.35 : 0.72,
+    isWaaagh,
+    age: 0,
+    duration: 0.34,
+  });
+
+  // Resolve Mine Impact first (stops combo & hurts Orc BEFORE granting dash i-frames!)
+  if (preview.hitsMine) {
+    const mineTarget = preview.targets.find((t) => t.kind === 'mine');
+    if (mineTarget) {
+      const mIdx = run.mines.findIndex((m) => m.id === mineTarget.id);
+      if (mIdx >= 0) run.mines.splice(mIdx, 1);
+      emitAudio(run, 'mine_boom');
+      pushVfx(run, {
+        kind: 'explosion',
+        pos: { ...mineTarget.pos },
+        radius: 3.4,
+        color: '#ef4444',
+        duration: 0.5,
+      });
+      pushSplatter(run, mineTarget.pos.x, mineTarget.pos.y, 1.8, '#991b1b', 'crater');
+      // Bounce back safely away from mine blast
+      run.orc.pos = clampArena({
+        x: mineTarget.pos.x - Math.cos(slashAngle) * 2.1,
+        y: mineTarget.pos.y - Math.sin(slashAngle) * 2.1,
+      });
+      pushOutOfPillars(run.orc.pos, run.orc.radius, run.props);
+      run.hitstopTimer = Math.max(run.hitstopTimer, 0.08);
+      hurtOrc(run, 1);
+      return true;
+    }
+  }
+
+  // Grant crisp Swift-Strike dash i-frames when NOT slicing into a Mine!
+  run.orc.invulnTimer = Math.max(run.orc.invulnTimer, 0.2);
+
+  // Resolve Deflects, Coils, Enemies, & Boss in spatial order!
+  let kills = 0;
+  let deflects = 0;
+  let coils = 0;
+  let blockedCount = 0;
+  let hitAny = false;
+
+  const enemyTargets = preview.targets.filter((t) => t.kind === 'enemy' && !t.blockedByShield);
+  const baseDmg = isWaaagh ? 112 : 68;
+  const multiBonus = 1 + Math.max(0, enemyTargets.length - 1) * 0.25;
+  const butcherMult = hasBoon(run, 'backstab_butcher') ? 2.5 : 2.0;
+
+  for (const t of preview.targets) {
+    if (run.phase !== 'playing') break;
+
+    if (t.kind === 'bullet') {
+      const pr = run.projectiles.find((p) => p.id === t.id && p.team === 'enemy');
+      if (pr && t.deflectDir) {
+        deflects += 1;
+        run.totalDeflects += 1;
+        hitAny = true;
+        addRage(run, 16);
+        pr.team = 'player';
+        pr.deflectable = false;
+        pr.color = '#38bdf8';
+        pr.damage = 90;
+        pr.bouncesLeft = hasBoon(run, 'rokkit_pinball') ? 2 : 0;
+        pr.homing = hasBoon(run, 'triple_split_deflect');
+        const speed = Math.max(18, Math.hypot(pr.vel.x, pr.vel.y) * 2.1);
+        pr.vel.x = t.deflectDir.x * speed;
+        pr.vel.y = t.deflectDir.y * speed;
+        pr.age = 0;
+        pr.life = 2.0;
+        emitAudio(run, 'deflect');
+        pushFloatText(run, pr.pos, 'DEFLECT!!', '#38bdf8', true);
+        spawnParticles(run, pr.pos, 10, '#38bdf8', '#ffffff', 4, 12, 2, 4, 0.15, 0.4, true);
+
+        // Triple-Split Deflect boon: spawn 2 extra homing flank rokkits!
+        if (hasBoon(run, 'triple_split_deflect')) {
+          const baseAng = Math.atan2(t.deflectDir.y, t.deflectDir.x);
+          for (const spread of [-0.32, 0.32]) {
+            run.projectiles.push({
+              id: run.nextId++,
+              team: 'player',
+              pos: { ...pr.pos },
+              vel: {
+                x: Math.cos(baseAng + spread) * speed * 0.95,
+                y: Math.sin(baseAng + spread) * speed * 0.95,
+              },
+              radius: 0.45,
+              damage: 70,
+              deflectable: false,
+              color: '#4ade80',
+              bouncesLeft: hasBoon(run, 'rokkit_pinball') ? 1 : 0,
+              homing: true,
+              sourceId: null,
+              age: 0,
+              life: 2.0,
+            });
+          }
+        }
+
+        // Static Deflect boon: zap 2 nearby enemies with chain lightning!
+        if (hasBoon(run, 'static_deflect')) {
+          const near = run.enemies
+            .filter((e) => e.hp > 0 && dist(pr.pos, e.pos) <= 8.5)
+            .slice(0, 2);
+          for (const ne of near) {
+            pushVfx(run, {
+              kind: 'lightning',
+              pos: { ...pr.pos },
+              targetPos: { ...ne.pos },
+              color: '#38bdf8',
+              duration: 0.25,
+            });
+            if (damageEnemy(run, ne, 75, slashAngle, 'electrocute')) kills += 1;
+          }
+        }
+        detonateMercifulMarks(run);
+      }
+    } else if (t.kind === 'coil') {
+      const prop = run.props.find((p) => p.id === t.id && p.intact);
+      if (prop) {
+        coils += 1;
+        hitAny = true;
+        kills += detonatePlasmaCoil(run, prop);
+      }
+    } else if (t.kind === 'enemy') {
+      const e = run.enemies.find((x) => x.id === t.id && x.hp > 0);
+      if (!e) continue;
+      if (t.blockedByShield) {
+        blockedCount += 1;
+        emitAudio(run, 'shield_clang');
+        pushFloatText(run, e.pos, 'SHIELD BLOCKED!', '#facc15');
+        spawnParticles(run, e.pos, 8, '#38bdf8', '#facc15', 3, 9, 2, 3.5, 0.15, 0.35, true);
+        continue;
+      }
+      hitAny = true;
+      const isCrit =
+        Boolean(t.backstab) || (enemyTargets.length >= 3 && hasBoon(run, 'backstab_butcher'));
+      const dmg = Math.round(baseDmg * multiBonus * (isCrit ? butcherMult : 1.0));
+      const dKind: DeathKind =
+        isCrit && enemyTargets.length >= 3
+          ? 'gib'
+          : hasBoon(run, 'storm_wake')
+            ? 'electrocute'
+            : hasBoon(run, 'magma_trail')
+              ? 'incinerate'
+              : 'bisect';
+      if (hasBoon(run, 'merciful_krump')) e.doomMarked = true;
+      pushVfx(run, {
+        kind: 'slash_arc',
+        pos: { ...e.pos },
+        angle: slashAngle,
+        radius: 1.8,
+        color: isWaaagh ? '#4ade80' : isCrit ? '#facc15' : '#f97316',
+        duration: 0.22,
+      });
+      if (t.backstab) pushFloatText(run, e.pos, `BACKSTAB -${dmg}!!`, '#4ade80', true);
+      // Wall-Slam Shockwave boon knockback!
+      if (hasBoon(run, 'wall_slam_shockwave')) {
+        e.vel.x += Math.cos(slashAngle) * 14.5;
+        e.vel.y += Math.sin(slashAngle) * 14.5;
+      }
+      if (damageEnemy(run, e, dmg, slashAngle, dKind)) {
+        kills += 1;
+      }
+    } else if (t.kind === 'boss' && run.boss && run.boss.hp > 0) {
+      hitAny = true;
+      const dmg = Math.round(baseDmg * multiBonus);
+      if (hasBoon(run, 'merciful_krump')) run.boss.doomMarked = true;
+      pushVfx(run, {
+        kind: 'slash_arc',
+        pos: { ...run.boss.pos },
+        angle: slashAngle,
+        radius: 2.6,
+        color: isWaaagh ? '#4ade80' : '#facc15',
+        duration: 0.26,
+      });
+      if (damageBoss(run, dmg, 'bisect')) kills += 1;
+    }
+  }
+
+  // Boon Trail Mutations along your Swipe Path!
+  if (hasBoon(run, 'storm_wake')) {
+    run.telegraphs.push({
+      id: run.nextId++,
+      team: 'player',
+      kind: 'lightning_trail',
+      pos: { ...start },
+      endPos: { ...end },
+      radius: 2.2,
+      damage: 45,
+      color: '#38bdf8',
+      age: 0,
+      duration: 0.45,
+      tickTimer: 0.05,
+    });
+  }
+  if (hasBoon(run, 'magma_trail')) {
+    run.telegraphs.push({
+      id: run.nextId++,
+      team: 'player',
+      kind: 'fire_trail',
+      pos: { ...start },
+      endPos: { ...end },
+      radius: 1.7,
+      damage: 22,
+      color: '#f97316',
+      age: 0,
+      duration: 2.5,
+      tickTimer: 0.35,
+    });
+  }
+  if (hasBoon(run, 'aftershock_dive')) {
+    pushVfx(run, {
+      kind: 'ring_burst',
+      pos: { ...end },
+      radius: 2.9,
+      color: '#facc15',
+      duration: 0.35,
+    });
+    for (const e of run.enemies) {
+      if (e.hp > 0 && dist(end, e.pos) <= 2.9 + e.radius) {
+        e.stunTimer = Math.max(e.stunTimer, 1.0);
+        if (damageEnemy(run, e, 55, slashAngle, 'pancake')) kills += 1;
+      }
+    }
+    if (run.boss && run.boss.hp > 0 && dist(end, run.boss.pos) <= 2.9 + run.boss.radius) {
+      damageBoss(run, 55, 'pancake');
+    }
+  }
+
+  // GENJI RESET + FRUIT NINJA BLITZ COMBOS + HITSTOP!
+  const didReset = kills > 0 || deflects > 0 || coils > 0;
+  if (didReset) {
+    run.orc.dashPips = Math.min(run.orc.maxDashPips, run.orc.dashPips + 1.0);
+  }
+
+  const totalAction = kills + deflects;
+  if (totalAction >= 3) {
+    run.totalMultiSlices += 1;
+    run.orc.blitzTier = Math.min(5, run.orc.blitzTier + 1);
+    run.orc.blitzTimer = 4.0;
+    addRage(run, 24);
+    run.hitstopTimer = Math.max(run.hitstopTimer, 0.08);
+    pushShake(run, 13);
+    emitAudio(run, 'kill_3');
+    pushFloatText(run, end, `${totalAction}x KRUMP BLITZ!!`, '#facc15', true);
+    if (hasBoon(run, 'god_blade_overdrive')) {
+      run.orc.waaaghTimer = Math.max(run.orc.waaaghTimer, 1.8);
+      pushFloatText(run, run.orc.pos, 'GOD-BLADE!!', '#e879f9', true);
+    }
+  } else if (totalAction === 2) {
+    run.totalMultiSlices += 1;
+    run.orc.blitzTimer = Math.max(run.orc.blitzTimer, 3.2);
+    addRage(run, 12);
+    run.hitstopTimer = Math.max(run.hitstopTimer, 0.055);
+    pushShake(run, 9);
+    emitAudio(run, 'kill_2');
+    pushFloatText(run, end, 'DOUBLE SLICE!!', '#4ade80', true);
+  } else if (kills === 1) {
+    run.orc.blitzTimer = Math.max(run.orc.blitzTimer, 2.5);
+    run.hitstopTimer = Math.max(run.hitstopTimer, 0.042);
+    pushShake(run, 6);
+    emitAudio(run, 'kill_1');
+  } else if (deflects > 0) {
+    run.hitstopTimer = Math.max(run.hitstopTimer, 0.05);
+    pushShake(run, 7);
+  } else if (hitAny) {
+    run.hitstopTimer = Math.max(run.hitstopTimer, 0.032);
+    pushShake(run, 5);
+    emitAudio(run, 'slash_crit');
+  } else if (blockedCount === 0) {
+    emitAudio(run, 'slash');
+  }
+
+  return true;
+}
+
+// =============================================================================
+// Boss Choreography (Boss 1 Scrap-Colossus & Boss 2 Magma Overlord Pyrox)
+// =============================================================================
+
+function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
+  b.scriptStep += 1;
+  const toOrc = Math.atan2(run.orc.pos.y - b.pos.y, run.orc.pos.x - b.pos.x);
+  b.facing = toOrc;
+
+  if (b.bossId === 'scrap_colossus') {
+    const step = b.scriptStep % 3;
+    if (step === 1) {
+      // GATLING FAN BARRAGE (5 Deflectable Shells!)
+      b.cast = {
+        kind: 'gatling_fan',
+        name: 'GATLING BARRAGE (DEFLECT!)',
+        elapsed: 0,
+        duration: 1.05,
+        targetPos: { ...run.orc.pos },
+        angle: toOrc,
+      };
+      pushBanner(run, 'GATLING FAN!! SWIPE ACROSS PINK SHELLS TO DEFLECT!!', '#38bdf8', 2.2);
+    } else if (step === 2) {
+      // CRUSHING OVERHEAD SLAM!
+      b.cast = {
+        kind: 'overhead_slam',
+        name: 'CRUSHING SLAM',
+        elapsed: 0,
+        duration: 1.55,
+        targetPos: { ...run.orc.pos },
+        angle: toOrc,
+      };
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'circle',
+        pos: { ...run.orc.pos },
+        radius: 3.7,
+        damage: 1,
+        color: '#ef4444',
+        age: 0,
+        duration: 1.55,
+      });
+    } else {
+      // BULL-CHARGE! Bait into Obsidian Pillar for 3.5s 2x STAGGER!
+      const endPos = clampArena({
+        x: b.pos.x + Math.cos(toOrc) * 14,
+        y: b.pos.y + Math.sin(toOrc) * 14,
+      });
+      b.cast = {
+        kind: 'bull_charge',
+        name: 'BULL-CHARGE (BAIT TO PILLAR!)',
+        elapsed: 0,
+        duration: 1.55,
+        targetPos: endPos,
+        angle: toOrc,
+      };
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'line',
+        pos: { ...b.pos },
+        endPos,
+        width: 2.6,
+        radius: 14,
+        damage: 0,
+        color: '#facc15',
+        age: 0,
+        duration: 1.55,
+      });
+      pushBanner(run, 'BULL-CHARGE!! BAIT COLOSSUS INTO A PILLAR FOR 2x STUN!', '#facc15', 2.4);
+    }
+    return;
+  }
+
+  // Boss 2: Magma Overlord Pyrox!
+  const step = b.scriptStep % 3;
+  if (step === 1) {
+    // FIREBALL VOLLEY (5 Deflectable Fireballs!)
+    b.cast = {
+      kind: 'fireball_volley',
+      name: 'MAGMA VOLLEY (DEFLECT!)',
+      elapsed: 0,
+      duration: 1.0,
+      targetPos: { ...run.orc.pos },
+      angle: toOrc,
+    };
+    pushBanner(run, 'MAGMA VOLLEY!! CROSS-SLASH FIREBALLS BACK AT PYROX!', '#38bdf8', 2.2);
+  } else if (step === 2) {
+    // 3-BAND MAGMA SAFETY DANCE (2 of 3 lanes erupt!)
+    const safeLane = Math.floor(b.scriptStep / 3) % 3;
+    for (let lane = 0; lane < 3; lane++) {
+      if (lane === safeLane) continue;
+      run.telegraphs.push({
+        id: run.nextId++,
+        team: 'enemy',
+        kind: 'band',
+        pos: { x: lane * 6 + 3, y: ARENA_H * 0.5 },
+        radius: 3,
+        bandXMin: lane * 6,
+        bandXMax: (lane + 1) * 6,
+        damage: 1,
+        color: '#f97316',
+        age: 0,
+        duration: 1.9,
+      });
+    }
+    const laneName = safeLane === 0 ? 'LEFT' : safeLane === 1 ? 'CENTER' : 'RIGHT';
+    pushBanner(run, `MAGMA DANCE!! SWIFT-STRIKE TO SAFE ${laneName} LANE!`, '#facc15', 2.4);
+    b.abilityCd = 3.2;
+  } else {
+    // MOLTEN DONUT RING (Zip INSIDE eye!) + Drop 1 Spiked Mine
+    run.telegraphs.push({
+      id: run.nextId++,
+      team: 'enemy',
+      kind: 'donut',
+      pos: { ...b.pos },
+      innerRadius: 3.6,
+      radius: 14.5,
+      damage: 1,
+      color: '#f97316',
+      age: 0,
+      duration: 1.95,
+    });
+    if (run.mines.length < 3) {
+      run.mines.push({
+        id: run.nextId++,
+        pos: clampArena({ x: 3.5 + nextRand(run) * 11, y: 12 + nextRand(run) * 7 }),
+        vel: { x: (nextRand(run) - 0.5) * 1.4, y: 0 },
+        radius: 0.72,
+        pulsePhase: 0,
+      });
+    }
+    pushBanner(run, 'MOLTEN DONUT!! ZIP INSIDE PYROX RING TO DODGE & SLICE!', '#f97316', 2.4);
+    b.abilityCd = 3.4;
+  }
+}
+
+function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
+  const cast = b.cast;
+  b.cast = null;
+  if (!cast) return;
+
+  if (cast.kind === 'gatling_fan' || cast.kind === 'fireball_volley') {
+    const count = 5;
+    const spread = 0.88;
+    const spd = cast.kind === 'fireball_volley' ? 9.8 : 9.0;
+    const col = cast.kind === 'fireball_volley' ? '#f97316' : '#f472b6';
+    for (let i = 0; i < count; i++) {
+      const ang = cast.angle - spread * 0.5 + (spread * i) / (count - 1);
+      run.projectiles.push({
+        id: run.nextId++,
+        team: 'enemy',
+        pos: { x: b.pos.x + Math.cos(ang) * 1.6, y: b.pos.y + Math.sin(ang) * 1.6 },
+        vel: { x: Math.cos(ang) * spd, y: Math.sin(ang) * spd },
+        radius: 0.45,
+        damage: 1,
+        deflectable: true,
+        color: col,
+        bouncesLeft: 0,
+        homing: false,
+        sourceId: b.id,
+        age: 0,
+        life: 3.4,
+      });
+    }
+    emitAudio(run, 'boss_slam');
+    b.abilityCd = 2.8;
+  } else if (cast.kind === 'overhead_slam') {
+    emitAudio(run, 'boss_slam');
+    pushShake(run, 12);
+    b.abilityCd = 2.6;
+  } else if (cast.kind === 'bull_charge') {
+    b.charging = true;
+    b.chargeDir = { x: Math.cos(cast.angle), y: Math.sin(cast.angle) };
+    b.chargeTimer = 1.05;
+    emitAudio(run, 'boss_slam');
+    b.abilityCd = 3.0;
+  }
+}
+
+// =============================================================================
+// Main Fixed-Timestep Pure Real-Time Loop (with Hitstop & Bullet-Time Focus!)
+// =============================================================================
+
+export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo = false): void {
+  if (run.phase !== 'playing') return;
+  const realDt = clamp(rawDtInput, 0, 0.05);
+  run.totalRunElapsed += realDt;
+
+  // Screen shake & banners decay in real time
+  run.shakeIntensity = Math.max(0, run.shakeIntensity - 34 * realDt);
+  if (run.bannerTimer > 0) run.bannerTimer = Math.max(0, run.bannerTimer - realDt);
+
+  // Hitstop micro-freeze (preserves crisp physical impact crunch!)
+  if (run.hitstopTimer > 0) {
+    run.hitstopTimer = Math.max(0, run.hitstopTimer - realDt);
+    return;
+  }
+
+  // Katana Zero Bullet-Time Focus Gauge while hold-dragging
+  if (aimingSlowMo && run.orc.focus > 0.03) {
+    run.timeScale = 0.22;
+    run.orc.focus = Math.max(0, run.orc.focus - realDt);
+  } else {
+    run.timeScale = 1.0;
+    const focusRegen = hasBoon(run, 'chronos_master') ? BASE_FOCUS_REGEN * 1.5 : BASE_FOCUS_REGEN;
+    run.orc.focus = Math.min(run.orc.maxFocus, run.orc.focus + focusRegen * realDt);
+  }
+
+  const dt = realDt * run.timeScale;
+  run.elapsed += dt;
+
+  // 1. Orc Timers, Dash Pip Recharge & Blitz Decay
+  const orc = run.orc;
+  if (orc.invulnTimer > 0) orc.invulnTimer = Math.max(0, orc.invulnTimer - dt);
+  if (orc.hitFlash > 0) orc.hitFlash = Math.max(0, orc.hitFlash - realDt);
+  if (orc.dashAnimTimer > 0) orc.dashAnimTimer = Math.max(0, orc.dashAnimTimer - realDt);
+  if (orc.waaaghTimer > 0) orc.waaaghTimer = Math.max(0, orc.waaaghTimer - dt);
+  if (orc.blitzTimer > 0) {
+    orc.blitzTimer = Math.max(0, orc.blitzTimer - dt);
+    if (orc.blitzTimer === 0) {
+      orc.blitzTier = 0;
+      orc.comboCount = 0;
+    }
+  }
+
+  const pipRate =
+    BASE_PIP_REGEN *
+    (hasBoon(run, 'overcharged_pips') ? 1.3 : 1.0) *
+    (orc.waaaghTimer > 0 ? 2.4 : 1.0);
+  if (orc.dashPips < orc.maxDashPips) {
+    orc.dashPips = Math.min(orc.maxDashPips, orc.dashPips + pipRate * dt);
+  }
+
+  // 2. Chamber Clear Transition -> Next Wave OR Hades War-God Boon Draft!
+  if (run.chamberClearDelay > 0) {
+    run.chamberClearDelay = Math.max(0, run.chamberClearDelay - realDt);
+    if (run.chamberClearDelay === 0) {
+      if (run.chamberIndex >= TOTAL_CHAMBERS - 1) {
+        run.phase = 'victory';
+        emitAudio(run, 'victory');
+      } else {
+        run.draftChoices = rollBoonChoices(run.boons, () => nextRand(run));
+        run.phase = 'boon_draft';
+      }
+      return;
+    }
+  }
+
+  // 3. Props (Plasma Coil Respawn)
+  for (const p of run.props) {
+    if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
+    if (!p.intact && p.kind === 'plasma_coil' && p.respawnTimer > 0) {
+      p.respawnTimer = Math.max(0, p.respawnTimer - dt);
+      if (p.respawnTimer === 0) {
+        p.intact = true;
+        pushFloatText(run, p.pos, 'COIL ARMED!', '#38bdf8');
+      }
+    }
+  }
+
+  // 4. Spiked Red Plasma Mines (Gentle patrol drift bouncing cleanly off walls)
+  for (const m of run.mines) {
+    m.pulsePhase += dt * 6;
+    m.pos.x += m.vel.x * dt;
+    m.pos.y += m.vel.y * dt;
+    if (m.pos.x <= 2.0 || m.pos.x >= ARENA_W - 2.0) m.vel.x *= -1;
+    if (m.pos.y <= 3.0 || m.pos.y >= ARENA_H - 2.5) m.vel.y *= -1;
+    m.pos = clampArena(m.pos);
+  }
+
+  // 5. Enemies (Movement, Shield Facing, Ranged Volleys, Wall-Slam Knockback!)
+  for (let i = run.enemies.length - 1; i >= 0; i--) {
+    const e = run.enemies[i];
+    if (!e || e.hp <= 0) {
+      run.enemies.splice(i, 1);
+      continue;
+    }
+    if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - realDt);
+    if (e.stunTimer > 0) {
+      e.stunTimer = Math.max(0, e.stunTimer - dt);
+      continue;
+    }
+
+    // Wall-Slam Knockback Physics (Hades Poseidon-style wall crunch!)
+    if (Math.hypot(e.vel.x, e.vel.y) > 0.4) {
+      e.pos.x += e.vel.x * dt;
+      e.pos.y += e.vel.y * dt;
+      const damp = Math.exp(-6.0 * dt);
+      e.vel.x *= damp;
+      e.vel.y *= damp;
+      const hitWall =
+        e.pos.x <= 1.35 ||
+        e.pos.x >= ARENA_W - 1.35 ||
+        e.pos.y <= 1.45 ||
+        e.pos.y >= ARENA_H - 1.35;
+      const hitPillar = run.props.some(
+        (p) => p.intact && p.kind === 'pillar' && dist(e.pos, p.pos) <= p.radius + e.radius + 0.15,
+      );
+      if (hitWall || hitPillar) {
+        e.vel.x = 0;
+        e.vel.y = 0;
+        emitAudio(run, 'wall_slam');
+        pushShake(run, 8);
+        pushFloatText(run, e.pos, 'WALL SLAM -90!!', '#facc15', true);
+        damageEnemy(run, e, 90, 0, 'pancake');
+      }
+      e.pos = clampArena(e.pos);
+      pushOutOfPillars(e.pos, e.radius, run.props);
+      if (e.hp <= 0) {
+        run.enemies.splice(i, 1);
+        continue;
+      }
+    }
+
+    const dToOrc = dist(e.pos, orc.pos);
+    const angToOrc = Math.atan2(orc.pos.y - e.pos.y, orc.pos.x - e.pos.x);
+    // Shield-Wardens turn slowly so you can genuinely out-flank their shield!
+    if (e.shieldFront) {
+      let diff = angToOrc - e.facing;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      e.facing += clamp(diff, -1.65 * dt, 1.65 * dt);
+    } else {
+      e.facing = angToOrc;
+    }
+
+    const isRanged = e.archetype === 'gunner' || e.archetype === 'sniper';
+    const desiredDist = e.archetype === 'sniper' ? 9.5 : e.archetype === 'gunner' ? 7.0 : 1.1;
+    if (dToOrc > desiredDist + 0.4) {
+      const step = e.moveSpeed * dt;
+      e.pos.x += Math.cos(angToOrc) * step;
+      e.pos.y += Math.sin(angToOrc) * step;
+      e.walkCycle += step;
+      pushOutOfPillars(e.pos, e.radius, run.props);
+      e.pos = clampArena(e.pos);
+    }
+
+    e.attackTimer -= dt;
+    if (e.attackTimer <= 0) {
+      if (isRanged) {
+        e.attackTimer = e.attackCd;
+        const speed = e.archetype === 'sniper' ? 12.2 : 8.4;
+        const shots = e.archetype === 'gunner' ? [-0.14, 0.14] : [0];
+        for (const off of shots) {
+          const a = angToOrc + off;
+          run.projectiles.push({
+            id: run.nextId++,
+            team: 'enemy',
+            pos: { x: e.pos.x + Math.cos(a) * 0.8, y: e.pos.y + Math.sin(a) * 0.8 },
+            vel: { x: Math.cos(a) * speed, y: Math.sin(a) * speed },
+            radius: 0.42,
+            damage: 1,
+            deflectable: true,
+            color: e.archetype === 'sniper' ? '#facc15' : '#f472b6',
+            bouncesLeft: 0,
+            homing: false,
+            sourceId: e.id,
+            age: 0,
+            life: 3.4,
+          });
+        }
+      } else if (dToOrc <= e.radius + orc.radius + 0.5) {
+        e.attackTimer = e.attackCd;
+        hurtOrc(run, 1);
+      }
+    }
+  }
+  if (run.phase !== 'playing') return;
+
+  // 6. Boss AI
+  if (run.boss && run.boss.hp > 0) {
+    const b = run.boss;
+    if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - realDt);
+    if (b.staggerTimer > 0) {
+      b.staggerTimer = Math.max(0, b.staggerTimer - dt);
+    } else if (b.charging) {
+      b.chargeTimer = Math.max(0, b.chargeTimer - dt);
+      const nx = b.pos.x + b.chargeDir.x * 13.0 * dt;
+      const ny = b.pos.y + b.chargeDir.y * 13.0 * dt;
+      const hitWall = nx <= 1.35 || nx >= ARENA_W - 1.35 || ny <= 1.45 || ny >= ARENA_H - 1.35;
+      b.pos = clampArena({ x: nx, y: ny });
+
+      let crashed = false;
+      for (const p of run.props) {
+        if (!p.intact || p.kind !== 'pillar') continue;
+        if (dist(b.pos, p.pos) <= b.radius + p.radius + 0.15) {
+          p.intact = false;
+          b.charging = false;
+          b.staggerTimer = 3.5;
+          emitAudio(run, 'pillar_crash');
+          pushShake(run, 16);
+          pushSplatter(run, p.pos.x, p.pos.y, 2.0, '#64748b', 'crater');
+          pushVfx(run, {
+            kind: 'explosion',
+            pos: { ...p.pos },
+            radius: 3.6,
+            color: '#facc15',
+            duration: 0.55,
+          });
+          damageBoss(run, 120, 'pancake');
+          pushFloatText(run, b.pos, 'PILLAR CRASH!! 2x STUN!!', '#facc15', true);
+          run.orc.dashPips = run.orc.maxDashPips;
+          crashed = true;
+          break;
+        }
+      }
+      if (!crashed) {
+        if (dist(b.pos, orc.pos) <= b.radius + orc.radius) hurtOrc(run, 1);
+        if (b.chargeTimer <= 0 || hitWall) b.charging = false;
+      }
+    } else if (b.cast) {
+      b.cast.elapsed += dt;
+      if (b.cast.elapsed >= b.cast.duration) finishBossCast(run, b);
+    } else {
+      const d = dist(b.pos, orc.pos);
+      b.facing = Math.atan2(orc.pos.y - b.pos.y, orc.pos.x - b.pos.x);
+      if (d > b.radius + orc.radius + 1.8) {
+        const step = 1.9 * dt;
+        b.pos.x += Math.cos(b.facing) * step;
+        b.pos.y += Math.sin(b.facing) * step;
+        b.walkCycle += step;
+        b.pos = clampArena(b.pos);
+      }
+      b.abilityCd -= dt;
+      if (b.abilityCd <= 0) triggerBossAbility(run, b);
+    }
+  }
+  if (run.phase !== 'playing') return;
+
+  // 7. Projectiles (Enemy Deflectable Shells & Deflected Player Counter-Rokkits!)
+  for (let i = run.projectiles.length - 1; i >= 0; i--) {
+    if (run.phase !== 'playing') return;
+    const pr = run.projectiles[i];
+    if (!pr) continue;
+    pr.age += dt;
+    if (pr.age >= pr.life) {
+      run.projectiles.splice(i, 1);
+      continue;
+    }
+
+    if (pr.team === 'player' && pr.homing) {
+      const target = getNearestHostilePos(run, pr.pos, null);
+      if (target) {
+        const spd = Math.hypot(pr.vel.x, pr.vel.y);
+        const curAng = Math.atan2(pr.vel.y, pr.vel.x);
+        const desAng = Math.atan2(target.y - pr.pos.y, target.x - pr.pos.x);
+        let diff = desAng - curAng;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const nextAng = curAng + clamp(diff, -5.5 * dt, 5.5 * dt);
+        pr.vel.x = Math.cos(nextAng) * spd;
+        pr.vel.y = Math.sin(nextAng) * spd;
+      }
+    }
+
+    pr.pos.x += pr.vel.x * dt;
+    pr.pos.y += pr.vel.y * dt;
+
+    if (pr.pos.x < 0.5 || pr.pos.x > ARENA_W - 0.5 || pr.pos.y < 0.5 || pr.pos.y > ARENA_H - 0.5) {
+      run.projectiles.splice(i, 1);
+      continue;
+    }
+
+    // Pillars block enemy bullets cleanly!
+    const hitPillar = run.props.some(
+      (p) => p.intact && p.kind === 'pillar' && dist(pr.pos, p.pos) <= p.radius + pr.radius * 0.5,
+    );
+    if (hitPillar) {
+      spawnParticles(run, pr.pos, 5, pr.color, '#ffffff', 2, 7, 2, 3, 0.1, 0.25, true);
+      run.projectiles.splice(i, 1);
+      continue;
+    }
+
+    if (pr.team === 'enemy') {
+      if (dist(pr.pos, orc.pos) <= pr.radius + orc.radius * 0.8) {
+        hurtOrc(run, pr.damage);
+        run.projectiles.splice(i, 1);
+      }
+    } else {
+      // Deflected player bullet! Can blow up Spiked Mines safely, detonate Coils, & destroy enemies/boss!
+      let consumed = false;
+      for (let mIdx = run.mines.length - 1; mIdx >= 0; mIdx--) {
+        const m = run.mines[mIdx];
+        if (m && dist(pr.pos, m.pos) <= pr.radius + m.radius) {
+          pushVfx(run, {
+            kind: 'explosion',
+            pos: { ...m.pos },
+            radius: 3.0,
+            color: '#4ade80',
+            duration: 0.4,
+          });
+          pushFloatText(run, m.pos, 'MINE SNIPED!!', '#4ade80', true);
+          run.mines.splice(mIdx, 1);
+          consumed = true;
+          break;
+        }
+      }
+      if (!consumed) {
+        for (const p of run.props) {
+          if (p.intact && p.kind === 'plasma_coil' && dist(pr.pos, p.pos) <= p.radius + pr.radius) {
+            detonatePlasmaCoil(run, p);
+            consumed = true;
+            break;
+          }
+        }
+      }
+      if (
+        !consumed &&
+        run.boss &&
+        run.boss.hp > 0 &&
+        dist(pr.pos, run.boss.pos) <= run.boss.radius + pr.radius
+      ) {
+        damageBoss(run, pr.damage, 'gib');
+        if (run.boss.hp > 0) run.boss.staggerTimer = Math.max(run.boss.staggerTimer, 0.6);
+        consumed = true;
+      }
+      if (!consumed) {
+        for (const e of run.enemies) {
+          if (e.hp > 0 && dist(pr.pos, e.pos) <= e.radius + pr.radius + 0.15) {
+            const ang = Math.atan2(pr.vel.y, pr.vel.x);
+            damageEnemy(run, e, pr.damage, ang, 'gib');
+            if (pr.bouncesLeft > 0) {
+              pr.bouncesLeft -= 1;
+              const nextTarget = getNearestHostilePos(run, pr.pos, null);
+              if (nextTarget) {
+                const ba = Math.atan2(nextTarget.y - pr.pos.y, nextTarget.x - pr.pos.x);
+                const spd = Math.hypot(pr.vel.x, pr.vel.y);
+                pr.vel.x = Math.cos(ba) * spd;
+                pr.vel.y = Math.sin(ba) * spd;
+              } else {
+                consumed = true;
+              }
+            } else {
+              consumed = true;
+            }
+            break;
+          }
+        }
+      }
+      if (consumed) run.projectiles.splice(i, 1);
+    }
+  }
+  if (run.phase !== 'playing') return;
+
+  // 8. Telegraphs & Player Boon Trails (Fire / Lightning along swipe lines!)
+  for (let i = run.telegraphs.length - 1; i >= 0; i--) {
+    if (run.phase !== 'playing') return;
+    const t = run.telegraphs[i];
+    if (!t) continue;
+    t.age += dt;
+
+    if ((t.kind === 'fire_trail' || t.kind === 'lightning_trail') && t.endPos) {
+      t.tickTimer = (t.tickTimer ?? 0.3) - dt;
+      if (t.tickTimer <= 0) {
+        t.tickTimer = t.kind === 'lightning_trail' ? 0.3 : 0.45;
+        const dKind: DeathKind = t.kind === 'lightning_trail' ? 'electrocute' : 'incinerate';
+        for (const e of run.enemies) {
+          if (e.hp > 0 && pointToSegment(e.pos, t.pos, t.endPos).dist <= t.radius + e.radius) {
+            damageEnemy(run, e, t.damage, 0, dKind);
+          }
+        }
+        if (
+          run.boss &&
+          run.boss.hp > 0 &&
+          pointToSegment(run.boss.pos, t.pos, t.endPos).dist <= t.radius + run.boss.radius
+        ) {
+          damageBoss(run, t.damage, dKind);
+        }
+        if (t.kind === 'lightning_trail') detonateMercifulMarks(run);
+      }
+      if (t.age >= t.duration) run.telegraphs.splice(i, 1);
+      continue;
+    }
+
+    if (t.age >= t.duration) {
+      if (t.team === 'enemy' && t.damage > 0) {
+        if (t.kind === 'circle') {
+          pushVfx(run, {
+            kind: 'explosion',
+            pos: { ...t.pos },
+            radius: t.radius,
+            color: t.color,
+            duration: 0.4,
+          });
+          if (dist(orc.pos, t.pos) <= t.radius) hurtOrc(run, t.damage);
+        } else if (t.kind === 'band' && t.bandXMin !== undefined && t.bandXMax !== undefined) {
+          pushShake(run, 9);
+          if (orc.pos.x >= t.bandXMin && orc.pos.x <= t.bandXMax) hurtOrc(run, t.damage);
+        } else if (t.kind === 'donut' && t.innerRadius !== undefined) {
+          pushShake(run, 9);
+          const d = dist(orc.pos, t.pos);
+          if (d >= t.innerRadius && d <= t.radius) hurtOrc(run, t.damage);
+        }
+      }
+      run.telegraphs.splice(i, 1);
+    }
+  }
+  if (run.phase !== 'playing') return;
+
+  // 9. Check Wave / Chamber Completion!
+  if (run.chamberClearDelay === 0 && !run.boss && run.enemies.length === 0) {
+    if (run.waveIndex + 1 < run.totalWaves) {
+      spawnWave(run, run.waveIndex + 1);
+      pushBanner(run, `WAVE ${run.waveIndex + 1} / ${run.totalWaves}!!`, '#facc15', 2.0);
+    } else {
+      run.mines = [];
+      run.projectiles = [];
+      run.chamberClearDelay = 0.7;
+      emitAudio(run, 'chamber_clear');
+      pushBanner(run, `CHAMBER ${run.chamberCode} CLEARED!! PICK A WAR-GOD BOON!`, '#4ade80', 2.2);
+    }
+  }
+
+  // 10. Step Ribbons, Corpses, Particles & VFX (in real time so juice stays snappy!)
+  for (let i = run.ribbons.length - 1; i >= 0; i--) {
+    const r = run.ribbons[i];
+    if (!r) continue;
+    r.age += realDt;
+    if (r.age >= r.duration) run.ribbons.splice(i, 1);
+  }
+  for (let i = run.corpses.length - 1; i >= 0; i--) {
+    const c = run.corpses[i];
+    if (!c) continue;
+    c.age += realDt;
+    c.x += c.vx * realDt;
+    c.y += c.vy * realDt;
+    c.vx *= Math.exp(-5.5 * realDt);
+    c.vy *= Math.exp(-5.5 * realDt);
+    if (c.age >= c.duration) run.corpses.splice(i, 1);
+  }
+  for (let i = run.particles.length - 1; i >= 0; i--) {
+    const pt = run.particles[i];
+    if (!pt) continue;
+    pt.age += realDt;
+    if (pt.age >= pt.life) {
+      run.particles.splice(i, 1);
+      continue;
+    }
+    pt.x += pt.vx * realDt;
+    pt.y += pt.vy * realDt;
+    pt.z += pt.vz * realDt;
+    pt.vz -= 16 * realDt;
+    if (pt.z < 0) {
+      pt.z = 0;
+      pt.vz = Math.abs(pt.vz) * 0.35;
+      pt.vx *= 0.6;
+      pt.vy *= 0.6;
+    }
+  }
+  for (let i = run.vfx.length - 1; i >= 0; i--) {
+    const v = run.vfx[i];
+    if (!v) continue;
+    v.age += realDt;
+    if (v.age >= v.duration) run.vfx.splice(i, 1);
+  }
+}
+
+export { BLITZ_BOONS, BOON_MAP };

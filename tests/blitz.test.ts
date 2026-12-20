@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+import { rollBoonChoices } from '../src/game/blitz_boons';
+import { ARENA_H, ARENA_W, BLITZ_CHAMBERS, TOTAL_CHAMBERS } from '../src/game/blitz_chambers';
+import {
+  activateWaaagh,
+  createBlitzRun,
+  executeSwipeCut,
+  previewSwipeCut,
+  selectBoon,
+  startBlitzRun,
+  stepBlitz,
+} from '../src/game/blitz_sim';
+
+describe('CHOPPA BLITZ simulation', () => {
+  it('initializes portrait 18x24 arena with 8 chambers across 2 biomes', () => {
+    expect(ARENA_W).toBe(18);
+    expect(ARENA_H).toBe(24);
+    expect(BLITZ_CHAMBERS.length).toBe(TOTAL_CHAMBERS);
+    expect(BLITZ_CHAMBERS[3]?.isBoss).toBe(true);
+    expect(BLITZ_CHAMBERS[7]?.isBoss).toBe(true);
+
+    const run = createBlitzRun(42);
+    expect(run.phase).toBe('title');
+    startBlitzRun(run, 0);
+    expect(run.phase).toBe('playing');
+    expect(run.orc.dashPips).toBe(3);
+    expect(run.enemies.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('executes Orc-anchored Swift Strike, multi-slices 3 troopers for BLITZ + Pip Reset', () => {
+    const run = createBlitzRun(7);
+    startBlitzRun(run, 0);
+    // Align Orc on the exact diagonal line with the 3 troopers in Chamber 1-1!
+    run.orc.pos = { x: 3.5, y: 12.6 };
+    run.enemies = run.enemies.filter((e) => e.archetype === 'trooper');
+    // Place 3 troopers neatly along a single cut vector (+9, -4.5)
+    run.enemies[0]!.pos = { x: 6.0, y: 11.35 };
+    run.enemies[1]!.pos = { x: 8.5, y: 10.1 };
+    run.enemies[2]!.pos = { x: 11.0, y: 8.85 };
+
+    const prev = previewSwipeCut(run, 9.5, -4.75);
+    expect(prev.valid).toBe(true);
+    expect(prev.killCount).toBe(3);
+    expect(prev.willRefundPip).toBe(true);
+
+    const pipsBefore = run.orc.dashPips;
+    const ok = executeSwipeCut(run, 9.5, -4.75);
+    expect(ok).toBe(true);
+    // Spent 1 pip, refunded +1 pip immediately for kills!
+    expect(run.orc.dashPips).toBe(pipsBefore);
+    expect(run.totalKills).toBe(3);
+    expect(run.totalMultiSlices).toBe(1);
+    expect(run.orc.blitzTier).toBeGreaterThanOrEqual(1);
+    expect(run.corpses.length).toBe(3);
+    expect(run.ribbons.length).toBe(1);
+    expect(run.orc.rage).toBeGreaterThan(0);
+  });
+
+  it('blocks frontal Shield-Warden slices, crits from behind, and pierces during WAAAGH!!', () => {
+    const run = createBlitzRun(11);
+    startBlitzRun(run, 1);
+    const warden = run.enemies.find((e) => e.archetype === 'shield_warden');
+    expect(warden).toBeDefined();
+    if (!warden) return;
+
+    // Warden facing South (+PI/2). Orc starts South of Warden and slashes North straight into shield!
+    warden.pos = { x: 9.0, y: 10.0 };
+    warden.facing = Math.PI / 2;
+    warden.hp = 140;
+    warden.maxHp = 140;
+    run.orc.pos = { x: 9.0, y: 14.0 };
+    run.mines = [];
+    run.props = [];
+
+    const frontPreview = previewSwipeCut(run, 0, -7.0);
+    expect(frontPreview.targets.some((t) => t.id === warden.id && t.blockedByShield)).toBe(true);
+
+    executeSwipeCut(run, 0, -7.0);
+    // Frontal slash is blocked — Warden takes 0 HP damage and emits shield_clang!
+    expect(warden.hp).toBe(140);
+    expect(run.audioEvents).toContain('shield_clang');
+
+    // Now move Orc behind Warden (North) and slash South -> BACKSTAB CRIT!
+    run.orc.pos = { x: 9.0, y: 6.0 };
+    run.orc.dashPips = 3;
+    const backPreview = previewSwipeCut(run, 0, 7.0);
+    expect(backPreview.targets.some((t) => t.id === warden.id && t.backstab)).toBe(true);
+
+    executeSwipeCut(run, 0, 7.0);
+    expect(warden.hp).toBeLessThan(140);
+
+    // WAAAGH!! Overdrive pierces frontal shields!
+    warden.hp = 140;
+    warden.facing = Math.PI / 2;
+    run.orc.pos = { x: 9.0, y: 14.0 };
+    run.orc.rage = 100;
+    expect(activateWaaagh(run)).toBe(true);
+    expect(run.orc.waaaghTimer).toBeGreaterThan(0);
+    executeSwipeCut(run, 0, -7.0);
+    expect(warden.hp).toBeLessThan(140);
+  });
+
+  it('deflects enemy projectiles back & splits into 3 homing rokkits with Triple-Split Deflect', () => {
+    const run = createBlitzRun(19);
+    startBlitzRun(run, 0);
+    run.orc.pos = { x: 9.0, y: 16.0 };
+    run.boons.push('triple_split_deflect');
+    run.projectiles.push({
+      id: 999,
+      team: 'enemy',
+      pos: { x: 9.0, y: 12.0 },
+      vel: { x: 0, y: 8 },
+      radius: 0.35,
+      damage: 1,
+      deflectable: true,
+      color: '#f97316',
+      bouncesLeft: 0,
+      homing: false,
+      sourceId: null,
+      age: 0,
+      life: 4,
+    });
+
+    const prev = previewSwipeCut(run, 0, -7.0);
+    expect(prev.deflectCount).toBe(1);
+    expect(prev.willRefundPip).toBe(true);
+
+    executeSwipeCut(run, 0, -7.0);
+    expect(run.totalDeflects).toBe(1);
+    const playerProjs = run.projectiles.filter((p) => p.team === 'player');
+    // Original deflected projectile + 2 split homing rokkits = 3!
+    expect(playerProjs.length).toBe(3);
+  });
+
+  it('detonates Spiked Red Plasma Mines if sliced carelessly, dropping Blitz combo & losing 1 Heart', () => {
+    const run = createBlitzRun(23);
+    startBlitzRun(run, 1);
+    run.orc.invulnTimer = 0;
+    run.orc.blitzTier = 3;
+    run.orc.blitzTimer = 4;
+    run.orc.pos = { x: 9.0, y: 16.0 };
+    run.props = [];
+    run.mines = [
+      {
+        id: 777,
+        pos: { x: 9.0, y: 12.5 },
+        vel: { x: 0, y: 0 },
+        radius: 0.72,
+        pulsePhase: 0,
+      },
+    ];
+
+    const prev = previewSwipeCut(run, 0, -7.0);
+    expect(prev.hitsMine).toBe(true);
+
+    const hpBefore = run.orc.hp;
+    executeSwipeCut(run, 0, -7.0);
+    expect(run.orc.hp).toBe(hpBefore - 1);
+    expect(run.orc.blitzTier).toBe(0);
+    expect(run.mines.length).toBe(0);
+    expect(run.audioEvents).toContain('mine_boom');
+  });
+
+  it('drains Katana-Zero Focus in Bullet-Time slow-mo and recharges rapidly on release', () => {
+    const run = createBlitzRun(31);
+    startBlitzRun(run, 0);
+    const startFocus = run.orc.focus;
+
+    for (let i = 0; i < 12; i++) {
+      stepBlitz(run, 0.05, true);
+    }
+    expect(run.timeScale).toBeLessThan(0.5);
+    expect(run.orc.focus).toBeLessThan(startFocus - 0.3);
+
+    const drained = run.orc.focus;
+    for (let i = 0; i < 12; i++) {
+      stepBlitz(run, 0.05, false);
+    }
+    expect(run.timeScale).toBe(1);
+    expect(run.orc.focus).toBeGreaterThan(drained + 0.25);
+  });
+
+  it('unlocks Emergent Duo Synergies only when owning both required War-God Aspects', () => {
+    const rng = () => 0.01;
+    // With only Thunder, no Duos should surface
+    const onlyThunder = rollBoonChoices(['storm_wake'], rng);
+    expect(onlyThunder.includes('merciful_krump')).toBe(false);
+
+    // With Thunder + Pyro, Merciful Krump Duo surfaces immediately!
+    const thunderPyro = rollBoonChoices(['storm_wake', 'magma_trail'], rng);
+    expect(thunderPyro[0]).toBe('merciful_krump');
+
+    // With Kreep + Crusher, Rokkit Pinball Duo surfaces!
+    const kreepCrusher = rollBoonChoices(['triple_split_deflect', 'wall_slam_shockwave'], rng);
+    expect(kreepCrusher[0]).toBe('rokkit_pinball');
+
+    // With Pyro + Kreep, God-Blade Overdrive Duo surfaces!
+    const pyroKreep = rollBoonChoices(['cinder_nova', 'backstab_butcher'], rng);
+    expect(pyroKreep[0]).toBe('god_blade_overdrive');
+  });
+
+  it('transitions Chamber Clear -> War-God Boon Draft -> Next Chamber and supports Boss 1 & Boss 2 Victory', () => {
+    const run = createBlitzRun(99);
+    startBlitzRun(run, 0);
+
+    // Clear all waves of Chamber 1-1
+    run.waveIndex = run.totalWaves - 1;
+    run.enemies = [];
+    for (let i = 0; i < 20; i++) stepBlitz(run, 0.05, false);
+
+    expect(run.phase).toBe('boon_draft');
+    expect(run.draftChoices.length).toBe(3);
+
+    const pick = run.draftChoices[0]!;
+    expect(selectBoon(run, pick)).toBe(true);
+    expect(run.boons).toContain(pick);
+    expect(run.phase).toBe('playing');
+    expect(run.chamberIndex).toBe(1);
+
+    // Verify Boss 1 (Scrap-Colossus) spawns cleanly & advances to Boon Draft on death
+    startBlitzRun(run, 3);
+    expect(run.boss?.bossId).toBe('scrap_colossus');
+    if (run.boss) {
+      run.boss.hp = 40;
+      run.orc.pos = { x: run.boss.pos.x, y: run.boss.pos.y + 4 };
+      executeSwipeCut(run, 0, -8);
+    }
+    expect(run.boss).toBeNull();
+    expect(run.bossesDefeated).toBe(1);
+
+    // Verify Boss 2 (Magma Overlord Pyrox) defeat triggers Victory!
+    startBlitzRun(run, 7);
+    expect(run.boss?.bossId).toBe('magma_pyrox');
+    if (run.boss) {
+      run.boss.hp = 40;
+      run.orc.pos = { x: run.boss.pos.x, y: run.boss.pos.y + 4 };
+      executeSwipeCut(run, 0, -8);
+    }
+    for (let i = 0; i < 25; i++) stepBlitz(run, 0.05, false);
+    expect(run.phase).toBe('victory');
+  });
+});
