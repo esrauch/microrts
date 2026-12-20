@@ -32,6 +32,8 @@ import type {
 
 const MIN_SWIPE_LEN = 3.6;
 const MAX_SWIPE_LEN = 11.5;
+const BASE_SWIPE_CD = 0.28;
+const WAAAGH_SWIPE_CD = 0.18;
 const BASE_PIP_REGEN = 1 / 0.9; // 0.9s per pip
 const BASE_FOCUS_MAX = 1.3;
 const BASE_FOCUS_REGEN = 0.85;
@@ -277,21 +279,21 @@ function spawnEnemy(
     grot: 35,
   };
   const spdMap: Record<EnemyArchetype, number> = {
-    trooper: 1.85,
-    swarmer: 2.85,
-    gunner: 1.5,
-    shield_warden: 1.4,
-    sniper: 1.35,
-    repulsor: 0.92,
-    grot: 3.1,
+    trooper: 1.45,
+    swarmer: 2.25,
+    gunner: 1.2,
+    shield_warden: 1.05,
+    sniper: 1.1,
+    repulsor: 0.78,
+    grot: 2.55,
   };
   const cdMap: Record<EnemyArchetype, number> = {
-    trooper: 1.65,
-    swarmer: 1.25,
-    gunner: 2.05,
-    shield_warden: 1.95,
-    sniper: 2.45,
-    repulsor: 2.25,
+    trooper: 1.9,
+    swarmer: 1.5,
+    gunner: 2.45,
+    shield_warden: 2.2,
+    sniper: 2.85,
+    repulsor: 2.65,
     grot: 99,
   };
   const maxHp = Math.round(hpMap[archetype] * (isElite ? 2.2 : 1.0));
@@ -334,7 +336,7 @@ function spawnWave(run: BlitzRunState, waveIdx: number): void {
       run.mines.push({
         id: run.nextId++,
         pos: clampArena({ x: m.x, y: m.y }),
-        vel: { x: (m.vx ?? 0) * 0.72, y: (m.vy ?? 0) * 0.72 },
+        vel: { x: (m.vx ?? 0) * 0.55, y: (m.vy ?? 0) * 0.55 },
         radius: 0.72,
         pulsePhase: nextRand(run) * Math.PI * 2,
       });
@@ -362,6 +364,8 @@ function loadChamber(run: BlitzRunState, chamberIndex: number): void {
   run.orc.pos = { x: ARENA_W * 0.5, y: ARENA_H - 4.2 };
   run.orc.facing = -Math.PI / 2;
   run.orc.dashPips = run.orc.maxDashPips;
+  run.orc.swipeCd = 0;
+  run.orc.maxSwipeCd = BASE_SWIPE_CD;
   run.orc.focus = run.orc.maxFocus;
   run.orc.parryGraceTimer = 0;
   run.orc.invulnTimer = 0.6;
@@ -452,6 +456,8 @@ export function createBlitzRun(seed = 1981): BlitzRunState {
       hitFlash: 0,
       dashPips: 3,
       maxDashPips: 3,
+      swipeCd: 0,
+      maxSwipeCd: BASE_SWIPE_CD,
       focus: BASE_FOCUS_MAX,
       maxFocus: BASE_FOCUS_MAX,
       parryGraceTimer: 0,
@@ -532,6 +538,8 @@ export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
   run.orc.hp = 5;
   run.orc.maxDashPips = 3;
   run.orc.dashPips = 3;
+  run.orc.swipeCd = 0;
+  run.orc.maxSwipeCd = BASE_SWIPE_CD;
   run.orc.maxFocus = BASE_FOCUS_MAX;
   run.orc.focus = BASE_FOCUS_MAX;
   run.orc.parryGraceTimer = 0;
@@ -1004,12 +1012,14 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
   const start = { ...run.orc.pos };
   const { end, valid } = computeSwipeEnd(run, dx, dy);
   const hasPip = run.orc.dashPips >= 0.99 || run.orc.waaaghTimer > 0;
+  const onCooldown = run.orc.swipeCd > 0.001;
   if (!valid) {
     return {
       start,
       end,
       valid: false,
       hasPip,
+      onCooldown,
       targets: [],
       killCount: 0,
       deflectCount: 0,
@@ -1059,7 +1069,8 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
         const startInFront =
           (Math.cos(e.facing) * toStartX + Math.sin(e.facing) * toStartY) / toStartLen;
         const faceDot = Math.cos(e.facing) * dirX + Math.sin(e.facing) * dirY;
-        if (faceDot < -0.25 && startInFront > 0.15) {
+        // Clean ~105° front shield cone so flanking side or back feels generous & honest!
+        if (faceDot < -0.42 && startInFront > 0.35) {
           blocks = true;
         }
       }
@@ -1120,8 +1131,8 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
         const startInFront =
           (Math.cos(e.facing) * toStartX + Math.sin(e.facing) * toStartY) / toStartLen;
         const faceDot = Math.cos(e.facing) * dirX + Math.sin(e.facing) * dirY;
-        blockedShield = faceDot < -0.25 && startInFront > 0.15;
-        backstab = !blockedShield && (faceDot > 0.18 || startInFront < -0.1);
+        blockedShield = faceDot < -0.42 && startInFront > 0.35;
+        backstab = !blockedShield && (faceDot > 0.05 || startInFront < 0.05);
       }
       enemyHits.push({
         t: seg.t,
@@ -1218,6 +1229,7 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
     end: finalEnd,
     valid: true,
     hasPip,
+    onCooldown,
     targets: hits.map((h) => h.item),
     killCount,
     deflectCount,
@@ -1511,10 +1523,14 @@ function detonatePlasmaCoil(run: BlitzRunState, prop: BlitzProp): number {
 
 export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boolean {
   if (run.phase !== 'playing') return false;
+  if (run.orc.swipeCd > 0.001) return false;
   const preview = previewSwipeCut(run, dx, dy);
   if (!preview.valid || !preview.hasPip) return false;
 
   const isWaaagh = run.orc.waaaghTimer > 0;
+  const cd = isWaaagh ? WAAAGH_SWIPE_CD : BASE_SWIPE_CD;
+  run.orc.swipeCd = cd;
+  run.orc.maxSwipeCd = cd;
   if (!isWaaagh) {
     run.orc.dashPips = Math.max(0, run.orc.dashPips - 1.0);
   }
@@ -2161,7 +2177,7 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
         id: run.nextId++,
         team: 'enemy',
         pos: { x: b.pos.x + Math.cos(ang) * 1.7, y: b.pos.y + Math.sin(ang) * 1.7 },
-        vel: { x: Math.cos(ang) * 7.4, y: Math.sin(ang) * 7.4 },
+        vel: { x: Math.cos(ang) * 6.0, y: Math.sin(ang) * 6.0 },
         radius: 0.54,
         damage: 1,
         deflectable: true,
@@ -2170,18 +2186,18 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
         homing: false,
         sourceId: b.id,
         age: 0,
-        life: 4.0,
+        life: 4.6,
       });
     }
     emitAudio(run, 'boss_slam');
-    b.abilityCd = 2.7;
+    b.abilityCd = 3.2;
     return;
   }
 
   if (cast.kind === 'gatling_fan' || cast.kind === 'fireball_volley') {
     const count = 5;
     const spread = 0.88;
-    const spd = cast.kind === 'fireball_volley' ? 8.0 : 7.4;
+    const spd = cast.kind === 'fireball_volley' ? 6.5 : 6.0;
     const col = cast.kind === 'fireball_volley' ? '#f97316' : '#f472b6';
     for (let i = 0; i < count; i++) {
       const ang = cast.angle - spread * 0.5 + (spread * i) / (count - 1);
@@ -2198,21 +2214,21 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
         homing: false,
         sourceId: b.id,
         age: 0,
-        life: 3.4,
+        life: 4.2,
       });
     }
     emitAudio(run, 'boss_slam');
-    b.abilityCd = 2.8;
+    b.abilityCd = 3.2;
   } else if (cast.kind === 'overhead_slam') {
     emitAudio(run, 'boss_slam');
     pushShake(run, 12);
-    b.abilityCd = 2.6;
+    b.abilityCd = 3.0;
   } else if (cast.kind === 'bull_charge') {
     b.charging = true;
     b.chargeDir = { x: Math.cos(cast.angle), y: Math.sin(cast.angle) };
-    b.chargeTimer = 1.05;
+    b.chargeTimer = 1.3;
     emitAudio(run, 'boss_slam');
-    b.abilityCd = 3.0;
+    b.abilityCd = 3.4;
   }
 }
 
@@ -2225,8 +2241,9 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
   const realDt = clamp(rawDtInput, 0, 0.05);
   run.totalRunElapsed += realDt;
 
-  // Screen shake, banners, callout rail, damage indicator & smooth dash ghosts always tick in real time!
+  // Screen shake, banners, callout rail, damage indicator, swipe cadence CD & smooth dash ghosts tick in real time!
   run.shakeIntensity = Math.max(0, run.shakeIntensity - 34 * realDt);
+  if (run.orc.swipeCd > 0) run.orc.swipeCd = Math.max(0, run.orc.swipeCd - realDt);
   if (run.bannerTimer > 0) run.bannerTimer = Math.max(0, run.bannerTimer - realDt);
   if (run.damageIndicator) {
     run.damageIndicator.age += realDt;
@@ -2403,10 +2420,10 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
 
     const dToOrc = dist(e.pos, orc.pos);
     const angToOrc = Math.atan2(orc.pos.y - e.pos.y, orc.pos.x - e.pos.x);
-    // Shield-Wardens turn slowly so you can cleanly sidestep-flank their shield!
+    // Shield-Wardens turn VERY slowly (~27°/s) so sidestepping & backstabbing feels generous & crisp!
     if (e.shieldFront) {
       const diff = wrapAngle(angToOrc - e.facing);
-      e.facing += clamp(diff, -1.25 * dt, 1.25 * dt);
+      e.facing += clamp(diff, -0.48 * dt, 0.48 * dt);
     } else {
       e.facing = angToOrc;
     }
@@ -2463,7 +2480,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             id: run.nextId++,
             team: 'enemy',
             pos: { x: e.pos.x + Math.cos(angToOrc) * 1.0, y: e.pos.y + Math.sin(angToOrc) * 1.0 },
-            vel: { x: Math.cos(angToOrc) * 7.4, y: Math.sin(angToOrc) * 7.4 },
+            vel: { x: Math.cos(angToOrc) * 6.0, y: Math.sin(angToOrc) * 6.0 },
             radius: 0.56,
             damage: 1,
             deflectable: true,
@@ -2472,10 +2489,10 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             homing: false,
             sourceId: e.id,
             age: 0,
-            life: 4.2,
+            life: 4.8,
           });
         } else {
-          const speed = e.archetype === 'sniper' ? 10.2 : 7.0;
+          const speed = e.archetype === 'sniper' ? 8.4 : 5.8;
           const shots = e.archetype === 'gunner' ? [-0.15, 0.15] : [0];
           for (const off of shots) {
             const a = angToOrc + off;
@@ -2492,7 +2509,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
               homing: false,
               sourceId: e.id,
               age: 0,
-              life: 4.0,
+              life: 4.6,
             });
           }
         }
@@ -2501,12 +2518,12 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
       e.attackTimer -= dt;
       if (e.attackTimer <= 0) {
         if (isRanged) {
-          // Token-Based Attack Director: max 2 ranged windups at once, staggered >= 0.38s!
+          // Token-Based Attack Director: max 2 ranged windups at once, staggered >= 0.55s!
           const activeWindups = run.enemies.filter((x) => x.hp > 0 && x.windupTimer > 0).length;
           if (activeWindups < 2 && run.rangedDirectorCd <= 0) {
             e.windupTimer =
-              e.archetype === 'sniper' ? 0.68 : e.archetype === 'repulsor' ? 0.6 : 0.42;
-            run.rangedDirectorCd = 0.38;
+              e.archetype === 'sniper' ? 0.78 : e.archetype === 'repulsor' ? 0.68 : 0.48;
+            run.rangedDirectorCd = 0.55;
           }
         } else if (dToOrc <= e.radius + orc.radius + 0.5) {
           e.attackTimer = e.attackCd;
@@ -2525,8 +2542,8 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
       b.staggerTimer = Math.max(0, b.staggerTimer - dt);
     } else if (b.charging) {
       b.chargeTimer = Math.max(0, b.chargeTimer - dt);
-      const nx = b.pos.x + b.chargeDir.x * 13.0 * dt;
-      const ny = b.pos.y + b.chargeDir.y * 13.0 * dt;
+      const nx = b.pos.x + b.chargeDir.x * 10.2 * dt;
+      const ny = b.pos.y + b.chargeDir.y * 10.2 * dt;
       const hitWall = nx <= 1.35 || nx >= ARENA_W - 1.35 || ny <= 1.45 || ny >= ARENA_H - 1.35;
       b.pos = clampArena({ x: nx, y: ny });
 
@@ -2565,7 +2582,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
       const d = dist(b.pos, orc.pos);
       b.facing = Math.atan2(orc.pos.y - b.pos.y, orc.pos.x - b.pos.x);
       if (d > b.radius + orc.radius + 1.8) {
-        const step = 1.9 * dt;
+        const step = 1.45 * dt;
         b.pos.x += Math.cos(b.facing) * step;
         b.pos.y += Math.sin(b.facing) * step;
         b.walkCycle += step;

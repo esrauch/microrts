@@ -392,8 +392,9 @@ function drawSwipePreviewBeam(
   const b = arenaToScreen(vp, preview.end.x, preview.end.y);
 
   const isWaaagh = run.orc.waaaghTimer > 0;
+  const canCommit = preview.hasPip && !preview.onCooldown;
   let beamColor = '#fef08a';
-  if (!preview.hasPip) beamColor = '#94a3b8';
+  if (!canCommit) beamColor = '#94a3b8';
   else if (preview.hitsMine) beamColor = '#ef4444';
   else if (preview.hitsBarrier)
     beamColor = preview.targets.some((t) => t.blockedByBubble) ? '#e879f9' : '#facc15';
@@ -403,7 +404,7 @@ function drawSwipePreviewBeam(
   ctx.save();
   // Outer trajectory glow corridor
   ctx.strokeStyle = beamColor;
-  ctx.globalAlpha = preview.hasPip ? 0.24 : 0.12;
+  ctx.globalAlpha = canCommit ? 0.24 : 0.12;
   ctx.lineWidth = tile * (isWaaagh ? 1.55 : 1.15);
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -412,11 +413,11 @@ function drawSwipePreviewBeam(
   ctx.stroke();
 
   // Sharp center Choppa trajectory laser
-  ctx.globalAlpha = preview.hasPip ? 0.96 : 0.45;
+  ctx.globalAlpha = canCommit ? 0.96 : 0.45;
   ctx.shadowColor = beamColor;
   ctx.shadowBlur = 12;
-  ctx.lineWidth = preview.hasPip ? 3.5 : 2;
-  ctx.setLineDash(preview.hasPip ? [] : [8, 6]);
+  ctx.lineWidth = canCommit ? 3.5 : 2;
+  ctx.setLineDash(canCommit ? [] : [8, 6]);
   ctx.beginPath();
   ctx.moveTo(a.x, a.y);
   ctx.lineTo(b.x, b.y);
@@ -577,6 +578,8 @@ function drawSwipePreviewTags(
   // Summary badge at landing point (always crisp on top!)
   if (!preview.hasPip) {
     drawPillTag(ctx, b.x, b.y + tile * 1.05, 'NO PIP', '#334155', '#cbd5e1');
+  } else if (preview.onCooldown) {
+    drawPillTag(ctx, b.x, b.y + tile * 1.05, 'RECOVERING...', '#334155', '#e2e8f0');
   } else if (preview.hitsMine) {
     drawPillTag(ctx, b.x, b.y + tile * 1.05, '⚠ MINE HIT!', '#991b1b', '#fecaca');
   } else if (preview.hitsBarrier) {
@@ -1040,13 +1043,13 @@ function drawEnemy(
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(e.facing);
-    // Crisp golden-cyan front barrier arc covering +/- 65 deg
+    // Crisp golden-cyan front barrier arc matching the exact ~105° mechanical block cone!
     ctx.strokeStyle = '#fde047';
     ctx.shadowColor = '#38bdf8';
     ctx.shadowBlur = 10;
     ctx.lineWidth = 4.5;
     ctx.beginPath();
-    ctx.arc(0, 0, tile * 0.96, -1.05, 1.05);
+    ctx.arc(0, 0, tile * 0.96, -0.92, 0.92);
     ctx.stroke();
 
     const haz = art.blitz.hazards;
@@ -1284,6 +1287,24 @@ function drawOrc(
       ctx.arc(p.x, p.y + tile * 0.2, arcR, startA, startA + (endA - startA) * fill);
       ctx.stroke();
     }
+  }
+
+  // Subtle swipe cadence recovery ring around Orc boots when between slashes!
+  if (orc.swipeCd > 0.01) {
+    const readyFrac = 1 - Math.min(1, orc.swipeCd / Math.max(0.05, orc.maxSwipeCd));
+    ctx.save();
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(
+      p.x,
+      p.y + tile * 0.2,
+      arcR - 5,
+      -Math.PI * 0.5,
+      -Math.PI * 0.5 + Math.PI * 2 * readyFrac,
+    );
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Katana-Zero Focus Ring while aiming in slow-mo!

@@ -133,9 +133,11 @@ export interface OrcState {
   maxHp: number;
   invulnTimer: number;
   hitFlash: number;
-  // Genji 3-Pip Swift Strike economy
+  // Genji 3-Pip Swift Strike economy + rhythmic swipe cadence cooldown
   dashPips: number; // Float 0..maxDashPips
   maxDashPips: number;
+  swipeCd: number; // Seconds until next swipe allowed (ticks in real time)
+  maxSwipeCd: number;
   // Katana Zero Bullet-Time Focus Gauge + Clutch Parry Grace
   focus: number; // Seconds remaining (0..maxFocus)
   maxFocus: number;
@@ -375,6 +377,7 @@ export interface SwipePreview {
   readonly end: Vec2;
   readonly valid: boolean;
   readonly hasPip: boolean;
+  readonly onCooldown: boolean;
   readonly targets: readonly SwipePreviewTarget[];
   readonly killCount: number;
   readonly deflectCount: number;

@@ -90,8 +90,15 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(warden.hp).toBe(140);
     expect(run.orc.pos.y).toBeGreaterThan(warden.pos.y + 1.0);
     expect(run.audioEvents).toContain('shield_clang');
+    // Immediate spam swipe is prevented by the rhythmic swipe cadence cooldown!
+    expect(run.orc.swipeCd).toBeGreaterThan(0.2);
+    expect(executeSwipeCut(run, 0, -7.0)).toBe(false);
 
-    // Now move Orc behind Warden (North) and slash South -> BACKSTAB CRIT!
+    // Wait out the 0.28s swipe recovery cooldown, then move Orc behind Warden (North) and slash South -> BACKSTAB CRIT!
+    for (let i = 0; i < 7; i++) stepBlitz(run, 0.05, false);
+    expect(run.orc.swipeCd).toBe(0);
+    // Shield-Warden turns slowly (~0.48 rad/s) so even after 0.35s it barely rotates!
+    expect(Math.abs(warden.facing - Math.PI / 2)).toBeLessThan(0.25);
     run.orc.pos = { x: 9.0, y: 6.0 };
     run.orc.dashPips = 3;
     const backPreview = previewSwipeCut(run, 0, 7.0);
@@ -119,7 +126,7 @@ describe('CHOPPA BLITZ simulation', () => {
       age: 0,
       life: 2,
     });
-    for (let i = 0; i < 4; i++) stepBlitz(run, 0.05, false);
+    for (let i = 0; i < 7; i++) stepBlitz(run, 0.05, false);
     expect(warden.shieldFront).toBe(false);
     expect(warden.hp).toBeLessThan(200);
 
@@ -129,6 +136,7 @@ describe('CHOPPA BLITZ simulation', () => {
     warden.facing = Math.PI / 2;
     run.orc.pos = { x: 9.0, y: 14.0 };
     run.orc.rage = 100;
+    run.orc.swipeCd = 0;
     expect(activateWaaagh(run)).toBe(true);
     expect(run.orc.waaaghTimer).toBeGreaterThan(0);
     executeSwipeCut(run, 0, -7.0);
@@ -161,13 +169,14 @@ describe('CHOPPA BLITZ simulation', () => {
     // Even from behind (North), 360° Repulsor Dome STILL repels melee!
     run.orc.pos = { x: 9.0, y: 2.0 };
     run.orc.dashPips = 3;
+    run.orc.swipeCd = 0;
     executeSwipeCut(run, 0, 7.0);
     expect(rep.hp).toBe(rep.maxHp);
 
     // Move Orc back South and step until the Repulsor winds up & fires its Plasma Orb!
     run.orc.pos = { x: 9.0, y: 15.0 };
     run.orc.dashPips = 3;
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 35; i++) {
       stepBlitz(run, 0.05, false);
       if (run.projectiles.some((p) => p.team === 'enemy' && p.sourceId === rep.id)) break;
     }
