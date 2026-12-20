@@ -3,8 +3,12 @@ import { rollBoonChoices } from '../src/game/blitz_boons';
 import { ARENA_H, ARENA_W, BLITZ_CHAMBERS, TOTAL_CHAMBERS } from '../src/game/blitz_chambers';
 import {
   activateWaaagh,
+  buyShopItem,
+  chooseDoor,
+  choosePainboy,
   createBlitzRun,
   executeSwipeCut,
+  leaveShop,
   previewSwipeCut,
   selectBoon,
   startBlitzRun,
@@ -13,12 +17,14 @@ import {
 } from '../src/game/blitz_sim';
 
 describe('CHOPPA BLITZ simulation', () => {
-  it('initializes portrait 18x24 arena with 8 chambers across 2 biomes', () => {
+  it('initializes portrait 18x24 arena with 12 chambers across 3 biomes', () => {
     expect(ARENA_W).toBe(18);
     expect(ARENA_H).toBe(24);
     expect(BLITZ_CHAMBERS.length).toBe(TOTAL_CHAMBERS);
+    expect(TOTAL_CHAMBERS).toBe(12);
     expect(BLITZ_CHAMBERS[3]?.isBoss).toBe(true);
     expect(BLITZ_CHAMBERS[7]?.isBoss).toBe(true);
+    expect(BLITZ_CHAMBERS[11]?.isBoss).toBe(true);
 
     const run = createBlitzRun(42);
     expect(run.phase).toBe('title');
@@ -301,10 +307,15 @@ describe('CHOPPA BLITZ simulation', () => {
     const pick = run.draftChoices[0]!;
     expect(selectBoon(run, pick)).toBe(true);
     expect(run.boons).toContain(pick);
+    // Phase 2 Hades 2-Door Fork opens after picking a Boon!
+    expect(run.phase).toBe('door_choice');
+    expect(run.doorOptions.length).toBe(2);
+    const aspectDoor = run.doorOptions[0]!;
+    expect(chooseDoor(run, aspectDoor.id)).toBe(true);
     expect(run.phase).toBe('playing');
     expect(run.chamberIndex).toBe(1);
 
-    // Verify Boss 1 (Scrap-Colossus) spawns cleanly & advances to Boon Draft on death
+    // Verify Boss 1 (Scrap-Colossus) spawns cleanly & clears cleanly
     startBlitzRun(run, 3);
     expect(run.boss?.bossId).toBe('scrap_colossus');
     if (run.boss) {
@@ -315,7 +326,7 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.boss).toBeNull();
     expect(run.bossesDefeated).toBe(1);
 
-    // Verify Boss 2 (Magma Overlord Pyrox) defeat via deflected fireball volley triggers Victory cleanly (no null crash)!
+    // Verify Boss 2 (Magma Overlord Pyrox) defeat via deflected fireball volley advances cleanly (no null crash)!
     startBlitzRun(run, 7);
     expect(run.boss?.bossId).toBe('magma_pyrox');
     run.boons.push('cinder_nova', 'rokkit_pinball', 'aftershock_dive', 'god_blade_overdrive');
@@ -343,7 +354,122 @@ describe('CHOPPA BLITZ simulation', () => {
     }
     for (let i = 0; i < 40; i++) stepBlitz(run, 0.05, false);
     expect(run.boss).toBeNull();
+    expect(run.phase).toBe('boon_draft');
+
+    // Verify Boss 3 (Void Archon Nyx in Biome 3) defeat triggers final Victory!
+    startBlitzRun(run, 11);
+    expect(run.biome).toBe('void');
+    expect(run.boss?.bossId).toBe('void_archon');
+    if (run.boss) {
+      run.boss.hp = 40;
+      run.orc.pos = { x: run.boss.pos.x, y: run.boss.pos.y + 4 };
+      executeSwipeCut(run, 0, -8);
+    }
+    for (let i = 0; i < 30; i++) stepBlitz(run, 0.05, false);
+    expect(run.boss).toBeNull();
     expect(run.phase).toBe('victory');
+  });
+
+  it('Phase 2: supports Mek-Shop purchases, Da Painboy Altar, Grot Pinata Teef blitz, Elite Mini-Bosses, and Cursed/New Boons', () => {
+    const run = createBlitzRun(123);
+    startBlitzRun(run, 0);
+
+    // 1. Mek-Shop purchase & leaveShop flow
+    run.teef = 200;
+    run.orc.hp = 3;
+    run.boons = ['storm_wake'];
+    run.boonLevels = { storm_wake: 1 };
+    run.doorOptions = [
+      {
+        id: 'door_shop',
+        kind: 'mek_shop',
+        title: 'DA MEK-SHOP',
+        subtitle: 'Spend Teef',
+        color: '#facc15',
+        targetChamberIndex: 1,
+      },
+    ];
+    run.phase = 'door_choice';
+    expect(chooseDoor(run, 'door_shop')).toBe(true);
+    expect(run.phase).toBe('shop');
+    expect(run.shopItems.length).toBeGreaterThanOrEqual(3);
+    expect(buyShopItem(run, 'shop_heal')).toBe(true);
+    expect(run.orc.hp).toBe(5);
+    expect(buyShopItem(run, 'shop_upgrade')).toBe(true);
+    expect(run.boonLevels['storm_wake']).toBe(2);
+    expect(leaveShop(run)).toBe(true);
+    expect(run.phase).toBe('playing');
+    expect(run.chamberIndex).toBe(1);
+
+    // 2. Da Painboy Altar (+2 Max Hearts)
+    run.doorOptions = [
+      {
+        id: 'door_pb',
+        kind: 'painboy',
+        title: 'DA PAINBOY',
+        subtitle: 'Free Heal',
+        color: '#4ade80',
+        targetChamberIndex: 2,
+      },
+    ];
+    run.phase = 'door_choice';
+    expect(chooseDoor(run, 'door_pb')).toBe(true);
+    expect(run.phase).toBe('painboy');
+    const maxBefore = run.orc.maxHp;
+    expect(choosePainboy(run, 'max_hp')).toBe(true);
+    expect(run.orc.maxHp).toBe(maxBefore + 2);
+    expect(run.phase).toBe('playing');
+    expect(run.chamberIndex).toBe(2);
+
+    // 3. Elite Skull Room spawns an Elite Mini-Boss
+    run.doorOptions = [
+      {
+        id: 'door_elite',
+        kind: 'elite_room',
+        title: 'ELITE',
+        subtitle: 'Mini-Boss',
+        color: '#e879f9',
+        targetChamberIndex: 1,
+      },
+    ];
+    run.phase = 'door_choice';
+    expect(chooseDoor(run, 'door_elite')).toBe(true);
+    expect(run.enemies.some((e) => e.isElite)).toBe(true);
+
+    // 4. Grot Pinata Bonus Room spawns fleeing Treasure Grots & awards +35 Teef per kill
+    run.doorOptions = [
+      {
+        id: 'door_pinata',
+        kind: 'grot_pinata',
+        title: 'GROT PINATA',
+        subtitle: 'Bonus Teef',
+        color: '#fbbf24',
+        targetChamberIndex: 2,
+      },
+    ];
+    run.phase = 'door_choice';
+    expect(chooseDoor(run, 'door_pinata')).toBe(true);
+    expect(run.pinataTimer).toBeGreaterThan(10);
+    expect(run.enemies.every((e) => e.archetype === 'grot')).toBe(true);
+    const teefBefore = run.teef;
+    const grot = run.enemies[0]!;
+    run.orc.pos = { x: grot.pos.x, y: grot.pos.y + 2.5 };
+    executeSwipeCut(run, 0, -5);
+    expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 35);
+
+    // 5. Blazing Warcry clears mines & enemy bullets on WAAAGH!!
+    run.boons.push('blazing_warcry');
+    run.mines.push({
+      id: 9999,
+      pos: { x: 9, y: 9 },
+      vel: { x: 0, y: 0 },
+      radius: 0.72,
+      pulsePhase: 0,
+    });
+    run.orc.rage = 100;
+    run.orc.waaaghTimer = 0;
+    expect(activateWaaagh(run)).toBe(true);
+    expect(run.mines.length).toBe(0);
   });
 
   it('Phase 1: populates dash ghosts & callout rail, staggers ranged Attack Director, tracks damage direction, and grants free Parry Grace', () => {

@@ -8,42 +8,87 @@ export interface Vec2 {
   y: number;
 }
 
-export type BlitzPhase = 'title' | 'playing' | 'boon_draft' | 'victory' | 'defeat';
-export type BlitzBiome = 'volcanic' | 'foundry';
+export type BlitzPhase =
+  'title' | 'playing' | 'boon_draft' | 'door_choice' | 'shop' | 'painboy' | 'victory' | 'defeat';
+export type BlitzBiome = 'volcanic' | 'foundry' | 'void';
 export type DeathKind = 'bisect' | 'incinerate' | 'electrocute' | 'pancake' | 'gib';
 
 export type BoonAspect = 'gork_thunder' | 'mork_kreep' | 'pyro_waaagh' | 'iron_crusher';
+export type BoonRarity = 'common' | 'rare' | 'epic' | 'duo' | 'cursed';
 
 export type BoonId =
   // Gork-Thunder (Lightning)
   | 'storm_wake'
   | 'static_deflect'
   | 'overcharged_pips'
+  | 'arc_surge'
   // Mork-Kreep (Execution / Deflect)
   | 'triple_split_deflect'
   | 'backstab_butcher'
   | 'chronos_master'
+  | 'phantom_edge'
   // Pyro-Waaagh (Inferno / Rage)
   | 'magma_trail'
   | 'cinder_nova'
   | 'fury_furnace'
+  | 'blazing_warcry'
   // Iron-Crusher (Wall-Slam / Toughness)
   | 'wall_slam_shockwave'
   | 'iron_hide'
   | 'aftershock_dive'
-  // 3 Emergent Duo Synergies
+  | 'titan_breaker'
+  // 6 Emergent Duo Synergies (Every Pair of Aspects!)
   | 'merciful_krump'
   | 'rokkit_pinball'
-  | 'god_blade_overdrive';
+  | 'god_blade_overdrive'
+  | 'thunder_quake'
+  | 'tempest_blade'
+  | 'molten_juggernaut'
+  // 3 High-Risk Cursed Boons
+  | 'blood_drunk'
+  | 'glass_berserker'
+  | 'greed_choppa';
 
 export interface BoonSpec {
   readonly id: BoonId;
   readonly name: string;
-  readonly aspect: BoonAspect | 'duo';
+  readonly aspect: BoonAspect | 'duo' | 'cursed';
   readonly duoRequires?: readonly [BoonAspect, BoonAspect];
   readonly color: string;
   readonly tagLabel: string;
   readonly summary: string;
+}
+
+export interface DraftOption {
+  readonly id: BoonId;
+  readonly rarity: BoonRarity;
+  readonly isUpgrade: boolean;
+  readonly nextLevel: number;
+}
+
+export type DoorRewardKind =
+  'boon_aspect' | 'mek_shop' | 'painboy' | 'elite_room' | 'grot_pinata' | 'boss_gate';
+
+export interface DoorOption {
+  readonly id: string;
+  readonly kind: DoorRewardKind;
+  readonly aspect?: BoonAspect;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly color: string;
+  readonly targetChamberIndex: number;
+}
+
+export interface ShopItem {
+  readonly id: string;
+  readonly kind: 'heal' | 'max_hp' | 'boon' | 'upgrade';
+  readonly title: string;
+  readonly subtitle: string;
+  readonly cost: number;
+  readonly color: string;
+  readonly boonId?: BoonId;
+  readonly rarity?: BoonRarity;
+  purchased: boolean;
 }
 
 export interface OrcAfterimage {
@@ -111,11 +156,12 @@ export interface OrcState {
 }
 
 export type EnemyArchetype =
-  'trooper' | 'gunner' | 'shield_warden' | 'swarmer' | 'sniper' | 'repulsor';
+  'trooper' | 'gunner' | 'shield_warden' | 'swarmer' | 'sniper' | 'repulsor' | 'grot';
 
 export interface BlitzEnemy {
   readonly id: number;
   readonly archetype: EnemyArchetype;
+  readonly isElite: boolean;
   pos: Vec2;
   vel: Vec2;
   radius: number;
@@ -168,14 +214,17 @@ export interface BlitzProjectile {
   life: number;
 }
 
-export type BossId = 'scrap_colossus' | 'magma_pyrox';
+export type BossId = 'scrap_colossus' | 'magma_pyrox' | 'void_archon';
 export type BossCastKind =
   | 'gatling_fan'
   | 'overhead_slam'
   | 'bull_charge'
   | 'magma_dance'
   | 'fireball_volley'
-  | 'molten_donut';
+  | 'molten_donut'
+  | 'void_orb_barrage'
+  | 'solar_cross'
+  | 'warp_blink_donut';
 
 export interface BlitzBoss {
   readonly id: number;
@@ -216,6 +265,8 @@ export interface BlitzTelegraph {
   readonly innerRadius?: number;
   readonly bandXMin?: number;
   readonly bandXMax?: number;
+  readonly bandYMin?: number;
+  readonly bandYMax?: number;
   readonly width?: number;
   readonly damage: number;
   readonly color: string;
@@ -384,9 +435,19 @@ export interface BlitzRunState {
   particles: BlitzParticle[];
   vfx: BlitzVfx[];
   audioEvents: BlitzAudioEvent[];
-  // Hades War-God Boons
+  // Hades War-God Boons, Rarity/Levels, Teef Economy & 2-Door Loop
   boons: BoonId[];
+  boonLevels: Partial<Record<BoonId, number>>;
+  boonRarities: Partial<Record<BoonId, BoonRarity>>;
   draftChoices: BoonId[];
+  draftOptions: DraftOption[];
+  doorOptions: DoorOption[];
+  shopItems: ShopItem[];
+  pendingReward: DoorRewardKind;
+  pendingAspect: BoonAspect | null;
+  pinataTimer: number;
+  slashCount: number;
+  teef: number;
   // Callouts & Run Stats
   bannerText: string;
   bannerColor: string;

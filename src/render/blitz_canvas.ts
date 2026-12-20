@@ -102,6 +102,7 @@ function drawArenaFloor(
 ): void {
   const { originX, originY, arenaPxW, arenaPxH, tile } = vp;
   const isFoundry = run.biome === 'foundry';
+  const isVoid = run.biome === 'void';
 
   // Outer Heavy-Metal backdrop
   const bgGrad = ctx.createRadialGradient(
@@ -112,17 +113,17 @@ function drawArenaFloor(
     vp.cssH * 0.5,
     Math.max(vp.cssW, vp.cssH) * 0.8,
   );
-  bgGrad.addColorStop(0, isFoundry ? '#1d171c' : '#24110e');
+  bgGrad.addColorStop(0, isVoid ? '#1a102b' : isFoundry ? '#1d171c' : '#24110e');
   bgGrad.addColorStop(1, '#080507');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, vp.cssW, vp.cssH);
 
-  // Outer molten lava / furnace moat glow around the portrait arena
+  // Outer molten lava / furnace / warp moat glow around the portrait arena
   const pulse = 0.65 + 0.35 * Math.sin(run.elapsed * 3.2);
   ctx.save();
-  ctx.shadowColor = isFoundry ? '#f59e0b' : '#ef4444';
+  ctx.shadowColor = isVoid ? '#a855f7' : isFoundry ? '#f59e0b' : '#ef4444';
   ctx.shadowBlur = 18 + pulse * 10;
-  ctx.fillStyle = isFoundry ? '#451a03' : '#450a0a';
+  ctx.fillStyle = isVoid ? '#2e1065' : isFoundry ? '#451a03' : '#450a0a';
   ctx.fillRect(originX - 5, originY - 5, arenaPxW + 10, arenaPxH + 10);
   ctx.restore();
 
@@ -132,7 +133,11 @@ function drawArenaFloor(
   ctx.rect(originX, originY, arenaPxW, arenaPxH);
   ctx.clip();
 
-  const biomeImg = isFoundry ? art.crusade.biomes.foundry : art.crusade.biomes.volcanic;
+  const biomeImg = isVoid
+    ? art.crusade.biomes.voidCrater
+    : isFoundry
+      ? art.crusade.biomes.foundry
+      : art.crusade.biomes.volcanic;
   if (biomeImg && biomeImg.naturalWidth > 0) {
     const patchPx = Math.max(96, tile * 6);
     for (let y = originY; y < originY + arenaPxH; y += patchPx) {
@@ -141,15 +146,23 @@ function drawArenaFloor(
       }
     }
     // Slight darken veil so bright neon slashes, bullets & telegraphs pop crisply!
-    ctx.fillStyle = isFoundry ? 'rgba(10, 12, 18, 0.34)' : 'rgba(18, 8, 6, 0.30)';
+    ctx.fillStyle = isVoid
+      ? 'rgba(14, 8, 28, 0.36)'
+      : isFoundry
+        ? 'rgba(10, 12, 18, 0.34)'
+        : 'rgba(18, 8, 6, 0.30)';
     ctx.fillRect(originX, originY, arenaPxW, arenaPxH);
   } else {
-    ctx.fillStyle = isFoundry ? '#1a1d26' : '#231614';
+    ctx.fillStyle = isVoid ? '#151026' : isFoundry ? '#1a1d26' : '#231614';
     ctx.fillRect(originX, originY, arenaPxW, arenaPxH);
   }
 
   // Subtle tactical tile lines (every 3 tiles) & center war-rune ring
-  ctx.strokeStyle = isFoundry ? 'rgba(245, 158, 11, 0.09)' : 'rgba(255, 120, 70, 0.09)';
+  ctx.strokeStyle = isVoid
+    ? 'rgba(168, 85, 247, 0.12)'
+    : isFoundry
+      ? 'rgba(245, 158, 11, 0.09)'
+      : 'rgba(255, 120, 70, 0.09)';
   ctx.lineWidth = 1;
   for (let gx = 3; gx < ARENA_W; gx += 3) {
     const px = originX + gx * tile;
@@ -219,9 +232,9 @@ function drawArenaFloor(
 
   // Glowing perimeter hazard trim
   const rimGrad = ctx.createLinearGradient(originX, originY, originX, originY + arenaPxH);
-  rimGrad.addColorStop(0, isFoundry ? '#fbbf24' : '#ef4444');
-  rimGrad.addColorStop(0.5, isFoundry ? '#f97316' : '#f97316');
-  rimGrad.addColorStop(1, isFoundry ? '#fbbf24' : '#ef4444');
+  rimGrad.addColorStop(0, isVoid ? '#a855f7' : isFoundry ? '#fbbf24' : '#ef4444');
+  rimGrad.addColorStop(0.5, isVoid ? '#38bdf8' : isFoundry ? '#f97316' : '#f97316');
+  rimGrad.addColorStop(1, isVoid ? '#a855f7' : isFoundry ? '#fbbf24' : '#ef4444');
   ctx.strokeStyle = rimGrad;
   ctx.lineWidth = 3;
   ctx.strokeRect(originX + 1.5, originY + 1.5, arenaPxW - 3, arenaPxH - 3);
@@ -280,11 +293,22 @@ function drawTelegraphs(
     } else if (t.kind === 'band' && t.bandXMin !== undefined && t.bandXMax !== undefined) {
       const x0 = vp.originX + t.bandXMin * tile;
       const bw = (t.bandXMax - t.bandXMin) * tile;
-      ctx.fillStyle = `rgba(249, 115, 22, ${0.18 + prog * 0.34})`;
+      ctx.fillStyle =
+        t.color === '#facc15'
+          ? `rgba(250, 204, 21, ${0.16 + prog * 0.32})`
+          : `rgba(249, 115, 22, ${0.18 + prog * 0.34})`;
       ctx.fillRect(x0, vp.originY, bw, vp.arenaPxH);
-      ctx.strokeStyle = prog > 0.78 ? '#fef08a' : '#fb923c';
+      ctx.strokeStyle = prog > 0.78 ? '#fef08a' : t.color;
       ctx.lineWidth = 2.5;
       ctx.strokeRect(x0 + 1, vp.originY + 2, bw - 2, vp.arenaPxH - 4);
+    } else if (t.kind === 'band' && t.bandYMin !== undefined && t.bandYMax !== undefined) {
+      const y0 = vp.originY + t.bandYMin * tile;
+      const bh = (t.bandYMax - t.bandYMin) * tile;
+      ctx.fillStyle = `rgba(250, 204, 21, ${0.16 + prog * 0.32})`;
+      ctx.fillRect(vp.originX, y0, vp.arenaPxW, bh);
+      ctx.strokeStyle = prog > 0.78 ? '#fef08a' : t.color;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(vp.originX + 2, y0 + 1, vp.arenaPxW - 4, bh - 2);
     } else if (t.kind === 'donut' && t.innerRadius !== undefined) {
       const p = arenaToScreen(vp, t.pos.x, t.pos.y);
       const rOut = t.radius * tile;
@@ -896,28 +920,55 @@ function drawEnemy(
   // Sprite lookup from Crusade sheets (all 4x1 or 2x1 horizontal strips!)
   const sheets = art.crusade.sheets;
   const img =
-    e.archetype === 'repulsor'
-      ? sheets.siege_walker
-      : e.archetype === 'shield_warden'
-        ? sheets.shield_warden
-        : e.archetype === 'gunner'
-          ? sheets.shoota
-          : e.archetype === 'swarmer'
-            ? sheets.void_brood
-            : e.archetype === 'sniper'
-              ? sheets.recon_drone
-              : sheets.tin_trooper;
+    e.archetype === 'grot'
+      ? sheets.choppa
+      : e.archetype === 'repulsor'
+        ? sheets.siege_walker
+        : e.archetype === 'shield_warden'
+          ? sheets.shield_warden
+          : e.archetype === 'gunner'
+            ? sheets.shoota
+            : e.archetype === 'swarmer'
+              ? sheets.void_brood
+              : e.archetype === 'sniper'
+                ? sheets.recon_drone
+                : sheets.tin_trooper;
+
+  // Elite golden-magenta halo & Treasure Grot gold aura!
+  if (e.isElite) {
+    ctx.save();
+    ctx.strokeStyle = '#e879f9';
+    ctx.shadowColor = '#facc15';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, e.radius * tile * 1.28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (e.archetype === 'grot') {
+    ctx.save();
+    ctx.strokeStyle = '#facc15';
+    ctx.shadowColor = '#facc15';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, e.radius * tile * 1.15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   const flipX = Math.cos(e.facing) < -0.1;
-  const sz =
-    tile *
-    (e.archetype === 'repulsor'
+  const baseSz =
+    e.archetype === 'repulsor'
       ? 2.35
       : e.archetype === 'shield_warden'
         ? 2.15
-        : e.archetype === 'swarmer'
-          ? 1.55
-          : 1.85);
+        : e.archetype === 'grot'
+          ? 1.45
+          : e.archetype === 'swarmer'
+            ? 1.55
+            : 1.85;
+  const sz = tile * baseSz * (e.isElite ? 1.28 : 1.0);
   const bob = Math.sin(e.walkCycle) * tile * 0.08;
 
   ctx.save();
@@ -1026,6 +1077,14 @@ function drawEnemy(
     ctx.fillText('★', p.x + Math.sin(run.elapsed * 12) * tile * 0.3, p.y - tile * 1.15);
   }
 
+  // Elite Crown Tag
+  if (e.isElite) {
+    ctx.font = `900 ${Math.max(9, Math.round(tile * 0.42))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    drawPillTag(ctx, p.x, p.y - tile * 1.45, '★ ELITE', '#701a75', '#fef08a');
+  }
+
   // Mini HP bar when damaged
   if (e.hp < e.maxHp) {
     const bw = tile * 1.3;
@@ -1075,19 +1134,31 @@ function drawBoss(
     ctx.restore();
   }
 
-  const sheet = boss.bossId === 'magma_pyrox' ? art.raid.bosses2 : art.raid.bosses;
+  const sheet =
+    boss.bossId === 'void_archon'
+      ? art.raid.bosses3
+      : boss.bossId === 'magma_pyrox'
+        ? art.raid.bosses2
+        : art.raid.bosses;
   const sz = tile * 4.55;
   const bob = Math.sin(boss.walkCycle) * tile * 0.1;
   const col = boss.staggerTimer > 0 ? 3 : boss.cast ? 2 : Math.floor(boss.walkCycle * 0.8) % 2;
+  // Void Archon Nyx uses Row 1 (Void Scythe), flashing to Row 0 (Solaris) on Solar Cross-Beam step!
+  const row = boss.bossId === 'void_archon' ? (boss.scriptStep % 3 === 2 ? 0 : 1) : 0;
 
   ctx.save();
   if (boss.hitFlash > 0) {
     ctx.filter = 'brightness(2.2)';
   }
   if (sheet && sheet.naturalWidth > 0) {
-    drawGridCell(ctx, sheet, 4, 2, col, 0, p.x - sz * 0.5, p.y - sz * 0.62 + bob, sz, sz, false);
+    drawGridCell(ctx, sheet, 4, 2, col, row, p.x - sz * 0.5, p.y - sz * 0.62 + bob, sz, sz, false);
   } else {
-    ctx.fillStyle = boss.bossId === 'magma_pyrox' ? '#ea580c' : '#64748b';
+    ctx.fillStyle =
+      boss.bossId === 'void_archon'
+        ? '#9333ea'
+        : boss.bossId === 'magma_pyrox'
+          ? '#ea580c'
+          : '#64748b';
     ctx.beginPath();
     ctx.arc(p.x, p.y, boss.radius * tile, 0, Math.PI * 2);
     ctx.fill();
@@ -1738,6 +1809,22 @@ export function renderBlitzFrame(
   // Crisp tactical pill tags drawn OVER sprites so KILL / DEFLECT / MINE! are never occluded!
   if (hasPreview && ui.swipePreview) {
     drawSwipePreviewTags(ctx, vp, ui.swipePreview);
+  }
+  // Grot Pinata Countdown Pill
+  if (run.pendingReward === 'grot_pinata' && run.pinataTimer > 0) {
+    ctx.save();
+    ctx.font = `900 ${Math.max(12, Math.round(vp.tile * 0.58))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    drawPillTag(
+      ctx,
+      vp.originX + vp.arenaPxW * 0.5,
+      vp.originY + vp.tile * 1.15,
+      `🪙 PINATA: ${run.pinataTimer.toFixed(1)}s`,
+      '#78350f',
+      '#fef08a',
+    );
+    ctx.restore();
   }
   drawCalloutRail(ctx, vp, run);
   drawDamageIndicator(ctx, vp, run);

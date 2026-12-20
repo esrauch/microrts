@@ -9,6 +9,10 @@ import type { BlitzRunState, BoonId } from '../game/blitz_types';
 export interface BlitzHudActions {
   startRun(startChamber?: number): void;
   pickBoon(boonId: BoonId): void;
+  chooseDoor(doorId: string): void;
+  buyShopItem(itemId: string): void;
+  leaveShop(): void;
+  choosePainboy(choice: 'heal' | 'max_hp'): void;
   triggerWaaagh(): void;
   toggleMute(): boolean;
   returnToTitle(): void;
@@ -422,6 +426,75 @@ const HUD_STYLES = `
     gap: 6px;
     margin: 10px 0 12px;
   }
+  .bz-teef {
+    font: 900 11px ui-monospace, monospace;
+    color: #fef08a;
+    background: rgba(113, 63, 18, 0.72);
+    border: 1px solid #eab308;
+    padding: 2px 5px;
+    white-space: nowrap;
+  }
+  .bz-door-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .bz-door-card {
+    cursor: pointer;
+    text-align: center;
+    padding: 14px 10px;
+    background: linear-gradient(180deg, rgba(36, 20, 26, 0.96), rgba(14, 8, 12, 0.98));
+    border: 2px solid #f59e0b;
+    color: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 132px;
+  }
+  .bz-door-card:hover {
+    transform: translateY(-2px);
+  }
+  .bz-door-badge {
+    font: 900 10px ui-monospace, monospace;
+    letter-spacing: 0.08em;
+    opacity: 0.85;
+  }
+  .bz-door-title {
+    font: 900 14px ui-monospace, monospace;
+    line-height: 1.2;
+  }
+  .bz-door-sub {
+    font-size: 11px;
+    color: #cbd5e1;
+    line-height: 1.3;
+  }
+  .bz-shop-item {
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    padding: 9px 11px;
+    background: linear-gradient(180deg, rgba(34, 22, 18, 0.96), rgba(16, 10, 10, 0.98));
+    border: 2px solid #d97706;
+    color: #f8fafc;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .bz-shop-item:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .bz-shop-cost {
+    font: 900 12px ui-monospace, monospace;
+    color: #fef08a;
+    background: #451a03;
+    border: 1px solid #f59e0b;
+    padding: 4px 7px;
+    white-space: nowrap;
+  }
   .bz-stat-box {
     background: rgba(14, 8, 10, 0.88);
     border: 1px solid #7c2d12;
@@ -454,6 +527,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     </div>
     <div class="bz-top-right">
       <span class="bz-blitz-badge hidden" id="bz-blitz"></span>
+      <span class="bz-teef" id="bz-teef">🪙 0</span>
       <span class="bz-score" id="bz-score">0</span>
       <button class="bz-mute" id="bz-mute" type="button">SFX ON</button>
     </div>
@@ -509,6 +583,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
   const heartsEl = topBar.querySelector('#bz-hearts') as HTMLSpanElement;
   const chamberEl = topBar.querySelector('#bz-chamber') as HTMLSpanElement;
   const blitzEl = topBar.querySelector('#bz-blitz') as HTMLSpanElement;
+  const teefEl = topBar.querySelector('#bz-teef') as HTMLSpanElement;
   const scoreEl = topBar.querySelector('#bz-score') as HTMLSpanElement;
   const muteBtn = topBar.querySelector('#bz-mute') as HTMLButtonElement;
   const bossNameEl = bossWrap.querySelector('#bz-boss-name') as HTMLSpanElement;
@@ -552,27 +627,51 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         </div>
         <button class="bz-btn-main" id="bz-start-btn" type="button">START CHOPPA BLITZ!!</button>
         <div class="bz-btn-row">
-          <button class="bz-btn-sec" id="bz-boss1-btn" type="button">BOSS 1: COLOSSUS</button>
-          <button class="bz-btn-sec" id="bz-boss2-btn" type="button">BOSS 2: PYROX</button>
+          <button class="bz-btn-sec" id="bz-boss1-btn" type="button">BOSS 1</button>
+          <button class="bz-btn-sec" id="bz-boss2-btn" type="button">BOSS 2</button>
+          <button class="bz-btn-sec" id="bz-boss3-btn" type="button">BOSS 3</button>
         </div>
       </div>
     `;
     overlay.querySelector('#bz-start-btn')?.addEventListener('click', () => actions.startRun(0));
     overlay.querySelector('#bz-boss1-btn')?.addEventListener('click', () => actions.startRun(3));
     overlay.querySelector('#bz-boss2-btn')?.addEventListener('click', () => actions.startRun(7));
+    overlay.querySelector('#bz-boss3-btn')?.addEventListener('click', () => actions.startRun(11));
   }
 
   function renderDraft(run: BlitzRunState): void {
     overlay.classList.remove('hidden');
-    const cardsHtml = run.draftChoices
-      .map((id) => {
-        const b = BOON_MAP[id];
+    const opts =
+      run.draftOptions.length > 0
+        ? run.draftOptions
+        : run.draftChoices.map((id) => ({
+            id,
+            rarity: BOON_MAP[id].aspect === 'duo' ? ('duo' as const) : ('common' as const),
+            isUpgrade: false,
+            nextLevel: 1,
+          }));
+    const rarityColors: Record<string, string> = {
+      common: '#cbd5e1',
+      rare: '#38bdf8',
+      epic: '#c084fc',
+      duo: '#e879f9',
+      cursed: '#f43f5e',
+    };
+    const cardsHtml = opts
+      .map((opt) => {
+        const b = BOON_MAP[opt.id];
         const isDuo = b.aspect === 'duo';
+        const rarColor = rarityColors[opt.rarity] ?? b.color;
+        const badge = opt.isUpgrade
+          ? `UPGRADE Lv.${opt.nextLevel}`
+          : opt.rarity === 'duo' || opt.rarity === 'cursed'
+            ? b.tagLabel
+            : `${opt.rarity.toUpperCase()} · ${b.tagLabel}`;
         return `
-          <button class="bz-boon-card ${isDuo ? 'duo' : ''}" data-boon="${id}" style="border-color:${b.color}" type="button">
+          <button class="bz-boon-card ${isDuo ? 'duo' : ''}" data-boon="${opt.id}" style="border-color:${b.color}" type="button">
             <div class="bz-boon-head">
               <span class="bz-boon-name" style="color:${b.color}">${b.name}</span>
-              <span class="bz-boon-tag" style="color:${b.color}">${b.tagLabel}</span>
+              <span class="bz-boon-tag" style="color:${rarColor}">${badge}</span>
             </div>
             <div class="bz-boon-desc">${b.summary}</div>
           </button>
@@ -601,6 +700,95 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     });
   }
 
+  function renderDoorChoice(run: BlitzRunState): void {
+    overlay.classList.remove('hidden');
+    const doorsHtml = run.doorOptions
+      .map(
+        (d, idx) => `
+          <button class="bz-door-card" data-door="${d.id}" style="border-color:${d.color}" type="button">
+            <div class="bz-door-badge" style="color:${d.color}">${idx === 0 ? '◄ LEFT BLAST DOOR' : 'RIGHT BLAST DOOR ►'}</div>
+            <div class="bz-door-title" style="color:${d.color}">${d.title}</div>
+            <div class="bz-door-sub">${d.subtitle}</div>
+          </button>
+        `,
+      )
+      .join('');
+    overlay.innerHTML = `
+      <div class="bz-panel">
+        <h1 class="bz-h1" style="font-size:22px;">CHOOSE YOUR NEXT DOOR!!</h1>
+        <div class="bz-sub">🪙 ${run.teef} TEEF · ${run.orc.hp}/${run.orc.maxHp} HEARTS · ${run.boons.length} BOONS</div>
+        <div class="bz-door-grid">${doorsHtml}</div>
+      </div>
+    `;
+    overlay.querySelectorAll<HTMLButtonElement>('[data-door]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset['door'];
+        if (id) actions.chooseDoor(id);
+      });
+    });
+  }
+
+  function renderShop(run: BlitzRunState): void {
+    overlay.classList.remove('hidden');
+    const itemsHtml = run.shopItems
+      .map((it) => {
+        const disabled = it.purchased || run.teef < it.cost;
+        return `
+          <button class="bz-shop-item" data-shop="${it.id}" style="border-color:${it.color}" ${disabled ? 'disabled' : ''} type="button">
+            <div>
+              <div class="bz-boon-name" style="color:${it.color};font-size:13px;">${it.title}</div>
+              <div class="bz-boon-desc" style="font-size:11px;">${it.subtitle}</div>
+            </div>
+            <span class="bz-shop-cost">${it.purchased ? 'BOUGHT' : `🪙 ${it.cost}`}</span>
+          </button>
+        `;
+      })
+      .join('');
+    overlay.innerHTML = `
+      <div class="bz-panel">
+        <h1 class="bz-h1" style="font-size:22px;color:#facc15;">DA MEK-SHOP!!</h1>
+        <div class="bz-sub">YOUR STASH: 🪙 ${run.teef} TEEF · ${run.orc.hp}/${run.orc.maxHp} HEARTS</div>
+        <div class="bz-boon-list" style="margin-bottom:10px;">${itemsHtml}</div>
+        <button class="bz-btn-main" id="bz-leave-shop" type="button">ENTER NEXT CHAMBER →</button>
+      </div>
+    `;
+    overlay.querySelectorAll<HTMLButtonElement>('[data-shop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset['shop'];
+        if (id) actions.buyShopItem(id);
+      });
+    });
+    overlay.querySelector('#bz-leave-shop')?.addEventListener('click', () => actions.leaveShop());
+  }
+
+  function renderPainboy(run: BlitzRunState): void {
+    overlay.classList.remove('hidden');
+    overlay.innerHTML = `
+      <div class="bz-panel">
+        <h1 class="bz-h1" style="font-size:22px;color:#4ade80;">DA PAINBOY ALTAR</h1>
+        <div class="bz-sub">FREE SURGERY · CURRENT: ${run.orc.hp}/${run.orc.maxHp} HEARTS</div>
+        <div class="bz-door-grid">
+          <button class="bz-door-card" id="bz-pb-heal" style="border-color:#4ade80" type="button">
+            <div class="bz-door-badge" style="color:#4ade80">FREE HEAL</div>
+            <div class="bz-door-title" style="color:#4ade80">SQUIG TRANSFUSION</div>
+            <div class="bz-door-sub">Restore +3 Hearts immediately!</div>
+          </button>
+          <button class="bz-door-card" id="bz-pb-max" style="border-color:#facc15" type="button">
+            <div class="bz-door-badge" style="color:#facc15">PERMANENT</div>
+            <div class="bz-door-title" style="color:#facc15">CYBORK RIBCAGE</div>
+            <div class="bz-door-sub">Gain +2 Max Hearts &amp; restore +1 Heart!</div>
+          </button>
+        </div>
+      </div>
+    `;
+    overlay
+      .querySelector('#bz-pb-heal')
+      ?.addEventListener('click', () => actions.choosePainboy('heal'));
+    overlay
+      .querySelector('#bz-pb-max')
+      ?.addEventListener('click', () => actions.choosePainboy('max_hp'));
+  }
+
   function renderOutcome(run: BlitzRunState): void {
     overlay.classList.remove('hidden');
     const won = run.phase === 'victory';
@@ -609,7 +797,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         <h1 class="bz-h1" style="color:${won ? '#4ade80' : '#f87171'};">
           ${won ? 'GLORIOUS WAAAGH VICTORY!!' : 'KRUMPED IN BATTLE!!'}
         </h1>
-        <div class="bz-sub">${won ? 'BOTH WAR-BIOMES CONQUERED!!' : `FALLEN AT CHAMBER ${run.chamberCode}: ${run.chamberTitle}`}</div>
+        <div class="bz-sub">${won ? 'ALL 3 WAR-BIOMES CONQUERED!!' : `FALLEN AT CHAMBER ${run.chamberCode}: ${run.chamberTitle}`}</div>
         <div class="bz-stats">
           <div class="bz-stat-box"><div class="bz-stat-k">SCORE</div><div class="bz-stat-v">${run.score.toLocaleString()}</div></div>
           <div class="bz-stat-box"><div class="bz-stat-k">TOTAL KILLS</div><div class="bz-stat-v">${run.totalKills}</div></div>
@@ -647,8 +835,13 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         `<span style="color:#ef4444">${'♥'.repeat(fullH)}</span>` +
         `<span style="color:#475569">${'♡'.repeat(emptyH)}</span>`;
 
-      const waveSuffix = run.boss ? 'BOSS' : `W${run.waveIndex + 1}/${run.totalWaves}`;
+      const waveSuffix = run.boss
+        ? 'BOSS'
+        : run.pendingReward === 'grot_pinata'
+          ? 'PINATA'
+          : `W${run.waveIndex + 1}/${run.totalWaves}`;
       chamberEl.textContent = `${run.chamberCode} · ${waveSuffix}`;
+      teefEl.textContent = `🪙 ${run.teef}`;
       scoreEl.textContent = run.score.toLocaleString();
 
       if (run.orc.blitzTier > 0 && run.orc.blitzTimer > 0) {
@@ -741,15 +934,22 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
           ? 'READY! [SPACE]'
           : `${ragePct}% RAGE`;
 
-      // Overlays (only rebuild DOM when phase/draft changes!)
+      // Overlays (only rebuild DOM when phase/draft/shop changes!)
       const overlayKey =
         run.phase === 'boon_draft'
           ? `draft:${run.chamberIndex}:${run.draftChoices.join(',')}`
-          : run.phase;
+          : run.phase === 'door_choice'
+            ? `doors:${run.chamberIndex}:${run.doorOptions.map((d) => d.id).join(',')}:${run.teef}`
+            : run.phase === 'shop'
+              ? `shop:${run.teef}:${run.shopItems.map((x) => (x.purchased ? 1 : 0)).join('')}`
+              : run.phase;
       if (overlayKey !== renderedOverlayKey) {
         renderedOverlayKey = overlayKey;
         if (run.phase === 'title') renderTitle();
         else if (run.phase === 'boon_draft') renderDraft(run);
+        else if (run.phase === 'door_choice') renderDoorChoice(run);
+        else if (run.phase === 'shop') renderShop(run);
+        else if (run.phase === 'painboy') renderPainboy(run);
         else if (run.phase === 'victory' || run.phase === 'defeat') renderOutcome(run);
         else {
           overlay.classList.add('hidden');
