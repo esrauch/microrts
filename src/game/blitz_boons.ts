@@ -250,20 +250,20 @@ export const ASPECT_META: Record<BoonAspect, { name: string; color: string; shor
 
 export const RARITY_MULT: Record<BoonRarity, number> = {
   common: 1.0,
-  rare: 1.32,
-  epic: 1.72,
-  duo: 1.55,
+  rare: 1.16,
+  epic: 1.32,
+  duo: 1.35,
   cursed: 1.0,
 };
 
-/** Per-chamber geometric gold & shop price curve (~1.26x per chamber -> ~12.6x by Boss 3) */
+/** Per-chamber geometric gold & shop price curve (~1.30x per chamber -> ~18x by Boss 3) */
 export function getChamberGoldScale(chamberIndex: number): number {
-  return Math.pow(1.26, Math.max(0, chamberIndex));
+  return Math.pow(1.3, Math.max(0, chamberIndex));
 }
 
-/** Per-chamber geometric Enemy/Boss HP curve (~1.37x per chamber -> ~3.5x per Biome!) */
+/** Per-chamber geometric Enemy/Boss HP curve (~1.40x per chamber -> ~3.8x per Biome!) */
 export function getChamberHpScale(chamberIndex: number): number {
-  return Math.pow(1.37, Math.max(0, chamberIndex));
+  return Math.pow(1.4, Math.max(0, chamberIndex));
 }
 
 export function getBoonPowerMultiplier(
@@ -273,7 +273,7 @@ export function getBoonPowerMultiplier(
 ): number {
   const lvl = Math.max(1, boonLevels[id] ?? 1);
   const rar = boonRarities[id] ?? 'common';
-  return RARITY_MULT[rar] * Math.pow(1.42, lvl - 1);
+  return RARITY_MULT[rar] * (1 + (lvl - 1) * 0.25);
 }
 
 /**
@@ -309,8 +309,8 @@ export function computeStatsSnapshot(input: {
   let parrySplits = 1;
   let parryBounces = 0;
 
-  // Gentle baseline chamber progression (+14% per chamber cleared so early picks never stall)
-  const chamberBase = Math.pow(1.14, Math.max(0, input.chamberIndex));
+  // Modest baseline chamber progression (+6% per chamber; real power comes from your Boon build!)
+  const chamberBase = Math.pow(1.06, Math.max(0, input.chamberIndex));
   melee *= chamberBase;
   fireDmg *= chamberBase;
   lightningDmg *= chamberBase;
@@ -322,24 +322,26 @@ export function computeStatsSnapshot(input: {
     const pwr = getBoonPowerMultiplier(input.boonLevels, input.boonRarities, id);
     const lvl = Math.max(1, input.boonLevels[id] ?? 1);
 
-    // Every owned boon contributes a clean geometric might step to keep all channels surging upward!
-    const universalStep = 1 + 0.14 * pwr;
+    // Every owned boon contributes a clean geometric might step (+8.5% scaled by rarity/level)
+    const universalStep = 1 + 0.085 * pwr;
     melee *= universalStep;
-    fireDmg *= 1 + 0.12 * pwr;
-    lightningDmg *= 1 + 0.12 * pwr;
-    parryDmg *= 1 + 0.12 * pwr;
-    parryBossDmg *= 1 + 0.12 * pwr;
+    fireDmg *= universalStep;
+    lightningDmg *= universalStep;
+    parryDmg *= universalStep;
+    parryBossDmg *= 1 + 0.075 * pwr;
+
+    const primaryStep = 1.26 + 0.1 * (pwr - 1);
 
     if (spec.aspect === 'pyro_waaagh') {
       fireUnlocked = true;
-      fireDmg *= 1.48 * Math.pow(pwr, 0.72);
-      if (id === 'magma_trail') fireRadius += 0.55 + (lvl - 1) * 0.35;
-      else if (id === 'cinder_nova') fireRadius += 0.75 + (lvl - 1) * 0.4;
-      else if (id === 'blazing_warcry') fireRadius += 0.65 + (lvl - 1) * 0.35;
-      else fireRadius += 0.4 + (lvl - 1) * 0.25;
+      fireDmg *= primaryStep;
+      if (id === 'magma_trail') fireRadius += 0.5 + (lvl - 1) * 0.3;
+      else if (id === 'cinder_nova') fireRadius += 0.65 + (lvl - 1) * 0.35;
+      else if (id === 'blazing_warcry') fireRadius += 0.55 + (lvl - 1) * 0.3;
+      else fireRadius += 0.35 + (lvl - 1) * 0.25;
     } else if (spec.aspect === 'gork_thunder') {
       lightningUnlocked = true;
-      lightningDmg *= 1.5 * Math.pow(pwr, 0.72);
+      lightningDmg *= primaryStep;
       if (id === 'arc_surge') {
         lightningMinJumps += 1 + (lvl - 1);
         lightningMaxJumps += 3 + (lvl - 1);
@@ -351,73 +353,73 @@ export function computeStatsSnapshot(input: {
         lightningMaxJumps += 1 + (lvl - 1);
       }
     } else if (spec.aspect === 'mork_kreep') {
-      parryDmg *= 1.42 * Math.pow(pwr, 0.7);
-      parryBossDmg *= 1.38 * Math.pow(pwr, 0.65);
+      parryDmg *= primaryStep;
+      parryBossDmg *= primaryStep * 0.95;
       if (id === 'triple_split_deflect') {
         parrySplits += 2;
       } else if (id === 'backstab_butcher') {
-        critMult = Math.max(critMult, 2.6);
-        melee *= 1.25 * Math.pow(pwr, 0.5);
+        critMult = Math.max(critMult, 2.5);
+        melee *= 1.12;
       } else if (id === 'phantom_edge') {
-        melee *= 1.35 * Math.pow(pwr, 0.65);
+        melee *= 1.16;
       }
     } else if (spec.aspect === 'iron_crusher') {
-      melee *= 1.44 * Math.pow(pwr, 0.72);
+      melee *= primaryStep;
     } else if (spec.aspect === 'duo') {
-      // Duo synergies massively compound BOTH their aspects (and scale further on War-Anvil Lv.2-3!)
-      const duoLvlScale = Math.pow(1.36, lvl - 1);
+      // Duo synergies compound BOTH their aspects cleanly (and scale further on War-Anvil Lv.2-3!)
+      const duoStep = 1.35 * (1 + (lvl - 1) * 0.16);
       if (id === 'merciful_krump') {
         fireUnlocked = true;
         lightningUnlocked = true;
-        fireDmg *= 1.75 * duoLvlScale;
-        fireRadius += 0.7 + (lvl - 1) * 0.45;
-        lightningDmg *= 1.75 * duoLvlScale;
+        fireDmg *= duoStep;
+        fireRadius += 0.6 + (lvl - 1) * 0.4;
+        lightningDmg *= duoStep;
         lightningMinJumps += 2 + (lvl - 1);
         lightningMaxJumps += 3 + (lvl - 1) * 2;
       } else if (id === 'rokkit_pinball') {
         parryBounces += 2 + (lvl - 1);
-        parryDmg *= 1.7 * duoLvlScale;
-        parryBossDmg *= 1.55 * duoLvlScale;
-        melee *= 1.5 * duoLvlScale;
+        parryDmg *= duoStep;
+        parryBossDmg *= duoStep * 0.94;
+        melee *= 1.22 * (1 + (lvl - 1) * 0.1);
       } else if (id === 'god_blade_overdrive') {
         fireUnlocked = true;
-        fireDmg *= 1.65 * duoLvlScale;
-        fireRadius += 0.55 + (lvl - 1) * 0.4;
-        melee *= 1.65 * duoLvlScale;
+        fireDmg *= duoStep;
+        fireRadius += 0.5 + (lvl - 1) * 0.35;
+        melee *= duoStep;
       } else if (id === 'thunder_quake') {
         lightningUnlocked = true;
-        lightningDmg *= 1.7 * duoLvlScale;
+        lightningDmg *= duoStep;
         lightningMinJumps += 2 + (lvl - 1);
         lightningMaxJumps += 3 + (lvl - 1) * 2;
-        melee *= 1.55 * duoLvlScale;
+        melee *= duoStep;
       } else if (id === 'tempest_blade') {
         lightningUnlocked = true;
-        lightningDmg *= 1.65 * duoLvlScale;
+        lightningDmg *= duoStep;
         lightningMinJumps += 2 + (lvl - 1);
         lightningMaxJumps += 2 + (lvl - 1) * 2;
-        parryDmg *= 1.65 * duoLvlScale;
-        parryBossDmg *= 1.5 * duoLvlScale;
+        parryDmg *= duoStep;
+        parryBossDmg *= duoStep * 0.94;
       } else if (id === 'molten_juggernaut') {
         fireUnlocked = true;
-        fireDmg *= 1.7 * duoLvlScale;
-        fireRadius += 0.8 + (lvl - 1) * 0.45;
-        melee *= 1.6 * duoLvlScale;
+        fireDmg *= duoStep;
+        fireRadius += 0.65 + (lvl - 1) * 0.4;
+        melee *= duoStep;
       }
     } else if (spec.aspect === 'cursed') {
       if (id === 'blood_drunk') {
-        melee *= 2.1;
+        melee *= 1.48;
         maxHp = Math.min(maxHp, 3);
         hp = Math.min(hp, 3);
       } else if (id === 'glass_berserker') {
-        melee *= 1.65;
-        fireDmg *= 1.65;
-        lightningDmg *= 1.65;
-        parryDmg *= 1.65;
-        parryBossDmg *= 1.5;
+        melee *= 1.34;
+        fireDmg *= 1.34;
+        lightningDmg *= 1.34;
+        parryDmg *= 1.34;
+        parryBossDmg *= 1.25;
       } else if (id === 'greed_choppa') {
         const scaleTier = Math.max(1, getChamberGoldScale(input.chamberIndex));
-        const greedStacks = Math.min(4, Math.floor(input.teef / (100 * scaleTier)));
-        melee *= 1.6 * (1 + greedStacks * 0.15);
+        const greedStacks = Math.min(4, Math.floor(input.teef / (120 * scaleTier)));
+        melee *= 1.22 * (1 + greedStacks * 0.08);
       }
     }
   }

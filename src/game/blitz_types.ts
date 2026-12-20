@@ -259,6 +259,8 @@ export interface BlitzBoss {
   walkCycle: number;
   hitFlash: number;
   staggerTimer: number;
+  phase2Triggered: boolean;
+  invulnTimer: number;
   abilityCd: number;
   scriptStep: number;
   doomMarked: boolean;

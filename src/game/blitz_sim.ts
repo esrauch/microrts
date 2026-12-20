@@ -685,17 +685,30 @@ export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
   run.orc.comboCount = 0;
   run.orc.bestCombo = 0;
 
-  // Give starter boons if jumping straight to a Boss practice chamber (scaled to geometric tier!)
+  // Give realistic starter boons/levels if jumping straight to a Boss practice chamber!
   if (startChamber === 3) {
     run.boons = ['storm_wake', 'triple_split_deflect', 'magma_trail'];
+    run.boonRarities = { storm_wake: 'rare', triple_split_deflect: 'common', magma_trail: 'rare' };
   } else if (startChamber === 7) {
     run.boons = [
       'storm_wake',
       'triple_split_deflect',
       'cinder_nova',
       'wall_slam_shockwave',
+      'magma_trail',
+      'titan_breaker',
       'merciful_krump',
     ];
+    run.boonRarities = {
+      storm_wake: 'rare',
+      triple_split_deflect: 'rare',
+      cinder_nova: 'epic',
+      wall_slam_shockwave: 'rare',
+      magma_trail: 'rare',
+      titan_breaker: 'common',
+      merciful_krump: 'duo',
+    };
+    run.boonLevels = { storm_wake: 2, cinder_nova: 2 };
   } else if (startChamber === 11) {
     run.boons = [
       'storm_wake',
@@ -703,11 +716,34 @@ export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
       'triple_split_deflect',
       'cinder_nova',
       'magma_trail',
+      'blazing_warcry',
       'wall_slam_shockwave',
       'titan_breaker',
+      'aftershock_dive',
       'tempest_blade',
       'merciful_krump',
+      'molten_juggernaut',
     ];
+    run.boonRarities = {
+      storm_wake: 'rare',
+      arc_surge: 'epic',
+      triple_split_deflect: 'rare',
+      cinder_nova: 'epic',
+      magma_trail: 'rare',
+      blazing_warcry: 'epic',
+      wall_slam_shockwave: 'rare',
+      titan_breaker: 'epic',
+      aftershock_dive: 'rare',
+      tempest_blade: 'duo',
+      merciful_krump: 'duo',
+      molten_juggernaut: 'duo',
+    };
+    run.boonLevels = {
+      storm_wake: 2,
+      cinder_nova: 2,
+      wall_slam_shockwave: 2,
+      merciful_krump: 2,
+    };
   }
 
   loadChamber(run, clamp(startChamber, 0, TOTAL_CHAMBERS - 1));
@@ -870,7 +906,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
       kind: 'heal',
       title: 'SQUIG STEW (+2 ♥)',
       subtitle: 'Restore 2 Hearts immediately.',
-      cost: price(80),
+      cost: price(115),
       color: '#4ade80',
       purchased: false,
     },
@@ -879,7 +915,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
       kind: 'max_hp',
       title: 'IRON PLATING (+1 MAX ♥)',
       subtitle: 'Gain +1 Max Heart & restore 1 Heart.',
-      cost: price(125),
+      cost: price(190),
       color: '#facc15',
       purchased: false,
     },
@@ -899,7 +935,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
         kind: 'upgrade',
         title: `ANVIL: ${spec.name} Lv.${nextLv}`,
         subtitle: 'Compounds boon damage, radius & chain jumps!',
-        cost: price(115),
+        cost: price(165),
         color: spec.color,
         boonId: upId,
         purchased: false,
@@ -915,7 +951,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
   if (sale && !sale.isUpgrade) {
     const spec = BOON_MAP[sale.id];
     const rarity = sale.rarity === 'common' ? rollRarity(() => nextRand(run), true) : sale.rarity;
-    const baseCost = rarity === 'duo' ? 245 : rarity === 'epic' ? 195 : 145;
+    const baseCost = rarity === 'duo' ? 285 : rarity === 'epic' ? 240 : 185;
     items.push({
       id: 'shop_boon',
       kind: 'boon',
@@ -1451,7 +1487,7 @@ function killEnemy(
   run.score +=
     (enemy.isElite ? 450 : enemy.archetype === 'grot' ? 200 : 100) * (1 + run.orc.blitzTier);
   addRage(run, hasBoon(run, 'glass_berserker') ? 24 : 11);
-  addTeef(run, enemy.isElite ? 35 : enemy.archetype === 'grot' ? 12 : 4);
+  addTeef(run, enemy.isElite ? 18 : enemy.archetype === 'grot' ? 7 : 2);
   if (enemy.archetype === 'grot') {
     pushFloatText(run, enemy.pos, '+12 TEEF!', '#facc15', false);
   } else if (enemy.isElite) {
@@ -1525,12 +1561,27 @@ function damageEnemy(
 function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind): boolean {
   const b = run.boss;
   if (run.phase !== 'playing' || !b || b.hp <= 0) return false;
+  if (b.invulnTimer > 0) return false;
+
   const mult = b.staggerTimer > 0 ? 2.0 : 1.0;
-  const dmg = Math.max(1, Math.round(rawAmount * mult));
+  // Cap any single damage instance at 20% of Boss max HP so no build can 1-shot a Boss!
+  const singleHitCap = Math.max(80, Math.round(b.maxHp * 0.2));
+  let dmg = Math.min(singleHitCap, Math.max(1, Math.round(rawAmount * mult)));
+
+  // Hades-style 50% HP Phase-2 Enrage Gate: guarantees every Boss unleashes Phase 2!
+  const halfHp = Math.ceil(b.maxHp * 0.5);
+  let triggeredPhase2 = false;
+  if (!b.phase2Triggered && b.hp > halfHp && b.hp - dmg <= halfHp) {
+    dmg = Math.max(1, b.hp - halfHp);
+    b.phase2Triggered = true;
+    b.invulnTimer = 0.55;
+    triggeredPhase2 = true;
+  }
+
   b.hp = Math.max(0, b.hp - dmg);
   b.hitFlash = 0.16;
   run.score += dmg;
-  addRage(run, Math.min(18, dmg * 0.12));
+  addRage(run, Math.min(18, dmg * 0.08));
 
   if (dmg >= 35) {
     pushFloatText(
@@ -1542,13 +1593,28 @@ function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind
     );
   }
 
+  if (triggeredPhase2) {
+    emitAudio(run, 'waaagh');
+    pushShake(run, 14);
+    pushVfx(run, {
+      kind: 'ring_burst',
+      pos: { ...b.pos },
+      radius: 6.2,
+      color: '#ef4444',
+      duration: 0.55,
+    });
+    pushCallout(run, 'PHASE 2 ENRAGE!!', '#ef4444', 1.6);
+    pushBanner(run, `${b.name} ENRAGED — FASTER VOLLEYS!!`, '#ef4444', 2.4);
+    return false;
+  }
+
   if (b.hp <= 0) {
     const bossName = b.name;
     const bossPos = { ...b.pos };
     run.boss = null;
     run.bossesDefeated += 1;
     run.score += 1500;
-    addTeef(run, 55);
+    addTeef(run, 30);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.12);
     pushShake(run, 18);
     emitAudio(run, 'coil_boom');
@@ -1777,7 +1843,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         run.totalDeflects += 1;
         hitAny = true;
         addRage(run, 16);
-        if (deflects <= 3) addTeef(run, 5);
+        if (deflects <= 3) addTeef(run, 3);
         if (hasBoon(run, 'tempest_blade')) {
           run.orc.dashPips = Math.min(run.orc.maxDashPips, run.orc.dashPips + 1.0);
           kills += triggerChainLightning(
@@ -1893,7 +1959,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
       });
       if (t.backstab) {
         run.totalBackstabs += 1;
-        addTeef(run, 6);
+        addTeef(run, 3);
         pushFloatText(run, e.pos, `BACKSTAB -${formatNum(dmg)}!`, '#4ade80', false);
       }
       // Wall-Slam Shockwave boon knockback!
@@ -1999,7 +2065,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     run.orc.blitzTier = Math.min(5, run.orc.blitzTier + 1);
     run.orc.blitzTimer = 4.0;
     addRage(run, 22);
-    addTeef(run, 14);
+    addTeef(run, 7);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.075);
     pushShake(run, 12);
     emitAudio(run, 'kill_3');
@@ -2012,7 +2078,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     run.totalMultiSlices += 1;
     run.orc.blitzTimer = Math.max(run.orc.blitzTimer, 3.2);
     addRage(run, 11);
-    addTeef(run, 8);
+    addTeef(run, 4);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.05);
     pushShake(run, 8);
     emitAudio(run, 'kill_2');
@@ -2640,6 +2706,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
   if (run.boss && run.boss.hp > 0) {
     const b = run.boss;
     if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - realDt);
+    if (b.invulnTimer > 0) b.invulnTimer = Math.max(0, b.invulnTimer - realDt);
     if (b.staggerTimer > 0) {
       b.staggerTimer = Math.max(0, b.staggerTimer - dt);
     } else if (b.charging) {

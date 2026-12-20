@@ -410,8 +410,8 @@ describe('CHOPPA BLITZ simulation', () => {
     const run = createBlitzRun(123);
     startBlitzRun(run, 0);
 
-    // 1. Mek-Shop purchase & leaveShop flow (geometric prices: 320 Teef at Chamber 1 buys ~2 items!)
-    run.teef = 320;
+    // 1. Mek-Shop purchase & leaveShop flow (tightened geometric prices: 390 Teef buys 2 items, NEVER full shop!)
+    run.teef = 390;
     run.orc.hp = 3;
     run.boons = ['storm_wake'];
     run.boonLevels = { storm_wake: 1 };
@@ -433,6 +433,8 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.orc.hp).toBe(5);
     expect(buyShopItem(run, 'shop_upgrade')).toBe(true);
     expect(run.boonLevels['storm_wake']).toBe(2);
+    // Cannot buy out the remaining items — real shop trade-offs!
+    expect(buyShopItem(run, 'shop_maxhp')).toBe(false);
     expect(leaveShop(run)).toBe(true);
     expect(run.phase).toBe('playing');
     expect(run.chamberIndex).toBe(1);
@@ -491,7 +493,7 @@ describe('CHOPPA BLITZ simulation', () => {
     const grot = run.enemies[0]!;
     run.orc.pos = { x: grot.pos.x, y: grot.pos.y + 2.5 };
     executeSwipeCut(run, 0, -5);
-    expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 12);
+    expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 7);
 
     // 5. Blazing Warcry clears mines & enemy bullets on WAAAGH!!
     run.boons.push('blazing_warcry');
@@ -634,7 +636,7 @@ describe('CHOPPA BLITZ simulation', () => {
     run.draftOptions = [{ id: 'cinder_nova', rarity: 'epic', isUpgrade: false, nextLevel: 1 }];
     expect(selectBoon(run, 'cinder_nova')).toBe(true);
     const afterFire2 = computeOrcStats(run);
-    expect(afterFire2.fireDmg).toBeGreaterThan(afterFire1.fireDmg * 1.4);
+    expect(afterFire2.fireDmg).toBeGreaterThan(afterFire1.fireDmg * 1.3);
     expect(afterFire2.fireRadius).toBeGreaterThan(afterFire1.fireRadius + 0.5);
 
     // Executing a swipe with Fire unlocked spawns blazing Fire Trail scaled to fireRadius!
@@ -664,24 +666,46 @@ describe('CHOPPA BLITZ simulation', () => {
     run.draftOptions = [{ id: 'arc_surge', rarity: 'epic', isUpgrade: false, nextLevel: 1 }];
     expect(selectBoon(run, 'arc_surge')).toBe(true);
     const afterBolt2 = computeOrcStats(run);
-    expect(afterBolt2.lightningDmg).toBeGreaterThan(afterBolt1.lightningDmg * 1.4);
+    expect(afterBolt2.lightningDmg).toBeGreaterThan(afterBolt1.lightningDmg * 1.3);
     expect(afterBolt2.lightningMinJumps).toBeGreaterThan(afterBolt1.lightningMinJumps);
     expect(afterBolt2.lightningMaxJumps).toBeGreaterThan(afterBolt1.lightningMaxJumps);
 
-    // Late-game Biome 3 Boss kit reaches Risk-of-Rain geometric numbers (~1,500+ Melee/Fire/Bolt)!
+    // Late-game Biome 3 Boss kit scales geometrically (~500–2,000+ per channel), NEVER exploding to millions,
+    // and even a maxed 15-boon multi-Duo God Build cannot 1-shot Boss 3!
     startBlitzRun(run, 11);
     const boss3Stats = computeOrcStats(run);
-    expect(boss3Stats.meleeDmg).toBeGreaterThan(1000);
+    expect(boss3Stats.meleeDmg).toBeGreaterThan(400);
+    expect(boss3Stats.meleeDmg).toBeLessThan(3500);
     expect(boss3Stats.fireUnlocked).toBe(true);
     expect(boss3Stats.lightningUnlocked).toBe(true);
-    expect(boss3Stats.fireDmg).toBeGreaterThan(1500);
-    expect(boss3Stats.lightningDmg).toBeGreaterThan(1500);
+    expect(boss3Stats.fireDmg).toBeGreaterThan(600);
+    expect(boss3Stats.lightningDmg).toBeGreaterThan(600);
+
+    // Push 6 more endgame Duos/Cursed boons (15 total!) and slash Boss 3 -> STILL survives (> 50% HP)!
+    run.boons.push(
+      'god_blade_overdrive',
+      'thunder_quake',
+      'molten_juggernaut',
+      'rokkit_pinball',
+      'glass_berserker',
+      'aftershock_dive',
+    );
+    const godStats = computeOrcStats(run);
+    expect(godStats.meleeDmg).toBeLessThan(12000);
+    if (run.boss) {
+      const startBossHp = run.boss.hp;
+      run.orc.pos = { x: run.boss.pos.x, y: run.boss.pos.y + 4 };
+      executeSwipeCut(run, 0, -8);
+      for (let i = 0; i < 15; i++) stepBlitz(run, 0.05, false);
+      expect(run.boss).not.toBeNull();
+      expect(run.boss!.hp).toBeGreaterThanOrEqual(Math.floor(startBossHp * 0.5));
+    }
 
     // Per-chamber geometric Gold & HP curves scale cleanly across 12 chambers!
     expect(getChamberGoldScale(0)).toBe(1);
-    expect(getChamberGoldScale(4)).toBeGreaterThan(2.3);
-    expect(getChamberGoldScale(11)).toBeGreaterThan(10);
-    expect(getChamberHpScale(4)).toBeGreaterThan(3.2);
-    expect(getChamberHpScale(8)).toBeGreaterThan(11);
+    expect(getChamberGoldScale(4)).toBeGreaterThan(2.8);
+    expect(getChamberGoldScale(11)).toBeGreaterThan(15);
+    expect(getChamberHpScale(4)).toBeGreaterThan(3.8);
+    expect(getChamberHpScale(8)).toBeGreaterThan(14);
   });
 });
