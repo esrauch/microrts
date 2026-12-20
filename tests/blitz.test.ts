@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { rollBoonChoices } from '../src/game/blitz_boons';
+import { getChamberGoldScale, getChamberHpScale, rollBoonChoices } from '../src/game/blitz_boons';
 import { ARENA_H, ARENA_W, BLITZ_CHAMBERS, TOTAL_CHAMBERS } from '../src/game/blitz_chambers';
 import {
   activateWaaagh,
   buyShopItem,
   chooseDoor,
   choosePainboy,
+  computeOrcStats,
   createBlitzRun,
   executeSwipeCut,
   leaveShop,
+  previewStatsWithBoon,
   previewSwipeCut,
   selectBoon,
   startBlitzRun,
@@ -339,7 +341,7 @@ describe('CHOPPA BLITZ simulation', () => {
     // AND when weakened to 160 HP, lethal deflected volley finishes him cleanly with zero null crash!
     startBlitzRun(run, 7);
     expect(run.boss?.bossId).toBe('magma_pyrox');
-    run.boons.push('cinder_nova', 'rokkit_pinball', 'aftershock_dive', 'god_blade_overdrive');
+    run.boons.push('rokkit_pinball', 'aftershock_dive');
     if (run.boss) {
       const fullHp = run.boss.hp;
       for (let k = 0; k < 5; k++) {
@@ -365,7 +367,7 @@ describe('CHOPPA BLITZ simulation', () => {
       // Boss took solid damage from the deflected volley + slash, but is STILL very much alive!
       expect(run.boss).not.toBeNull();
       expect(run.boss!.hp).toBeLessThan(fullHp);
-      expect(run.boss!.hp).toBeGreaterThan(fullHp * 0.45);
+      expect(run.boss!.hp).toBeGreaterThan(fullHp * 0.25);
 
       // Now finish Boss 2 at low HP with a deflected fireball to verify zero null crash!
       run.boss!.hp = 35;
@@ -408,8 +410,8 @@ describe('CHOPPA BLITZ simulation', () => {
     const run = createBlitzRun(123);
     startBlitzRun(run, 0);
 
-    // 1. Mek-Shop purchase & leaveShop flow (tightened economy: 220 Teef buys ~2 items, not whole shop!)
-    run.teef = 220;
+    // 1. Mek-Shop purchase & leaveShop flow (geometric prices: 320 Teef at Chamber 1 buys ~2 items!)
+    run.teef = 320;
     run.orc.hp = 3;
     run.boons = ['storm_wake'];
     run.boonLevels = { storm_wake: 1 };
@@ -597,5 +599,89 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.damageIndicator).not.toBeNull();
     expect(run.damageIndicator?.label).toBe('SHOT!');
     expect(run.hitstopTimer).toBeGreaterThanOrEqual(0.1);
+  });
+
+  it('Geometric 5-stat progression: compounds ~3.5x/biome, unlocks & grows Fire AoE radius and Lightning M-N jumps, compounds Teef/Shop prices, and previews exact stat deltas', () => {
+    const run = createBlitzRun(303);
+    startBlitzRun(run, 0);
+
+    // Fresh Chamber 1-1: Melee & Parry active, Fire & Lightning start LOCKED!
+    const base = computeOrcStats(run);
+    expect(base.meleeDmg).toBe(55);
+    expect(base.parryDmg).toBeGreaterThan(80);
+    expect(base.fireUnlocked).toBe(false);
+    expect(base.fireDmg).toBe(0);
+    expect(base.lightningUnlocked).toBe(false);
+    expect(base.lightningDmg).toBe(0);
+
+    // 1st Fire boon preview matches live stats after applying, unlocks Fire AoE + Trail!
+    const firePrev = previewStatsWithBoon(run, 'magma_trail', 'rare', false);
+    expect(firePrev.fireUnlocked).toBe(true);
+    expect(firePrev.fireDmg).toBeGreaterThan(base.meleeDmg);
+    expect(firePrev.fireRadius).toBeGreaterThanOrEqual(2.2);
+
+    run.phase = 'boon_draft';
+    run.draftChoices = ['magma_trail'];
+    run.draftOptions = [{ id: 'magma_trail', rarity: 'rare', isUpgrade: false, nextLevel: 1 }];
+    expect(selectBoon(run, 'magma_trail')).toBe(true);
+    const afterFire1 = computeOrcStats(run);
+    expect(afterFire1.fireDmg).toBe(firePrev.fireDmg);
+    expect(afterFire1.fireRadius).toBe(firePrev.fireRadius);
+
+    // 2nd Fire boon compounds Fire damage AND widens Fire AoE Radius!
+    run.phase = 'boon_draft';
+    run.draftChoices = ['cinder_nova'];
+    run.draftOptions = [{ id: 'cinder_nova', rarity: 'epic', isUpgrade: false, nextLevel: 1 }];
+    expect(selectBoon(run, 'cinder_nova')).toBe(true);
+    const afterFire2 = computeOrcStats(run);
+    expect(afterFire2.fireDmg).toBeGreaterThan(afterFire1.fireDmg * 1.4);
+    expect(afterFire2.fireRadius).toBeGreaterThan(afterFire1.fireRadius + 0.5);
+
+    // Executing a swipe with Fire unlocked spawns blazing Fire Trail scaled to fireRadius!
+    run.phase = 'playing';
+    run.orc.pos = { x: 4, y: 14 };
+    run.orc.dashPips = 3;
+    run.orc.swipeCd = 0;
+    run.telegraphs = [];
+    executeSwipeCut(run, 8, 0);
+    const trail = run.telegraphs.find((t) => t.kind === 'fire_trail');
+    expect(trail).toBeDefined();
+    expect(trail!.radius).toBeCloseTo(Math.max(1.2, afterFire2.fireRadius * 0.65), 2);
+    expect(trail!.damage).toBe(Math.round(afterFire2.fireDmg * 0.48));
+
+    // 1st Lightning boon unlocks M-N Chain Lightning; 2nd grows both Lightning Dmg AND M-N jumps!
+    run.phase = 'boon_draft';
+    run.draftChoices = ['storm_wake'];
+    run.draftOptions = [{ id: 'storm_wake', rarity: 'common', isUpgrade: false, nextLevel: 1 }];
+    expect(selectBoon(run, 'storm_wake')).toBe(true);
+    const afterBolt1 = computeOrcStats(run);
+    expect(afterBolt1.lightningUnlocked).toBe(true);
+    expect(afterBolt1.lightningMinJumps).toBe(2);
+    expect(afterBolt1.lightningMaxJumps).toBe(3);
+
+    run.phase = 'boon_draft';
+    run.draftChoices = ['arc_surge'];
+    run.draftOptions = [{ id: 'arc_surge', rarity: 'epic', isUpgrade: false, nextLevel: 1 }];
+    expect(selectBoon(run, 'arc_surge')).toBe(true);
+    const afterBolt2 = computeOrcStats(run);
+    expect(afterBolt2.lightningDmg).toBeGreaterThan(afterBolt1.lightningDmg * 1.4);
+    expect(afterBolt2.lightningMinJumps).toBeGreaterThan(afterBolt1.lightningMinJumps);
+    expect(afterBolt2.lightningMaxJumps).toBeGreaterThan(afterBolt1.lightningMaxJumps);
+
+    // Late-game Biome 3 Boss kit reaches Risk-of-Rain geometric numbers (~1,500+ Melee/Fire/Bolt)!
+    startBlitzRun(run, 11);
+    const boss3Stats = computeOrcStats(run);
+    expect(boss3Stats.meleeDmg).toBeGreaterThan(1000);
+    expect(boss3Stats.fireUnlocked).toBe(true);
+    expect(boss3Stats.lightningUnlocked).toBe(true);
+    expect(boss3Stats.fireDmg).toBeGreaterThan(1500);
+    expect(boss3Stats.lightningDmg).toBeGreaterThan(1500);
+
+    // Per-chamber geometric Gold & HP curves scale cleanly across 12 chambers!
+    expect(getChamberGoldScale(0)).toBe(1);
+    expect(getChamberGoldScale(4)).toBeGreaterThan(2.3);
+    expect(getChamberGoldScale(11)).toBeGreaterThan(10);
+    expect(getChamberHpScale(4)).toBeGreaterThan(3.2);
+    expect(getChamberHpScale(8)).toBeGreaterThan(11);
   });
 });

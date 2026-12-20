@@ -59,6 +59,24 @@ export interface BoonSpec {
   readonly summary: string;
 }
 
+export interface BlitzComputedStats {
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly meleeDmg: number;
+  readonly critMult: number;
+  readonly fireUnlocked: boolean;
+  readonly fireDmg: number;
+  readonly fireRadius: number;
+  readonly lightningUnlocked: boolean;
+  readonly lightningDmg: number;
+  readonly lightningMinJumps: number;
+  readonly lightningMaxJumps: number;
+  readonly parryDmg: number;
+  readonly parryBossDmg: number;
+  readonly parrySplits: number;
+  readonly parryBounces: number;
+}
+
 export interface DraftOption {
   readonly id: BoonId;
   readonly rarity: BoonRarity;

@@ -3,8 +3,9 @@
  * Keeps 80%+ of the portrait screen clear for swiping while surfacing Hearts, Chamber/Score/Blitz,
  * Boss HP/Cast bar, Focus + Dash Pips + WAAAGH!! button, Title Splash, War-God Boon Draft, and Victory/Defeat.
  */
-import { BOON_MAP } from '../game/blitz_boons';
-import type { BlitzRunState, BoonId } from '../game/blitz_types';
+import { BOON_MAP, formatNum } from '../game/blitz_boons';
+import { computeOrcStats, previewStatsWithBoon } from '../game/blitz_sim';
+import type { BlitzComputedStats, BlitzRunState, BoonId } from '../game/blitz_types';
 
 export interface BlitzHudActions {
   startRun(startChamber?: number): void;
@@ -508,6 +509,62 @@ const HUD_STYLES = `
     font: 900 16px ui-monospace, monospace;
     color: #fef08a;
   }
+  .bz-stat-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0 0 10px;
+  }
+  .bz-sc {
+    background: rgba(12, 8, 12, 0.94);
+    border: 1px solid #57534e;
+    padding: 4px 2px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+  }
+  .bz-sc.locked {
+    opacity: 0.45;
+    border-color: #334155 !important;
+  }
+  .bz-sc-k {
+    font: 900 8px ui-monospace, monospace;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+  .bz-sc-v {
+    font: 900 11.5px/1.05 ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .bz-sc-s {
+    font: 800 8px/1 ui-monospace, monospace;
+    color: #cbd5e1;
+    white-space: nowrap;
+  }
+  .bz-delta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+  }
+  .bz-delta-pill {
+    font: 900 9.5px ui-monospace, monospace;
+    color: #4ade80;
+    background: rgba(6, 78, 59, 0.58);
+    border: 1px solid #22c55e;
+    padding: 1.5px 5px;
+    white-space: nowrap;
+  }
+  .bz-delta-pill.warn {
+    color: #fda4af;
+    background: rgba(136, 19, 55, 0.58);
+    border-color: #f43f5e;
+  }
 `;
 
 export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): BlitzHud {
@@ -613,6 +670,132 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
   let renderedPipCount = 0;
   let renderedBoonKey = '';
 
+  function renderStatsStrip(s: BlitzComputedStats): string {
+    const fireHtml = s.fireUnlocked
+      ? `<div class="bz-sc" style="border-color:#f97316">
+           <span class="bz-sc-k" style="color:#fb923c">🔥 FIRE</span>
+           <span class="bz-sc-v" style="color:#fed7aa">${formatNum(s.fireDmg)}</span>
+           <span class="bz-sc-s">r${s.fireRadius.toFixed(1)} AoE</span>
+         </div>`
+      : `<div class="bz-sc locked">
+           <span class="bz-sc-k" style="color:#fb923c">🔥 FIRE</span>
+           <span class="bz-sc-v" style="color:#94a3b8">—</span>
+           <span class="bz-sc-s">LOCKED</span>
+         </div>`;
+
+    const boltHtml = s.lightningUnlocked
+      ? `<div class="bz-sc" style="border-color:#38bdf8">
+           <span class="bz-sc-k" style="color:#38bdf8">⚡ BOLT</span>
+           <span class="bz-sc-v" style="color:#bae6fd">${formatNum(s.lightningDmg)}</span>
+           <span class="bz-sc-s">${s.lightningMinJumps}-${s.lightningMaxJumps}x</span>
+         </div>`
+      : `<div class="bz-sc locked">
+           <span class="bz-sc-k" style="color:#38bdf8">⚡ BOLT</span>
+           <span class="bz-sc-v" style="color:#94a3b8">—</span>
+           <span class="bz-sc-s">LOCKED</span>
+         </div>`;
+
+    const parrySub =
+      s.parrySplits > 1
+        ? `×${s.parrySplits}${s.parryBounces > 0 ? ` +${s.parryBounces}B` : ''}`
+        : s.parryBounces > 0
+          ? `+${s.parryBounces}B`
+          : `B:${formatNum(s.parryBossDmg)}`;
+
+    return `
+      <div class="bz-stat-strip">
+        <div class="bz-sc" style="border-color:#ef4444">
+          <span class="bz-sc-k" style="color:#f87171">♥ HP</span>
+          <span class="bz-sc-v" style="color:#fecaca">${s.hp}/${s.maxHp}</span>
+          <span class="bz-sc-s">HEARTS</span>
+        </div>
+        <div class="bz-sc" style="border-color:#facc15">
+          <span class="bz-sc-k" style="color:#fde047">⚔ MELEE</span>
+          <span class="bz-sc-v" style="color:#fef9c3">${formatNum(s.meleeDmg)}</span>
+          <span class="bz-sc-s">${s.critMult.toFixed(1)}x CRIT</span>
+        </div>
+        ${fireHtml}
+        ${boltHtml}
+        <div class="bz-sc" style="border-color:#a855f7">
+          <span class="bz-sc-k" style="color:#d8b4fe">🛡 PARRY</span>
+          <span class="bz-sc-v" style="color:#f3e8ff">${formatNum(s.parryDmg)}</span>
+          <span class="bz-sc-s">${parrySub}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderStatDelta(before: BlitzComputedStats, after: BlitzComputedStats): string {
+    const pills: string[] = [];
+
+    if (after.hp !== before.hp || after.maxHp !== before.maxHp) {
+      const warn = after.hp < before.hp || after.maxHp < before.maxHp;
+      pills.push(
+        `<span class="bz-delta-pill${warn ? ' warn' : ''}">♥ ${before.hp}/${before.maxHp} → ${after.hp}/${after.maxHp}</span>`,
+      );
+    }
+
+    const meleeChanged = after.meleeDmg !== before.meleeDmg;
+    const critChanged = Math.abs(after.critMult - before.critMult) >= 0.05;
+    if (meleeChanged || critChanged) {
+      const parts: string[] = [];
+      if (meleeChanged) parts.push(`${formatNum(before.meleeDmg)} → ${formatNum(after.meleeDmg)}`);
+      if (critChanged) parts.push(`${before.critMult.toFixed(1)}x → ${after.critMult.toFixed(1)}x`);
+      pills.push(`<span class="bz-delta-pill">⚔ ${parts.join(' · ')}</span>`);
+    }
+
+    if (!before.fireUnlocked && after.fireUnlocked) {
+      pills.push(
+        `<span class="bz-delta-pill">🔥 UNLOCK ${formatNum(after.fireDmg)} · r${after.fireRadius.toFixed(1)}</span>`,
+      );
+    } else if (after.fireUnlocked) {
+      const fdChanged = after.fireDmg !== before.fireDmg;
+      const frChanged = Math.abs(after.fireRadius - before.fireRadius) >= 0.05;
+      if (fdChanged || frChanged) {
+        const parts: string[] = [];
+        if (fdChanged) parts.push(`${formatNum(before.fireDmg)} → ${formatNum(after.fireDmg)}`);
+        if (frChanged)
+          parts.push(`r${before.fireRadius.toFixed(1)} → r${after.fireRadius.toFixed(1)}`);
+        pills.push(`<span class="bz-delta-pill">🔥 ${parts.join(' · ')}</span>`);
+      }
+    }
+
+    if (!before.lightningUnlocked && after.lightningUnlocked) {
+      pills.push(
+        `<span class="bz-delta-pill">⚡ UNLOCK ${formatNum(after.lightningDmg)} · ${after.lightningMinJumps}-${after.lightningMaxJumps}x</span>`,
+      );
+    } else if (after.lightningUnlocked) {
+      const ldChanged = after.lightningDmg !== before.lightningDmg;
+      const ljChanged =
+        after.lightningMinJumps !== before.lightningMinJumps ||
+        after.lightningMaxJumps !== before.lightningMaxJumps;
+      if (ldChanged || ljChanged) {
+        const parts: string[] = [];
+        if (ldChanged)
+          parts.push(`${formatNum(before.lightningDmg)} → ${formatNum(after.lightningDmg)}`);
+        if (ljChanged)
+          parts.push(
+            `${before.lightningMinJumps}-${before.lightningMaxJumps} → ${after.lightningMinJumps}-${after.lightningMaxJumps} jumps`,
+          );
+        pills.push(`<span class="bz-delta-pill">⚡ ${parts.join(' · ')}</span>`);
+      }
+    }
+
+    const pdChanged = after.parryDmg !== before.parryDmg;
+    const psChanged = after.parrySplits !== before.parrySplits;
+    const pbChanged = after.parryBounces !== before.parryBounces;
+    if (pdChanged || psChanged || pbChanged) {
+      const parts: string[] = [];
+      if (pdChanged) parts.push(`${formatNum(before.parryDmg)} → ${formatNum(after.parryDmg)}`);
+      if (psChanged) parts.push(`×${after.parrySplits}`);
+      if (pbChanged) parts.push(`+${after.parryBounces - before.parryBounces} bounce`);
+      pills.push(`<span class="bz-delta-pill">🛡 ${parts.join(' · ')}</span>`);
+    }
+
+    if (pills.length === 0) return '';
+    return `<div class="bz-delta-row">${pills.join('')}</div>`;
+  }
+
   function renderTitle(): void {
     overlay.classList.remove('hidden');
     overlay.innerHTML = `
@@ -641,6 +824,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
 
   function renderDraft(run: BlitzRunState): void {
     overlay.classList.remove('hidden');
+    const curStats = computeOrcStats(run);
     const opts =
       run.draftOptions.length > 0
         ? run.draftOptions
@@ -667,6 +851,8 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
           : opt.rarity === 'duo' || opt.rarity === 'cursed'
             ? b.tagLabel
             : `${opt.rarity.toUpperCase()} · ${b.tagLabel}`;
+        const nextStats = previewStatsWithBoon(run, opt.id, opt.rarity, opt.isUpgrade);
+        const deltaHtml = renderStatDelta(curStats, nextStats);
         return `
           <button class="bz-boon-card ${isDuo ? 'duo' : ''}" data-boon="${opt.id}" style="border-color:${b.color}" type="button">
             <div class="bz-boon-head">
@@ -674,6 +860,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
               <span class="bz-boon-tag" style="color:${rarColor}">${badge}</span>
             </div>
             <div class="bz-boon-desc">${b.summary}</div>
+            ${deltaHtml}
           </button>
         `;
       })
@@ -688,6 +875,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
             <div class="bz-sub" style="text-align:left;margin:2px 0 0;">CHAMBER ${run.chamberCode} CLEARED · CHOOSE 1 MUTATION</div>
           </div>
         </div>
+        ${renderStatsStrip(curStats)}
         <div class="bz-boon-list">${cardsHtml}</div>
       </div>
     `;
@@ -702,6 +890,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
 
   function renderDoorChoice(run: BlitzRunState): void {
     overlay.classList.remove('hidden');
+    const curStats = computeOrcStats(run);
     const doorsHtml = run.doorOptions
       .map(
         (d, idx) => `
@@ -716,7 +905,8 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     overlay.innerHTML = `
       <div class="bz-panel">
         <h1 class="bz-h1" style="font-size:22px;">CHOOSE YOUR NEXT DOOR!!</h1>
-        <div class="bz-sub">🪙 ${run.teef} TEEF · ${run.orc.hp}/${run.orc.maxHp} HEARTS · ${run.boons.length} BOONS</div>
+        <div class="bz-sub">🪙 ${formatNum(run.teef)} TEEF · ${run.boons.length} BOONS · CHAMBER ${run.chamberCode}</div>
+        ${renderStatsStrip(curStats)}
         <div class="bz-door-grid">${doorsHtml}</div>
       </div>
     `;
@@ -730,16 +920,39 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
 
   function renderShop(run: BlitzRunState): void {
     overlay.classList.remove('hidden');
+    const curStats = computeOrcStats(run);
     const itemsHtml = run.shopItems
       .map((it) => {
         const disabled = it.purchased || run.teef < it.cost;
+        let deltaHtml = '';
+        if (!it.purchased) {
+          if ((it.kind === 'boon' || it.kind === 'upgrade') && it.boonId) {
+            const nextStats = previewStatsWithBoon(
+              run,
+              it.boonId,
+              it.rarity ?? 'common',
+              it.kind === 'upgrade',
+            );
+            deltaHtml = renderStatDelta(curStats, nextStats);
+          } else if (it.kind === 'heal') {
+            const nextHp = Math.min(curStats.maxHp, curStats.hp + 2);
+            if (nextHp !== curStats.hp) {
+              deltaHtml = `<div class="bz-delta-row"><span class="bz-delta-pill">♥ ${curStats.hp}/${curStats.maxHp} → ${nextHp}/${curStats.maxHp}</span></div>`;
+            }
+          } else if (it.kind === 'max_hp') {
+            const nextMax = curStats.maxHp + 1;
+            const nextHp = Math.min(nextMax, curStats.hp + 1);
+            deltaHtml = `<div class="bz-delta-row"><span class="bz-delta-pill">♥ ${curStats.hp}/${curStats.maxHp} → ${nextHp}/${nextMax}</span></div>`;
+          }
+        }
         return `
           <button class="bz-shop-item" data-shop="${it.id}" style="border-color:${it.color}" ${disabled ? 'disabled' : ''} type="button">
-            <div>
+            <div style="min-width:0;flex:1;">
               <div class="bz-boon-name" style="color:${it.color};font-size:13px;">${it.title}</div>
               <div class="bz-boon-desc" style="font-size:11px;">${it.subtitle}</div>
+              ${deltaHtml}
             </div>
-            <span class="bz-shop-cost">${it.purchased ? 'BOUGHT' : `🪙 ${it.cost}`}</span>
+            <span class="bz-shop-cost">${it.purchased ? 'BOUGHT' : `🪙 ${formatNum(it.cost)}`}</span>
           </button>
         `;
       })
@@ -747,7 +960,8 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     overlay.innerHTML = `
       <div class="bz-panel">
         <h1 class="bz-h1" style="font-size:22px;color:#facc15;">DA MEK-SHOP!!</h1>
-        <div class="bz-sub">YOUR STASH: 🪙 ${run.teef} TEEF · ${run.orc.hp}/${run.orc.maxHp} HEARTS</div>
+        <div class="bz-sub">YOUR STASH: 🪙 ${formatNum(run.teef)} TEEF · CHAMBER ${run.chamberCode}</div>
+        ${renderStatsStrip(curStats)}
         <div class="bz-boon-list" style="margin-bottom:10px;">${itemsHtml}</div>
         <button class="bz-btn-main" id="bz-leave-shop" type="button">ENTER NEXT CHAMBER →</button>
       </div>
@@ -763,20 +977,27 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
 
   function renderPainboy(run: BlitzRunState): void {
     overlay.classList.remove('hidden');
+    const curStats = computeOrcStats(run);
+    const healHp = Math.min(curStats.maxHp, curStats.hp + 3);
+    const maxNextMax = curStats.maxHp + 2;
+    const maxNextHp = Math.min(maxNextMax, curStats.hp + 1);
     overlay.innerHTML = `
       <div class="bz-panel">
         <h1 class="bz-h1" style="font-size:22px;color:#4ade80;">DA PAINBOY ALTAR</h1>
-        <div class="bz-sub">FREE SURGERY · CURRENT: ${run.orc.hp}/${run.orc.maxHp} HEARTS</div>
+        <div class="bz-sub">FREE SURGERY · CHOOSE 1 PROCEDURE</div>
+        ${renderStatsStrip(curStats)}
         <div class="bz-door-grid">
           <button class="bz-door-card" id="bz-pb-heal" style="border-color:#4ade80" type="button">
             <div class="bz-door-badge" style="color:#4ade80">FREE HEAL</div>
             <div class="bz-door-title" style="color:#4ade80">SQUIG TRANSFUSION</div>
             <div class="bz-door-sub">Restore +3 Hearts immediately!</div>
+            <div class="bz-delta-row" style="justify-content:center"><span class="bz-delta-pill">♥ ${curStats.hp}/${curStats.maxHp} → ${healHp}/${curStats.maxHp}</span></div>
           </button>
           <button class="bz-door-card" id="bz-pb-max" style="border-color:#facc15" type="button">
             <div class="bz-door-badge" style="color:#facc15">PERMANENT</div>
             <div class="bz-door-title" style="color:#facc15">CYBORK RIBCAGE</div>
             <div class="bz-door-sub">Gain +2 Max Hearts &amp; restore +1 Heart!</div>
+            <div class="bz-delta-row" style="justify-content:center"><span class="bz-delta-pill">♥ ${curStats.hp}/${curStats.maxHp} → ${maxNextHp}/${maxNextMax}</span></div>
           </button>
         </div>
       </div>
@@ -792,12 +1013,14 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
   function renderOutcome(run: BlitzRunState): void {
     overlay.classList.remove('hidden');
     const won = run.phase === 'victory';
+    const curStats = computeOrcStats(run);
     overlay.innerHTML = `
       <div class="bz-panel">
         <h1 class="bz-h1" style="color:${won ? '#4ade80' : '#f87171'};">
           ${won ? 'GLORIOUS WAAAGH VICTORY!!' : 'KRUMPED IN BATTLE!!'}
         </h1>
         <div class="bz-sub">${won ? 'ALL 3 WAR-BIOMES CONQUERED!!' : `FALLEN AT CHAMBER ${run.chamberCode}: ${run.chamberTitle}`}</div>
+        ${renderStatsStrip(curStats)}
         <div class="bz-stats">
           <div class="bz-stat-box"><div class="bz-stat-k">SCORE</div><div class="bz-stat-v">${run.score.toLocaleString()}</div></div>
           <div class="bz-stat-box"><div class="bz-stat-k">TOTAL KILLS</div><div class="bz-stat-v">${run.totalKills}</div></div>
@@ -841,7 +1064,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
           ? 'PINATA'
           : `W${run.waveIndex + 1}/${run.totalWaves}`;
       chamberEl.textContent = `${run.chamberCode} · ${waveSuffix}`;
-      teefEl.textContent = `🪙 ${run.teef}`;
+      teefEl.textContent = `🪙 ${formatNum(run.teef)}`;
       scoreEl.textContent = run.score.toLocaleString();
 
       if (run.orc.blitzTier > 0 && run.orc.blitzTimer > 0) {
@@ -856,7 +1079,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         bossWrap.classList.remove('hidden');
         bossNameEl.textContent =
           run.boss.staggerTimer > 0 ? `${run.boss.name} · STAGGERED 2x!` : run.boss.name;
-        bossHpTxt.textContent = `${Math.ceil(run.boss.hp)}/${run.boss.maxHp}`;
+        bossHpTxt.textContent = `${formatNum(Math.ceil(run.boss.hp))}/${formatNum(run.boss.maxHp)}`;
         bossFill.style.width = `${Math.max(0, Math.min(100, (run.boss.hp / run.boss.maxHp) * 100))}%`;
 
         if (run.boss.cast) {
@@ -934,15 +1157,17 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
           ? 'READY! [SPACE]'
           : `${ragePct}% RAGE`;
 
-      // Overlays (only rebuild DOM when phase/draft/shop changes!)
+      // Overlays (only rebuild DOM when phase/draft/shop/stats change!)
       const overlayKey =
         run.phase === 'boon_draft'
-          ? `draft:${run.chamberIndex}:${run.draftChoices.join(',')}`
+          ? `draft:${run.chamberIndex}:${run.orc.hp}/${run.orc.maxHp}:${run.teef}:${run.draftChoices.join(',')}`
           : run.phase === 'door_choice'
-            ? `doors:${run.chamberIndex}:${run.doorOptions.map((d) => d.id).join(',')}:${run.teef}`
+            ? `doors:${run.chamberIndex}:${run.orc.hp}/${run.orc.maxHp}:${run.boons.length}:${run.doorOptions.map((d) => d.id).join(',')}:${run.teef}`
             : run.phase === 'shop'
-              ? `shop:${run.teef}:${run.shopItems.map((x) => (x.purchased ? 1 : 0)).join('')}`
-              : run.phase;
+              ? `shop:${run.teef}:${run.orc.hp}/${run.orc.maxHp}:${run.boons.length}:${run.shopItems.map((x) => (x.purchased ? 1 : 0)).join('')}`
+              : run.phase === 'painboy'
+                ? `painboy:${run.orc.hp}/${run.orc.maxHp}:${run.chamberIndex}`
+                : run.phase;
       if (overlayKey !== renderedOverlayKey) {
         renderedOverlayKey = overlayKey;
         if (run.phase === 'title') renderTitle();

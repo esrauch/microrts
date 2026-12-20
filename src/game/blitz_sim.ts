@@ -7,7 +7,10 @@ import {
   ASPECT_META,
   BLITZ_BOONS,
   BOON_MAP,
-  getBoonPowerMultiplier,
+  computeStatsSnapshot,
+  formatNum,
+  getChamberGoldScale,
+  getChamberHpScale,
   rollDraftOptions,
   rollRarity,
 } from './blitz_boons';
@@ -15,6 +18,7 @@ import { ARENA_H, ARENA_W, BLITZ_CHAMBERS, buildBlitzBoss, TOTAL_CHAMBERS } from
 import type {
   BlitzAudioEvent,
   BlitzBoss,
+  BlitzComputedStats,
   BlitzEnemy,
   BlitzProp,
   BlitzRunState,
@@ -78,25 +82,152 @@ function hasBoon(run: BlitzRunState, id: BoonId): boolean {
   return run.boons.includes(id);
 }
 
-function boonPower(run: BlitzRunState, id: BoonId): number {
-  return getBoonPowerMultiplier(run.boonLevels, run.boonRarities, id);
+export function computeOrcStats(run: BlitzRunState): BlitzComputedStats {
+  return computeStatsSnapshot({
+    hp: run.orc.hp,
+    maxHp: run.orc.maxHp,
+    teef: run.teef,
+    chamberIndex: run.chamberIndex,
+    boons: run.boons,
+    boonLevels: run.boonLevels,
+    boonRarities: run.boonRarities,
+  });
+}
+
+export function previewStatsWithBoon(
+  run: BlitzRunState,
+  boonId: BoonId,
+  rarity: BoonRarity,
+  isUpgrade: boolean,
+): BlitzComputedStats {
+  const nextBoons = run.boons.includes(boonId) ? [...run.boons] : [...run.boons, boonId];
+  const nextLevels: Partial<Record<BoonId, number>> = { ...run.boonLevels };
+  const nextRarities: Partial<Record<BoonId, BoonRarity>> = { ...run.boonRarities };
+  if (isUpgrade || run.boons.includes(boonId)) {
+    nextLevels[boonId] = Math.min(3, (nextLevels[boonId] ?? 1) + 1);
+  } else {
+    nextLevels[boonId] = 1;
+    nextRarities[boonId] = rarity;
+  }
+  let hp = run.orc.hp;
+  let maxHp = run.orc.maxHp;
+  if (boonId === 'iron_hide' && !nextBoons.includes('blood_drunk')) {
+    maxHp += 2;
+    hp = Math.min(maxHp, hp + 2);
+  } else if (boonId === 'blood_drunk') {
+    maxHp = Math.min(maxHp, 3);
+    hp = Math.min(hp, 3);
+  } else if (boonId === 'greed_choppa' && hp > 1) {
+    hp -= 1;
+  }
+  return computeStatsSnapshot({
+    hp,
+    maxHp,
+    teef: run.teef,
+    chamberIndex: run.chamberIndex,
+    boons: nextBoons,
+    boonLevels: nextLevels,
+    boonRarities: nextRarities,
+  });
 }
 
 function addTeef(run: BlitzRunState, baseAmount: number): void {
-  let mult = 1.0;
+  let mult = getChamberGoldScale(run.chamberIndex);
   if (hasBoon(run, 'glass_berserker')) mult *= 1.35;
   if (hasBoon(run, 'greed_choppa')) mult *= 1.5;
-  run.teef += Math.round(baseAmount * mult);
+  run.teef += Math.max(1, Math.round(baseAmount * mult));
 }
 
-function getSlashDamageMult(run: BlitzRunState): number {
-  let m = 1.0;
-  if (hasBoon(run, 'blood_drunk')) m *= 1.5;
-  if (hasBoon(run, 'greed_choppa')) {
-    const greedStacks = Math.min(4, Math.floor(run.teef / 100));
-    m *= 1 + greedStacks * 0.15;
+/** Unified ⚡ Lightning M–N Chain-Jump strike! Jumps enemy-to-enemy drawing crisp cyan arcs. */
+function triggerChainLightning(
+  run: BlitzRunState,
+  origin: Vec2,
+  dmg: number,
+  minJumps: number,
+  maxJumps: number,
+  color = '#38bdf8',
+): number {
+  const totalJumps = minJumps + Math.floor(nextRand(run) * Math.max(1, maxJumps - minJumps + 1));
+  let curPos = { ...origin };
+  const hitIds = new Set<number>();
+  let kills = 0;
+
+  for (let step = 0; step < totalJumps; step++) {
+    let bestEnemy: BlitzEnemy | null = null;
+    let bestD = Infinity;
+    for (const e of run.enemies) {
+      if (e.hp <= 0 || hitIds.has(e.id)) continue;
+      const d = dist(curPos, e.pos);
+      if (d <= 9.5 && d < bestD) {
+        bestD = d;
+        bestEnemy = e;
+      }
+    }
+    if (bestEnemy) {
+      hitIds.add(bestEnemy.id);
+      pushVfx(run, {
+        kind: 'lightning',
+        pos: { ...curPos },
+        targetPos: { ...bestEnemy.pos },
+        color,
+        duration: 0.28,
+      });
+      curPos = { ...bestEnemy.pos };
+      if (damageEnemy(run, bestEnemy, dmg, 0, 'electrocute')) kills += 1;
+    } else if (run.boss && run.boss.hp > 0 && !hitIds.has(run.boss.id)) {
+      hitIds.add(run.boss.id);
+      pushVfx(run, {
+        kind: 'lightning',
+        pos: { ...curPos },
+        targetPos: { ...run.boss.pos },
+        color,
+        duration: 0.28,
+      });
+      curPos = { ...run.boss.pos };
+      if (damageBoss(run, dmg, 'electrocute')) kills += 1;
+    } else {
+      break;
+    }
   }
-  return m;
+  return kills;
+}
+
+/** Unified 🔥 Fire AoE explosion! Always scales with Fire Damage & Fire Radius and clears Mines. */
+function triggerFireAoE(
+  run: BlitzRunState,
+  center: Vec2,
+  dmg: number,
+  radius: number,
+  ignoreEnemyId: number | null = null,
+): number {
+  pushVfx(run, {
+    kind: 'explosion',
+    pos: { ...center },
+    radius,
+    color: '#f97316',
+    duration: 0.42,
+  });
+  let kills = 0;
+  for (let i = run.mines.length - 1; i >= 0; i--) {
+    const m = run.mines[i];
+    if (m && dist(center, m.pos) <= radius + 0.35) {
+      pushFloatText(run, m.pos, 'MINE CLEARED!', '#4ade80');
+      run.mines.splice(i, 1);
+    }
+  }
+  for (const other of run.enemies) {
+    if (
+      other.hp > 0 &&
+      other.id !== ignoreEnemyId &&
+      dist(center, other.pos) <= radius + other.radius
+    ) {
+      if (damageEnemy(run, other, dmg, 0, 'incinerate')) kills += 1;
+    }
+  }
+  if (run.boss && run.boss.hp > 0 && dist(center, run.boss.pos) <= radius + run.boss.radius) {
+    if (damageBoss(run, dmg, 'incinerate')) kills += 1;
+  }
+  return kills;
 }
 
 function emitAudio(run: BlitzRunState, ev: BlitzAudioEvent): void {
@@ -297,10 +428,8 @@ function spawnEnemy(
     repulsor: 2.65,
     grot: 99,
   };
-  const biomeHpScale = run.biome === 'void' ? 1.65 : run.biome === 'foundry' ? 1.35 : 1.0;
-  const maxHp = Math.round(
-    hpMap[archetype] * (archetype === 'grot' ? 1.0 : biomeHpScale) * (isElite ? 2.2 : 1.0),
-  );
+  const hpScale = getChamberHpScale(run.chamberIndex);
+  const maxHp = Math.round(hpMap[archetype] * hpScale * (isElite ? 2.2 : 1.0));
   run.enemies.push({
     id: run.nextId++,
     archetype,
@@ -556,19 +685,28 @@ export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
   run.orc.comboCount = 0;
   run.orc.bestCombo = 0;
 
-  // Give starter boons if jumping straight to a Boss practice chamber
+  // Give starter boons if jumping straight to a Boss practice chamber (scaled to geometric tier!)
   if (startChamber === 3) {
-    run.boons = ['storm_wake', 'triple_split_deflect'];
+    run.boons = ['storm_wake', 'triple_split_deflect', 'magma_trail'];
   } else if (startChamber === 7) {
-    run.boons = ['storm_wake', 'triple_split_deflect', 'cinder_nova', 'wall_slam_shockwave'];
-  } else if (startChamber === 11) {
     run.boons = [
       'storm_wake',
       'triple_split_deflect',
       'cinder_nova',
       'wall_slam_shockwave',
+      'merciful_krump',
+    ];
+  } else if (startChamber === 11) {
+    run.boons = [
+      'storm_wake',
+      'arc_surge',
+      'triple_split_deflect',
+      'cinder_nova',
+      'magma_trail',
+      'wall_slam_shockwave',
       'titan_breaker',
       'tempest_blade',
+      'merciful_krump',
     ];
   }
 
@@ -721,14 +859,18 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
 }
 
 function buildShopItems(run: BlitzRunState): ShopItem[] {
-  const biomeTier = run.biome === 'void' ? 2 : run.biome === 'foundry' ? 1 : 0;
+  const targetIdx =
+    run.doorOptions[0]?.targetChamberIndex ?? Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
+  const gScale = getChamberGoldScale(targetIdx);
+  const price = (base: number): number => Math.max(25, Math.round((base * gScale) / 5) * 5);
+
   const items: ShopItem[] = [
     {
       id: 'shop_heal',
       kind: 'heal',
       title: 'SQUIG STEW (+2 ♥)',
       subtitle: 'Restore 2 Hearts immediately.',
-      cost: 85 + biomeTier * 20,
+      cost: price(80),
       color: '#4ade80',
       purchased: false,
     },
@@ -737,7 +879,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
       kind: 'max_hp',
       title: 'IRON PLATING (+1 MAX ♥)',
       subtitle: 'Gain +1 Max Heart & restore 1 Heart.',
-      cost: 130 + biomeTier * 25,
+      cost: price(125),
       color: '#facc15',
       purchased: false,
     },
@@ -756,8 +898,8 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
         id: 'shop_upgrade',
         kind: 'upgrade',
         title: `ANVIL: ${spec.name} Lv.${nextLv}`,
-        subtitle: 'Boosts boon damage & power by +28%!',
-        cost: 120 + biomeTier * 25,
+        subtitle: 'Compounds boon damage, radius & chain jumps!',
+        cost: price(115),
         color: spec.color,
         boonId: upId,
         purchased: false,
@@ -773,12 +915,13 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
   if (sale && !sale.isUpgrade) {
     const spec = BOON_MAP[sale.id];
     const rarity = sale.rarity === 'common' ? rollRarity(() => nextRand(run), true) : sale.rarity;
+    const baseCost = rarity === 'duo' ? 245 : rarity === 'epic' ? 195 : 145;
     items.push({
       id: 'shop_boon',
       kind: 'boon',
       title: `${rarity.toUpperCase()} · ${spec.name}`,
       subtitle: spec.summary,
-      cost: (rarity === 'duo' ? 250 : rarity === 'epic' ? 200 : 150) + biomeTier * 30,
+      cost: price(baseCost),
       color: spec.color,
       boonId: sale.id,
       rarity,
@@ -924,23 +1067,14 @@ export function activateWaaagh(run: BlitzRunState): boolean {
   spawnParticles(run, run.orc.pos, 26, '#4ade80', '#facc15', 4, 14, 2.5, 5.5, 0.3, 0.75, true);
   pushBanner(run, 'WAAAGH!! DRAGONBLADE OVERDRIVE — PIERCE ALL SHIELDS!!', '#4ade80', 3.0);
 
-  // Blazing Warcry boon: activating WAAAGH!! erupts an arena-wide firestorm clearing Mines & bullets!
+  // Blazing Warcry boon: activating WAAAGH!! erupts a massive 🔥 Fire AoE clearing Mines & bullets!
   if (hasBoon(run, 'blazing_warcry')) {
-    const fireDmg = Math.round(120 * boonPower(run, 'blazing_warcry'));
+    const stats = computeOrcStats(run);
+    const fireDmg = Math.max(stats.fireDmg, stats.meleeDmg) * 2;
     run.mines = [];
     run.projectiles = run.projectiles.filter((p) => p.team === 'player');
     pushCallout(run, 'BLAZING WARCRY FIRESTORM!!', '#f97316', 1.45);
-    pushVfx(run, {
-      kind: 'explosion',
-      pos: { ...run.orc.pos },
-      radius: 8.5,
-      color: '#f97316',
-      duration: 0.55,
-    });
-    for (const e of run.enemies) {
-      if (e.hp > 0) damageEnemy(run, e, fireDmg, 0, 'incinerate');
-    }
-    if (run.boss && run.boss.hp > 0) damageBoss(run, fireDmg, 'incinerate');
+    triggerFireAoE(run, run.orc.pos, Math.round(fireDmg), Math.max(7.5, stats.fireRadius * 2.2));
   }
   return true;
 }
@@ -1149,13 +1283,12 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
     }
   }
 
+  const stats = computeOrcStats(run);
   const unblockedCount = enemyHits.filter((x) => !x.blocked).length;
-  const baseDmg = Math.round((isWaaagh ? 112 : 68) * getSlashDamageMult(run));
+  const baseDmg = isWaaagh ? Math.round(stats.meleeDmg * 1.55) : stats.meleeDmg;
   const multiBonus = 1 + Math.max(0, unblockedCount - 1) * 0.25;
-  const butcherMult = hasBoon(run, 'backstab_butcher') ? 2.5 : 2.0;
-  const titanMult = hasBoon(run, 'titan_breaker')
-    ? 1 + 0.35 * boonPower(run, 'titan_breaker')
-    : 1.0;
+  const butcherMult = stats.critMult;
+  const titanMult = hasBoon(run, 'titan_breaker') ? 1.35 : 1.0;
 
   let killCount = 0;
   for (const eh of enemyHits) {
@@ -1286,23 +1419,17 @@ function hurtOrc(run: BlitzRunState, hearts: number, sourcePos?: Vec2, sourceLab
   pushFloatText(run, run.orc.pos, `-${actualHearts} ♥ (${sourceLabel})`, '#ef4444', true);
   spawnParticles(run, run.orc.pos, 14, '#ef4444', '#facc15', 3, 10, 2.5, 4.5, 0.2, 0.5);
 
-  // Molten Juggernaut Duo: taking a hit erupts a revenge supernova (160 dmg) & +40% Rage!
+  // Molten Juggernaut Duo: taking a hit erupts a huge 🔥 Revenge Fire Nova & +40% Rage!
   if (run.orc.hp > 0 && hasBoon(run, 'molten_juggernaut')) {
+    const stats = computeOrcStats(run);
     addRage(run, 40);
     pushCallout(run, 'MOLTEN JUGGERNAUT REVENGE!!', '#e879f9', 1.4);
-    pushVfx(run, {
-      kind: 'explosion',
-      pos: { ...run.orc.pos },
-      radius: 5.2,
-      color: '#f97316',
-      duration: 0.45,
-    });
-    for (const e of run.enemies) {
-      if (e.hp > 0 && dist(run.orc.pos, e.pos) <= 5.4) damageEnemy(run, e, 160, 0, 'incinerate');
-    }
-    if (run.boss && run.boss.hp > 0 && dist(run.orc.pos, run.boss.pos) <= 5.4 + run.boss.radius) {
-      damageBoss(run, 160, 'incinerate');
-    }
+    triggerFireAoE(
+      run,
+      run.orc.pos,
+      Math.round(Math.max(stats.fireDmg, stats.meleeDmg) * 1.8),
+      Math.max(4.5, stats.fireRadius * 1.4),
+    );
   }
 
   if (run.orc.hp <= 0) {
@@ -1364,30 +1491,17 @@ function killEnemy(
     deathKind === 'electrocute' || deathKind === 'incinerate',
   );
 
-  // Cinder Nova boon: every kill erupts in a fiery nova that ALSO clears nearby Mines!
-  if (hasBoon(run, 'cinder_nova')) {
-    pushVfx(run, {
-      kind: 'explosion',
-      pos: { ...enemy.pos },
-      radius: 3.1,
-      color: '#f97316',
-      duration: 0.4,
-    });
-    for (let i = run.mines.length - 1; i >= 0; i--) {
-      const m = run.mines[i];
-      if (m && dist(enemy.pos, m.pos) <= 3.4) {
-        pushFloatText(run, m.pos, 'MINE CLEARED!', '#4ade80');
-        run.mines.splice(i, 1);
-      }
-    }
-    for (const other of run.enemies) {
-      if (other.hp > 0 && other.id !== enemy.id && dist(enemy.pos, other.pos) <= 3.1) {
-        damageEnemy(run, other, 65, slashAngle, 'incinerate');
-      }
-    }
-    if (run.boss && run.boss.hp > 0 && dist(enemy.pos, run.boss.pos) <= 3.1 + run.boss.radius) {
-      damageBoss(run, 65, 'incinerate');
-    }
+  // Unified 🔥 Fire AoE Nova on kills whenever Fire is unlocked!
+  const killStats = computeOrcStats(run);
+  if (killStats.fireUnlocked) {
+    const novaMult = hasBoon(run, 'cinder_nova') ? 1.15 : 0.72;
+    triggerFireAoE(
+      run,
+      enemy.pos,
+      Math.round(killStats.fireDmg * novaMult),
+      killStats.fireRadius,
+      enemy.id,
+    );
   }
 }
 
@@ -1418,11 +1532,11 @@ function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind
   run.score += dmg;
   addRage(run, Math.min(18, dmg * 0.12));
 
-  if (dmg >= 55) {
+  if (dmg >= 35) {
     pushFloatText(
       run,
       { x: b.pos.x + (nextRand(run) - 0.5) * 1.4, y: b.pos.y - 1.1 },
-      `-${dmg}${mult > 1 ? '!!' : ''}`,
+      `-${formatNum(dmg)}${mult > 1 ? '!!' : ''}`,
       mult > 1 ? '#facc15' : '#f8fafc',
       mult > 1,
     );
@@ -1459,6 +1573,8 @@ function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind
 
 function detonateMercifulMarks(run: BlitzRunState): void {
   if (!hasBoon(run, 'merciful_krump')) return;
+  const stats = computeOrcStats(run);
+  const doomDmg = Math.round((stats.fireDmg + stats.lightningDmg) * 0.85);
   let detonated = 0;
   for (const e of run.enemies) {
     if (e.hp > 0 && e.doomMarked) {
@@ -1467,11 +1583,11 @@ function detonateMercifulMarks(run: BlitzRunState): void {
       pushVfx(run, {
         kind: 'explosion',
         pos: { ...e.pos },
-        radius: 2.4,
+        radius: Math.max(2.4, stats.fireRadius),
         color: '#e879f9',
         duration: 0.35,
       });
-      damageEnemy(run, e, 130, 0, 'electrocute');
+      damageEnemy(run, e, doomDmg, 0, 'electrocute');
     }
   }
   if (run.boss && run.boss.hp > 0 && run.boss.doomMarked) {
@@ -1480,11 +1596,11 @@ function detonateMercifulMarks(run: BlitzRunState): void {
     pushVfx(run, {
       kind: 'explosion',
       pos: { ...run.boss.pos },
-      radius: 3.0,
+      radius: Math.max(3.0, stats.fireRadius),
       color: '#e879f9',
       duration: 0.4,
     });
-    damageBoss(run, 130, 'electrocute');
+    damageBoss(run, doomDmg, 'electrocute');
   }
   if (detonated > 0) {
     pushCallout(run, `MERCIFUL KRUMP x${detonated}!!`, '#e879f9', 1.45);
@@ -1493,6 +1609,8 @@ function detonateMercifulMarks(run: BlitzRunState): void {
 
 function detonatePlasmaCoil(run: BlitzRunState, prop: BlitzProp): number {
   if (!prop.intact || prop.kind !== 'plasma_coil') return 0;
+  const stats = computeOrcStats(run);
+  const coilDmg = Math.round(stats.meleeDmg * 2.4);
   prop.intact = false;
   prop.respawnTimer = 14.0;
   emitAudio(run, 'coil_boom');
@@ -1517,11 +1635,11 @@ function detonatePlasmaCoil(run: BlitzRunState, prop: BlitzProp): number {
     if (e.hp > 0 && dist(prop.pos, e.pos) <= 4.3 + e.radius) {
       e.shieldFront = false;
       e.repulsorBubble = false;
-      if (damageEnemy(run, e, 165, 0, 'gib')) coilKills += 1;
+      if (damageEnemy(run, e, coilDmg, 0, 'gib')) coilKills += 1;
     }
   }
   if (run.boss && run.boss.hp > 0 && dist(prop.pos, run.boss.pos) <= 4.3 + run.boss.radius) {
-    if (damageBoss(run, 175, 'gib')) coilKills += 1;
+    if (damageBoss(run, coilDmg, 'gib')) coilKills += 1;
   }
   return coilKills;
 }
@@ -1639,15 +1757,14 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
   let blockedCount = 0;
   let hitAny = false;
 
+  const stats = computeOrcStats(run);
   const enemyTargets = preview.targets.filter(
     (t) => t.kind === 'enemy' && !t.blockedByShield && !t.blockedByBubble,
   );
-  const baseDmg = Math.round((isWaaagh ? 112 : 68) * getSlashDamageMult(run));
+  const baseDmg = isWaaagh ? Math.round(stats.meleeDmg * 1.55) : stats.meleeDmg;
   const multiBonus = 1 + Math.max(0, enemyTargets.length - 1) * 0.25;
-  const butcherMult = hasBoon(run, 'backstab_butcher') ? 2.5 : 2.0;
-  const titanMult = hasBoon(run, 'titan_breaker')
-    ? 1 + 0.35 * boonPower(run, 'titan_breaker')
-    : 1.0;
+  const butcherMult = stats.critMult;
+  const titanMult = hasBoon(run, 'titan_breaker') ? 1.35 : 1.0;
   run.slashCount += 1;
 
   for (const t of preview.targets) {
@@ -1663,46 +1780,36 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         if (deflects <= 3) addTeef(run, 5);
         if (hasBoon(run, 'tempest_blade')) {
           run.orc.dashPips = Math.min(run.orc.maxDashPips, run.orc.dashPips + 1.0);
-          const shooter = run.enemies.find((x) => x.hp > 0 && x.id === pr.sourceId);
-          if (shooter) {
-            pushVfx(run, {
-              kind: 'lightning',
-              pos: { ...pr.pos },
-              targetPos: { ...shooter.pos },
-              color: '#e879f9',
-              duration: 0.25,
-            });
-            if (damageEnemy(run, shooter, 110, slashAngle, 'electrocute')) kills += 1;
-          } else if (run.boss && run.boss.hp > 0 && run.boss.id === pr.sourceId) {
-            pushVfx(run, {
-              kind: 'lightning',
-              pos: { ...pr.pos },
-              targetPos: { ...run.boss.pos },
-              color: '#e879f9',
-              duration: 0.25,
-            });
-            if (damageBoss(run, 110, 'electrocute')) kills += 1;
-          }
+          kills += triggerChainLightning(
+            run,
+            pr.pos,
+            stats.lightningDmg,
+            stats.lightningMinJumps,
+            stats.lightningMaxJumps,
+            '#e879f9',
+          );
         }
         pr.team = 'player';
         pr.deflectable = false;
         pr.color = '#38bdf8';
-        pr.damage = 150;
-        pr.bouncesLeft = hasBoon(run, 'rokkit_pinball') ? 2 : 0;
+        pr.damage = stats.parryDmg;
+        pr.bouncesLeft = stats.parryBounces;
         pr.homing = true;
         const speed = Math.max(20, Math.hypot(pr.vel.x, pr.vel.y) * 2.2);
         pr.vel.x = t.deflectDir.x * speed;
         pr.vel.y = t.deflectDir.y * speed;
         pr.age = 0;
-        pr.life = 2.0;
+        pr.life = 2.2;
         emitAudio(run, 'deflect');
         pushFloatText(run, pr.pos, 'DEFLECT!!', '#38bdf8', true);
         spawnParticles(run, pr.pos, 10, '#38bdf8', '#ffffff', 4, 12, 2, 4, 0.15, 0.4, true);
 
-        // Triple-Split Deflect boon: spawn 2 extra homing flank rokkits!
-        if (hasBoon(run, 'triple_split_deflect')) {
+        // Triple-Split Deflect boon: spawn extra homing flank rokkits!
+        if (stats.parrySplits > 1) {
           const baseAng = Math.atan2(t.deflectDir.y, t.deflectDir.x);
-          for (const spread of [-0.32, 0.32]) {
+          const extraCount = stats.parrySplits - 1;
+          for (let s = 0; s < extraCount; s++) {
+            const spread = (s % 2 === 0 ? -1 : 1) * (0.28 + Math.floor(s / 2) * 0.16);
             run.projectiles.push({
               id: run.nextId++,
               team: 'player',
@@ -1712,33 +1819,27 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
                 y: Math.sin(baseAng + spread) * speed * 0.95,
               },
               radius: 0.45,
-              damage: 70,
+              damage: Math.round(stats.parryDmg * 0.55),
               deflectable: false,
               color: '#4ade80',
-              bouncesLeft: hasBoon(run, 'rokkit_pinball') ? 1 : 0,
+              bouncesLeft: Math.max(0, stats.parryBounces - 1),
               homing: true,
               sourceId: null,
               age: 0,
-              life: 2.0,
+              life: 2.2,
             });
           }
         }
 
-        // Static Deflect boon: zap 2 nearby enemies with chain lightning!
-        if (hasBoon(run, 'static_deflect')) {
-          const near = run.enemies
-            .filter((e) => e.hp > 0 && dist(pr.pos, e.pos) <= 8.5)
-            .slice(0, 2);
-          for (const ne of near) {
-            pushVfx(run, {
-              kind: 'lightning',
-              pos: { ...pr.pos },
-              targetPos: { ...ne.pos },
-              color: '#38bdf8',
-              duration: 0.25,
-            });
-            if (damageEnemy(run, ne, 75, slashAngle, 'electrocute')) kills += 1;
-          }
+        // Static Deflect boon: unleash unified ⚡ M–N Chain Lightning!
+        if (hasBoon(run, 'static_deflect') && stats.lightningUnlocked) {
+          kills += triggerChainLightning(
+            run,
+            pr.pos,
+            stats.lightningDmg,
+            stats.lightningMinJumps,
+            stats.lightningMaxJumps,
+          );
         }
         detonateMercifulMarks(run);
       }
@@ -1793,7 +1894,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
       if (t.backstab) {
         run.totalBackstabs += 1;
         addTeef(run, 6);
-        pushFloatText(run, e.pos, `BACKSTAB -${dmg}!`, '#4ade80', false);
+        pushFloatText(run, e.pos, `BACKSTAB -${formatNum(dmg)}!`, '#4ade80', false);
       }
       // Wall-Slam Shockwave boon knockback!
       if (hasBoon(run, 'wall_slam_shockwave')) {
@@ -1819,31 +1920,38 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     }
   }
 
-  // Boon Trail Mutations along your Swipe Path!
-  if (hasBoon(run, 'storm_wake')) {
-    run.telegraphs.push({
-      id: run.nextId++,
-      team: 'player',
-      kind: 'lightning_trail',
-      pos: { ...start },
-      endPos: { ...end },
-      radius: 2.2,
-      damage: 45,
-      color: '#38bdf8',
-      age: 0,
-      duration: 0.45,
-      tickTimer: 0.05,
-    });
+  // Unified Elemental Triggers along every Swift Strike!
+  // 1. ⚡ LIGHTNING: Chains to M–N enemies from landing point!
+  if (stats.lightningUnlocked) {
+    kills += triggerChainLightning(
+      run,
+      end,
+      stats.lightningDmg,
+      stats.lightningMinJumps,
+      stats.lightningMaxJumps,
+    );
+    if (hasBoon(run, 'arc_surge') && run.slashCount % 2 === 0) {
+      kills += triggerChainLightning(
+        run,
+        start,
+        stats.lightningDmg,
+        stats.lightningMinJumps,
+        stats.lightningMaxJumps,
+        '#7dd3fc',
+      );
+    }
+    detonateMercifulMarks(run);
   }
-  if (hasBoon(run, 'magma_trail')) {
+  // 2. 🔥 FIRE: Always leaves an AoE Fire Trail scaled by Fire Damage & Fire Radius!
+  if (stats.fireUnlocked) {
     run.telegraphs.push({
       id: run.nextId++,
       team: 'player',
       kind: 'fire_trail',
       pos: { ...start },
       endPos: { ...end },
-      radius: 1.7,
-      damage: 22,
+      radius: Math.max(1.2, stats.fireRadius * 0.65),
+      damage: Math.round(stats.fireDmg * 0.48),
       color: '#f97316',
       age: 0,
       duration: 2.5,
@@ -1851,7 +1959,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     });
   }
   if (hasBoon(run, 'aftershock_dive')) {
-    const aftDmg = Math.round(55 * boonPower(run, 'aftershock_dive'));
+    const aftDmg = Math.round(stats.meleeDmg * 0.85);
     pushVfx(run, {
       kind: 'ring_burst',
       pos: { ...end },
@@ -1868,43 +1976,14 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     if (run.boss && run.boss.hp > 0 && dist(end, run.boss.pos) <= 2.9 + run.boss.radius) {
       damageBoss(run, aftDmg, 'pancake');
     }
-    if (hasBoon(run, 'thunder_quake')) {
-      const zaps = run.enemies.filter((x) => x.hp > 0).slice(0, 3);
-      for (const z of zaps) {
-        pushVfx(run, {
-          kind: 'lightning',
-          pos: { ...end },
-          targetPos: { ...z.pos },
-          color: '#38bdf8',
-          duration: 0.28,
-        });
-        if (damageEnemy(run, z, 95, slashAngle, 'electrocute')) kills += 1;
-      }
-    }
-  }
-  // Arc Surge boon: every 3rd slash calls down 2 thunderbolts onto random enemies!
-  if (hasBoon(run, 'arc_surge') && run.slashCount % 3 === 0) {
-    const arcDmg = Math.round(65 * boonPower(run, 'arc_surge'));
-    const live = run.enemies.filter((x) => x.hp > 0).slice(0, 2);
-    for (const z of live) {
-      pushVfx(run, {
-        kind: 'lightning',
-        pos: { ...end },
-        targetPos: { ...z.pos },
-        color: '#38bdf8',
-        duration: 0.25,
-      });
-      if (damageEnemy(run, z, arcDmg, slashAngle, 'electrocute')) kills += 1;
-    }
-    if (live.length === 0 && run.boss && run.boss.hp > 0) {
-      pushVfx(run, {
-        kind: 'lightning',
-        pos: { ...end },
-        targetPos: { ...run.boss.pos },
-        color: '#38bdf8',
-        duration: 0.25,
-      });
-      if (damageBoss(run, arcDmg, 'electrocute')) kills += 1;
+    if (hasBoon(run, 'thunder_quake') && stats.lightningUnlocked) {
+      kills += triggerChainLightning(
+        run,
+        end,
+        stats.lightningDmg,
+        stats.lightningMinJumps,
+        stats.lightningMaxJumps,
+      );
     }
   }
 
@@ -2415,12 +2494,23 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         (p) => p.intact && p.kind === 'pillar' && dist(e.pos, p.pos) <= p.radius + e.radius + 0.15,
       );
       if (hitWall || hitPillar) {
+        const wsStats = computeOrcStats(run);
+        const wsDmg = Math.round(wsStats.meleeDmg * 2.1);
         e.vel.x = 0;
         e.vel.y = 0;
         emitAudio(run, 'wall_slam');
         pushShake(run, 8);
-        pushFloatText(run, e.pos, 'WALL SLAM -90!!', '#facc15', true);
-        damageEnemy(run, e, 90, 0, 'pancake');
+        pushFloatText(run, e.pos, `WALL SLAM -${formatNum(wsDmg)}!!`, '#facc15', true);
+        damageEnemy(run, e, wsDmg, 0, 'pancake');
+        if (hasBoon(run, 'thunder_quake') && wsStats.lightningUnlocked) {
+          triggerChainLightning(
+            run,
+            e.pos,
+            wsStats.lightningDmg,
+            wsStats.lightningMinJumps,
+            wsStats.lightningMaxJumps,
+          );
+        }
       }
       e.pos = clampArena(e.pos);
       pushOutOfPillars(e.pos, e.radius, run.props);
@@ -2576,7 +2666,8 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             color: '#facc15',
             duration: 0.55,
           });
-          damageBoss(run, 120, 'pancake');
+          const crashDmg = Math.round(computeOrcStats(run).meleeDmg * 2.2);
+          damageBoss(run, crashDmg, 'pancake');
           pushCallout(run, 'PILLAR CRASH!! 2x STUN!!', '#facc15', 1.6);
           run.orc.dashPips = run.orc.maxDashPips;
           crashed = true;
@@ -2689,9 +2780,13 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         run.boss.hp > 0 &&
         dist(pr.pos, run.boss.pos) <= run.boss.radius + pr.radius
       ) {
-        // Bosses resist single-volley deflect cheese: main deflected shots deal 38 (split rokkits 20)
-        // and don't self-multiply stagger within the same volley!
-        const bossBulletDmg = pr.damage >= 100 ? 38 : 20;
+        // Bosses resist single-volley deflect cheese: scales cleanly with Parry Boss Dmg,
+        // capped per projectile so even Triple-Split + Pinball chunks ~35-45% instead of 1-shotting!
+        const bStats = computeOrcStats(run);
+        const isSplit = pr.damage < bStats.parryDmg * 0.75;
+        const rawBossDmg = isSplit ? Math.round(bStats.parryBossDmg * 0.52) : bStats.parryBossDmg;
+        const capPerProj = Math.round(run.boss.maxHp * (isSplit ? 0.018 : 0.04));
+        const bossBulletDmg = Math.min(rawBossDmg, Math.max(12, capPerProj));
         const killedBoss = damageBoss(run, bossBulletDmg, 'gib');
         consumed = true;
         if (killedBoss) break;
@@ -2715,7 +2810,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
                 duration: 0.35,
               });
               pushCallout(run, 'PARRY KRUMP!!', '#e879f9', 1.4);
-              damageEnemy(run, e, Math.max(pr.damage, 180), ang, 'electrocute');
+              damageEnemy(run, e, Math.max(pr.damage, e.hp), ang, 'electrocute');
             } else if (e.shieldFront) {
               // Deflected shot SHATTERS Shield-Warden's front barrier!
               e.shieldFront = false;
