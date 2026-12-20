@@ -1629,6 +1629,56 @@ function drawDamageIndicator(
   }
 }
 
+function drawSwipeGestureArrow(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  phase: number,
+  color: string,
+): void {
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const t = phase % 1;
+  const alpha = t < 0.15 ? t / 0.15 : t > 0.78 ? Math.max(0, (1 - t) / 0.22) : 1;
+  const gx = x1 + (x2 - x1) * t;
+  const gy = y1 + (y2 - y1) * t;
+
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 5]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Arrowhead at destination
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - Math.cos(ang - 0.5) * 10, y2 - Math.sin(ang - 0.5) * 10);
+  ctx.lineTo(x2 - Math.cos(ang + 0.5) * 10, y2 - Math.sin(ang + 0.5) * 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // Animated gliding thumb-dot along the swipe vector
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(gx, gy, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(gx, gy, 10, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawOnboardingCues(
   ctx: CanvasRenderingContext2D,
   vp: BlitzViewport,
@@ -1636,46 +1686,53 @@ function drawOnboardingCues(
 ): void {
   if (run.phase !== 'playing') return;
   const { tile } = vp;
-  const bob = Math.sin(run.elapsed * 6) * 4;
+  const bob = Math.sin(run.elapsed * 6) * 3;
+  const phase = (run.elapsed * 0.95) % 1;
 
   ctx.save();
   ctx.font = `900 ${Math.max(10, Math.round(tile * 0.48))}px ui-monospace, monospace`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // Cue 1: Chamber 1-1 Wave 1 (before 1st kill) -> show diagonal Multi-Slice line across the 3 troopers!
-  if (run.chamberIndex === 0 && run.waveIndex === 0 && run.totalKills === 0) {
-    const a = arenaToScreen(vp, 5.2, 11.8);
-    const b = arenaToScreen(vp, 12.8, 7.2);
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([7, 5]);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    drawPillTag(
-      ctx,
-      (a.x + b.x) * 0.5,
-      (a.y + b.y) * 0.5 - tile * 1.4 + bob,
-      'SWIPE ALL 3',
-      '#854d0e',
-      '#fef08a',
-    );
+  // Cue 1: Chamber 1-1 Wave 1 (before 1st swipe) -> animated drag-gesture arrow starting on your Orc!
+  if (run.chamberIndex === 0 && run.waveIndex === 0 && run.slashCount === 0) {
+    const o = arenaToScreen(vp, run.orc.pos.x, run.orc.pos.y);
+    const dx = -tile * 1.1;
+    const dy = -tile * 4.2;
+    drawSwipeGestureArrow(ctx, o.x, o.y - tile * 0.4, o.x + dx, o.y + dy, phase, '#facc15');
+    drawPillTag(ctx, o.x, o.y + tile * 1.45, 'SWIPE', '#854d0e', '#fef08a');
   }
 
-  // Cue 2: Chamber 1-1 Wave 2 (before 1st deflect) -> highlight the Repulsor's Plasma Orb!
+  // Cue 2: Chamber 1-1 Wave 2 (before 1st parry) -> pulsing ring + cross-slash arrow on incoming orb!
   if (run.chamberIndex === 0 && run.waveIndex === 1 && run.totalDeflects === 0) {
     const orb = run.projectiles.find((p) => p.team === 'enemy' && p.deflectable);
     if (orb) {
       const op = arenaToScreen(vp, orb.pos.x, orb.pos.y);
-      drawPillTag(ctx, op.x, op.y - tile * 1.25 + bob, 'PARRY ORB', '#0369a1', '#e0f2fe');
+      const pulseR = tile * (1.05 + Math.sin(run.elapsed * 14) * 0.14);
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(op.x, op.y, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      drawSwipeGestureArrow(
+        ctx,
+        op.x - tile * 2.0,
+        op.y + tile * 0.7,
+        op.x + tile * 2.0,
+        op.y - tile * 0.7,
+        phase,
+        '#38bdf8',
+      );
+      drawPillTag(ctx, op.x, op.y - tile * 1.55 + bob, 'PARRY', '#0369a1', '#e0f2fe');
     } else {
       const rep = run.enemies.find((e) => e.archetype === 'repulsor' && e.repulsorBubble);
       if (rep) {
         const rp = arenaToScreen(vp, rep.pos.x, rep.pos.y);
-        drawPillTag(ctx, rp.x, rp.y - tile * 1.65 + bob, 'PARRY SHOT', '#701a75', '#f5d0fe');
+        drawPillTag(ctx, rp.x, rp.y - tile * 1.55 + bob, 'PARRY SHOT', '#701a75', '#f5d0fe');
       }
     }
   }
@@ -1687,7 +1744,7 @@ function drawOnboardingCues(
       const bx = warden.pos.x - Math.cos(warden.facing) * 1.3;
       const by = warden.pos.y - Math.sin(warden.facing) * 1.3;
       const bp = arenaToScreen(vp, bx, by);
-      drawPillTag(ctx, bp.x, bp.y - tile * 0.5 + bob, 'BACKSTAB', '#15803d', '#dcfce7');
+      drawPillTag(ctx, bp.x, bp.y - tile * 0.45 + bob, 'FLANK', '#15803d', '#dcfce7');
     }
   }
 

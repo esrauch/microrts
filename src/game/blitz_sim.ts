@@ -800,8 +800,8 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
       {
         id: 'door_boss',
         kind: 'boss_gate',
-        title: `BOSS GATE: ${targetMeta.title}`,
-        subtitle: 'Storm straight into the Boss arena!',
+        title: `BOSS: ${targetMeta.title}`,
+        subtitle: 'Boss fight',
         color: '#ef4444',
         targetChamberIndex,
       },
@@ -809,31 +809,31 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
         ? {
             id: 'door_painboy',
             kind: 'painboy',
-            title: 'DA PAINBOY ALTAR',
-            subtitle: 'Free Heal (+3 Hearts) or +2 Max HP before Boss!',
+            title: 'PAINBOY',
+            subtitle: '+3 ♥ or +2 Max ♥',
             color: '#4ade80',
             targetChamberIndex,
           }
         : {
             id: 'door_shop',
             kind: 'mek_shop',
-            title: 'DA MEK-SHOP',
-            subtitle: `Spend your ${run.teef} Teef on Upgrades & Boons before Boss!`,
+            title: 'MEK-SHOP',
+            subtitle: `🪙 ${formatNum(run.teef)} Teef`,
             color: '#facc15',
             targetChamberIndex,
           },
     ];
   }
 
-  // Standard 2-Door Hades Fork!
+  // Standard 2-Door Fork
   const aspectA = pickAspect();
   const metaA = ASPECT_META[aspectA];
   const leftDoor: DoorOption = {
     id: 'door_left',
     kind: 'boon_aspect',
     aspect: aspectA,
-    title: `${metaA.name} BOON`,
-    subtitle: `${metaA.short} · Hunt Duo Synergies!`,
+    title: metaA.name,
+    subtitle: metaA.short,
     color: metaA.color,
     targetChamberIndex,
   };
@@ -845,8 +845,8 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
     rightDoor = {
       id: 'door_right',
       kind: 'painboy',
-      title: 'DA PAINBOY ALTAR',
-      subtitle: 'Safe Room: Restore 3 Hearts OR +2 Max Hearts!',
+      title: 'PAINBOY',
+      subtitle: '+3 ♥ or +2 Max ♥',
       color: '#4ade80',
       targetChamberIndex,
     };
@@ -854,8 +854,8 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
     rightDoor = {
       id: 'door_right',
       kind: 'mek_shop',
-      title: 'DA MEK-SHOP',
-      subtitle: `Safe Room: Spend ${run.teef} Teef on Boons, Heals & Upgrades!`,
+      title: 'MEK-SHOP',
+      subtitle: `🪙 ${formatNum(run.teef)} Teef`,
       color: '#facc15',
       targetChamberIndex,
     };
@@ -863,8 +863,8 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
     rightDoor = {
       id: 'door_right',
       kind: 'elite_room',
-      title: '☠ ELITE SKULL ROOM',
-      subtitle: 'Mini-Boss! Guaranteed EPIC/DUO Boon + Bonus Teef!',
+      title: '☠ ELITE',
+      subtitle: 'Epic/Duo Boon + Teef',
       color: '#e879f9',
       targetChamberIndex,
     };
@@ -872,8 +872,8 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
     rightDoor = {
       id: 'door_right',
       kind: 'grot_pinata',
-      title: '🪙 GROT PINATA BLITZ!',
-      subtitle: '11s Bonus Round! Slice fleeing Grots for huge Teef!',
+      title: '🪙 GROT PINATA',
+      subtitle: 'Bonus Teef round',
       color: '#fbbf24',
       targetChamberIndex,
     };
@@ -884,8 +884,8 @@ function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorO
       id: 'door_right',
       kind: 'boon_aspect',
       aspect: aspectB,
-      title: `${metaB.name} BOON`,
-      subtitle: `${metaB.short} · Hunt Duo Synergies!`,
+      title: metaB.name,
+      subtitle: metaB.short,
       color: metaB.color,
       targetChamberIndex,
     };
@@ -2455,6 +2455,14 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     run.orc.parryGraceTimer = Math.max(0, run.orc.parryGraceTimer - realDt);
     const focusRegen = hasBoon(run, 'chronos_master') ? BASE_FOCUS_REGEN * 1.5 : BASE_FOCUS_REGEN;
     run.orc.focus = Math.min(run.orc.maxFocus, run.orc.focus + focusRegen * realDt);
+    // Chamber 1-1 Wave 2 gentle Parry tutorial slow-mo when the 1st orb flies in!
+    if (run.chamberIndex === 0 && run.waveIndex === 1 && run.totalDeflects === 0) {
+      const tutorialOrb = run.projectiles.some(
+        (p) =>
+          p.team === 'enemy' && p.deflectable && p.age >= 0.15 && dist(p.pos, run.orc.pos) <= 7.8,
+      );
+      if (tutorialOrb) run.timeScale = 0.35;
+    }
   }
 
   const dt = realDt * run.timeScale * WORLD_TIME_SCALE;

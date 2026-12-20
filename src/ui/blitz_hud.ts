@@ -726,25 +726,11 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     overlay.innerHTML = `
       <div class="bz-panel">
         <img class="bz-splash-img" src="./art/choppah/choppah_splash.png" alt="CHOPPA BLITZ" />
-        <h1 class="bz-h1">CHOPPA BLITZ!!</h1>
-        <div class="bz-sub">FRUIT NINJA × HADES × GENJI SPACE ORC SLASHER</div>
-        <div class="bz-hints">
-          <div>⚡ <b>SWIPE</b> to slash — Kills &amp; Parries refund Dash Pips.</div>
-          <div>⏱ <b>HOLD</b> for Slow-Mo aim laser.</div>
-          <div>🛡 <b>FLANK</b> shields · <b>PARRY</b> purple domes · <b>100% RAGE</b> erupts WAAAGH!!</div>
-        </div>
-        <button class="bz-btn-main" id="bz-start-btn" type="button">START CHOPPA BLITZ!!</button>
-        <div class="bz-btn-row">
-          <button class="bz-btn-sec" id="bz-boss1-btn" type="button">BOSS 1</button>
-          <button class="bz-btn-sec" id="bz-boss2-btn" type="button">BOSS 2</button>
-          <button class="bz-btn-sec" id="bz-boss3-btn" type="button">BOSS 3</button>
-        </div>
+        <h1 class="bz-h1" style="margin-bottom:14px;">CHOPPA BLITZ</h1>
+        <button class="bz-btn-main" id="bz-start-btn" style="margin-bottom:0;" type="button">PLAY</button>
       </div>
     `;
     overlay.querySelector('#bz-start-btn')?.addEventListener('click', () => actions.startRun(0));
-    overlay.querySelector('#bz-boss1-btn')?.addEventListener('click', () => actions.startRun(3));
-    overlay.querySelector('#bz-boss2-btn')?.addEventListener('click', () => actions.startRun(7));
-    overlay.querySelector('#bz-boss3-btn')?.addEventListener('click', () => actions.startRun(11));
   }
 
   function renderDraft(run: BlitzRunState): void {
@@ -795,10 +781,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
       <div class="bz-panel">
         <div class="bz-altar-head">
           <div class="bz-altar-icon"></div>
-          <div>
-            <h1 class="bz-h1" style="font-size:21px;text-align:left;">WAR-GOD BOON ALTAR</h1>
-            <div class="bz-sub" style="text-align:left;margin:2px 0 0;">CHAMBER ${run.chamberCode} CLEARED · CHOOSE 1 MUTATION</div>
-          </div>
+          <h1 class="bz-h1" style="font-size:22px;text-align:left;">BOON ALTAR</h1>
         </div>
         ${renderStatsStrip(curStats)}
         <div class="bz-boon-list">${cardsHtml}</div>
@@ -818,9 +801,8 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     const curStats = computeOrcStats(run);
     const doorsHtml = run.doorOptions
       .map(
-        (d, idx) => `
-          <button class="bz-door-card" data-door="${d.id}" style="border-color:${d.color}" type="button">
-            <div class="bz-door-badge" style="color:${d.color}">${idx === 0 ? '◄ LEFT BLAST DOOR' : 'RIGHT BLAST DOOR ►'}</div>
+        (d) => `
+          <button class="bz-door-card" data-door="${d.id}" style="border-color:${d.color};min-height:112px;justify-content:center;" type="button">
             <div class="bz-door-title" style="color:${d.color}">${d.title}</div>
             <div class="bz-door-sub">${d.subtitle}</div>
           </button>
@@ -829,8 +811,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
       .join('');
     overlay.innerHTML = `
       <div class="bz-panel">
-        <h1 class="bz-h1" style="font-size:22px;">CHOOSE YOUR NEXT DOOR!!</h1>
-        <div class="bz-sub">🪙 ${formatNum(run.teef)} TEEF · ${run.boons.length} BOONS · CHAMBER ${run.chamberCode}</div>
+        <h1 class="bz-h1" style="font-size:22px;margin-bottom:10px;">NEXT ROOM</h1>
         ${renderStatsStrip(curStats)}
         <div class="bz-door-grid">${doorsHtml}</div>
       </div>
@@ -884,11 +865,10 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
       .join('');
     overlay.innerHTML = `
       <div class="bz-panel">
-        <h1 class="bz-h1" style="font-size:22px;color:#facc15;">DA MEK-SHOP!!</h1>
-        <div class="bz-sub">YOUR STASH: 🪙 ${formatNum(run.teef)} TEEF · CHAMBER ${run.chamberCode}</div>
+        <h1 class="bz-h1" style="font-size:22px;color:#facc15;margin-bottom:10px;">MEK-SHOP · 🪙 ${formatNum(run.teef)}</h1>
         ${renderStatsStrip(curStats)}
         <div class="bz-boon-list" style="margin-bottom:10px;">${itemsHtml}</div>
-        <button class="bz-btn-main" id="bz-leave-shop" type="button">ENTER NEXT CHAMBER →</button>
+        <button class="bz-btn-main" id="bz-leave-shop" style="margin-bottom:0;" type="button">NEXT →</button>
       </div>
     `;
     overlay.querySelectorAll<HTMLButtonElement>('[data-shop]').forEach((btn) => {
@@ -908,20 +888,15 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     const maxNextHp = Math.min(maxNextMax, curStats.hp + 1);
     overlay.innerHTML = `
       <div class="bz-panel">
-        <h1 class="bz-h1" style="font-size:22px;color:#4ade80;">DA PAINBOY ALTAR</h1>
-        <div class="bz-sub">FREE SURGERY · CHOOSE 1 PROCEDURE</div>
+        <h1 class="bz-h1" style="font-size:22px;color:#4ade80;margin-bottom:10px;">PAINBOY</h1>
         ${renderStatsStrip(curStats)}
         <div class="bz-door-grid">
-          <button class="bz-door-card" id="bz-pb-heal" style="border-color:#4ade80" type="button">
-            <div class="bz-door-badge" style="color:#4ade80">FREE HEAL</div>
-            <div class="bz-door-title" style="color:#4ade80">SQUIG TRANSFUSION</div>
-            <div class="bz-door-sub">Restore +3 Hearts immediately!</div>
+          <button class="bz-door-card" id="bz-pb-heal" style="border-color:#4ade80;min-height:112px;justify-content:center;" type="button">
+            <div class="bz-door-title" style="color:#4ade80">HEAL +3 ♥</div>
             <div class="bz-delta-row" style="justify-content:center"><span class="bz-delta-pill">♥ ${curStats.hp}/${curStats.maxHp} → ${healHp}/${curStats.maxHp}</span></div>
           </button>
-          <button class="bz-door-card" id="bz-pb-max" style="border-color:#facc15" type="button">
-            <div class="bz-door-badge" style="color:#facc15">PERMANENT</div>
-            <div class="bz-door-title" style="color:#facc15">CYBORK RIBCAGE</div>
-            <div class="bz-door-sub">Gain +2 Max Hearts &amp; restore +1 Heart!</div>
+          <button class="bz-door-card" id="bz-pb-max" style="border-color:#facc15;min-height:112px;justify-content:center;" type="button">
+            <div class="bz-door-title" style="color:#facc15">+2 MAX ♥</div>
             <div class="bz-delta-row" style="justify-content:center"><span class="bz-delta-pill">♥ ${curStats.hp}/${curStats.maxHp} → ${maxNextHp}/${maxNextMax}</span></div>
           </button>
         </div>
@@ -941,22 +916,20 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
     const curStats = computeOrcStats(run);
     overlay.innerHTML = `
       <div class="bz-panel">
-        <h1 class="bz-h1" style="color:${won ? '#4ade80' : '#f87171'};">
-          ${won ? 'GLORIOUS WAAAGH VICTORY!!' : 'KRUMPED IN BATTLE!!'}
+        <h1 class="bz-h1" style="color:${won ? '#4ade80' : '#f87171'};margin-bottom:${won ? '10px' : '4px'};">
+          ${won ? 'VICTORY!!' : 'DEFEATED'}
         </h1>
-        <div class="bz-sub">${won ? 'ALL 3 WAR-BIOMES CONQUERED!!' : `FALLEN AT CHAMBER ${run.chamberCode}: ${run.chamberTitle}`}</div>
+        ${won ? '' : `<div class="bz-sub">${run.chamberCode}</div>`}
         ${renderStatsStrip(curStats)}
         <div class="bz-stats">
           <div class="bz-stat-box"><div class="bz-stat-k">SCORE</div><div class="bz-stat-v">${run.score.toLocaleString()}</div></div>
-          <div class="bz-stat-box"><div class="bz-stat-k">TOTAL KILLS</div><div class="bz-stat-v">${run.totalKills}</div></div>
-          <div class="bz-stat-box"><div class="bz-stat-k">MULTI-SLICES</div><div class="bz-stat-v">${run.totalMultiSlices}</div></div>
-          <div class="bz-stat-box"><div class="bz-stat-k">DEFLECTS</div><div class="bz-stat-v">${run.totalDeflects}</div></div>
-          <div class="bz-stat-box"><div class="bz-stat-k">BEST COMBO</div><div class="bz-stat-v">${run.orc.bestCombo}x</div></div>
-          <div class="bz-stat-box"><div class="bz-stat-k">RUN TIME</div><div class="bz-stat-v">${run.totalRunElapsed.toFixed(1)}s</div></div>
+          <div class="bz-stat-box"><div class="bz-stat-k">KILLS</div><div class="bz-stat-v">${run.totalKills}</div></div>
+          <div class="bz-stat-box"><div class="bz-stat-k">PARRIES</div><div class="bz-stat-v">${run.totalDeflects}</div></div>
+          <div class="bz-stat-box"><div class="bz-stat-k">TIME</div><div class="bz-stat-v">${run.totalRunElapsed.toFixed(1)}s</div></div>
         </div>
-        <button class="bz-btn-main" id="bz-retry-btn" type="button">PLAY AGAIN!! (R)</button>
+        <button class="bz-btn-main" id="bz-retry-btn" type="button">PLAY AGAIN</button>
         <div class="bz-btn-row">
-          <button class="bz-btn-sec" id="bz-title-btn" type="button">TITLE SCREEN</button>
+          <button class="bz-btn-sec" id="bz-title-btn" type="button">TITLE</button>
         </div>
       </div>
     `;
