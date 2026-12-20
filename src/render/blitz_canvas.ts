@@ -371,6 +371,8 @@ function drawSwipePreviewBeam(
   let beamColor = '#fef08a';
   if (!preview.hasPip) beamColor = '#94a3b8';
   else if (preview.hitsMine) beamColor = '#ef4444';
+  else if (preview.hitsBarrier)
+    beamColor = preview.targets.some((t) => t.blockedByBubble) ? '#e879f9' : '#facc15';
   else if (isWaaagh) beamColor = '#4ade80';
   else if (preview.willRefundPip) beamColor = '#38bdf8';
 
@@ -464,6 +466,12 @@ function drawSwipePreviewBeam(
       ctx.beginPath();
       ctx.arc(tp.x, tp.y, tile * 1.0, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (t.blockedByBubble) {
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(tp.x, tp.y, tile * 1.05, 0, Math.PI * 2);
+      ctx.stroke();
     } else if (t.blockedByShield) {
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 3;
@@ -524,8 +532,10 @@ function drawSwipePreviewTags(
       drawPillTag(ctx, tp.x, tp.y - tile * 0.9, 'DEFLECT', '#0284c7', '#e0f2fe');
     } else if (t.kind === 'coil') {
       drawPillTag(ctx, tp.x, tp.y - tile * 1.25, 'BOOM! +PIP', '#0891b2', '#ecfeff');
+    } else if (t.blockedByBubble) {
+      drawPillTag(ctx, tp.x, tp.y - tile * 1.35, 'PARRY SHOT!', '#701a75', '#f5d0fe');
     } else if (t.blockedByShield) {
-      drawPillTag(ctx, tp.x, tp.y - tile * 1.2, 'BLOCKED', '#854d0e', '#fef08a');
+      drawPillTag(ctx, tp.x, tp.y - tile * 1.25, 'BLOCKED', '#854d0e', '#fef08a');
     } else if (t.willKill) {
       drawPillTag(
         ctx,
@@ -545,6 +555,16 @@ function drawSwipePreviewTags(
     drawPillTag(ctx, b.x, b.y + tile * 1.05, 'NO PIP', '#334155', '#cbd5e1');
   } else if (preview.hitsMine) {
     drawPillTag(ctx, b.x, b.y + tile * 1.05, '⚠ MINE HIT!', '#991b1b', '#fecaca');
+  } else if (preview.hitsBarrier) {
+    const isBubble = preview.targets.some((t) => t.blockedByBubble);
+    drawPillTag(
+      ctx,
+      b.x,
+      b.y + tile * 1.05,
+      isBubble ? '⛔ PARRY ORB!' : '⛔ SHIELD STOP',
+      isBubble ? '#701a75' : '#854d0e',
+      isBubble ? '#f5d0fe' : '#fef08a',
+    );
   } else if (preview.killCount >= 2) {
     drawPillTag(
       ctx,
@@ -824,22 +844,33 @@ function drawEnemy(
   );
   ctx.fill();
 
-  // Windup danger indicator (Sniper laser sight or Gunner aim flash!)
+  // Windup danger indicator (Sniper laser sight, Repulsor Plasma Charge, or Gunner aim flash!)
   if (e.windupTimer > 0) {
     ctx.save();
     if (e.archetype === 'sniper') {
       const targetX = p.x + Math.cos(e.facing) * tile * 18;
       const targetY = p.y + Math.sin(e.facing) * tile * 18;
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.78)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+      ctx.lineWidth = 2.2;
       ctx.setLineDash([6, 4]);
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
       ctx.lineTo(targetX, targetY);
       ctx.stroke();
+    } else if (e.archetype === 'repulsor') {
+      // Glowing magenta-cyan orb charging right in front of the cannons!
+      const ox = p.x + Math.cos(e.facing) * tile * 0.95;
+      const oy = p.y + Math.sin(e.facing) * tile * 0.95;
+      const prog = 1 - Math.min(1, e.windupTimer / 0.55);
+      ctx.fillStyle = '#f5d0fe';
+      ctx.shadowColor = '#e879f9';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(ox, oy, tile * (0.2 + prog * 0.34), 0, Math.PI * 2);
+      ctx.fill();
     } else {
       ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(p.x, p.y, e.radius * tile * 1.25, 0, Math.PI * 2);
       ctx.stroke();
@@ -847,40 +878,96 @@ function drawEnemy(
     ctx.restore();
   }
 
-  // Sprite lookup from Crusade sheets
+  // Sprite lookup from Crusade sheets (all 4x1 or 2x1 horizontal strips!)
   const sheets = art.crusade.sheets;
   const img =
-    e.archetype === 'shield_warden'
-      ? sheets.shield_warden
-      : e.archetype === 'gunner'
-        ? sheets.shoota
-        : e.archetype === 'swarmer'
-          ? sheets.void_brood
-          : e.archetype === 'sniper'
-            ? sheets.recon_drone
-            : sheets.tin_trooper;
+    e.archetype === 'repulsor'
+      ? sheets.siege_walker
+      : e.archetype === 'shield_warden'
+        ? sheets.shield_warden
+        : e.archetype === 'gunner'
+          ? sheets.shoota
+          : e.archetype === 'swarmer'
+            ? sheets.void_brood
+            : e.archetype === 'sniper'
+              ? sheets.recon_drone
+              : sheets.tin_trooper;
 
   const flipX = Math.cos(e.facing) < -0.1;
   const sz =
-    tile * (e.archetype === 'shield_warden' ? 2.15 : e.archetype === 'swarmer' ? 1.55 : 1.85);
+    tile *
+    (e.archetype === 'repulsor'
+      ? 2.35
+      : e.archetype === 'shield_warden'
+        ? 2.15
+        : e.archetype === 'swarmer'
+          ? 1.55
+          : 1.85);
   const bob = Math.sin(e.walkCycle) * tile * 0.08;
 
   ctx.save();
   if (e.hitFlash > 0) {
     ctx.filter = 'brightness(2.4)';
   }
-  if (img && img.naturalWidth > 0) {
-    // Crusade sheets are 4x2 (Row 0 = walk/idle, Row 1 = attack)
-    const row = e.windupTimer > 0 ? 1 : 0;
-    const col = Math.floor(e.walkCycle * 0.8) % 4;
-    drawGridCell(ctx, img, 4, 2, col, row, p.x - sz * 0.5, p.y - sz * 0.62 + bob, sz, sz, flipX);
+  if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const cols = Math.max(1, Math.round(img.naturalWidth / img.naturalHeight));
+    const col =
+      e.windupTimer > 0 ? cols - 1 : Math.floor(e.walkCycle * 0.9) % Math.max(1, cols - 1);
+    drawGridCell(ctx, img, cols, 1, col, 0, p.x - sz * 0.5, p.y - sz * 0.62 + bob, sz, sz, flipX);
   } else {
-    ctx.fillStyle = e.archetype === 'shield_warden' ? '#eab308' : '#ef4444';
+    ctx.fillStyle =
+      e.archetype === 'repulsor'
+        ? '#c026d3'
+        : e.archetype === 'shield_warden'
+          ? '#eab308'
+          : '#ef4444';
     ctx.beginPath();
     ctx.arc(p.x, p.y, e.radius * tile, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
+
+  // Aegis Repulsor 360° Pulsing Violet-Cyan Forcefield Dome (Immune to Melee -> PARRY ITS ORB!)
+  if (e.repulsorBubble) {
+    ctx.save();
+    const pulse = 0.72 + 0.28 * Math.sin(run.elapsed * 7.5 + e.id);
+    const domeR = tile * 1.18;
+    const grad = ctx.createRadialGradient(
+      p.x,
+      p.y - tile * 0.1,
+      domeR * 0.25,
+      p.x,
+      p.y - tile * 0.1,
+      domeR,
+    );
+    grad.addColorStop(0, 'rgba(232, 121, 249, 0.05)');
+    grad.addColorStop(0.75, 'rgba(192, 38, 211, 0.22)');
+    grad.addColorStop(1, 'rgba(56, 189, 248, 0.44)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - tile * 0.1, domeR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating 360° energy segments so it's 100% distinct from Shield-Warden's front arc!
+    ctx.strokeStyle = '#e879f9';
+    ctx.shadowColor = '#e879f9';
+    ctx.shadowBlur = 10 * pulse;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - tile * 0.1, domeR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const spin = run.elapsed * 1.9 + e.id;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 2.5;
+    for (let k = 0; k < 3; k++) {
+      const a0 = spin + (k * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - tile * 0.1, domeR + 3, a0, a0 + 0.85);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // Shield-Warden Directional Energy Riot-Shield (rotated to e.facing!)
   if (e.shieldFront) {
@@ -1174,13 +1261,21 @@ function drawProjectiles(
     ctx.lineTo(p.x - ux * tailLen, p.y - uy * tailLen);
     ctx.stroke();
 
-    // Deflectable enemy bullets get a crisp cyan-white glint ring so players know to SLICE them!
+    // Deflectable enemy bullets get a crisp pulsing cyan-white glint ring so players know to SLICE them!
     if (pr.team === 'enemy' && pr.deflectable) {
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.9)';
-      ctx.lineWidth = 1.8;
+      const pulse = 1 + 0.16 * Math.sin(run.elapsed * 18 + pr.id);
+      ctx.strokeStyle = pr.radius >= 0.52 ? '#67e8f9' : 'rgba(224, 242, 254, 0.92)';
+      ctx.lineWidth = pr.radius >= 0.52 ? 2.5 : 1.8;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, pr.radius * tile * 1.38, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, pr.radius * tile * 1.45 * pulse, 0, Math.PI * 2);
       ctx.stroke();
+      if (pr.radius >= 0.52) {
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, pr.radius * tile * 1.85, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // Core orb

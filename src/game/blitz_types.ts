@@ -73,7 +73,8 @@ export interface OrcState {
   bestCombo: number;
 }
 
-export type EnemyArchetype = 'trooper' | 'gunner' | 'shield_warden' | 'swarmer' | 'sniper';
+export type EnemyArchetype =
+  'trooper' | 'gunner' | 'shield_warden' | 'swarmer' | 'sniper' | 'repulsor';
 
 export interface BlitzEnemy {
   readonly id: number;
@@ -89,6 +90,7 @@ export interface BlitzEnemy {
   attackTimer: number;
   windupTimer: number;
   shieldFront: boolean;
+  repulsorBubble: boolean;
   doomMarked: boolean;
   hitFlash: number;
   stunTimer: number;
@@ -275,6 +277,7 @@ export interface SwipePreviewTarget {
   readonly kind: 'enemy' | 'boss' | 'bullet' | 'mine' | 'coil';
   readonly willKill?: boolean;
   readonly blockedByShield?: boolean;
+  readonly blockedByBubble?: boolean;
   readonly backstab?: boolean;
   readonly deflectDir?: Vec2;
 }
@@ -288,6 +291,7 @@ export interface SwipePreview {
   readonly killCount: number;
   readonly deflectCount: number;
   readonly hitsMine: boolean;
+  readonly hitsBarrier: boolean;
   readonly willRefundPip: boolean;
 }
 

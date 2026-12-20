@@ -548,7 +548,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         <div class="bz-hints">
           <div>⚡ <b>SWIPE ANYWHERE</b>: Swift Strike from your Orc — <b>Kills, Deflects &amp; Coils refund +1 PIP!</b></div>
           <div>⏱ <b>HOLD-DRAG</b>: Katana-Zero <b>Bullet-Time</b> aim with live <b>☠ KILL</b>, <b>DEFLECT</b> &amp; <b>MINE!</b> laser!</div>
-          <div>🛡 <b>FLANK SHIELDS · DODGE RED MINES</b> · Tap <b>WAAAGH!!</b> (or Space) at 100% Rage!</div>
+          <div>🛡 <b>FLANK SHIELDS · PARRY PURPLE DOMES · DODGE MINES</b> · Tap <b>WAAAGH!!</b> at 100%!</div>
         </div>
         <button class="bz-btn-main" id="bz-start-btn" type="button">START CHOPPA BLITZ!!</button>
         <div class="bz-btn-row">

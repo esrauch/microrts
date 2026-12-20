@@ -211,22 +211,25 @@ function spawnEnemy(run: BlitzRunState, archetype: EnemyArchetype, x: number, y:
     trooper: 60,
     swarmer: 48,
     gunner: 65,
-    shield_warden: 95,
+    shield_warden: 105,
     sniper: 58,
+    repulsor: 130,
   };
   const spdMap: Record<EnemyArchetype, number> = {
     trooper: 2.3,
     swarmer: 3.6,
-    gunner: 1.7,
-    shield_warden: 1.8,
-    sniper: 1.4,
+    gunner: 1.9,
+    shield_warden: 1.75,
+    sniper: 1.7,
+    repulsor: 1.15,
   };
   const cdMap: Record<EnemyArchetype, number> = {
-    trooper: 1.6,
-    swarmer: 1.2,
-    gunner: 2.2,
-    shield_warden: 1.9,
-    sniper: 2.7,
+    trooper: 1.5,
+    swarmer: 1.15,
+    gunner: 1.75,
+    shield_warden: 1.85,
+    sniper: 2.15,
+    repulsor: 2.0,
   };
   const maxHp = hpMap[archetype];
   run.enemies.push({
@@ -234,15 +237,16 @@ function spawnEnemy(run: BlitzRunState, archetype: EnemyArchetype, x: number, y:
     archetype,
     pos: clampArena({ x, y }),
     vel: { x: 0, y: 0 },
-    radius: archetype === 'shield_warden' ? 0.82 : 0.68,
+    radius: archetype === 'repulsor' ? 0.92 : archetype === 'shield_warden' ? 0.84 : 0.68,
     hp: maxHp,
     maxHp,
     facing: Math.PI / 2,
     moveSpeed: spdMap[archetype],
     attackCd: cdMap[archetype],
-    attackTimer: 0.7 + nextRand(run) * 0.9,
+    attackTimer: archetype === 'repulsor' ? 0.45 + nextRand(run) * 0.35 : 0.6 + nextRand(run) * 0.8,
     windupTimer: 0,
     shieldFront: archetype === 'shield_warden',
+    repulsorBubble: archetype === 'repulsor',
     doomMarked: false,
     hitFlash: 0,
     stunTimer: 0,
@@ -575,6 +579,7 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
       killCount: 0,
       deflectCount: 0,
       hitsMine: false,
+      hitsBarrier: false,
       willRefundPip: false,
     };
   }
@@ -587,8 +592,10 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
 
   const hits: { t: number; item: SwipePreviewTarget }[] = [];
   let mineStopT = 2.0;
+  let barrierStopT = 2.0;
+  let barrierBlocker: { t: number; e: BlitzEnemy; isBubble: boolean } | null = null;
 
-  // Check Mines first so preview truncates visually at mine danger if needed
+  // 1. Check Mines first so preview truncates visually at mine danger
   for (const m of run.mines) {
     const seg = pointToSegment(m.pos, start, end);
     if (seg.dist <= m.radius + 0.45) {
@@ -597,16 +604,97 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
     }
   }
 
-  // Count how many enemies are in the cut for accurate multi-slice kill preview!
-  const enemyHits: { t: number; e: BlitzEnemy; blocked: boolean; backstab: boolean }[] = [];
+  // 2. Check Solid Barriers (Shield-Warden front arcs & Aegis Repulsor 360° domes!)
+  //    These physically STOP the Orc in front of the barrier instead of phasing through!
+  if (!isWaaagh) {
+    for (const e of run.enemies) {
+      if (e.hp <= 0) continue;
+      if (!e.shieldFront && !e.repulsorBubble) continue;
+      const seg = pointToSegment(e.pos, start, end);
+      // Never let a barrier behind our swipe direction block us from dashing AWAY from it!
+      if (seg.t <= 0.01 || seg.dist > e.radius + slashWidth * 0.92) continue;
+
+      let blocks = false;
+      if (e.repulsorBubble) {
+        blocks = true;
+      } else if (e.shieldFront) {
+        const toStartX = start.x - e.pos.x;
+        const toStartY = start.y - e.pos.y;
+        const toStartLen = Math.max(0.01, Math.hypot(toStartX, toStartY));
+        const startInFront =
+          (Math.cos(e.facing) * toStartX + Math.sin(e.facing) * toStartY) / toStartLen;
+        const faceDot = Math.cos(e.facing) * dirX + Math.sin(e.facing) * dirY;
+        if (faceDot < -0.25 && startInFront > 0.15) {
+          blocks = true;
+        }
+      }
+
+      if (blocks && seg.t < barrierStopT) {
+        barrierStopT = seg.t;
+        barrierBlocker = { t: seg.t, e, isBubble: e.repulsorBubble };
+      }
+    }
+  }
+
+  const hitsMine = mineStopT <= 1.0 && mineStopT <= barrierStopT;
+  const hitsBarrier = !hitsMine && barrierStopT <= 1.0 && barrierBlocker !== null;
+  const effectiveStopT = hitsMine ? mineStopT : hitsBarrier ? barrierStopT : 2.0;
+
+  // Compute physical landing point (stop right IN FRONT of a blocking shield/dome!)
+  let finalEnd = end;
+  if (hitsMine) {
+    finalEnd = {
+      x: start.x + (end.x - start.x) * mineStopT,
+      y: start.y + (end.y - start.y) * mineStopT,
+    };
+  } else if (hitsBarrier && barrierBlocker) {
+    const recoilDist = barrierBlocker.e.radius + run.orc.radius + 0.55;
+    const stopDist = Math.max(0.35, barrierStopT * segLen - recoilDist);
+    finalEnd = clampArena({
+      x: start.x + dirX * stopDist,
+      y: start.y + dirY * stopDist,
+    });
+    pushOutOfPillars(finalEnd, run.orc.radius, run.props);
+  }
+
+  // Filter any mine markers beyond an earlier solid barrier
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i];
+    if (h && h.t > effectiveStopT + 0.02) hits.splice(i, 1);
+  }
+
+  // 3. Collect enemies up to effectiveStopT
+  const enemyHits: {
+    t: number;
+    e: BlitzEnemy;
+    blocked: boolean;
+    blockedBubble: boolean;
+    backstab: boolean;
+  }[] = [];
   for (const e of run.enemies) {
     if (e.hp <= 0) continue;
     const seg = pointToSegment(e.pos, start, end);
-    if (seg.dist <= e.radius + slashWidth && seg.t <= mineStopT + 0.02) {
-      const faceDot = Math.cos(e.facing) * dirX + Math.sin(e.facing) * dirY;
-      const blocked = e.shieldFront && !isWaaagh && faceDot < -0.25;
-      const backstab = e.shieldFront && !blocked && faceDot > 0.22;
-      enemyHits.push({ t: seg.t, e, blocked, backstab });
+    if (seg.dist <= e.radius + slashWidth && seg.t <= effectiveStopT + 0.02) {
+      const blockedBubble = e.repulsorBubble && !isWaaagh;
+      let blockedShield = false;
+      let backstab = false;
+      if (!blockedBubble && e.shieldFront && !isWaaagh) {
+        const toStartX = start.x - e.pos.x;
+        const toStartY = start.y - e.pos.y;
+        const toStartLen = Math.max(0.01, Math.hypot(toStartX, toStartY));
+        const startInFront =
+          (Math.cos(e.facing) * toStartX + Math.sin(e.facing) * toStartY) / toStartLen;
+        const faceDot = Math.cos(e.facing) * dirX + Math.sin(e.facing) * dirY;
+        blockedShield = faceDot < -0.25 && startInFront > 0.15;
+        backstab = !blockedShield && (faceDot > 0.18 || startInFront < -0.1);
+      }
+      enemyHits.push({
+        t: seg.t,
+        e,
+        blocked: blockedShield || blockedBubble,
+        blockedBubble,
+        backstab,
+      });
     }
   }
 
@@ -629,16 +717,17 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
         pos: { ...eh.e.pos },
         kind: 'enemy',
         willKill,
-        blockedByShield: eh.blocked,
+        blockedByShield: eh.blocked && !eh.blockedBubble,
+        blockedByBubble: eh.blockedBubble,
         backstab: eh.backstab,
       },
     });
   }
 
-  // Boss in cut
+  // 4. Boss in cut (before any barrier)
   if (run.boss && run.boss.hp > 0) {
     const seg = pointToSegment(run.boss.pos, start, end);
-    if (seg.dist <= run.boss.radius + slashWidth && seg.t <= mineStopT + 0.02) {
+    if (seg.dist <= run.boss.radius + slashWidth && seg.t <= effectiveStopT + 0.02) {
       const stagMult = run.boss.staggerTimer > 0 ? 2.0 : 1.0;
       const dmg = Math.round(baseDmg * multiBonus * stagMult);
       const willKill = dmg >= run.boss.hp;
@@ -650,12 +739,12 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
     }
   }
 
-  // Deflectable Projectiles in cut
+  // 5. Deflectable Projectiles in cut
   let deflectCount = 0;
   for (const pr of run.projectiles) {
     if (pr.team !== 'enemy' || !pr.deflectable) continue;
     const seg = pointToSegment(pr.pos, start, end);
-    if (seg.dist <= pr.radius + slashWidth + 0.55 && seg.t <= mineStopT + 0.02) {
+    if (seg.dist <= pr.radius + slashWidth + 0.65 && seg.t <= effectiveStopT + 0.02) {
       deflectCount += 1;
       const targetPos = getNearestHostilePos(run, pr.pos, pr.sourceId);
       const ang = targetPos
@@ -673,33 +762,28 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
     }
   }
 
-  // Plasma Coils in cut
+  // 6. Plasma Coils in cut
   let hitsCoil = false;
   for (const p of run.props) {
     if (!p.intact || p.kind !== 'plasma_coil') continue;
     const seg = pointToSegment(p.pos, start, end);
-    if (seg.dist <= p.radius + slashWidth * 0.85 && seg.t <= mineStopT + 0.02) {
+    if (seg.dist <= p.radius + slashWidth * 0.85 && seg.t <= effectiveStopT + 0.02) {
       hitsCoil = true;
       hits.push({ t: seg.t, item: { id: p.id, pos: { ...p.pos }, kind: 'coil' } });
     }
   }
 
   hits.sort((a, b) => a.t - b.t);
-  const hitsMine = mineStopT <= 1.0;
   return {
     start,
-    end: hitsMine
-      ? {
-          x: start.x + (end.x - start.x) * mineStopT,
-          y: start.y + (end.y - start.y) * mineStopT,
-        }
-      : end,
+    end: finalEnd,
     valid: true,
     hasPip,
     targets: hits.map((h) => h.item),
     killCount,
     deflectCount,
     hitsMine,
+    hitsBarrier,
     willRefundPip: !hitsMine && (killCount > 0 || deflectCount > 0 || hitsCoil),
   };
 }
@@ -922,6 +1006,8 @@ function detonatePlasmaCoil(run: BlitzRunState, prop: BlitzProp): number {
   }
   for (const e of run.enemies) {
     if (e.hp > 0 && dist(prop.pos, e.pos) <= 4.3 + e.radius) {
+      e.shieldFront = false;
+      e.repulsorBubble = false;
       if (damageEnemy(run, e, 165, 0, 'gib')) coilKills += 1;
     }
   }
@@ -1008,7 +1094,9 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
   let blockedCount = 0;
   let hitAny = false;
 
-  const enemyTargets = preview.targets.filter((t) => t.kind === 'enemy' && !t.blockedByShield);
+  const enemyTargets = preview.targets.filter(
+    (t) => t.kind === 'enemy' && !t.blockedByShield && !t.blockedByBubble,
+  );
   const baseDmg = isWaaagh ? 112 : 68;
   const multiBonus = 1 + Math.max(0, enemyTargets.length - 1) * 0.25;
   const butcherMult = hasBoon(run, 'backstab_butcher') ? 2.5 : 2.0;
@@ -1022,14 +1110,14 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         deflects += 1;
         run.totalDeflects += 1;
         hitAny = true;
-        addRage(run, 16);
+        addRage(run, 22);
         pr.team = 'player';
         pr.deflectable = false;
         pr.color = '#38bdf8';
-        pr.damage = 90;
+        pr.damage = 150;
         pr.bouncesLeft = hasBoon(run, 'rokkit_pinball') ? 2 : 0;
-        pr.homing = hasBoon(run, 'triple_split_deflect');
-        const speed = Math.max(18, Math.hypot(pr.vel.x, pr.vel.y) * 2.1);
+        pr.homing = true;
+        const speed = Math.max(20, Math.hypot(pr.vel.x, pr.vel.y) * 2.2);
         pr.vel.x = t.deflectDir.x * speed;
         pr.vel.y = t.deflectDir.y * speed;
         pr.age = 0;
@@ -1091,11 +1179,20 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     } else if (t.kind === 'enemy') {
       const e = run.enemies.find((x) => x.id === t.id && x.hp > 0);
       if (!e) continue;
+      if (t.blockedByBubble) {
+        blockedCount += 1;
+        emitAudio(run, 'shield_clang');
+        pushShake(run, 6);
+        pushFloatText(run, e.pos, 'PARRY ITS SHOT!!', '#e879f9', true);
+        spawnParticles(run, e.pos, 10, '#e879f9', '#38bdf8', 3, 10, 2, 3.8, 0.15, 0.38, true);
+        continue;
+      }
       if (t.blockedByShield) {
         blockedCount += 1;
         emitAudio(run, 'shield_clang');
-        pushFloatText(run, e.pos, 'SHIELD BLOCKED!', '#facc15');
-        spawnParticles(run, e.pos, 8, '#38bdf8', '#facc15', 3, 9, 2, 3.5, 0.15, 0.35, true);
+        pushShake(run, 6);
+        pushFloatText(run, e.pos, 'SHIELD RECOIL!', '#facc15', true);
+        spawnParticles(run, e.pos, 10, '#38bdf8', '#facc15', 3, 9, 2, 3.5, 0.15, 0.35, true);
         continue;
       }
       hitAny = true;
@@ -1559,54 +1656,99 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
 
     const dToOrc = dist(e.pos, orc.pos);
     const angToOrc = Math.atan2(orc.pos.y - e.pos.y, orc.pos.x - e.pos.x);
-    // Shield-Wardens turn slowly so you can genuinely out-flank their shield!
+    // Shield-Wardens turn slowly so you can cleanly sidestep-flank their shield!
     if (e.shieldFront) {
       let diff = angToOrc - e.facing;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      e.facing += clamp(diff, -1.65 * dt, 1.65 * dt);
+      e.facing += clamp(diff, -1.25 * dt, 1.25 * dt);
     } else {
       e.facing = angToOrc;
     }
 
-    const isRanged = e.archetype === 'gunner' || e.archetype === 'sniper';
-    const desiredDist = e.archetype === 'sniper' ? 9.5 : e.archetype === 'gunner' ? 7.0 : 1.1;
-    if (dToOrc > desiredDist + 0.4) {
-      const step = e.moveSpeed * dt;
-      e.pos.x += Math.cos(angToOrc) * step;
-      e.pos.y += Math.sin(angToOrc) * step;
-      e.walkCycle += step;
-      pushOutOfPillars(e.pos, e.radius, run.props);
-      e.pos = clampArena(e.pos);
+    const isRanged =
+      e.archetype === 'gunner' || e.archetype === 'sniper' || e.archetype === 'repulsor';
+    const desiredDist =
+      e.archetype === 'sniper'
+        ? 10.2
+        : e.archetype === 'repulsor'
+          ? 8.5
+          : e.archetype === 'gunner'
+            ? 7.4
+            : 1.1;
+    if (e.windupTimer <= 0) {
+      if (dToOrc > desiredDist + 0.5) {
+        const step = e.moveSpeed * dt;
+        e.pos.x += Math.cos(angToOrc) * step;
+        e.pos.y += Math.sin(angToOrc) * step;
+        e.walkCycle += step;
+        pushOutOfPillars(e.pos, e.radius, run.props);
+        e.pos = clampArena(e.pos);
+      } else if (isRanged && dToOrc < desiredDist - 2.4) {
+        // Ranged enemies backpedal when you rush them so deflecting shots pays off!
+        const step = e.moveSpeed * 0.8 * dt;
+        e.pos.x -= Math.cos(angToOrc) * step;
+        e.pos.y -= Math.sin(angToOrc) * step;
+        e.walkCycle += step;
+        pushOutOfPillars(e.pos, e.radius, run.props);
+        e.pos = clampArena(e.pos);
+      }
     }
 
-    e.attackTimer -= dt;
-    if (e.attackTimer <= 0) {
-      if (isRanged) {
+    if (e.windupTimer > 0) {
+      e.windupTimer = Math.max(0, e.windupTimer - dt);
+      if (e.windupTimer === 0 && isRanged) {
         e.attackTimer = e.attackCd;
-        const speed = e.archetype === 'sniper' ? 12.2 : 8.4;
-        const shots = e.archetype === 'gunner' ? [-0.14, 0.14] : [0];
-        for (const off of shots) {
-          const a = angToOrc + off;
+        if (e.archetype === 'repulsor') {
+          // Big, super-readable magenta-cyan Plasma Orb meant to be PARRIED back!
           run.projectiles.push({
             id: run.nextId++,
             team: 'enemy',
-            pos: { x: e.pos.x + Math.cos(a) * 0.8, y: e.pos.y + Math.sin(a) * 0.8 },
-            vel: { x: Math.cos(a) * speed, y: Math.sin(a) * speed },
-            radius: 0.42,
+            pos: { x: e.pos.x + Math.cos(angToOrc) * 1.0, y: e.pos.y + Math.sin(angToOrc) * 1.0 },
+            vel: { x: Math.cos(angToOrc) * 9.2, y: Math.sin(angToOrc) * 9.2 },
+            radius: 0.56,
             damage: 1,
             deflectable: true,
-            color: e.archetype === 'sniper' ? '#facc15' : '#f472b6',
+            color: '#e879f9',
             bouncesLeft: 0,
             homing: false,
             sourceId: e.id,
             age: 0,
-            life: 3.4,
+            life: 3.8,
           });
+        } else {
+          const speed = e.archetype === 'sniper' ? 12.6 : 8.8;
+          const shots = e.archetype === 'gunner' ? [-0.15, 0.15] : [0];
+          for (const off of shots) {
+            const a = angToOrc + off;
+            run.projectiles.push({
+              id: run.nextId++,
+              team: 'enemy',
+              pos: { x: e.pos.x + Math.cos(a) * 0.85, y: e.pos.y + Math.sin(a) * 0.85 },
+              vel: { x: Math.cos(a) * speed, y: Math.sin(a) * speed },
+              radius: 0.44,
+              damage: 1,
+              deflectable: true,
+              color: e.archetype === 'sniper' ? '#facc15' : '#f472b6',
+              bouncesLeft: 0,
+              homing: false,
+              sourceId: e.id,
+              age: 0,
+              life: 3.6,
+            });
+          }
         }
-      } else if (dToOrc <= e.radius + orc.radius + 0.5) {
-        e.attackTimer = e.attackCd;
-        hurtOrc(run, 1);
+      }
+    } else {
+      e.attackTimer -= dt;
+      if (e.attackTimer <= 0) {
+        if (isRanged) {
+          e.windupTimer =
+            e.archetype === 'sniper' ? 0.62 : e.archetype === 'repulsor' ? 0.55 : 0.36;
+        } else if (dToOrc <= e.radius + orc.radius + 0.5) {
+          e.attackTimer = e.attackCd;
+          hurtOrc(run, 1);
+        }
       }
     }
   }
@@ -1684,7 +1826,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     }
 
     if (pr.team === 'player' && pr.homing) {
-      const target = getNearestHostilePos(run, pr.pos, null);
+      const target = getNearestHostilePos(run, pr.pos, pr.sourceId);
       if (target) {
         const spd = Math.hypot(pr.vel.x, pr.vel.y);
         const curAng = Math.atan2(pr.vel.y, pr.vel.x);
@@ -1692,7 +1834,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         let diff = desAng - curAng;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        const nextAng = curAng + clamp(diff, -5.5 * dt, 5.5 * dt);
+        const nextAng = curAng + clamp(diff, -7.5 * dt, 7.5 * dt);
         pr.vel.x = Math.cos(nextAng) * spd;
         pr.vel.y = Math.sin(nextAng) * spd;
       }
@@ -1706,14 +1848,16 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
       continue;
     }
 
-    // Pillars block enemy bullets cleanly!
-    const hitPillar = run.props.some(
-      (p) => p.intact && p.kind === 'pillar' && dist(pr.pos, p.pos) <= p.radius + pr.radius * 0.5,
-    );
-    if (hitPillar) {
-      spawnParticles(run, pr.pos, 5, pr.color, '#ffffff', 2, 7, 2, 3, 0.1, 0.25, true);
-      run.projectiles.splice(i, 1);
-      continue;
+    // Pillars block enemy bullets for cover, while deflected player counter-shots soar straight through!
+    if (pr.team === 'enemy') {
+      const hitPillar = run.props.some(
+        (p) => p.intact && p.kind === 'pillar' && dist(pr.pos, p.pos) <= p.radius + pr.radius * 0.5,
+      );
+      if (hitPillar) {
+        spawnParticles(run, pr.pos, 5, pr.color, '#ffffff', 2, 7, 2, 3, 0.1, 0.25, true);
+        run.projectiles.splice(i, 1);
+        continue;
+      }
     }
 
     if (pr.team === 'enemy') {
@@ -1761,11 +1905,45 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
       }
       if (!consumed) {
         for (const e of run.enemies) {
-          if (e.hp > 0 && dist(pr.pos, e.pos) <= e.radius + pr.radius + 0.15) {
+          if (e.hp > 0 && dist(pr.pos, e.pos) <= e.radius + pr.radius + 0.2) {
             const ang = Math.atan2(pr.vel.y, pr.vel.x);
-            damageEnemy(run, e, pr.damage, ang, 'gib');
+            if (e.repulsorBubble) {
+              // Deflected shot SHATTERS the Aegis Repulsor dome for an instant PARRY KRUMP!!
+              e.repulsorBubble = false;
+              addRage(run, 25);
+              run.hitstopTimer = Math.max(run.hitstopTimer, 0.065);
+              pushShake(run, 12);
+              emitAudio(run, 'coil_boom');
+              pushVfx(run, {
+                kind: 'ring_burst',
+                pos: { ...e.pos },
+                radius: 2.8,
+                color: '#e879f9',
+                duration: 0.35,
+              });
+              pushFloatText(run, e.pos, 'PARRY KRUMP!!', '#e879f9', true);
+              damageEnemy(run, e, Math.max(pr.damage, 180), ang, 'electrocute');
+            } else if (e.shieldFront) {
+              // Deflected shot SHATTERS Shield-Warden's front barrier!
+              e.shieldFront = false;
+              e.stunTimer = Math.max(e.stunTimer, 1.6);
+              pushShake(run, 9);
+              emitAudio(run, 'deflect');
+              pushVfx(run, {
+                kind: 'ring_burst',
+                pos: { ...e.pos },
+                radius: 2.2,
+                color: '#facc15',
+                duration: 0.3,
+              });
+              pushFloatText(run, e.pos, 'SHIELD SHATTERED!!', '#facc15', true);
+              damageEnemy(run, e, pr.damage, ang, 'gib');
+            } else {
+              damageEnemy(run, e, pr.damage, ang, 'gib');
+            }
             if (pr.bouncesLeft > 0) {
               pr.bouncesLeft -= 1;
+              pr.sourceId = null;
               const nextTarget = getNearestHostilePos(run, pr.pos, null);
               if (nextTarget) {
                 const ba = Math.atan2(nextTarget.y - pr.pos.y, nextTarget.x - pr.pos.x);

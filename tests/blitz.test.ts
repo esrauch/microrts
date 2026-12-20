@@ -56,7 +56,7 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.orc.rage).toBeGreaterThan(0);
   });
 
-  it('blocks frontal Shield-Warden slices, crits from behind, and pierces during WAAAGH!!', () => {
+  it('physically stops frontal Shield-Warden swipes in front of the shield, crits from behind, shatters on deflect, and pierces during WAAAGH!!', () => {
     const run = createBlitzRun(11);
     startBlitzRun(run, 1);
     const warden = run.enemies.find((e) => e.archetype === 'shield_warden');
@@ -73,24 +73,52 @@ describe('CHOPPA BLITZ simulation', () => {
     run.props = [];
 
     const frontPreview = previewSwipeCut(run, 0, -7.0);
+    expect(frontPreview.hitsBarrier).toBe(true);
     expect(frontPreview.targets.some((t) => t.id === warden.id && t.blockedByShield)).toBe(true);
+    // Preview end stops IN FRONT of the Warden (y > warden.pos.y) — never phasing through!
+    expect(frontPreview.end.y).toBeGreaterThan(warden.pos.y + 1.0);
 
     executeSwipeCut(run, 0, -7.0);
-    // Frontal slash is blocked — Warden takes 0 HP damage and emits shield_clang!
+    // Frontal slash recoils in front of the shield — 0 damage & Orc stays South of the Warden!
     expect(warden.hp).toBe(140);
+    expect(run.orc.pos.y).toBeGreaterThan(warden.pos.y + 1.0);
     expect(run.audioEvents).toContain('shield_clang');
 
     // Now move Orc behind Warden (North) and slash South -> BACKSTAB CRIT!
     run.orc.pos = { x: 9.0, y: 6.0 };
     run.orc.dashPips = 3;
     const backPreview = previewSwipeCut(run, 0, 7.0);
+    expect(backPreview.hitsBarrier).toBe(false);
     expect(backPreview.targets.some((t) => t.id === warden.id && t.backstab)).toBe(true);
 
     executeSwipeCut(run, 0, 7.0);
     expect(warden.hp).toBeLessThan(140);
 
+    // Deflected shot shatters the Shield-Warden's front barrier!
+    warden.hp = 200;
+    warden.shieldFront = true;
+    run.projectiles.push({
+      id: 888,
+      team: 'player',
+      pos: { x: 9.0, y: 11.4 },
+      vel: { x: 0, y: -20 },
+      radius: 0.45,
+      damage: 100,
+      deflectable: false,
+      color: '#38bdf8',
+      bouncesLeft: 0,
+      homing: false,
+      sourceId: null,
+      age: 0,
+      life: 2,
+    });
+    for (let i = 0; i < 4; i++) stepBlitz(run, 0.05, false);
+    expect(warden.shieldFront).toBe(false);
+    expect(warden.hp).toBeLessThan(200);
+
     // WAAAGH!! Overdrive pierces frontal shields!
     warden.hp = 140;
+    warden.shieldFront = true;
     warden.facing = Math.PI / 2;
     run.orc.pos = { x: 9.0, y: 14.0 };
     run.orc.rage = 100;
@@ -98,6 +126,64 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.orc.waaaghTimer).toBeGreaterThan(0);
     executeSwipeCut(run, 0, -7.0);
     expect(warden.hp).toBeLessThan(140);
+  });
+
+  it('repels melee swipes from Aegis Repulsor 360° dome and executes it by parrying its Plasma Orb back', () => {
+    const run = createBlitzRun(55);
+    startBlitzRun(run, 1);
+    const rep = run.enemies.find((e) => e.archetype === 'repulsor');
+    expect(rep).toBeDefined();
+    if (!rep) return;
+
+    run.enemies = [rep];
+    run.mines = [];
+    run.props = [];
+    rep.pos = { x: 9.0, y: 6.0 };
+    rep.attackTimer = 0.05;
+    rep.windupTimer = 0;
+
+    // Try slashing directly into the Repulsor from South -> RECOILS off 360° dome!
+    run.orc.pos = { x: 9.0, y: 11.0 };
+    const frontPrev = previewSwipeCut(run, 0, -8.0);
+    expect(frontPrev.hitsBarrier).toBe(true);
+    expect(frontPrev.targets.some((t) => t.id === rep.id && t.blockedByBubble)).toBe(true);
+    executeSwipeCut(run, 0, -8.0);
+    expect(rep.hp).toBe(rep.maxHp);
+    expect(run.orc.pos.y).toBeGreaterThan(rep.pos.y + 1.0);
+
+    // Even from behind (North), 360° Repulsor Dome STILL repels melee!
+    run.orc.pos = { x: 9.0, y: 2.0 };
+    run.orc.dashPips = 3;
+    executeSwipeCut(run, 0, 7.0);
+    expect(rep.hp).toBe(rep.maxHp);
+
+    // Move Orc back South and step until the Repulsor winds up & fires its Plasma Orb!
+    run.orc.pos = { x: 9.0, y: 15.0 };
+    run.orc.dashPips = 3;
+    for (let i = 0; i < 25; i++) {
+      stepBlitz(run, 0.05, false);
+      if (run.projectiles.some((p) => p.team === 'enemy' && p.sourceId === rep.id)) break;
+    }
+    const orb = run.projectiles.find((p) => p.team === 'enemy' && p.sourceId === rep.id);
+    expect(orb).toBeDefined();
+    if (!orb) return;
+
+    // Position Orc beside the orb and swipe horizontally across it to PARRY it back into the Repulsor!
+    run.orc.pos = { x: orb.pos.x - 3.0, y: orb.pos.y };
+    const parryPrev = previewSwipeCut(run, 6.0, 0);
+    expect(parryPrev.deflectCount).toBe(1);
+    expect(parryPrev.willRefundPip).toBe(true);
+
+    executeSwipeCut(run, 6.0, 0);
+    expect(run.totalDeflects).toBe(1);
+
+    // Step simulation so the reflected orb slams into the Repulsor and 1-shots it!
+    for (let i = 0; i < 30; i++) {
+      stepBlitz(run, 0.05, false);
+      if (rep.hp <= 0) break;
+    }
+    expect(rep.hp).toBe(0);
+    expect(rep.repulsorBubble).toBe(false);
   });
 
   it('deflects enemy projectiles back & splits into 3 homing rokkits with Triple-Split Deflect', () => {

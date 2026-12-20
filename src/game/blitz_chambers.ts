@@ -30,12 +30,12 @@ export const BLITZ_CHAMBERS: readonly ChamberMeta[] = [
         ],
       },
       {
+        // Wave 2 introduces 1 Aegis Repulsor at the back so you immediately learn Parry-to-Kill!
         enemies: [
-          { archetype: 'trooper', x: 4.2, y: 6.5 },
-          { archetype: 'trooper', x: 13.8, y: 6.5 },
-          { archetype: 'gunner', x: 5.2, y: 12.0 },
-          { archetype: 'gunner', x: 12.8, y: 12.0 },
-          { archetype: 'trooper', x: 9.0, y: 5.0 },
+          { archetype: 'trooper', x: 4.4, y: 8.5 },
+          { archetype: 'trooper', x: 13.6, y: 8.5 },
+          { archetype: 'gunner', x: 5.0, y: 12.6 },
+          { archetype: 'repulsor', x: 9.0, y: 4.8 },
         ],
       },
     ],
@@ -57,7 +57,7 @@ export const BLITZ_CHAMBERS: readonly ChamberMeta[] = [
           { archetype: 'shield_warden', x: 9.0, y: 10.2 },
           { archetype: 'trooper', x: 4.5, y: 6.2 },
           { archetype: 'trooper', x: 13.5, y: 6.2 },
-          { archetype: 'gunner', x: 9.0, y: 4.4 },
+          { archetype: 'repulsor', x: 9.0, y: 4.2 },
         ],
         mines: [
           { x: 6.5, y: 13.6, vx: 0.7, vy: 0 },
@@ -66,13 +66,13 @@ export const BLITZ_CHAMBERS: readonly ChamberMeta[] = [
       },
       {
         enemies: [
-          { archetype: 'shield_warden', x: 5.8, y: 7.4 },
-          { archetype: 'shield_warden', x: 12.2, y: 7.4 },
-          { archetype: 'gunner', x: 3.6, y: 14.5 },
-          { archetype: 'gunner', x: 14.4, y: 14.5 },
-          { archetype: 'trooper', x: 9.0, y: 5.0 },
+          { archetype: 'shield_warden', x: 5.8, y: 8.2 },
+          { archetype: 'shield_warden', x: 12.2, y: 8.2 },
+          { archetype: 'repulsor', x: 9.0, y: 4.4 },
+          { archetype: 'gunner', x: 3.6, y: 14.2 },
+          { archetype: 'trooper', x: 14.4, y: 14.2 },
         ],
-        mines: [{ x: 9.0, y: 12.5, vx: 0, vy: 0.6 }],
+        mines: [{ x: 9.0, y: 12.8, vx: 0, vy: 0.6 }],
       },
     ],
   },
@@ -90,11 +90,11 @@ export const BLITZ_CHAMBERS: readonly ChamberMeta[] = [
     waves: [
       {
         enemies: [
-          { archetype: 'gunner', x: 3.4, y: 5.0 },
-          { archetype: 'gunner', x: 14.6, y: 5.0 },
-          { archetype: 'shield_warden', x: 9.0, y: 8.2 },
-          { archetype: 'trooper', x: 5.4, y: 10.4 },
-          { archetype: 'trooper', x: 12.6, y: 10.4 },
+          { archetype: 'repulsor', x: 3.6, y: 4.8 },
+          { archetype: 'gunner', x: 14.4, y: 4.8 },
+          { archetype: 'shield_warden', x: 9.0, y: 8.4 },
+          { archetype: 'trooper', x: 5.4, y: 10.6 },
+          { archetype: 'trooper', x: 12.6, y: 10.6 },
         ],
         mines: [
           { x: 6.2, y: 15.0, vx: 0.9, vy: 0 },
@@ -151,7 +151,7 @@ export const BLITZ_CHAMBERS: readonly ChamberMeta[] = [
           { archetype: 'swarmer', x: 7.5, y: 7.5 },
           { archetype: 'swarmer', x: 10.5, y: 7.5 },
           { archetype: 'swarmer', x: 13.5, y: 8.5 },
-          { archetype: 'sniper', x: 9.0, y: 4.0 },
+          { archetype: 'repulsor', x: 9.0, y: 4.0 },
         ],
         mines: [{ x: 9.0, y: 13.2, vx: 1.1, vy: 0 }],
       },
@@ -199,8 +199,8 @@ export const BLITZ_CHAMBERS: readonly ChamberMeta[] = [
       },
       {
         enemies: [
-          { archetype: 'sniper', x: 4.0, y: 4.2 },
-          { archetype: 'sniper', x: 14.0, y: 4.2 },
+          { archetype: 'repulsor', x: 4.0, y: 4.2 },
+          { archetype: 'repulsor', x: 14.0, y: 4.2 },
           { archetype: 'shield_warden', x: 6.2, y: 11.4 },
           { archetype: 'shield_warden', x: 11.8, y: 11.4 },
           { archetype: 'gunner', x: 9.0, y: 5.8 },
@@ -230,7 +230,7 @@ export const BLITZ_CHAMBERS: readonly ChamberMeta[] = [
         enemies: [
           { archetype: 'shield_warden', x: 5.0, y: 8.5 },
           { archetype: 'shield_warden', x: 13.0, y: 8.5 },
-          { archetype: 'sniper', x: 9.0, y: 3.8 },
+          { archetype: 'repulsor', x: 9.0, y: 3.8 },
           { archetype: 'gunner', x: 3.6, y: 13.0 },
           { archetype: 'gunner', x: 14.4, y: 13.0 },
           { archetype: 'swarmer', x: 6.6, y: 14.8 },
