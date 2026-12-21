@@ -412,20 +412,37 @@ function drawSwipePreviewBeam(
   ctx.lineTo(b.x, b.y);
   ctx.stroke();
 
-  // Sharp center Choppa trajectory laser
+  // Sharp center Choppa trajectory laser (plus recoil bounce indicator if hitting a pillar/shield!)
+  const impactPt = preview.impactPos
+    ? arenaToScreen(vp, preview.impactPos.x, preview.impactPos.y)
+    : null;
   ctx.globalAlpha = canCommit ? 0.96 : 0.45;
   ctx.shadowColor = beamColor;
   ctx.shadowBlur = 12;
   ctx.lineWidth = canCommit ? 3.5 : 2;
-  ctx.setLineDash(canCommit ? [] : [8, 6]);
-  ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.lineTo(b.x, b.y);
-  ctx.stroke();
+  if (impactPt) {
+    ctx.setLineDash(canCommit ? [] : [8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(impactPt.x, impactPt.y);
+    ctx.stroke();
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(impactPt.x, impactPt.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  } else {
+    ctx.setLineDash(canCommit ? [] : [8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
   ctx.setLineDash([]);
 
   // Landing Ghost Circle & directional chevron at end
-  const ang = Math.atan2(b.y - a.y, b.x - a.x);
+  const angFrom = impactPt ?? a;
+  const ang = Math.atan2(b.y - angFrom.y, b.x - angFrom.x);
   ctx.fillStyle = 'rgba(8, 12, 18, 0.48)';
   ctx.beginPath();
   ctx.arc(b.x, b.y, tile * 0.58, 0, Math.PI * 2);
@@ -592,6 +609,8 @@ function drawSwipePreviewTags(
       isBubble ? '#701a75' : '#854d0e',
       isBubble ? '#f5d0fe' : '#fef08a',
     );
+  } else if (preview.hitsPillar) {
+    drawPillTag(ctx, b.x, b.y + tile * 1.05, '↩ BOUNCE', '#475569', '#f1f5f9');
   } else if (preview.killCount >= 2) {
     drawPillTag(
       ctx,

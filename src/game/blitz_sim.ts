@@ -1061,41 +1061,111 @@ export function activateWaaagh(run: BlitzRunState): boolean {
 // Orc-Anchored Swift Strike Preview & Execution (Fruit Ninja x Genji x Katana Zero)
 // =============================================================================
 
+const PILLAR_BOUNCE_DIST = 1.55;
+const BARRIER_BOUNCE_DIST = 1.65;
+
 function computeSwipeEnd(
   run: BlitzRunState,
   dx: number,
   dy: number,
-): { end: Vec2; valid: boolean } {
+): {
+  cutEnd: Vec2;
+  landEnd: Vec2;
+  dirX: number;
+  dirY: number;
+  valid: boolean;
+  hitsPillar: boolean;
+  pillarHitPos?: Vec2;
+} {
+  const start = run.orc.pos;
   const rawLen = Math.hypot(dx, dy);
   if (rawLen < 0.75) {
-    return { end: { ...run.orc.pos }, valid: false };
+    return {
+      cutEnd: { ...start },
+      landEnd: { ...start },
+      dirX: 0,
+      dirY: -1,
+      valid: false,
+      hitsPillar: false,
+    };
   }
   const maxLen = hasBoon(run, 'phantom_edge') ? MAX_SWIPE_LEN * 1.28 : MAX_SWIPE_LEN;
   const len = clamp(rawLen * 1.15, MIN_SWIPE_LEN, maxLen);
   const ux = dx / rawLen;
   const uy = dy / rawLen;
-  const start = run.orc.pos;
-  let bestT = 1.0;
+  const rawEnd = { x: start.x + ux * len, y: start.y + uy * len };
 
-  // Stop cleanly in front of any intact Obsidian Pillar directly blocking the landing path
+  let blockingPillar: BlitzProp | null = null;
+  let bestImpactDist = Infinity;
+
+  // Detect any intact Obsidian Pillar directly blocking a swipe pushed toward it
   for (const p of run.props) {
     if (!p.intact || p.kind !== 'pillar') continue;
-    const rawEnd = { x: start.x + ux * len, y: start.y + uy * len };
+    const toPillarX = p.pos.x - start.x;
+    const toPillarY = p.pos.y - start.y;
+    // Never snag the Orc when dashing away from or sideways past a pillar!
+    if (toPillarX * ux + toPillarY * uy <= 0.15) continue;
     const hit = pointToSegment(p.pos, start, rawEnd);
     const blockRad = p.radius + run.orc.radius * 0.65;
-    if (hit.dist < blockRad && hit.t > 0.05) {
-      const backoff = Math.sqrt(Math.max(0, blockRad * blockRad - hit.dist * hit.dist)) / len;
-      const stopT = Math.max(0.05, hit.t - backoff);
-      if (stopT < bestT) bestT = stopT;
+    if (hit.dist < blockRad && hit.t > 0.01) {
+      const backoffLen = Math.sqrt(Math.max(0, blockRad * blockRad - hit.dist * hit.dist));
+      const impactDist = Math.max(0, hit.t * len - backoffLen);
+      if (impactDist < bestImpactDist) {
+        bestImpactDist = impactDist;
+        blockingPillar = p;
+      }
     }
   }
 
-  const end = clampArena({
-    x: start.x + ux * len * bestT,
-    y: start.y + uy * len * bestT,
-  });
+  if (blockingPillar) {
+    const impactPos = clampArena({
+      x: start.x + ux * bestImpactDist,
+      y: start.y + uy * bestImpactDist,
+    });
+    const cutEnd = clampArena({
+      x: start.x + ux * Math.max(0.25, bestImpactDist),
+      y: start.y + uy * Math.max(0.25, bestImpactDist),
+    });
+    // Bounce backward cleanly off the pillar so you never stay glued against it!
+    const landDist = bestImpactDist - PILLAR_BOUNCE_DIST;
+    const landEnd = clampArena({
+      x: start.x + ux * landDist,
+      y: start.y + uy * landDist,
+    });
+    const minClear = blockingPillar.radius + run.orc.radius + 1.35;
+    const bx = landEnd.x - blockingPillar.pos.x;
+    const by = landEnd.y - blockingPillar.pos.y;
+    const bd = Math.hypot(bx, by);
+    if (bd < minClear) {
+      const awayAng = bd > 0.01 ? Math.atan2(by, bx) : Math.atan2(-uy, -ux);
+      landEnd.x = blockingPillar.pos.x + Math.cos(awayAng) * minClear;
+      landEnd.y = blockingPillar.pos.y + Math.sin(awayAng) * minClear;
+    }
+    const clampedLand = clampArena(landEnd);
+    pushOutOfPillars(clampedLand, run.orc.radius, run.props);
+    const finalLand = clampArena(clampedLand);
+    return {
+      cutEnd,
+      landEnd: finalLand,
+      dirX: ux,
+      dirY: uy,
+      valid: dist(start, finalLand) >= 0.35 || bestImpactDist >= 0.35,
+      hitsPillar: true,
+      pillarHitPos: impactPos,
+    };
+  }
+
+  const end = clampArena(rawEnd);
   pushOutOfPillars(end, run.orc.radius, run.props);
-  return { end: clampArena(end), valid: dist(start, end) >= 0.8 };
+  const finalEnd = clampArena(end);
+  return {
+    cutEnd: finalEnd,
+    landEnd: finalEnd,
+    dirX: ux,
+    dirY: uy,
+    valid: dist(start, finalEnd) >= 0.8,
+    hitsPillar: false,
+  };
 }
 
 function getNearestHostilePos(
@@ -1127,13 +1197,21 @@ function getNearestHostilePos(
 
 export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): SwipePreview {
   const start = { ...run.orc.pos };
-  const { end, valid } = computeSwipeEnd(run, dx, dy);
+  const {
+    cutEnd: end,
+    landEnd,
+    dirX,
+    dirY,
+    valid,
+    hitsPillar,
+    pillarHitPos,
+  } = computeSwipeEnd(run, dx, dy);
   const hasPip = run.orc.dashPips >= 0.99 || run.orc.waaaghTimer > 0;
   const onCooldown = run.orc.swipeCd > 0.001;
   if (!valid) {
     return {
       start,
-      end,
+      end: landEnd,
       valid: false,
       hasPip,
       onCooldown,
@@ -1142,13 +1220,12 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
       deflectCount: 0,
       hitsMine: false,
       hitsBarrier: false,
+      hitsPillar: false,
       willRefundPip: false,
     };
   }
 
   const segLen = Math.max(0.01, dist(start, end));
-  const dirX = (end.x - start.x) / segLen;
-  const dirY = (end.y - start.y) / segLen;
   const isWaaagh = run.orc.waaaghTimer > 0;
   const slashWidth = (isWaaagh ? 1.75 : 1.18) + (hasBoon(run, 'phantom_edge') ? 0.35 : 0);
 
@@ -1203,21 +1280,44 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
   const hitsBarrier = !hitsMine && barrierStopT <= 1.0 && barrierBlocker !== null;
   const effectiveStopT = hitsMine ? mineStopT : hitsBarrier ? barrierStopT : 2.0;
 
-  // Compute physical landing point (stop right IN FRONT of a blocking shield/dome!)
-  let finalEnd = end;
+  // Compute physical landing point (bounce cleanly backward off a blocking shield, dome, or pillar!)
+  let finalEnd = landEnd;
+  let finalHitsPillar = hitsPillar && !hitsMine && !hitsBarrier;
+  let impactPos: Vec2 | undefined = finalHitsPillar ? pillarHitPos : undefined;
   if (hitsMine) {
+    finalHitsPillar = false;
+    impactPos = undefined;
     finalEnd = {
       x: start.x + (end.x - start.x) * mineStopT,
       y: start.y + (end.y - start.y) * mineStopT,
     };
   } else if (hitsBarrier && barrierBlocker) {
-    const recoilDist = barrierBlocker.e.radius + run.orc.radius + 0.55;
-    const stopDist = Math.max(0.35, barrierStopT * segLen - recoilDist);
-    finalEnd = clampArena({
+    finalHitsPillar = false;
+    const impactDist = Math.max(
+      0,
+      barrierStopT * segLen - (barrierBlocker.e.radius + run.orc.radius),
+    );
+    impactPos = clampArena({
+      x: start.x + dirX * Math.max(0.2, impactDist),
+      y: start.y + dirY * Math.max(0.2, impactDist),
+    });
+    const stopDist = impactDist - BARRIER_BOUNCE_DIST;
+    const bounced = clampArena({
       x: start.x + dirX * stopDist,
       y: start.y + dirY * stopDist,
     });
+    const minSep = barrierBlocker.e.radius + run.orc.radius + 1.45;
+    const bx = bounced.x - barrierBlocker.e.pos.x;
+    const by = bounced.y - barrierBlocker.e.pos.y;
+    const bd = Math.hypot(bx, by);
+    if (bd < minSep) {
+      const awayAng = bd > 0.01 ? Math.atan2(by, bx) : Math.atan2(-dirY, -dirX);
+      bounced.x = barrierBlocker.e.pos.x + Math.cos(awayAng) * minSep;
+      bounced.y = barrierBlocker.e.pos.y + Math.sin(awayAng) * minSep;
+    }
+    finalEnd = clampArena(bounced);
     pushOutOfPillars(finalEnd, run.orc.radius, run.props);
+    finalEnd = clampArena(finalEnd);
   }
 
   // Filter any mine markers beyond an earlier solid barrier
@@ -1351,6 +1451,8 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
     deflectCount,
     hitsMine,
     hitsBarrier,
+    hitsPillar: finalHitsPillar,
+    ...(impactPos ? { impactPos } : {}),
     willRefundPip: !hitsMine && (killCount > 0 || deflectCount > 0 || hitsCoil),
   };
 }
@@ -1697,7 +1799,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
 
   const start = preview.start;
   const end = preview.end;
-  const slashAngle = Math.atan2(end.y - start.y, end.x - start.x);
+  const slashAngle = Math.atan2(dy, dx);
   run.orc.facing = slashAngle;
   run.orc.pos = { ...end };
   run.orc.parryGraceTimer = 0;
@@ -1728,7 +1830,8 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     run.orc.dashTrail.splice(0, run.orc.dashTrail.length - 10);
   }
 
-  // Tapered Fruit-Ninja Blade Ribbon along the exact strike stroke!
+  // Tapered Fruit-Ninja Blade Ribbon along the exact strike stroke (stops at barrier/pillar impact!)
+  const ribbonEnd = preview.impactPos ?? end;
   const ribbonColor = isWaaagh
     ? '#4ade80'
     : hasBoon(run, 'storm_wake')
@@ -1740,8 +1843,8 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     id: run.nextId++,
     x1: start.x,
     y1: start.y,
-    x2: end.x,
-    y2: end.y,
+    x2: ribbonEnd.x,
+    y2: ribbonEnd.y,
     color: ribbonColor,
     coreColor: '#ffffff',
     width: isWaaagh ? 1.35 : 0.72,
@@ -1957,6 +2060,14 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     }
   }
 
+  // Pillar Bump Bounce feedback (sparks + light clang so rebounding off stone feels crisp!)
+  if (preview.hitsPillar && !preview.hitsBarrier) {
+    const hitPt = preview.impactPos ?? start;
+    emitAudio(run, 'shield_clang');
+    pushShake(run, 4);
+    spawnParticles(run, hitPt, 8, '#cbd5e1', '#facc15', 2.5, 8, 1.8, 3.2, 0.14, 0.34, true);
+  }
+
   // Unified Elemental Triggers along Swift Strikes (require contact — no whiff-casting in empty air!)
   const landedContact = hitAny || deflects > 0;
   // 1. ⚡ LIGHTNING: Chains to M–N enemies from landing point on hit or parry!
@@ -1980,14 +2091,14 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     }
     detonateMercifulMarks(run);
   }
-  // 2. 🔥 FIRE: Leaves an AoE Fire Trail (skipped if stopped cold by a front shield/dome!)
-  if (stats.fireUnlocked && (blockedCount === 0 || landedContact)) {
+  // 2. 🔥 FIRE: Leaves an AoE Fire Trail (skipped if stopped cold by a front shield/dome/pillar!)
+  if (stats.fireUnlocked && ((blockedCount === 0 && !preview.hitsPillar) || landedContact)) {
     run.telegraphs.push({
       id: run.nextId++,
       team: 'player',
       kind: 'fire_trail',
       pos: { ...start },
-      endPos: { ...end },
+      endPos: { ...ribbonEnd },
       radius: Math.max(1.2, stats.fireRadius * 0.65),
       damage: Math.round(stats.fireDmg * 0.32),
       color: '#f97316',
@@ -1996,7 +2107,10 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
       tickTimer: 0.45,
     });
   }
-  if (hasBoon(run, 'aftershock_dive') && (blockedCount === 0 || landedContact)) {
+  if (
+    hasBoon(run, 'aftershock_dive') &&
+    ((blockedCount === 0 && !preview.hitsPillar) || landedContact)
+  ) {
     const aftDmg = Math.round(stats.meleeDmg * 0.75);
     pushVfx(run, {
       kind: 'ring_burst',

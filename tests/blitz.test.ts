@@ -715,4 +715,60 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(getChamberHpScale(4)).toBeGreaterThan(3.8);
     expect(getChamberHpScale(8)).toBeGreaterThan(14);
   });
+
+  it('bounces Orc cleanly backward when pushing into a Pillar or Front Shield while hugging it', () => {
+    const run = createBlitzRun(77);
+    startBlitzRun(run, 1);
+    run.enemies = [];
+    run.mines = [];
+    run.props = [
+      {
+        id: 501,
+        kind: 'pillar',
+        pos: { x: 9.0, y: 10.0 },
+        radius: 1.0,
+        intact: true,
+        respawnTimer: 0,
+        hitFlash: 0,
+      },
+    ];
+
+    // 1. Hugging directly South of Pillar (y = 11.75) and pushing North INTO the pillar -> bounces South!
+    run.orc.pos = { x: 9.0, y: 11.75 };
+    const pillarPrev = previewSwipeCut(run, 0, -5.0);
+    expect(pillarPrev.valid).toBe(true);
+    expect(pillarPrev.hitsPillar).toBe(true);
+    expect(pillarPrev.end.y).toBeGreaterThan(12.8);
+
+    expect(executeSwipeCut(run, 0, -5.0)).toBe(true);
+    expect(run.orc.pos.y).toBeGreaterThan(12.8);
+
+    // Swiping AWAY (South) from a pillar while hugging it NEVER snags — dashes full distance!
+    run.orc.pos = { x: 9.0, y: 11.75 };
+    run.orc.swipeCd = 0;
+    run.orc.dashPips = 3;
+    const awayPrev = previewSwipeCut(run, 0, 5.0);
+    expect(awayPrev.valid).toBe(true);
+    expect(awayPrev.hitsPillar).toBe(false);
+    expect(awayPrev.end.y).toBeGreaterThan(16.0);
+
+    // 2. Hugging directly in front of a Shield-Warden and pushing into its shield -> bounces backward!
+    startBlitzRun(run, 1);
+    const warden = run.enemies.find((e) => e.archetype === 'shield_warden')!;
+    run.enemies = [warden];
+    run.props = [];
+    run.mines = [];
+    warden.pos = { x: 9.0, y: 10.0 };
+    warden.facing = Math.PI / 2; // Facing South
+    warden.shieldFront = true;
+    run.orc.pos = { x: 9.0, y: 11.65 }; // Right up against its shield!
+    const shieldPrev = previewSwipeCut(run, 0, -6.0);
+    expect(shieldPrev.valid).toBe(true);
+    expect(shieldPrev.hitsBarrier).toBe(true);
+    expect(shieldPrev.end.y).toBeGreaterThan(12.8); // Pushed cleanly backward South!
+
+    expect(executeSwipeCut(run, 0, -6.0)).toBe(true);
+    expect(run.orc.pos.y).toBeGreaterThan(12.8);
+    expect(run.audioEvents).toContain('shield_clang');
+  });
 });

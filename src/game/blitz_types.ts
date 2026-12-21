@@ -392,6 +392,8 @@ export interface SwipePreview {
   readonly deflectCount: number;
   readonly hitsMine: boolean;
   readonly hitsBarrier: boolean;
+  readonly hitsPillar?: boolean;
+  readonly impactPos?: Vec2;
   readonly willRefundPip: boolean;
 }
 
