@@ -497,7 +497,7 @@ describe('CHOPPA BLITZ simulation', () => {
 
     // 5. Auto-WAAAGH!! Frenzy: hitting 100% Rage on kill auto-erupts WAAAGH!! & clears nearby Mines!
     startBlitzRun(run, 0);
-    run.orc.rage = 92;
+    run.orc.rage = 96;
     run.orc.waaaghTimer = 0;
     run.orc.swipeCd = 0;
     run.orc.dashPips = 3;

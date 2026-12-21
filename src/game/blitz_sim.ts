@@ -1147,7 +1147,7 @@ export function activateWaaagh(run: BlitzRunState): boolean {
   if (run.phase !== 'playing') return false;
   if (run.orc.rage < 100 || run.orc.waaaghTimer > 0) return false;
   run.orc.rage = 0;
-  run.orc.waaaghTimer = hasBoon(run, 'fury_furnace') ? 7.0 : 5.0;
+  run.orc.waaaghTimer = hasBoon(run, 'fury_furnace') ? 4.5 : 3.2;
   run.orc.dashPips = run.orc.maxDashPips;
   run.orc.invulnTimer = Math.max(run.orc.invulnTimer, 0.85);
   run.orc.dashAnimTimer = 0.45;
@@ -1527,7 +1527,7 @@ function hurtOrc(run: BlitzRunState, hearts: number, sourcePos?: Vec2, sourceLab
   // Molten Juggernaut Duo: taking a hit erupts a huge 🔥 Revenge Fire Nova & +40% Rage!
   if (run.orc.hp > 0 && hasBoon(run, 'molten_juggernaut')) {
     const stats = computeOrcStats(run);
-    addRage(run, 40);
+    addRage(run, 16);
     pushCallout(run, 'MOLTEN JUGGERNAUT REVENGE!!', '#e879f9', 1.4);
     triggerFireAoE(
       run,
@@ -1555,7 +1555,7 @@ function killEnemy(
   if (run.orc.comboCount > run.orc.bestCombo) run.orc.bestCombo = run.orc.comboCount;
   run.score +=
     (enemy.isElite ? 450 : enemy.archetype === 'grot' ? 200 : 100) * (1 + run.orc.blitzTier);
-  addRage(run, hasBoon(run, 'glass_berserker') ? 24 : 11);
+  addRage(run, hasBoon(run, 'glass_berserker') ? 10 : 5);
   addTeef(run, enemy.isElite ? 18 : enemy.archetype === 'grot' ? 7 : 2);
   if (enemy.archetype === 'grot') {
     pushFloatText(run, enemy.pos, '+12 TEEF!', '#facc15', false);
@@ -1658,7 +1658,7 @@ function damageBoss(
   b.hitFlash = 0.16;
   run.score += dmg;
   // Proportional Rage gain on Boss hits prevents permanent infinite WAAAGH!! loops!
-  addRage(run, Math.min(7, Math.max(1.5, (dmg / Math.max(1, b.maxHp)) * 55)));
+  addRage(run, Math.min(4, Math.max(1, (dmg / Math.max(1, b.maxHp)) * 30)));
 
   if (dmg >= 35) {
     pushFloatText(
@@ -1940,7 +1940,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         deflects += 1;
         run.totalDeflects += 1;
         hitAny = true;
-        addRage(run, 16);
+        addRage(run, 6);
         if (deflects <= 3) addTeef(run, 3);
         if (hasBoon(run, 'tempest_blade')) {
           run.orc.dashPips = Math.min(run.orc.maxDashPips, run.orc.dashPips + 1.0);
@@ -2162,20 +2162,20 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     run.totalMultiSlices += 1;
     run.orc.blitzTier = Math.min(5, run.orc.blitzTier + 1);
     run.orc.blitzTimer = 4.0;
-    addRage(run, 22);
+    addRage(run, 10);
     addTeef(run, 7);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.075);
     pushShake(run, 12);
     emitAudio(run, 'kill_3');
     pushCallout(run, `${totalAction}x KRUMP BLITZ!!`, '#facc15', 1.4);
     if (hasBoon(run, 'god_blade_overdrive')) {
-      run.orc.waaaghTimer = Math.max(run.orc.waaaghTimer, 1.8);
+      run.orc.waaaghTimer = Math.max(run.orc.waaaghTimer, 1.4);
       pushCallout(run, 'GOD-BLADE OVERDRIVE!!', '#e879f9', 1.45);
     }
   } else if (totalAction === 2) {
     run.totalMultiSlices += 1;
     run.orc.blitzTimer = Math.max(run.orc.blitzTimer, 3.2);
-    addRage(run, 11);
+    addRage(run, 5);
     addTeef(run, 4);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.05);
     pushShake(run, 8);
@@ -3022,7 +3022,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             if (e.repulsorBubble) {
               // Deflected shot SHATTERS the Aegis Repulsor dome for an instant PARRY KRUMP!!
               e.repulsorBubble = false;
-              addRage(run, 25);
+              addRage(run, 10);
               run.hitstopTimer = Math.max(run.hitstopTimer, 0.065);
               pushShake(run, 12);
               emitAudio(run, 'coil_boom');

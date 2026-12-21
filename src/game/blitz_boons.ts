@@ -108,7 +108,7 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     aspect: 'pyro_waaagh',
     color: '#f97316',
     tagLabel: '🔥 FIRE',
-    summary: '+45% WAAAGH!! charge & +2s Overdrive.',
+    summary: '+45% WAAAGH!! charge & +1.3s duration.',
   },
   {
     id: 'blazing_warcry',
@@ -179,7 +179,7 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     duoRequires: ['pyro_waaagh', 'mork_kreep'],
     color: '#e879f9',
     tagLabel: 'DUO · 🔥×⚔',
-    summary: '3x Blitz triggers a free 1.8s WAAAGH!!',
+    summary: '3x Blitz triggers a free 1.4s WAAAGH!!',
   },
   {
     id: 'thunder_quake',

@@ -1005,7 +1005,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
       // Auto-WAAAGH!! Rage Bar (timer text only shows while WAAAGH!! is active!)
       const isWaaagh = run.orc.waaaghTimer > 0;
       const ragePct = Math.floor(Math.max(0, Math.min(100, run.orc.rage)));
-      const maxDur = run.boons.includes('fury_furnace') ? 7.0 : 5.0;
+      const maxDur = run.boons.includes('fury_furnace') ? 4.5 : 3.2;
       rageTrack.classList.toggle('active', isWaaagh);
       rageLbl.style.color = isWaaagh ? '#fef08a' : '#4ade80';
       rageFill.style.width = isWaaagh
