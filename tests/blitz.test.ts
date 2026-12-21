@@ -413,26 +413,47 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.phase).toBe('victory');
   });
 
-  it('Linear Campaign: automatically opens pre-Boss Mek-Shop after 1-3 Boon, enforces shop trade-offs, and triggers Auto-WAAAGH!!', () => {
+  it('Linear Campaign: runs 5.5s Grot Pinata after 1-3 Boon -> pre-Boss Mek-Shop -> Boss 1, and triggers Auto-WAAAGH!!', () => {
     const run = createBlitzRun(123);
     startBlitzRun(run, 2); // Chamber 1-3 (right before Boss 1)
     run.orc.hp = 3;
     run.boons = ['storm_wake'];
     run.boonLevels = { storm_wake: 1 };
 
-    // 1. Clear Chamber 1-3 -> Boon Draft -> automatically opens pre-Boss Mek-Shop!
+    // 1. Clear Chamber 1-3 -> Boon Draft -> automatically launches 5.5s Grot Pinata!
     run.waveIndex = run.totalWaves - 1;
     run.enemies = [];
     for (let i = 0; i < 20; i++) stepBlitz(run, 0.05, false);
     expect(run.phase).toBe('boon_draft');
     const picked = run.draftChoices[0]!;
     expect(selectBoon(run, picked)).toBe(true);
+    expect(run.phase).toBe('playing');
+    expect(run.pendingReward).toBe('grot_pinata');
+    expect(run.pinataTimer).toBeCloseTo(5.5, 1);
+    expect(run.props.length).toBe(0);
+    expect(run.enemies.length).toBeGreaterThanOrEqual(6);
+    expect(run.enemies.every((e) => e.archetype === 'grot')).toBe(true);
+
+    // Slice a fleeing Grot during Pinata -> earns scaled Teef!
+    const teefBefore = run.teef;
+    const grot = run.enemies[0]!;
+    run.orc.pos = { x: grot.pos.x, y: grot.pos.y + 2.5 };
+    executeSwipeCut(run, 0, -5);
+    expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 10);
+
+    // Run out the 5.5s Pinata timer -> automatically opens pre-Boss Mek-Shop!
+    for (let i = 0; i < 180; i++) {
+      stepBlitz(run, 0.05, false);
+      if (run.phase === 'shop') break;
+    }
     expect(run.phase).toBe('shop');
     expect(run.shopItems.length).toBeGreaterThanOrEqual(3);
 
-    // Give exact Teef to afford Heal + Upgrade, NOT Max-HP (real shop trade-offs!)
+    // Tuned prices: Heal (~125) + Upgrade (~195) <= 350 Teef (easily affordable after Pinata, NEVER full buyout!)
     const healItem = run.shopItems.find((x) => x.id === 'shop_heal')!;
     const upItem = run.shopItems.find((x) => x.id === 'shop_upgrade')!;
+    expect(healItem.cost).toBeLessThanOrEqual(150);
+    expect(upItem.cost).toBeLessThanOrEqual(220);
     const upgradedBoonId = upItem.boonId!;
     const lvBefore = run.boonLevels[upgradedBoonId] ?? 1;
     run.teef = healItem.cost + upItem.cost + 10;

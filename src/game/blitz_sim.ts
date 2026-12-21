@@ -128,11 +128,13 @@ export function previewStatsWithBoon(
   });
 }
 
-function addTeef(run: BlitzRunState, baseAmount: number): void {
+function addTeef(run: BlitzRunState, baseAmount: number): number {
   let mult = getChamberGoldScale(run.chamberIndex);
   if (hasBoon(run, 'glass_berserker')) mult *= 1.35;
   if (hasBoon(run, 'greed_choppa')) mult *= 1.5;
-  run.teef += Math.max(1, Math.round(baseAmount * mult));
+  const gained = Math.max(1, Math.round(baseAmount * mult));
+  run.teef += gained;
+  return gained;
 }
 
 /**
@@ -611,13 +613,14 @@ function loadChamber(run: BlitzRunState, chamberIndex: number): void {
     pushBanner(run, `${run.boss.name} — ${run.boss.subtitle}`, '#facc15', 4.5);
   } else if (run.pendingReward === 'grot_pinata') {
     run.boss = null;
+    run.props = [];
     run.totalWaves = 1;
-    run.pinataTimer = 11.0;
-    run.chamberTitle = 'GROT PINATA BLITZ!!';
+    run.pinataTimer = 5.5;
+    run.chamberTitle = 'GROT PINATA!!';
     for (let k = 0; k < 8; k++) {
       spawnEnemy(run, 'grot', 3.0 + nextRand(run) * 12.0, 4.0 + nextRand(run) * 12.0, false);
     }
-    pushBanner(run, 'GROT PINATA!! 11s TO SLICE TREASURE GROTS FOR TEEF!!', '#facc15', 3.2);
+    pushCallout(run, 'GROT PINATA!!', '#facc15', 1.4);
   } else {
     run.boss = null;
     run.pinataTimer = 0;
@@ -864,8 +867,8 @@ function applyBoonGrant(
 }
 
 function buildShopItems(run: BlitzRunState): ShopItem[] {
-  const targetIdx = Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
-  const gScale = getChamberGoldScale(targetIdx);
+  // Scale prices at the current chamber's gold scale (matching the rooms + 5.5s Pinata just cleared!)
+  const gScale = getChamberGoldScale(run.chamberIndex);
   const price = (base: number): number => Math.max(25, Math.round((base * gScale) / 5) * 5);
 
   const items: ShopItem[] = [
@@ -874,7 +877,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
       kind: 'heal',
       title: 'SQUIG STEW (+2 ♥)',
       subtitle: 'Restore 2 Hearts immediately.',
-      cost: price(115),
+      cost: price(75),
       color: '#4ade80',
       purchased: false,
     },
@@ -883,7 +886,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
       kind: 'max_hp',
       title: 'IRON PLATING (+1 MAX ♥)',
       subtitle: 'Gain +1 Max Heart & restore 1 Heart.',
-      cost: price(190),
+      cost: price(130),
       color: '#facc15',
       purchased: false,
     },
@@ -903,7 +906,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
         kind: 'upgrade',
         title: `UPGRADE: ${spec.name} Lv.${nextLv}`,
         subtitle: spec.summary,
-        cost: price(165),
+        cost: price(115),
         color: spec.color,
         boonId: upId,
         purchased: false,
@@ -919,7 +922,7 @@ function buildShopItems(run: BlitzRunState): ShopItem[] {
   if (sale && !sale.isUpgrade) {
     const spec = BOON_MAP[sale.id];
     const rarity = sale.rarity === 'common' ? rollRarity(() => nextRand(run), true) : sale.rarity;
-    const baseCost = rarity === 'duo' ? 285 : rarity === 'epic' ? 240 : 185;
+    const baseCost = rarity === 'duo' ? 185 : rarity === 'epic' ? 155 : 125;
     items.push({
       id: 'shop_boon',
       kind: 'boon',
@@ -955,15 +958,17 @@ export function selectBoon(run: BlitzRunState, boonId: BoonId): boolean {
     return true;
   }
 
-  // Linear campaign: automatically stop at the Mek-Shop right before every Boss!
-  run.pendingReward = 'boon_aspect';
-  run.pendingAspect = null;
+  // Linear campaign: right before every Boss, run a snappy 5.5s Grot Pinata -> Mek-Shop!
   if (BLITZ_CHAMBERS[nextIdx]?.isBoss) {
-    run.shopItems = buildShopItems(run);
-    run.phase = 'shop';
+    run.pendingReward = 'grot_pinata';
+    run.pendingAspect = null;
+    loadChamber(run, run.chamberIndex);
+    run.phase = 'playing';
     return true;
   }
 
+  run.pendingReward = 'boon_aspect';
+  run.pendingAspect = null;
   loadChamber(run, nextIdx);
   run.phase = 'playing';
   return true;
@@ -1531,11 +1536,11 @@ function killEnemy(
   run.score +=
     (enemy.isElite ? 450 : enemy.archetype === 'grot' ? 200 : 100) * (1 + run.orc.blitzTier);
   addRage(run, hasBoon(run, 'glass_berserker') ? 10 : 5);
-  addTeef(run, enemy.isElite ? 18 : enemy.archetype === 'grot' ? 7 : 2);
+  const teefGained = addTeef(run, enemy.isElite ? 18 : enemy.archetype === 'grot' ? 7 : 2);
   if (enemy.archetype === 'grot') {
-    pushFloatText(run, enemy.pos, '+12 TEEF!', '#facc15', false);
+    pushFloatText(run, enemy.pos, `+${formatNum(teefGained)}`, '#facc15', false);
   } else if (enemy.isElite) {
-    pushCallout(run, 'ELITE KRUMPED! +35 TEEF!', '#e879f9', 1.45);
+    pushCallout(run, `ELITE KRUMPED! +${formatNum(teefGained)}`, '#e879f9', 1.45);
   }
 
   const splatColor =
@@ -2619,11 +2624,10 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         run.phase = 'victory';
         emitAudio(run, 'victory');
       } else if (run.pendingReward === 'grot_pinata') {
-        const nextIdx = Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
         run.pendingReward = 'boon_aspect';
         run.pendingAspect = null;
-        loadChamber(run, nextIdx);
-        run.phase = 'playing';
+        run.shopItems = buildShopItems(run);
+        run.phase = 'shop';
       } else {
         const opts = rollDraftOptions(run.boons, run.boonLevels, () => nextRand(run), {
           preferAspect: run.pendingAspect,
@@ -2637,17 +2641,17 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     }
   }
 
-  // 2b. Grot Pinata Bonus Room 11s Countdown & Continuous Spawning!
+  // 2b. Grot Pinata Bonus Room 5.5s Countdown & Continuous Spawning (leads straight into Mek-Shop!)
   if (run.pendingReward === 'grot_pinata' && run.pinataTimer > 0 && run.chamberClearDelay === 0) {
     run.pinataTimer = Math.max(0, run.pinataTimer - dt);
-    if (run.enemies.length < 6 && run.pinataTimer > 1.2) {
+    if (run.enemies.length < 6 && run.pinataTimer > 0.8) {
       spawnEnemy(run, 'grot', 2.5 + nextRand(run) * 13.0, 3.5 + nextRand(run) * 14.0, false);
     }
     if (run.pinataTimer === 0) {
       run.enemies = [];
-      run.chamberClearDelay = 0.7;
+      run.chamberClearDelay = 0.55;
       emitAudio(run, 'chamber_clear');
-      pushBanner(run, `PINATA COMPLETE!! ${run.teef} TEEF IN DA STASH!`, '#facc15', 2.2);
+      pushCallout(run, `🪙 ${formatNum(run.teef)} TEEF!!`, '#facc15', 1.4);
     }
   }
 
