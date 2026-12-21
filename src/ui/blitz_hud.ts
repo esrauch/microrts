@@ -193,27 +193,6 @@ const HUD_STYLES = `
     height: 100%;
     background: linear-gradient(90deg, #0284c7, #38bdf8, #e0f2fe);
   }
-  .bz-rage-track {
-    flex: 1;
-    height: 7px;
-    background: #0d1f14;
-    border: 1px solid #15803d;
-    overflow: hidden;
-  }
-  .bz-rage-track.active {
-    border-color: #facc15;
-    box-shadow: 0 0 12px rgba(74, 222, 128, 0.75);
-  }
-  .bz-rage-fill {
-    height: 100%;
-    background: linear-gradient(90deg, #16a34a, #4ade80, #facc15);
-  }
-  .bz-rage-val {
-    font: 900 9.5px ui-monospace, monospace;
-    color: #fef08a;
-    flex-shrink: 0;
-    font-variant-numeric: tabular-nums;
-  }
   .bz-overlay {
     position: fixed;
     inset: 0;
@@ -538,7 +517,7 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
   `;
   root.appendChild(bossWrap);
 
-  // Bottom Bar (Ultra-Slim: Dash Pips, Focus, Auto-WAAAGH!! Rage)
+  // Bottom Bar (Ultra-Slim: Dash Pips & Slow-Mo Focus)
   const bottomBar = document.createElement('div');
   bottomBar.className = 'bz-bottom hidden';
   bottomBar.innerHTML = `
@@ -550,11 +529,6 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
       <div class="bz-pip-row">
         <span class="bz-lbl" style="color:#38bdf8" title="Slow-Mo Focus">⏱</span>
         <div class="bz-focus-track"><div class="bz-focus-fill" id="bz-focus-fill"></div></div>
-      </div>
-      <div class="bz-pip-row">
-        <span class="bz-lbl" id="bz-rage-lbl" style="color:#4ade80" title="Auto-WAAAGH!! Rage">🔥</span>
-        <div class="bz-rage-track" id="bz-rage-track"><div class="bz-rage-fill" id="bz-rage-fill"></div></div>
-        <span class="bz-rage-val hidden" id="bz-rage-val"></span>
       </div>
     </div>
   `;
@@ -576,10 +550,6 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
   const bossCastFill = bossWrap.querySelector('#bz-boss-cast-fill') as HTMLDivElement;
   const pipsEl = bottomBar.querySelector('#bz-pips') as HTMLDivElement;
   const focusFill = bottomBar.querySelector('#bz-focus-fill') as HTMLDivElement;
-  const rageLbl = bottomBar.querySelector('#bz-rage-lbl') as HTMLSpanElement;
-  const rageTrack = bottomBar.querySelector('#bz-rage-track') as HTMLDivElement;
-  const rageFill = bottomBar.querySelector('#bz-rage-fill') as HTMLDivElement;
-  const rageVal = bottomBar.querySelector('#bz-rage-val') as HTMLSpanElement;
 
   muteBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -941,22 +911,6 @@ export function createBlitzHud(root: HTMLElement, actions: BlitzHudActions): Bli
         Math.min(100, (run.orc.focus / Math.max(0.1, run.orc.maxFocus)) * 100),
       );
       focusFill.style.width = `${focusPct}%`;
-
-      // Auto-WAAAGH!! Rage Bar (timer text only shows while WAAAGH!! is active!)
-      const isWaaagh = run.orc.waaaghTimer > 0;
-      const ragePct = Math.floor(Math.max(0, Math.min(100, run.orc.rage)));
-      const maxDur = run.boons.includes('fury_furnace') ? 4.5 : 3.2;
-      rageTrack.classList.toggle('active', isWaaagh);
-      rageLbl.style.color = isWaaagh ? '#fef08a' : '#4ade80';
-      rageFill.style.width = isWaaagh
-        ? `${Math.min(100, (run.orc.waaaghTimer / maxDur) * 100)}%`
-        : `${ragePct}%`;
-      if (isWaaagh) {
-        rageVal.classList.remove('hidden');
-        rageVal.textContent = `${run.orc.waaaghTimer.toFixed(1)}s`;
-      } else {
-        rageVal.classList.add('hidden');
-      }
 
       // Overlays (only rebuild DOM when phase/draft/shop/stats change!)
       const overlayKey =

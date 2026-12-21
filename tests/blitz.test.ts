@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { getChamberGoldScale, getChamberHpScale, rollBoonChoices } from '../src/game/blitz_boons';
 import { ARENA_H, ARENA_W, BLITZ_CHAMBERS, TOTAL_CHAMBERS } from '../src/game/blitz_chambers';
 import {
-  activateWaaagh,
   buyShopItem,
   computeOrcStats,
   createBlitzRun,
@@ -60,10 +59,9 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.orc.blitzTier).toBeGreaterThanOrEqual(1);
     expect(run.corpses.length).toBe(3);
     expect(run.ribbons.length).toBe(1);
-    expect(run.orc.rage).toBeGreaterThan(0);
   });
 
-  it('physically stops frontal Shield-Warden swipes in front of the shield, crits from behind, shatters on deflect, and pierces during WAAAGH!!', () => {
+  it('physically stops frontal Shield-Warden swipes in front of the shield, crits from behind, and shatters on deflect', () => {
     const run = createBlitzRun(11);
     startBlitzRun(run, 1);
     const warden = run.enemies.find((e) => e.archetype === 'shield_warden');
@@ -129,18 +127,6 @@ describe('CHOPPA BLITZ simulation', () => {
     for (let i = 0; i < 7; i++) stepBlitz(run, 0.05, false);
     expect(warden.shieldFront).toBe(false);
     expect(warden.hp).toBeLessThan(200);
-
-    // WAAAGH!! Overdrive pierces frontal shields!
-    warden.hp = 140;
-    warden.shieldFront = true;
-    warden.facing = Math.PI / 2;
-    run.orc.pos = { x: 9.0, y: 14.0 };
-    run.orc.rage = 100;
-    run.orc.swipeCd = 0;
-    expect(activateWaaagh(run)).toBe(true);
-    expect(run.orc.waaaghTimer).toBeGreaterThan(0);
-    executeSwipeCut(run, 0, -7.0);
-    expect(warden.hp).toBeLessThan(140);
   });
 
   it('repels melee swipes from Aegis Repulsor 360° dome and executes it by parrying its Plasma Orb back', () => {
@@ -413,7 +399,7 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.phase).toBe('victory');
   });
 
-  it('Linear Campaign: runs 5.5s Grot Pinata after 1-3 Boon -> pre-Boss Mek-Shop -> Boss 1, and triggers Auto-WAAAGH!!', () => {
+  it('Linear Campaign: runs 5.5s Grot Pinata after 1-3 Boon -> pre-Boss Mek-Shop -> Boss 1, and triggers Parry Blast Fire AoE', () => {
     const run = createBlitzRun(123);
     startBlitzRun(run, 2); // Chamber 1-3 (right before Boss 1)
     run.orc.hp = 3;
@@ -470,26 +456,38 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.chamberIndex).toBe(3);
     expect(run.boss?.bossId).toBe('scrap_colossus');
 
-    // 2. Auto-WAAAGH!! Frenzy: hitting 100% Rage on kill auto-erupts WAAAGH!! & clears nearby Mines!
+    // 2. Parry Blast (reworked Fire boon): parrying an orb erupts a Fire AoE blast & clears nearby Mines!
     startBlitzRun(run, 0);
-    run.orc.rage = 96;
-    run.orc.waaaghTimer = 0;
     run.orc.swipeCd = 0;
     run.orc.dashPips = 3;
     run.boons.push('blazing_warcry');
-    const targetFoe = run.enemies[0]!;
-    targetFoe.hp = 40;
-    run.orc.pos = { x: targetFoe.pos.x, y: targetFoe.pos.y + 2.5 };
+    run.orc.pos = { x: 6.0, y: 12.0 };
+    run.enemies = [];
+    run.props = [];
+    run.projectiles.push({
+      id: 9998,
+      team: 'enemy',
+      pos: { x: 9.0, y: 12.0 },
+      vel: { x: -5, y: 0 },
+      radius: 0.45,
+      damage: 1,
+      deflectable: true,
+      color: '#f472b6',
+      bouncesLeft: 0,
+      homing: false,
+      sourceId: null,
+      age: 0.2,
+      life: 3,
+    });
     run.mines.push({
       id: 9999,
-      pos: { x: run.orc.pos.x + 2, y: run.orc.pos.y },
+      pos: { x: 9.0, y: 10.2 },
       vel: { x: 0, y: 0 },
       radius: 0.72,
       pulsePhase: 0,
     });
-    executeSwipeCut(run, 0, -5);
-    expect(run.orc.waaaghTimer).toBeGreaterThan(0);
-    expect(run.orc.rage).toBe(0);
+    executeSwipeCut(run, 6, 0);
+    expect(run.totalDeflects).toBe(1);
     expect(run.mines.length).toBe(0);
   });
 

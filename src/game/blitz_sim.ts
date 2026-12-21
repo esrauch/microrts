@@ -35,7 +35,6 @@ const MIN_SWIPE_LEN = 3.6;
 const MAX_SWIPE_LEN = 11.5;
 const WORLD_TIME_SCALE = 0.8; // Calmer, more deliberate tactical tempo
 const BASE_SWIPE_CD = 0.34;
-const WAAAGH_SWIPE_CD = 0.22;
 const BASE_PIP_REGEN = 1 / 1.15; // 1.15s per pip so Kill/Deflect resets truly matter!
 const BASE_FOCUS_MAX = 1.3;
 const BASE_FOCUS_REGEN = 0.85;
@@ -139,8 +138,8 @@ function addTeef(run: BlitzRunState, baseAmount: number): number {
 
 /**
  * Applies Fire / Lightning / AoE proc damage respecting enemy defenses:
- * - Active Aegis Repulsor 360° Dome = IMMUNE (0 dmg) until shattered by Parry / Coil / WAAAGH!!
- * - Active Shield-Warden Front Shield = 80% elemental resistance until flanked or shattered!
+ * - Active Aegis Repulsor 360° Dome = IMMUNE (0 dmg) until shattered by Parry or Plasma Coil!
+ * - Active Shield-Warden Front Shield = 90% elemental resistance until flanked or shattered!
  */
 function damageEnemyElemental(
   run: BlitzRunState,
@@ -149,12 +148,11 @@ function damageEnemyElemental(
   deathKind: DeathKind,
 ): boolean {
   if (run.phase !== 'playing' || enemy.hp <= 0) return false;
-  const pierce = run.orc.waaaghTimer > 0;
-  if (enemy.repulsorBubble && !pierce) {
+  if (enemy.repulsorBubble) {
     spawnParticles(run, enemy.pos, 5, '#e879f9', '#38bdf8', 2, 7, 1.5, 3, 0.1, 0.25, true);
     return false;
   }
-  if (enemy.shieldFront && !pierce) {
+  if (enemy.shieldFront) {
     spawnParticles(run, enemy.pos, 4, '#38bdf8', '#facc15', 2, 6, 1.5, 2.5, 0.1, 0.22, true);
     return damageEnemy(run, enemy, Math.max(1, Math.round(rawAmount * 0.1)), 0, deathKind);
   }
@@ -171,7 +169,6 @@ function triggerChainLightning(
   color = '#38bdf8',
 ): number {
   const totalJumps = minJumps + Math.floor(nextRand(run) * Math.max(1, maxJumps - minJumps + 1));
-  const pierce = run.orc.waaaghTimer > 0;
   let curPos = { ...origin };
   const hitIds = new Set<number>();
   let kills = 0;
@@ -181,7 +178,7 @@ function triggerChainLightning(
     let bestD = Infinity;
     for (const e of run.enemies) {
       if (e.hp <= 0 || hitIds.has(e.id)) continue;
-      if (e.repulsorBubble && !pierce) continue;
+      if (e.repulsorBubble) continue;
       const d = dist(curPos, e.pos);
       if (d <= 8.5 && d < bestD) {
         bestD = d;
@@ -677,8 +674,6 @@ export function createBlitzRun(seed = 1981): BlitzRunState {
       focus: BASE_FOCUS_MAX,
       maxFocus: BASE_FOCUS_MAX,
       parryGraceTimer: 0,
-      rage: 0,
-      waaaghTimer: 0,
       dashAnimTimer: 0,
       dashPose: 'slash_a',
       dashInterp: null,
@@ -759,8 +754,6 @@ export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
   run.orc.parryGraceTimer = 0;
   run.orc.dashInterp = null;
   run.orc.dashTrail = [];
-  run.orc.rage = 0;
-  run.orc.waaaghTimer = 0;
   run.orc.blitzTier = 0;
   run.orc.blitzTimer = 0;
   run.orc.comboCount = 0;
@@ -1008,61 +1001,6 @@ export function leaveShop(run: BlitzRunState): boolean {
 }
 
 // =============================================================================
-// Rage / Auto-WAAAGH!! Dragonblade Frenzy (Zero Button — 100% Rage Auto-Erupts!)
-// =============================================================================
-
-function addRage(run: BlitzRunState, baseAmount: number): void {
-  if (run.orc.waaaghTimer > 0) return;
-  const mult = hasBoon(run, 'fury_furnace') ? 1.45 : 1.0;
-  run.orc.rage = Math.min(100, run.orc.rage + baseAmount * mult);
-  const hasHostiles = (run.boss !== null && run.boss.hp > 0) || run.enemies.some((e) => e.hp > 0);
-  if (run.orc.rage >= 100 && run.phase === 'playing' && hasHostiles) {
-    activateWaaagh(run);
-  }
-}
-
-export function activateWaaagh(run: BlitzRunState): boolean {
-  if (run.phase !== 'playing') return false;
-  if (run.orc.rage < 100 || run.orc.waaaghTimer > 0) return false;
-  run.orc.rage = 0;
-  run.orc.waaaghTimer = hasBoon(run, 'fury_furnace') ? 4.5 : 3.2;
-  run.orc.dashPips = run.orc.maxDashPips;
-  run.orc.invulnTimer = Math.max(run.orc.invulnTimer, 0.85);
-  run.orc.dashAnimTimer = 0.45;
-  run.orc.dashPose = 'roar';
-  emitAudio(run, 'waaagh');
-  pushShake(run, 14);
-  pushVfx(run, {
-    kind: 'ring_burst',
-    pos: { ...run.orc.pos },
-    radius: 6.5,
-    color: '#4ade80',
-    duration: 0.55,
-  });
-  spawnParticles(run, run.orc.pos, 26, '#4ade80', '#facc15', 4, 14, 2.5, 5.5, 0.3, 0.75, true);
-  pushCallout(run, 'WAAAGH!! FRENZY!!', '#4ade80', 1.5);
-  pushBanner(run, 'WAAAGH!! FRENZY — INFINITE PIPS & SHIELD PIERCE!!', '#4ade80', 2.6);
-
-  // Built-in shockwave clears nearby mines & enemy shots so auto-trigger always opens a safe window!
-  const shockRad = 5.5;
-  run.mines = run.mines.filter((m) => dist(m.pos, run.orc.pos) > shockRad);
-  run.projectiles = run.projectiles.filter(
-    (p) => p.team === 'player' || dist(p.pos, run.orc.pos) > shockRad,
-  );
-
-  // Blazing Warcry boon: auto-WAAAGH!! upgrades into an arena-wide 🔥 Firestorm!
-  if (hasBoon(run, 'blazing_warcry')) {
-    const stats = computeOrcStats(run);
-    const fireDmg = Math.max(stats.fireDmg, stats.meleeDmg) * 2;
-    run.mines = [];
-    run.projectiles = run.projectiles.filter((p) => p.team === 'player');
-    pushCallout(run, 'WAAAGH INFERNO!!', '#f97316', 1.45);
-    triggerFireAoE(run, run.orc.pos, Math.round(fireDmg), Math.max(7.5, stats.fireRadius * 2.2));
-  }
-  return true;
-}
-
-// =============================================================================
 // Orc-Anchored Swift Strike Preview & Execution (Fruit Ninja x Genji x Katana Zero)
 // =============================================================================
 
@@ -1211,7 +1149,7 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
     hitsPillar,
     pillarHitPos,
   } = computeSwipeEnd(run, dx, dy);
-  const hasPip = run.orc.dashPips >= 0.99 || run.orc.waaaghTimer > 0;
+  const hasPip = run.orc.dashPips >= 0.99;
   const onCooldown = run.orc.swipeCd > 0.001;
   if (!valid) {
     return {
@@ -1231,8 +1169,7 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
   }
 
   const segLen = Math.max(0.01, dist(start, end));
-  const isWaaagh = run.orc.waaaghTimer > 0;
-  const slashWidth = (isWaaagh ? 1.75 : 1.18) + (hasBoon(run, 'phantom_edge') ? 0.35 : 0);
+  const slashWidth = 1.18 + (hasBoon(run, 'phantom_edge') ? 0.35 : 0);
 
   const hits: { t: number; item: SwipePreviewTarget }[] = [];
   let mineStopT = 2.0;
@@ -1250,34 +1187,32 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
 
   // 2. Check Solid Barriers (Shield-Warden front arcs & Aegis Repulsor 360° domes!)
   //    These physically STOP the Orc in front of the barrier instead of phasing through!
-  if (!isWaaagh) {
-    for (const e of run.enemies) {
-      if (e.hp <= 0) continue;
-      if (!e.shieldFront && !e.repulsorBubble) continue;
-      const seg = pointToSegment(e.pos, start, end);
-      // Never let a barrier behind our swipe direction block us from dashing AWAY from it!
-      if (seg.t <= 0.01 || seg.dist > e.radius + slashWidth * 0.92) continue;
+  for (const e of run.enemies) {
+    if (e.hp <= 0) continue;
+    if (!e.shieldFront && !e.repulsorBubble) continue;
+    const seg = pointToSegment(e.pos, start, end);
+    // Never let a barrier behind our swipe direction block us from dashing AWAY from it!
+    if (seg.t <= 0.01 || seg.dist > e.radius + slashWidth * 0.92) continue;
 
-      let blocks = false;
-      if (e.repulsorBubble) {
+    let blocks = false;
+    if (e.repulsorBubble) {
+      blocks = true;
+    } else if (e.shieldFront) {
+      const toStartX = start.x - e.pos.x;
+      const toStartY = start.y - e.pos.y;
+      const toStartLen = Math.max(0.01, Math.hypot(toStartX, toStartY));
+      const startInFront =
+        (Math.cos(e.facing) * toStartX + Math.sin(e.facing) * toStartY) / toStartLen;
+      const faceDot = Math.cos(e.facing) * dirX + Math.sin(e.facing) * dirY;
+      // Clean ~105° front shield cone so flanking side or back feels generous & honest!
+      if (faceDot < -0.42 && startInFront > 0.35) {
         blocks = true;
-      } else if (e.shieldFront) {
-        const toStartX = start.x - e.pos.x;
-        const toStartY = start.y - e.pos.y;
-        const toStartLen = Math.max(0.01, Math.hypot(toStartX, toStartY));
-        const startInFront =
-          (Math.cos(e.facing) * toStartX + Math.sin(e.facing) * toStartY) / toStartLen;
-        const faceDot = Math.cos(e.facing) * dirX + Math.sin(e.facing) * dirY;
-        // Clean ~105° front shield cone so flanking side or back feels generous & honest!
-        if (faceDot < -0.42 && startInFront > 0.35) {
-          blocks = true;
-        }
       }
+    }
 
-      if (blocks && seg.t < barrierStopT) {
-        barrierStopT = seg.t;
-        barrierBlocker = { t: seg.t, e, isBubble: e.repulsorBubble };
-      }
+    if (blocks && seg.t < barrierStopT) {
+      barrierStopT = seg.t;
+      barrierBlocker = { t: seg.t, e, isBubble: e.repulsorBubble };
     }
   }
 
@@ -1343,10 +1278,10 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
     if (e.hp <= 0) continue;
     const seg = pointToSegment(e.pos, start, end);
     if (seg.dist <= e.radius + slashWidth && seg.t <= effectiveStopT + 0.02) {
-      const blockedBubble = e.repulsorBubble && !isWaaagh;
+      const blockedBubble = e.repulsorBubble;
       let blockedShield = false;
       let backstab = false;
-      if (!blockedBubble && e.shieldFront && !isWaaagh) {
+      if (!blockedBubble && e.shieldFront) {
         const toStartX = start.x - e.pos.x;
         const toStartY = start.y - e.pos.y;
         const toStartLen = Math.max(0.01, Math.hypot(toStartX, toStartY));
@@ -1368,7 +1303,7 @@ export function previewSwipeCut(run: BlitzRunState, dx: number, dy: number): Swi
 
   const stats = computeOrcStats(run);
   const unblockedCount = enemyHits.filter((x) => !x.blocked).length;
-  const baseDmg = isWaaagh ? Math.round(stats.meleeDmg * 1.55) : stats.meleeDmg;
+  const baseDmg = stats.meleeDmg;
   const multiBonus = 1 + Math.max(0, unblockedCount - 1) * 0.25;
   const butcherMult = stats.critMult;
   const titanMult = hasBoon(run, 'titan_breaker') ? 1.35 : 1.0;
@@ -1504,11 +1439,10 @@ function hurtOrc(run: BlitzRunState, hearts: number, sourcePos?: Vec2, sourceLab
   pushFloatText(run, run.orc.pos, `-${actualHearts} ♥`, '#ef4444', true);
   spawnParticles(run, run.orc.pos, 14, '#ef4444', '#facc15', 3, 10, 2.5, 4.5, 0.2, 0.5);
 
-  // Molten Juggernaut Duo: taking a hit erupts a huge 🔥 Revenge Fire Nova & +40% Rage!
+  // Molten Juggernaut Duo: taking a hit erupts a huge 🔥 Revenge Fire Nova!
   if (run.orc.hp > 0 && hasBoon(run, 'molten_juggernaut')) {
     const stats = computeOrcStats(run);
-    addRage(run, 16);
-    pushCallout(run, 'MOLTEN JUGGERNAUT REVENGE!!', '#e879f9', 1.4);
+    pushCallout(run, 'MOLTEN REVENGE!!', '#e879f9', 1.4);
     triggerFireAoE(
       run,
       run.orc.pos,
@@ -1535,7 +1469,6 @@ function killEnemy(
   if (run.orc.comboCount > run.orc.bestCombo) run.orc.bestCombo = run.orc.comboCount;
   run.score +=
     (enemy.isElite ? 450 : enemy.archetype === 'grot' ? 200 : 100) * (1 + run.orc.blitzTier);
-  addRage(run, hasBoon(run, 'glass_berserker') ? 10 : 5);
   const teefGained = addTeef(run, enemy.isElite ? 18 : enemy.archetype === 'grot' ? 7 : 2);
   if (enemy.archetype === 'grot') {
     pushFloatText(run, enemy.pos, `+${formatNum(teefGained)}`, '#facc15', false);
@@ -1637,8 +1570,6 @@ function damageBoss(
   b.hp = Math.max(0, b.hp - dmg);
   b.hitFlash = 0.16;
   run.score += dmg;
-  // Proportional Rage gain on Boss hits prevents permanent infinite WAAAGH!! loops!
-  addRage(run, Math.min(4, Math.max(1, (dmg / Math.max(1, b.maxHp)) * 30)));
 
   if (dmg >= 35) {
     pushFloatText(
@@ -1794,13 +1725,9 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
   const preview = previewSwipeCut(run, dx, dy);
   if (!preview.valid || !preview.hasPip) return false;
 
-  const isWaaagh = run.orc.waaaghTimer > 0;
-  const cd = isWaaagh ? WAAAGH_SWIPE_CD : BASE_SWIPE_CD;
-  run.orc.swipeCd = cd;
-  run.orc.maxSwipeCd = cd;
-  if (!isWaaagh) {
-    run.orc.dashPips = Math.max(0, run.orc.dashPips - 1.0);
-  }
+  run.orc.swipeCd = BASE_SWIPE_CD;
+  run.orc.maxSwipeCd = BASE_SWIPE_CD;
+  run.orc.dashPips = Math.max(0, run.orc.dashPips - 1.0);
 
   const start = preview.start;
   const end = preview.end;
@@ -1809,7 +1736,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
   run.orc.pos = { ...end };
   run.orc.parryGraceTimer = 0;
   run.orc.dashAnimTimer = 0.28;
-  run.orc.dashPose = isWaaagh ? 'spin' : run.orc.dashPose === 'slash_a' ? 'slash_b' : 'slash_a';
+  run.orc.dashPose = run.orc.dashPose === 'slash_a' ? 'slash_b' : 'slash_a';
   // Smooth 75ms visual dash travel + 4 fading pixel-art afterimage ghosts so your eye never loses the Orc!
   run.orc.dashInterp = {
     startX: start.x,
@@ -1826,7 +1753,6 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
       y: start.y + (end.y - start.y) * frac,
       facing: slashAngle,
       pose: run.orc.dashPose,
-      isWaaagh,
       age: g * 0.015,
       duration: 0.24,
     });
@@ -1837,13 +1763,11 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
 
   // Tapered Fruit-Ninja Blade Ribbon along the exact strike stroke (stops at barrier/pillar impact!)
   const ribbonEnd = preview.impactPos ?? end;
-  const ribbonColor = isWaaagh
-    ? '#4ade80'
-    : hasBoon(run, 'storm_wake')
-      ? '#38bdf8'
-      : hasBoon(run, 'magma_trail')
-        ? '#f97316'
-        : '#facc15';
+  const ribbonColor = hasBoon(run, 'storm_wake')
+    ? '#38bdf8'
+    : hasBoon(run, 'magma_trail')
+      ? '#f97316'
+      : '#facc15';
   run.ribbons.push({
     id: run.nextId++,
     x1: start.x,
@@ -1852,8 +1776,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     y2: ribbonEnd.y,
     color: ribbonColor,
     coreColor: '#ffffff',
-    width: isWaaagh ? 1.35 : 0.72,
-    isWaaagh,
+    width: 0.72,
     age: 0,
     duration: 0.34,
   });
@@ -1906,7 +1829,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
   const enemyTargets = preview.targets.filter(
     (t) => t.kind === 'enemy' && !t.blockedByShield && !t.blockedByBubble,
   );
-  const baseDmg = isWaaagh ? Math.round(stats.meleeDmg * 1.55) : stats.meleeDmg;
+  const baseDmg = stats.meleeDmg;
   const multiBonus = 1 + Math.max(0, enemyTargets.length - 1) * 0.25;
   const butcherMult = stats.critMult;
   const titanMult = hasBoon(run, 'titan_breaker') ? 1.35 : 1.0;
@@ -1921,7 +1844,6 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         deflects += 1;
         run.totalDeflects += 1;
         hitAny = true;
-        addRage(run, 6);
         if (deflects <= 3) addTeef(run, 3);
         if (hasBoon(run, 'tempest_blade')) {
           run.orc.dashPips = Math.min(run.orc.maxDashPips, run.orc.dashPips + 1.0);
@@ -1986,6 +1908,15 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
             stats.lightningMaxJumps,
           );
         }
+        // Parry Blast boon: every Parry erupts a huge 🔥 Fire AoE blast!
+        if (hasBoon(run, 'blazing_warcry') && stats.fireUnlocked) {
+          kills += triggerFireAoE(
+            run,
+            pr.pos,
+            Math.round(stats.fireDmg * 1.1),
+            Math.max(3.6, stats.fireRadius * 1.35),
+          );
+        }
         detonateMercifulMarks(run);
       }
     } else if (t.kind === 'coil') {
@@ -2033,7 +1964,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         pos: { ...e.pos },
         angle: slashAngle,
         radius: 1.8,
-        color: isWaaagh ? '#4ade80' : isCrit ? '#facc15' : '#f97316',
+        color: isCrit ? '#facc15' : '#f97316',
         duration: 0.22,
       });
       if (t.backstab) {
@@ -2058,7 +1989,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
         pos: { ...run.boss.pos },
         angle: slashAngle,
         radius: 2.6,
-        color: isWaaagh ? '#4ade80' : '#facc15',
+        color: '#facc15',
         duration: 0.26,
       });
       if (damageBoss(run, dmg, 'bisect')) kills += 1;
@@ -2108,7 +2039,7 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
       damage: Math.round(stats.fireDmg * 0.32),
       color: '#f97316',
       age: 0,
-      duration: 2.0,
+      duration: hasBoon(run, 'fury_furnace') ? 3.0 : 2.0,
       tickTimer: 0.45,
     });
   }
@@ -2157,20 +2088,24 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     run.totalMultiSlices += 1;
     run.orc.blitzTier = Math.min(5, run.orc.blitzTier + 1);
     run.orc.blitzTimer = 4.0;
-    addRage(run, 10);
     addTeef(run, 7);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.075);
     pushShake(run, 12);
     emitAudio(run, 'kill_3');
     pushCallout(run, `${totalAction}x KRUMP BLITZ!!`, '#facc15', 1.4);
     if (hasBoon(run, 'god_blade_overdrive')) {
-      run.orc.waaaghTimer = Math.max(run.orc.waaaghTimer, 1.4);
-      pushCallout(run, 'GOD-BLADE OVERDRIVE!!', '#e879f9', 1.45);
+      run.orc.dashPips = run.orc.maxDashPips;
+      pushCallout(run, 'GOD-BLADE NOVA!!', '#e879f9', 1.45);
+      triggerFireAoE(
+        run,
+        end,
+        Math.round(Math.max(stats.fireDmg, stats.meleeDmg) * 1.35),
+        Math.max(4.0, stats.fireRadius * 1.4),
+      );
     }
   } else if (totalAction === 2) {
     run.totalMultiSlices += 1;
     run.orc.blitzTimer = Math.max(run.orc.blitzTimer, 3.2);
-    addRage(run, 5);
     addTeef(run, 4);
     run.hitstopTimer = Math.max(run.hitstopTimer, 0.05);
     pushShake(run, 8);
@@ -2599,7 +2534,6 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
   if (orc.invulnTimer > 0) orc.invulnTimer = Math.max(0, orc.invulnTimer - dt);
   if (orc.hitFlash > 0) orc.hitFlash = Math.max(0, orc.hitFlash - realDt);
   if (orc.dashAnimTimer > 0) orc.dashAnimTimer = Math.max(0, orc.dashAnimTimer - realDt);
-  if (orc.waaaghTimer > 0) orc.waaaghTimer = Math.max(0, orc.waaaghTimer - dt);
   if (orc.blitzTimer > 0) {
     orc.blitzTimer = Math.max(0, orc.blitzTimer - dt);
     if (orc.blitzTimer === 0) {
@@ -2608,10 +2542,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     }
   }
 
-  const pipRate =
-    BASE_PIP_REGEN *
-    (hasBoon(run, 'overcharged_pips') ? 1.3 : 1.0) *
-    (orc.waaaghTimer > 0 ? 2.4 : 1.0);
+  const pipRate = BASE_PIP_REGEN * (hasBoon(run, 'overcharged_pips') ? 1.3 : 1.0);
   if (orc.dashPips < orc.maxDashPips) {
     orc.dashPips = Math.min(orc.maxDashPips, orc.dashPips + pipRate * dt);
   }
@@ -3035,7 +2966,6 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             if (e.repulsorBubble) {
               // Deflected shot SHATTERS the Aegis Repulsor dome for an instant PARRY KRUMP!!
               e.repulsorBubble = false;
-              addRage(run, 10);
               run.hitstopTimer = Math.max(run.hitstopTimer, 0.065);
               pushShake(run, 12);
               emitAudio(run, 'coil_boom');

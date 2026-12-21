@@ -391,21 +391,19 @@ function drawSwipePreviewBeam(
   const a = arenaToScreen(vp, preview.start.x, preview.start.y);
   const b = arenaToScreen(vp, preview.end.x, preview.end.y);
 
-  const isWaaagh = run.orc.waaaghTimer > 0;
   const canCommit = preview.hasPip && !preview.onCooldown;
   let beamColor = '#fef08a';
   if (!canCommit) beamColor = '#94a3b8';
   else if (preview.hitsMine) beamColor = '#ef4444';
   else if (preview.hitsBarrier)
     beamColor = preview.targets.some((t) => t.blockedByBubble) ? '#e879f9' : '#facc15';
-  else if (isWaaagh) beamColor = '#4ade80';
   else if (preview.willRefundPip) beamColor = '#38bdf8';
 
   ctx.save();
   // Outer trajectory glow corridor
   ctx.strokeStyle = beamColor;
   ctx.globalAlpha = canCommit ? 0.24 : 0.12;
-  ctx.lineWidth = tile * (isWaaagh ? 1.55 : 1.15);
+  ctx.lineWidth = tile * 1.15;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(a.x, a.y);
@@ -1215,7 +1213,6 @@ function drawOrc(
 ): void {
   const { orc } = run;
   const { tile } = vp;
-  const isWaaagh = orc.waaaghTimer > 0;
   const sheet = art.choppah.berserkerAnims;
 
   // 1. Render fading pixel-art dash afterimage ghosts along the Swift-Strike path!
@@ -1223,15 +1220,13 @@ function drawOrc(
     for (const g of orc.dashTrail) {
       const fade = Math.max(0, 1 - g.age / Math.max(0.05, g.duration));
       const gp = arenaToScreen(vp, g.x, g.y);
-      const gSz = tile * (g.isWaaagh ? 2.55 : 2.3);
+      const gSz = tile * 2.3;
       const gFlip = Math.cos(g.facing) < -0.1;
       const gRow = g.pose === 'spin' ? 2 : g.pose === 'dive' ? 1 : 0;
       const gCol = g.pose === 'slash_b' ? 2 : 1;
       ctx.save();
       ctx.globalAlpha = fade * 0.42;
-      ctx.filter = g.isWaaagh
-        ? 'hue-rotate(50deg) brightness(1.5)'
-        : 'hue-rotate(155deg) brightness(1.4)';
+      ctx.filter = 'hue-rotate(155deg) brightness(1.4)';
       drawGridCell(
         ctx,
         sheet,
@@ -1266,21 +1261,6 @@ function drawOrc(
   ctx.ellipse(p.x, p.y + tile * 0.36, tile * 0.9, tile * 0.42, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // WAAAGH!! Overdrive emerald-gold rage aura!
-  if (isWaaagh) {
-    ctx.save();
-    const pulse = 0.8 + 0.2 * Math.sin(run.elapsed * 22);
-    const grad = ctx.createRadialGradient(p.x, p.y, tile * 0.2, p.x, p.y, tile * 1.7 * pulse);
-    grad.addColorStop(0, 'rgba(74, 222, 128, 0.55)');
-    grad.addColorStop(0.6, 'rgba(250, 204, 21, 0.28)');
-    grad.addColorStop(1, 'rgba(74, 222, 128, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, tile * 1.7 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
   // Diegetic Dash Pip Arcs right under the Orc's feet (zero glance away needed!)
   const maxPips = orc.maxDashPips;
   const arcR = tile * 1.02;
@@ -1299,8 +1279,7 @@ function drawOrc(
     ctx.stroke();
 
     if (fill > 0.01) {
-      ctx.strokeStyle =
-        fill >= 0.999 ? (isWaaagh ? '#4ade80' : '#facc15') : 'rgba(56, 189, 248, 0.75)';
+      ctx.strokeStyle = fill >= 0.999 ? '#facc15' : 'rgba(56, 189, 248, 0.75)';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(p.x, p.y + tile * 0.2, arcR, startA, startA + (endA - startA) * fill);
@@ -1341,7 +1320,7 @@ function drawOrc(
   }
 
   // Berserker Space Orc Sprite (4x4 choppah_berserker_anims.png)
-  const sz = tile * (isWaaagh ? 2.65 : 2.38);
+  const sz = tile * 2.38;
   const flipX = Math.cos(orc.facing) < -0.1;
 
   let row: number;
@@ -1363,9 +1342,6 @@ function drawOrc(
       row = 0;
       col = 1;
     }
-  } else if (isWaaagh) {
-    row = 3;
-    col = Math.floor(run.elapsed * 8) % 2 === 0 ? 2 : 3;
   } else {
     row = 0;
     col = 0;
@@ -1807,23 +1783,6 @@ function drawVignettes(
       ctx.stroke();
       ctx.restore();
     }
-  }
-
-  // WAAAGH!! Overdrive Emerald-Gold Fire Vignette!
-  if (run.orc.waaaghTimer > 0) {
-    const pulse = 0.75 + 0.25 * Math.sin(run.elapsed * 18);
-    const grad = ctx.createRadialGradient(
-      vp.cssW * 0.5,
-      vp.cssH * 0.5,
-      Math.min(vp.cssW, vp.cssH) * 0.3,
-      vp.cssW * 0.5,
-      vp.cssH * 0.5,
-      Math.max(vp.cssW, vp.cssH) * 0.72,
-    );
-    grad.addColorStop(0, 'rgba(74, 222, 128, 0)');
-    grad.addColorStop(1, `rgba(22, 163, 74, ${0.34 * pulse})`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, vp.cssW, vp.cssH);
   }
 }
 

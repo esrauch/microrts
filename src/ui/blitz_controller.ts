@@ -3,10 +3,9 @@
  * - Quick flick (<120ms): instant full-speed Swift Strike!
  * - Hold-drag (>120ms): Katana-Zero Bullet-Time aim with live Choppa cut laser!
  * - Short tap (<18px) / right-click / pointercancel / Esc: clean cancel (0 pip spent).
- * - Space: WAAAGH!! Overdrive | M: Mute | R: Instant Retry.
+ * - M: Mute | R: Instant Retry.
  */
 import {
-  activateWaaagh,
   buyShopItem,
   createBlitzRun,
   executeSwipeCut,
@@ -38,7 +37,6 @@ interface QaBlitzHandle {
   swipe(dx: number, dy: number): boolean;
   setAim(dx: number, dy: number, slowMo?: boolean): void;
   clearAim(): void;
-  waaagh(): boolean;
   pickBoon(boonId: BoonId): boolean;
   buyShopItem(itemId: string): boolean;
   leaveShop(): boolean;
@@ -230,7 +228,6 @@ export function mountChoppaBlitz(
       qaAimVec = null;
       qaAimSlowMo = false;
     },
-    waaagh: () => activateWaaagh(run),
     pickBoon: (boonId: BoonId) => selectBoon(run, boonId),
     buyShopItem: (itemId: string) => buyShopItem(run, itemId),
     leaveShop: () => leaveShop(run),

@@ -104,19 +104,19 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
   },
   {
     id: 'fury_furnace',
-    name: 'RAGE FURNACE',
+    name: 'SOLAR TRAIL',
     aspect: 'pyro_waaagh',
     color: '#f97316',
     tagLabel: '🔥 FIRE',
-    summary: '+45% WAAAGH!! charge & +1.3s duration.',
+    summary: '+50% longer burning Fire Trails & wider AoE.',
   },
   {
     id: 'blazing_warcry',
-    name: 'WAAAGH INFERNO',
+    name: 'PARRY BLAST',
     aspect: 'pyro_waaagh',
     color: '#f97316',
     tagLabel: '🔥 FIRE',
-    summary: 'WAAAGH!! blasts the whole arena in Fire.',
+    summary: 'Every Parry erupts a huge Fire AoE blast.',
   },
 
   // ⚔ MELEE & ♥ HEARTS
@@ -179,7 +179,7 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     duoRequires: ['pyro_waaagh', 'mork_kreep'],
     color: '#e879f9',
     tagLabel: 'DUO · 🔥×⚔',
-    summary: '3x Blitz triggers a free 1.4s WAAAGH!!',
+    summary: '3x Blitz erupts a Fire Nova & refills all Pips.',
   },
   {
     id: 'thunder_quake',
@@ -201,7 +201,7 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
   },
   {
     id: 'molten_juggernaut',
-    name: '★ MOLTEN RAGE',
+    name: '★ MOLTEN REVENGE',
     aspect: 'duo',
     duoRequires: ['pyro_waaagh', 'iron_crusher'],
     color: '#e879f9',
@@ -224,7 +224,7 @@ export const BLITZ_BOONS: readonly BoonSpec[] = [
     aspect: 'cursed',
     color: '#f43f5e',
     tagLabel: 'CURSED',
-    summary: '+35% Teef & Rage · CURSE: Bosses/Mines deal 2 ♥.',
+    summary: '+35% Teef & All Dmg · CURSE: Bosses/Mines deal 2 ♥.',
   },
   {
     id: 'greed_choppa',

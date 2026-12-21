@@ -103,7 +103,6 @@ export interface OrcAfterimage {
   readonly y: number;
   readonly facing: number;
   readonly pose: OrcState['dashPose'];
-  readonly isWaaagh: boolean;
   age: number;
   duration: number;
 }
@@ -149,9 +148,6 @@ export interface OrcState {
   focus: number; // Seconds remaining (0..maxFocus)
   maxFocus: number;
   parryGraceTimer: number;
-  // Genji Dragonblade -> WAAAGH!! Overdrive
-  rage: number; // 0..100
-  waaaghTimer: number;
   // Visual animation timers + smooth dash interpolation & afterimage trail
   dashAnimTimer: number;
   dashPose: 'slash_a' | 'slash_b' | 'dive' | 'spin' | 'roar';
@@ -295,7 +291,6 @@ export interface SlashRibbon {
   readonly color: string;
   readonly coreColor: string;
   readonly width: number;
-  readonly isWaaagh: boolean;
   age: number;
   duration: number;
 }
