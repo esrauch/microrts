@@ -528,6 +528,63 @@ function loadChamber(run: BlitzRunState, chamberIndex: number): void {
 
   if (meta.isBoss && meta.bossId) {
     run.boss = buildBlitzBoss(meta.bossId, () => run.nextId++);
+    // Give every Boss real arena presence right from second 0 (escorts + patrolling mines)!
+    if (meta.bossId === 'scrap_colossus') {
+      spawnEnemy(run, 'shield_warden', 4.2, 9.6, false);
+      run.mines.push(
+        {
+          id: run.nextId++,
+          pos: { x: 4.5, y: 14.5 },
+          vel: { x: 1.4, y: 0 },
+          radius: 0.72,
+          pulsePhase: 0,
+        },
+        {
+          id: run.nextId++,
+          pos: { x: 13.5, y: 14.5 },
+          vel: { x: -1.4, y: 0 },
+          radius: 0.72,
+          pulsePhase: 1.6,
+        },
+      );
+    } else if (meta.bossId === 'magma_pyrox') {
+      spawnEnemy(run, 'repulsor', 13.6, 8.8, false);
+      run.mines.push(
+        {
+          id: run.nextId++,
+          pos: { x: 4.0, y: 13.2 },
+          vel: { x: 1.6, y: 0.3 },
+          radius: 0.72,
+          pulsePhase: 0,
+        },
+        {
+          id: run.nextId++,
+          pos: { x: 14.0, y: 16.0 },
+          vel: { x: -1.6, y: -0.3 },
+          radius: 0.72,
+          pulsePhase: 2.0,
+        },
+      );
+    } else if (meta.bossId === 'void_archon') {
+      spawnEnemy(run, 'repulsor', 4.2, 8.2, false);
+      spawnEnemy(run, 'sniper', 13.8, 8.2, false);
+      run.mines.push(
+        {
+          id: run.nextId++,
+          pos: { x: 5.5, y: 14.2 },
+          vel: { x: 1.7, y: 0.4 },
+          radius: 0.72,
+          pulsePhase: 0,
+        },
+        {
+          id: run.nextId++,
+          pos: { x: 12.5, y: 16.2 },
+          vel: { x: -1.7, y: -0.4 },
+          radius: 0.72,
+          pulsePhase: 2.1,
+        },
+      );
+    }
     pushBanner(run, `${run.boss.name} — ${run.boss.subtitle}`, '#facc15', 4.5);
   } else if (run.pendingReward === 'grot_pinata') {
     run.boss = null;
@@ -1570,15 +1627,21 @@ function damageEnemy(
   return false;
 }
 
-function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind): boolean {
+function damageBoss(
+  run: BlitzRunState,
+  rawAmount: number,
+  _deathKind: DeathKind,
+  pierceArmor = false,
+): boolean {
   const b = run.boss;
   if (run.phase !== 'playing' || !b || b.hp <= 0) return false;
   if (b.invulnTimer > 0) return false;
 
-  const mult = b.staggerTimer > 0 ? 2.0 : 1.0;
-  // Cap any single damage instance at 20% of Boss max HP so no build can 1-shot a Boss!
-  const singleHitCap = Math.max(80, Math.round(b.maxHp * 0.2));
-  let dmg = Math.min(singleHitCap, Math.max(1, Math.round(rawAmount * mult)));
+  // Boss Armor rewards Parries, Plasma Coils, and Pillar Staggers (2x!) over raw face-spam!
+  const armorMult = b.staggerTimer > 0 ? 2.0 : pierceArmor ? 1.0 : 0.68;
+  // Cap any single damage instance at 18% of Boss max HP so no build can 1-shot a Boss!
+  const singleHitCap = Math.max(80, Math.round(b.maxHp * 0.18));
+  let dmg = Math.min(singleHitCap, Math.max(1, Math.round(rawAmount * armorMult)));
 
   // Hades-style 50% HP Phase-2 Enrage Gate: guarantees every Boss unleashes Phase 2!
   const halfHp = Math.ceil(b.maxHp * 0.5);
@@ -1587,21 +1650,23 @@ function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind
     dmg = Math.max(1, b.hp - halfHp);
     b.phase2Triggered = true;
     b.invulnTimer = 0.55;
+    b.abilityCd = Math.min(b.abilityCd, 0.55);
     triggeredPhase2 = true;
   }
 
   b.hp = Math.max(0, b.hp - dmg);
   b.hitFlash = 0.16;
   run.score += dmg;
-  addRage(run, Math.min(18, dmg * 0.08));
+  // Proportional Rage gain on Boss hits prevents permanent infinite WAAAGH!! loops!
+  addRage(run, Math.min(7, Math.max(1.5, (dmg / Math.max(1, b.maxHp)) * 55)));
 
   if (dmg >= 35) {
     pushFloatText(
       run,
       { x: b.pos.x + (nextRand(run) - 0.5) * 1.4, y: b.pos.y - 1.1 },
-      `-${formatNum(dmg)}${mult > 1 ? '!!' : ''}`,
-      mult > 1 ? '#facc15' : '#f8fafc',
-      mult > 1,
+      `-${formatNum(dmg)}${b.staggerTimer > 0 ? '!!' : ''}`,
+      b.staggerTimer > 0 ? '#facc15' : '#f8fafc',
+      b.staggerTimer > 0,
     );
   }
 
@@ -1615,8 +1680,29 @@ function damageBoss(run: BlitzRunState, rawAmount: number, _deathKind: DeathKind
       color: '#ef4444',
       duration: 0.55,
     });
-    pushCallout(run, 'PHASE 2 ENRAGE!!', '#ef4444', 1.6);
-    pushBanner(run, `${b.name} ENRAGED — FASTER VOLLEYS!!`, '#ef4444', 2.4);
+    pushCallout(run, 'PHASE 2!!', '#ef4444', 1.6);
+    // Deploy Phase-2 Reinforcements & Mine pressure immediately!
+    if (run.enemies.length < 3) {
+      if (b.bossId === 'scrap_colossus') {
+        spawnEnemy(run, 'shield_warden', 4.5, 11.5, false);
+        spawnEnemy(run, 'gunner', 13.5, 11.5, false);
+      } else if (b.bossId === 'magma_pyrox') {
+        spawnEnemy(run, 'repulsor', 4.2, 10.5, false);
+        spawnEnemy(run, 'repulsor', 13.8, 10.5, false);
+      } else {
+        spawnEnemy(run, 'repulsor', 4.2, 10.2, false);
+        spawnEnemy(run, 'shield_warden', 13.8, 10.2, false);
+      }
+    }
+    if (run.mines.length < 3) {
+      run.mines.push({
+        id: run.nextId++,
+        pos: clampArena({ x: 9.0, y: 15.0 }),
+        vel: { x: 1.8, y: 0 },
+        radius: 0.72,
+        pulsePhase: 0.7,
+      });
+    }
     return false;
   }
 
@@ -1717,7 +1803,7 @@ function detonatePlasmaCoil(run: BlitzRunState, prop: BlitzProp): number {
     }
   }
   if (run.boss && run.boss.hp > 0 && dist(prop.pos, run.boss.pos) <= 4.3 + run.boss.radius) {
-    if (damageBoss(run, coilDmg, 'gib')) coilKills += 1;
+    if (damageBoss(run, coilDmg, 'gib', true)) coilKills += 1;
   }
   return coilKills;
 }
@@ -2120,29 +2206,29 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
 
 function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
   b.scriptStep += 1;
+  const enraged = b.hp <= b.maxHp * 0.5;
   const toOrc = Math.atan2(run.orc.pos.y - b.pos.y, run.orc.pos.x - b.pos.x);
   b.facing = toOrc;
 
   if (b.bossId === 'scrap_colossus') {
     const step = b.scriptStep % 3;
     if (step === 1) {
-      // GATLING FAN BARRAGE (5 Deflectable Shells!)
       b.cast = {
         kind: 'gatling_fan',
-        name: 'GATLING BARRAGE (DEFLECT!)',
+        name: 'GATLING BARRAGE',
         elapsed: 0,
-        duration: 1.05,
+        duration: enraged ? 0.68 : 0.85,
         targetPos: { ...run.orc.pos },
         angle: toOrc,
       };
-      pushBanner(run, 'GATLING FAN!! SWIPE ACROSS PINK SHELLS TO DEFLECT!!', '#38bdf8', 2.2);
     } else if (step === 2) {
-      // CRUSHING OVERHEAD SLAM!
+      // Twin-Ring Crushing Slam (on Orc + offset ring in Phase 2!)
+      const slamDur = enraged ? 0.98 : 1.18;
       b.cast = {
         kind: 'overhead_slam',
         name: 'CRUSHING SLAM',
         elapsed: 0,
-        duration: 1.55,
+        duration: slamDur,
         targetPos: { ...run.orc.pos },
         angle: toOrc,
       };
@@ -2151,23 +2237,37 @@ function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
         team: 'enemy',
         kind: 'circle',
         pos: { ...run.orc.pos },
-        radius: 3.7,
+        radius: 3.9,
         damage: 1,
         color: '#ef4444',
         age: 0,
-        duration: 1.55,
+        duration: slamDur,
       });
+      if (enraged) {
+        run.telegraphs.push({
+          id: run.nextId++,
+          team: 'enemy',
+          kind: 'circle',
+          pos: { ...b.pos },
+          radius: 4.2,
+          damage: 1,
+          color: '#f97316',
+          age: 0,
+          duration: slamDur + 0.35,
+        });
+      }
     } else {
-      // BULL-CHARGE! Bait into Obsidian Pillar for 3.5s 2x STAGGER!
+      // Fast Bull-Charge — bait into Obsidian Pillar for 2x Stagger!
       const endPos = clampArena({
-        x: b.pos.x + Math.cos(toOrc) * 14,
-        y: b.pos.y + Math.sin(toOrc) * 14,
+        x: b.pos.x + Math.cos(toOrc) * 15,
+        y: b.pos.y + Math.sin(toOrc) * 15,
       });
+      const chargeDur = enraged ? 0.95 : 1.15;
       b.cast = {
         kind: 'bull_charge',
-        name: 'BULL-CHARGE (BAIT TO PILLAR!)',
+        name: 'BULL-CHARGE',
         elapsed: 0,
-        duration: 1.55,
+        duration: chargeDur,
         targetPos: endPos,
         angle: toOrc,
       };
@@ -2177,65 +2277,76 @@ function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
         kind: 'line',
         pos: { ...b.pos },
         endPos,
-        width: 2.6,
-        radius: 14,
+        width: 2.9,
+        radius: 15,
         damage: 0,
         color: '#facc15',
         age: 0,
-        duration: 1.55,
+        duration: chargeDur,
       });
-      pushBanner(run, 'BULL-CHARGE!! BAIT COLOSSUS INTO A PILLAR FOR 2x STUN!', '#facc15', 2.4);
     }
     return;
   }
 
-  // Boss 3: Void Archon Nyx & Solaris!
+  // Boss 3: Void Archon Nyx!
   if (b.bossId === 'void_archon') {
     const step = b.scriptStep % 3;
     if (step === 1) {
       b.cast = {
         kind: 'void_orb_barrage',
-        name: 'VOID ORB BARRAGE (PARRY!)',
+        name: 'VOID ORB BARRAGE',
         elapsed: 0,
-        duration: 1.05,
+        duration: enraged ? 0.65 : 0.82,
         targetPos: { ...run.orc.pos },
         angle: toOrc,
       };
-      pushBanner(run, 'VOID ORB BARRAGE!! PARRY ORBS BACK INTO NYX!', '#a855f7', 2.3);
     } else if (step === 2) {
-      // SOLAR CROSS-BEAMS (1 vertical + 1 horizontal band -> zip into a safe corner!)
-      const vx = run.orc.pos.x < 9 ? 6 : 12;
-      const hy = run.orc.pos.y < 12 ? 9 : 15;
+      // Solar Cross-Beams + Phase-2 center Nova!
+      const vx = run.orc.pos.x < 9 ? 5.8 : 12.2;
+      const hy = run.orc.pos.y < 12 ? 9.2 : 15.2;
+      const beamDur = enraged ? 1.12 : 1.32;
       run.telegraphs.push({
         id: run.nextId++,
         team: 'enemy',
         kind: 'band',
         pos: { x: vx, y: ARENA_H * 0.5 },
-        radius: 2.6,
-        bandXMin: vx - 2.6,
-        bandXMax: vx + 2.6,
+        radius: 2.8,
+        bandXMin: vx - 2.8,
+        bandXMax: vx + 2.8,
         damage: 1,
         color: '#facc15',
         age: 0,
-        duration: 1.85,
+        duration: beamDur,
       });
       run.telegraphs.push({
         id: run.nextId++,
         team: 'enemy',
         kind: 'band',
         pos: { x: ARENA_W * 0.5, y: hy },
-        radius: 2.6,
-        bandYMin: hy - 2.6,
-        bandYMax: hy + 2.6,
+        radius: 2.8,
+        bandYMin: hy - 2.8,
+        bandYMax: hy + 2.8,
         damage: 1,
         color: '#facc15',
         age: 0,
-        duration: 1.85,
+        duration: beamDur,
       });
-      pushBanner(run, 'SOLAR CROSS-BEAMS!! ZIP INTO A SAFE QUADRANT!', '#facc15', 2.3);
-      b.abilityCd = 3.1;
+      if (enraged) {
+        run.telegraphs.push({
+          id: run.nextId++,
+          team: 'enemy',
+          kind: 'circle',
+          pos: { ...run.orc.pos },
+          radius: 3.4,
+          damage: 1,
+          color: '#e879f9',
+          age: 0,
+          duration: beamDur + 0.4,
+        });
+      }
+      b.abilityCd = enraged ? 1.35 : 1.75;
     } else {
-      // WARP BLINK & VOID DONUT + 2 Void Swarmers
+      // Warp Blink & Tight Void Donut + Swarmers
       b.pos = clampArena({
         x: b.pos.x < 9 ? 12.8 : 5.2,
         y: 6.2 + nextRand(run) * 4.5,
@@ -2245,19 +2356,18 @@ function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
         team: 'enemy',
         kind: 'donut',
         pos: { ...b.pos },
-        innerRadius: 3.8,
-        radius: 15.0,
+        innerRadius: 3.3,
+        radius: 15.5,
         damage: 1,
         color: '#a855f7',
         age: 0,
-        duration: 1.9,
+        duration: enraged ? 1.18 : 1.38,
       });
-      if (run.enemies.length < 2) {
+      if (run.enemies.length < 3) {
         spawnEnemy(run, 'swarmer', b.pos.x - 2.2, b.pos.y + 1.8);
         spawnEnemy(run, 'swarmer', b.pos.x + 2.2, b.pos.y + 1.8);
       }
-      pushBanner(run, 'WARP DONUT!! ZIP INSIDE NYX RING & MULTI-SLICE!', '#e879f9', 2.3);
-      b.abilityCd = 3.3;
+      b.abilityCd = enraged ? 1.4 : 1.85;
     }
     return;
   }
@@ -2265,19 +2375,18 @@ function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
   // Boss 2: Magma Overlord Pyrox!
   const step = b.scriptStep % 3;
   if (step === 1) {
-    // FIREBALL VOLLEY (5 Deflectable Fireballs!)
     b.cast = {
       kind: 'fireball_volley',
-      name: 'MAGMA VOLLEY (DEFLECT!)',
+      name: 'MAGMA VOLLEY',
       elapsed: 0,
-      duration: 1.0,
+      duration: enraged ? 0.65 : 0.82,
       targetPos: { ...run.orc.pos },
       angle: toOrc,
     };
-    pushBanner(run, 'MAGMA VOLLEY!! CROSS-SLASH FIREBALLS BACK AT PYROX!', '#38bdf8', 2.2);
   } else if (step === 2) {
-    // 3-BAND MAGMA SAFETY DANCE (2 of 3 lanes erupt!)
+    // 3-Band Magma Safety Dance (with a staggered 2nd shifted wave in Phase 2!)
     const safeLane = Math.floor(b.scriptStep / 3) % 3;
+    const danceDur = enraged ? 1.15 : 1.35;
     for (let lane = 0; lane < 3; lane++) {
       if (lane === safeLane) continue;
       run.telegraphs.push({
@@ -2291,37 +2400,53 @@ function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
         damage: 1,
         color: '#f97316',
         age: 0,
-        duration: 1.9,
+        duration: danceDur,
       });
     }
-    const laneName = safeLane === 0 ? 'LEFT' : safeLane === 1 ? 'CENTER' : 'RIGHT';
-    pushBanner(run, `MAGMA DANCE!! SWIFT-STRIKE TO SAFE ${laneName} LANE!`, '#facc15', 2.4);
-    b.abilityCd = 3.2;
+    if (enraged) {
+      const nextSafe = (safeLane + 1) % 3;
+      for (let lane = 0; lane < 3; lane++) {
+        if (lane === nextSafe) continue;
+        run.telegraphs.push({
+          id: run.nextId++,
+          team: 'enemy',
+          kind: 'band',
+          pos: { x: lane * 6 + 3, y: ARENA_H * 0.5 },
+          radius: 3,
+          bandXMin: lane * 6,
+          bandXMax: (lane + 1) * 6,
+          damage: 1,
+          color: '#ef4444',
+          age: 0,
+          duration: danceDur + 1.05,
+        });
+      }
+    }
+    b.abilityCd = enraged ? 1.55 : 1.85;
   } else {
-    // MOLTEN DONUT RING (Zip INSIDE eye!) + Drop 1 Spiked Mine
+    // Tight Molten Donut Ring + Drifting Lava Mine
     run.telegraphs.push({
       id: run.nextId++,
       team: 'enemy',
       kind: 'donut',
       pos: { ...b.pos },
-      innerRadius: 3.6,
-      radius: 14.5,
+      innerRadius: 3.2,
+      radius: 15.0,
       damage: 1,
       color: '#f97316',
       age: 0,
-      duration: 1.95,
+      duration: enraged ? 1.18 : 1.38,
     });
-    if (run.mines.length < 3) {
+    if (run.mines.length < 4) {
       run.mines.push({
         id: run.nextId++,
         pos: clampArena({ x: 3.5 + nextRand(run) * 11, y: 12 + nextRand(run) * 7 }),
-        vel: { x: (nextRand(run) - 0.5) * 1.4, y: 0 },
+        vel: { x: (nextRand(run) - 0.5) * 2.2, y: 0 },
         radius: 0.72,
         pulsePhase: 0,
       });
     }
-    pushBanner(run, 'MOLTEN DONUT!! ZIP INSIDE PYROX RING TO DODGE & SLICE!', '#f97316', 2.4);
-    b.abilityCd = 3.4;
+    b.abilityCd = enraged ? 1.4 : 1.85;
   }
 }
 
@@ -2329,18 +2454,19 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
   const cast = b.cast;
   b.cast = null;
   if (!cast) return;
+  const enraged = b.hp <= b.maxHp * 0.5;
 
   if (cast.kind === 'void_orb_barrage') {
-    const enraged = b.hp <= b.maxHp * 0.5;
-    const count = enraged ? 5 : 4;
-    const spread = 0.98;
+    const count = enraged ? 7 : 5;
+    const spread = enraged ? 1.25 : 1.02;
+    const spd = enraged ? 7.6 : 6.8;
     for (let i = 0; i < count; i++) {
       const ang = cast.angle - spread * 0.5 + (spread * i) / (count - 1);
       run.projectiles.push({
         id: run.nextId++,
         team: 'enemy',
         pos: { x: b.pos.x + Math.cos(ang) * 1.7, y: b.pos.y + Math.sin(ang) * 1.7 },
-        vel: { x: Math.cos(ang) * 6.0, y: Math.sin(ang) * 6.0 },
+        vel: { x: Math.cos(ang) * spd, y: Math.sin(ang) * spd },
         radius: 0.54,
         damage: 1,
         deflectable: true,
@@ -2353,15 +2479,14 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
       });
     }
     emitAudio(run, 'boss_slam');
-    b.abilityCd = enraged ? 2.6 : 3.2;
+    b.abilityCd = enraged ? 1.25 : 1.75;
     return;
   }
 
   if (cast.kind === 'gatling_fan' || cast.kind === 'fireball_volley') {
-    const enraged = b.hp <= b.maxHp * 0.5;
-    const count = enraged ? 6 : 5;
-    const spread = enraged ? 1.02 : 0.88;
-    const spd = cast.kind === 'fireball_volley' ? 6.5 : 6.0;
+    const count = enraged ? 7 : 5;
+    const spread = enraged ? 1.18 : 0.96;
+    const spd = (cast.kind === 'fireball_volley' ? 7.4 : 6.8) * (enraged ? 1.1 : 1.0);
     const col = cast.kind === 'fireball_volley' ? '#f97316' : '#f472b6';
     for (let i = 0; i < count; i++) {
       const ang = cast.angle - spread * 0.5 + (spread * i) / (count - 1);
@@ -2381,23 +2506,18 @@ function finishBossCast(run: BlitzRunState, b: BlitzBoss): void {
         life: 4.2,
       });
     }
-    if (enraged && run.enemies.length === 0) {
-      // Phase-2 Boss Enrage summons a flank escort so you can't just stand still!
-      spawnEnemy(run, b.bossId === 'magma_pyrox' ? 'repulsor' : 'shield_warden', 9.0, 12.2, false);
-      pushCallout(run, 'BOSS ENRAGED!! ESCORT DEPLOYED!', '#ef4444', 1.45);
-    }
     emitAudio(run, 'boss_slam');
-    b.abilityCd = enraged ? 2.6 : 3.2;
+    b.abilityCd = enraged ? 1.25 : 1.75;
   } else if (cast.kind === 'overhead_slam') {
     emitAudio(run, 'boss_slam');
     pushShake(run, 12);
-    b.abilityCd = 3.0;
+    b.abilityCd = enraged ? 1.2 : 1.65;
   } else if (cast.kind === 'bull_charge') {
     b.charging = true;
     b.chargeDir = { x: Math.cos(cast.angle), y: Math.sin(cast.angle) };
-    b.chargeTimer = 1.3;
+    b.chargeTimer = 1.15;
     emitAudio(run, 'boss_slam');
-    b.abilityCd = 3.4;
+    b.abilityCd = enraged ? 1.35 : 1.85;
   }
 }
 
@@ -2731,8 +2851,8 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
       b.staggerTimer = Math.max(0, b.staggerTimer - dt);
     } else if (b.charging) {
       b.chargeTimer = Math.max(0, b.chargeTimer - dt);
-      const nx = b.pos.x + b.chargeDir.x * 10.2 * dt;
-      const ny = b.pos.y + b.chargeDir.y * 10.2 * dt;
+      const nx = b.pos.x + b.chargeDir.x * 12.6 * dt;
+      const ny = b.pos.y + b.chargeDir.y * 12.6 * dt;
       const hitWall = nx <= 1.35 || nx >= ARENA_W - 1.35 || ny <= 1.45 || ny >= ARENA_H - 1.35;
       b.pos = clampArena({ x: nx, y: ny });
 
@@ -2754,8 +2874,8 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
             duration: 0.55,
           });
           const crashDmg = Math.round(computeOrcStats(run).meleeDmg * 2.2);
-          damageBoss(run, crashDmg, 'pancake');
-          pushCallout(run, 'PILLAR CRASH!! 2x STUN!!', '#facc15', 1.6);
+          damageBoss(run, crashDmg, 'pancake', true);
+          pushCallout(run, 'STUN 2x!!', '#facc15', 1.6);
           run.orc.dashPips = run.orc.maxDashPips;
           crashed = true;
           break;
@@ -2771,12 +2891,29 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     } else {
       const d = dist(b.pos, orc.pos);
       b.facing = Math.atan2(orc.pos.y - b.pos.y, orc.pos.x - b.pos.x);
-      if (d > b.radius + orc.radius + 1.8) {
-        const step = 1.45 * dt;
+      if (d > b.radius + orc.radius + 1.2) {
+        const step = (b.hp <= b.maxHp * 0.5 ? 2.8 : 2.2) * dt;
         b.pos.x += Math.cos(b.facing) * step;
         b.pos.y += Math.sin(b.facing) * step;
         b.walkCycle += step;
         b.pos = clampArena(b.pos);
+      } else if (
+        b.abilityCd > 0.35 &&
+        !run.telegraphs.some((t) => t.team === 'enemy' && t.kind === 'circle')
+      ) {
+        // Anti-Face-Camp Cleave Punish! Lingering on top of the Boss triggers a fast 0.78s stomp nova!
+        run.telegraphs.push({
+          id: run.nextId++,
+          team: 'enemy',
+          kind: 'circle',
+          pos: { ...b.pos },
+          radius: b.radius + 2.3,
+          damage: 1,
+          color: '#ef4444',
+          age: 0,
+          duration: 0.78,
+        });
+        b.abilityCd = Math.max(0.45, b.abilityCd - 0.85);
       }
       b.abilityCd -= dt;
       if (b.abilityCd <= 0) triggerBossAbility(run, b);
@@ -2874,7 +3011,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         const rawBossDmg = isSplit ? Math.round(bStats.parryBossDmg * 0.52) : bStats.parryBossDmg;
         const capPerProj = Math.round(run.boss.maxHp * (isSplit ? 0.018 : 0.04));
         const bossBulletDmg = Math.min(rawBossDmg, Math.max(12, capPerProj));
-        const killedBoss = damageBoss(run, bossBulletDmg, 'gib');
+        const killedBoss = damageBoss(run, bossBulletDmg, 'gib', true);
         consumed = true;
         if (killedBoss) break;
       }
