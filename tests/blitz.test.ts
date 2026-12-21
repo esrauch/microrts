@@ -660,7 +660,7 @@ describe('CHOPPA BLITZ simulation', () => {
     const trail = run.telegraphs.find((t) => t.kind === 'fire_trail');
     expect(trail).toBeDefined();
     expect(trail!.radius).toBeCloseTo(Math.max(1.2, afterFire2.fireRadius * 0.65), 2);
-    expect(trail!.damage).toBe(Math.round(afterFire2.fireDmg * 0.48));
+    expect(trail!.damage).toBe(Math.round(afterFire2.fireDmg * 0.32));
 
     // 1st Lightning boon unlocks M-N Chain Lightning; 2nd grows both Lightning Dmg AND M-N jumps!
     run.phase = 'boon_draft';
@@ -711,6 +711,43 @@ describe('CHOPPA BLITZ simulation', () => {
       expect(run.boss).not.toBeNull();
       expect(run.boss!.hp).toBeGreaterThanOrEqual(Math.floor(startBossHp * 0.5));
     }
+
+    // Shielded & Dome enemies stay relevant even with Fire + Lightning!
+    startBlitzRun(run, 1);
+    run.boons = ['storm_wake', 'arc_surge', 'magma_trail', 'cinder_nova'];
+    run.boonRarities = {
+      storm_wake: 'epic',
+      arc_surge: 'epic',
+      magma_trail: 'epic',
+      cinder_nova: 'epic',
+    };
+    const rep = run.enemies.find((e) => e.archetype === 'repulsor')!;
+    const warden = run.enemies.find((e) => e.archetype === 'shield_warden')!;
+    const repStartHp = rep.hp;
+    const wardenStartHp = warden.hp;
+    // Place Orc far from both and swipe empty air -> ZERO whiff-cast Chain Lightning!
+    run.orc.pos = { x: 2, y: 21 };
+    run.mines = [];
+    run.props = [];
+    executeSwipeCut(run, 5, 0);
+    expect(rep.hp).toBe(repStartHp);
+    expect(warden.hp).toBe(wardenStartHp);
+
+    // Kill a trooper right next to both Repulsor and Shield-Warden -> Fire Nova + Lightning trigger:
+    // Repulsor Dome takes 0 damage (immune until parried!), Shield-Warden resists 80%!
+    const fodder = run.enemies.find((e) => e.archetype === 'trooper' || e.archetype === 'gunner')!;
+    fodder.hp = 10;
+    fodder.pos = { x: 9.0, y: 10.0 };
+    rep.pos = { x: 11.4, y: 10.0 };
+    warden.pos = { x: 6.4, y: 10.0 };
+    warden.facing = 0;
+    run.orc.pos = { x: 9.0, y: 13.5 };
+    run.orc.swipeCd = 0;
+    run.orc.dashPips = 3;
+    executeSwipeCut(run, 0, -6.5);
+    expect(rep.hp).toBe(repStartHp); // 360° Aegis Dome is 100% immune to Fire & Lightning!
+    expect(warden.hp).toBeLessThan(wardenStartHp);
+    expect(warden.hp).toBeGreaterThan(wardenStartHp * 0.65); // Front Shield resists 90% elemental dmg!
 
     // Per-chamber geometric Gold & HP curves scale cleanly across 12 chambers!
     expect(getChamberGoldScale(0)).toBe(1);

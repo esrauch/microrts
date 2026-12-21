@@ -138,7 +138,31 @@ function addTeef(run: BlitzRunState, baseAmount: number): void {
   run.teef += Math.max(1, Math.round(baseAmount * mult));
 }
 
-/** Unified ⚡ Lightning M–N Chain-Jump strike! Jumps enemy-to-enemy drawing crisp cyan arcs. */
+/**
+ * Applies Fire / Lightning / AoE proc damage respecting enemy defenses:
+ * - Active Aegis Repulsor 360° Dome = IMMUNE (0 dmg) until shattered by Parry / Coil / WAAAGH!!
+ * - Active Shield-Warden Front Shield = 80% elemental resistance until flanked or shattered!
+ */
+function damageEnemyElemental(
+  run: BlitzRunState,
+  enemy: BlitzEnemy,
+  rawAmount: number,
+  deathKind: DeathKind,
+): boolean {
+  if (run.phase !== 'playing' || enemy.hp <= 0) return false;
+  const pierce = run.orc.waaaghTimer > 0;
+  if (enemy.repulsorBubble && !pierce) {
+    spawnParticles(run, enemy.pos, 5, '#e879f9', '#38bdf8', 2, 7, 1.5, 3, 0.1, 0.25, true);
+    return false;
+  }
+  if (enemy.shieldFront && !pierce) {
+    spawnParticles(run, enemy.pos, 4, '#38bdf8', '#facc15', 2, 6, 1.5, 2.5, 0.1, 0.22, true);
+    return damageEnemy(run, enemy, Math.max(1, Math.round(rawAmount * 0.1)), 0, deathKind);
+  }
+  return damageEnemy(run, enemy, rawAmount, 0, deathKind);
+}
+
+/** Unified ⚡ Lightning M–N Chain-Jump strike! Skips immune Repulsor Domes & resists Front Shields. */
 function triggerChainLightning(
   run: BlitzRunState,
   origin: Vec2,
@@ -148,6 +172,7 @@ function triggerChainLightning(
   color = '#38bdf8',
 ): number {
   const totalJumps = minJumps + Math.floor(nextRand(run) * Math.max(1, maxJumps - minJumps + 1));
+  const pierce = run.orc.waaaghTimer > 0;
   let curPos = { ...origin };
   const hitIds = new Set<number>();
   let kills = 0;
@@ -157,8 +182,9 @@ function triggerChainLightning(
     let bestD = Infinity;
     for (const e of run.enemies) {
       if (e.hp <= 0 || hitIds.has(e.id)) continue;
+      if (e.repulsorBubble && !pierce) continue;
       const d = dist(curPos, e.pos);
-      if (d <= 9.5 && d < bestD) {
+      if (d <= 8.5 && d < bestD) {
         bestD = d;
         bestEnemy = e;
       }
@@ -173,7 +199,7 @@ function triggerChainLightning(
         duration: 0.28,
       });
       curPos = { ...bestEnemy.pos };
-      if (damageEnemy(run, bestEnemy, dmg, 0, 'electrocute')) kills += 1;
+      if (damageEnemyElemental(run, bestEnemy, dmg, 'electrocute')) kills += 1;
     } else if (run.boss && run.boss.hp > 0 && !hitIds.has(run.boss.id)) {
       hitIds.add(run.boss.id);
       pushVfx(run, {
@@ -192,7 +218,7 @@ function triggerChainLightning(
   return kills;
 }
 
-/** Unified 🔥 Fire AoE explosion! Always scales with Fire Damage & Fire Radius and clears Mines. */
+/** Unified 🔥 Fire AoE explosion! Respects Repulsor Dome immunity & Shield-Warden resistance. */
 function triggerFireAoE(
   run: BlitzRunState,
   center: Vec2,
@@ -221,7 +247,7 @@ function triggerFireAoE(
       other.id !== ignoreEnemyId &&
       dist(center, other.pos) <= radius + other.radius
     ) {
-      if (damageEnemy(run, other, dmg, 0, 'incinerate')) kills += 1;
+      if (damageEnemyElemental(run, other, dmg, 'incinerate')) kills += 1;
     }
   }
   if (run.boss && run.boss.hp > 0 && dist(center, run.boss.pos) <= radius + run.boss.radius) {
@@ -1599,7 +1625,7 @@ function killEnemy(
   // Unified 🔥 Fire AoE Nova on kills whenever Fire is unlocked!
   const killStats = computeOrcStats(run);
   if (killStats.fireUnlocked) {
-    const novaMult = hasBoon(run, 'cinder_nova') ? 1.15 : 0.72;
+    const novaMult = hasBoon(run, 'cinder_nova') ? 0.95 : 0.6;
     triggerFireAoE(
       run,
       enemy.pos,
@@ -1751,7 +1777,7 @@ function detonateMercifulMarks(run: BlitzRunState): void {
         color: '#e879f9',
         duration: 0.35,
       });
-      damageEnemy(run, e, doomDmg, 0, 'electrocute');
+      damageEnemyElemental(run, e, doomDmg, 'electrocute');
     }
   }
   if (run.boss && run.boss.hp > 0 && run.boss.doomMarked) {
@@ -2084,13 +2110,14 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     }
   }
 
-  // Unified Elemental Triggers along every Swift Strike!
-  // 1. ⚡ LIGHTNING: Chains to M–N enemies from landing point!
-  if (stats.lightningUnlocked) {
+  // Unified Elemental Triggers along Swift Strikes (require contact — no whiff-casting in empty air!)
+  const landedContact = hitAny || deflects > 0;
+  // 1. ⚡ LIGHTNING: Chains to M–N enemies from landing point on hit or parry!
+  if (stats.lightningUnlocked && landedContact) {
     kills += triggerChainLightning(
       run,
       end,
-      stats.lightningDmg,
+      Math.round(stats.lightningDmg * 0.65),
       stats.lightningMinJumps,
       stats.lightningMaxJumps,
     );
@@ -2106,8 +2133,8 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     }
     detonateMercifulMarks(run);
   }
-  // 2. 🔥 FIRE: Always leaves an AoE Fire Trail scaled by Fire Damage & Fire Radius!
-  if (stats.fireUnlocked) {
+  // 2. 🔥 FIRE: Leaves an AoE Fire Trail (skipped if stopped cold by a front shield/dome!)
+  if (stats.fireUnlocked && (blockedCount === 0 || landedContact)) {
     run.telegraphs.push({
       id: run.nextId++,
       team: 'player',
@@ -2115,15 +2142,15 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
       pos: { ...start },
       endPos: { ...end },
       radius: Math.max(1.2, stats.fireRadius * 0.65),
-      damage: Math.round(stats.fireDmg * 0.48),
+      damage: Math.round(stats.fireDmg * 0.32),
       color: '#f97316',
       age: 0,
-      duration: 2.5,
-      tickTimer: 0.35,
+      duration: 2.0,
+      tickTimer: 0.45,
     });
   }
-  if (hasBoon(run, 'aftershock_dive')) {
-    const aftDmg = Math.round(stats.meleeDmg * 0.85);
+  if (hasBoon(run, 'aftershock_dive') && (blockedCount === 0 || landedContact)) {
+    const aftDmg = Math.round(stats.meleeDmg * 0.75);
     pushVfx(run, {
       kind: 'ring_burst',
       pos: { ...end },
@@ -2133,14 +2160,16 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     });
     for (const e of run.enemies) {
       if (e.hp > 0 && dist(end, e.pos) <= 2.9 + e.radius) {
-        e.stunTimer = Math.max(e.stunTimer, 1.0);
-        if (damageEnemy(run, e, aftDmg, slashAngle, 'pancake')) kills += 1;
+        if (!e.repulsorBubble && !e.shieldFront) {
+          e.stunTimer = Math.max(e.stunTimer, 1.0);
+        }
+        if (damageEnemyElemental(run, e, aftDmg, 'pancake')) kills += 1;
       }
     }
     if (run.boss && run.boss.hp > 0 && dist(end, run.boss.pos) <= 2.9 + run.boss.radius) {
       damageBoss(run, aftDmg, 'pancake');
     }
-    if (hasBoon(run, 'thunder_quake') && stats.lightningUnlocked) {
+    if (hasBoon(run, 'thunder_quake') && stats.lightningUnlocked && landedContact) {
       kills += triggerChainLightning(
         run,
         end,
@@ -3087,11 +3116,11 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
     if ((t.kind === 'fire_trail' || t.kind === 'lightning_trail') && t.endPos) {
       t.tickTimer = (t.tickTimer ?? 0.3) - dt;
       if (t.tickTimer <= 0) {
-        t.tickTimer = t.kind === 'lightning_trail' ? 0.3 : 0.45;
+        t.tickTimer = t.kind === 'lightning_trail' ? 0.35 : 0.6;
         const dKind: DeathKind = t.kind === 'lightning_trail' ? 'electrocute' : 'incinerate';
         for (const e of run.enemies) {
           if (e.hp > 0 && pointToSegment(e.pos, t.pos, t.endPos).dist <= t.radius + e.radius) {
-            damageEnemy(run, e, t.damage, 0, dKind);
+            damageEnemyElemental(run, e, t.damage, dKind);
           }
         }
         if (

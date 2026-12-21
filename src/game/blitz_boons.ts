@@ -260,9 +260,9 @@ export function getChamberGoldScale(chamberIndex: number): number {
   return Math.pow(1.3, Math.max(0, chamberIndex));
 }
 
-/** Per-chamber geometric Enemy/Boss HP curve (~1.40x per chamber -> ~3.8x per Biome!) */
+/** Per-chamber geometric Enemy/Boss HP curve (~1.43x per chamber -> ~4.2x per Biome!) */
 export function getChamberHpScale(chamberIndex: number): number {
-  return Math.pow(1.4, Math.max(0, chamberIndex));
+  return Math.pow(1.43, Math.max(0, chamberIndex));
 }
 
 export function getBoonPowerMultiplier(
