@@ -2361,19 +2361,27 @@ function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
         duration: beamDur,
       });
       if (enraged) {
-        run.telegraphs.push({
-          id: run.nextId++,
-          team: 'enemy',
-          kind: 'circle',
-          pos: { ...run.orc.pos },
-          radius: 3.4,
-          damage: 1,
-          color: '#e879f9',
-          age: 0,
-          duration: beamDur + 0.4,
-        });
+        // Phase-2 Solar Cross adds 2 crisp parryable Void Orbs without cluttering the safe quadrants!
+        for (const off of [-0.28, 0.28]) {
+          const ang = toOrc + off;
+          run.projectiles.push({
+            id: run.nextId++,
+            team: 'enemy',
+            pos: { x: b.pos.x + Math.cos(ang) * 1.7, y: b.pos.y + Math.sin(ang) * 1.7 },
+            vel: { x: Math.cos(ang) * 6.8, y: Math.sin(ang) * 6.8 },
+            radius: 0.52,
+            damage: 1,
+            deflectable: true,
+            color: '#a855f7',
+            bouncesLeft: 0,
+            homing: false,
+            sourceId: b.id,
+            age: 0,
+            life: 4.4,
+          });
+        }
       }
-      b.abilityCd = enraged ? 1.35 : 1.75;
+      b.abilityCd = enraged ? 1.25 : 1.7;
     } else {
       // Warp Blink & Tight Void Donut + Swarmers
       b.pos = clampArena({
@@ -2413,9 +2421,9 @@ function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
       angle: toOrc,
     };
   } else if (step === 2) {
-    // 3-Band Magma Safety Dance (with a staggered 2nd shifted wave in Phase 2!)
+    // 3-Band Magma Safety Dance — ALWAYS leaves 1 crystal-clear safe lane (NEVER overlaps all 3!)
     const safeLane = Math.floor(b.scriptStep / 3) % 3;
-    const danceDur = enraged ? 1.15 : 1.35;
+    const danceDur = enraged ? 1.22 : 1.4;
     for (let lane = 0; lane < 3; lane++) {
       if (lane === safeLane) continue;
       run.telegraphs.push({
@@ -2433,49 +2441,51 @@ function triggerBossAbility(run: BlitzRunState, b: BlitzBoss): void {
       });
     }
     if (enraged) {
-      const nextSafe = (safeLane + 1) % 3;
-      for (let lane = 0; lane < 3; lane++) {
-        if (lane === nextSafe) continue;
-        run.telegraphs.push({
+      // Phase-2 Dance adds 2 crisp parryable fireballs while keeping the safe lane 100% readable!
+      for (const off of [-0.24, 0.24]) {
+        const ang = toOrc + off;
+        run.projectiles.push({
           id: run.nextId++,
           team: 'enemy',
-          kind: 'band',
-          pos: { x: lane * 6 + 3, y: ARENA_H * 0.5 },
-          radius: 3,
-          bandXMin: lane * 6,
-          bandXMax: (lane + 1) * 6,
+          pos: { x: b.pos.x + Math.cos(ang) * 1.6, y: b.pos.y + Math.sin(ang) * 1.6 },
+          vel: { x: Math.cos(ang) * 6.8, y: Math.sin(ang) * 6.8 },
+          radius: 0.45,
           damage: 1,
-          color: '#ef4444',
+          deflectable: true,
+          color: '#f97316',
+          bouncesLeft: 0,
+          homing: false,
+          sourceId: b.id,
           age: 0,
-          duration: danceDur + 1.05,
+          life: 4.2,
         });
       }
     }
-    b.abilityCd = enraged ? 1.55 : 1.85;
+    b.abilityCd = enraged ? 1.25 : 1.7;
   } else {
-    // Tight Molten Donut Ring + Drifting Lava Mine
+    // Tight Molten Donut Ring (Safe Eye stays 100% clear of other telegraphs!) + Drifting Mine
     run.telegraphs.push({
       id: run.nextId++,
       team: 'enemy',
       kind: 'donut',
       pos: { ...b.pos },
-      innerRadius: 3.2,
+      innerRadius: 3.3,
       radius: 15.0,
       damage: 1,
       color: '#f97316',
       age: 0,
-      duration: enraged ? 1.18 : 1.38,
+      duration: enraged ? 1.24 : 1.42,
     });
-    if (run.mines.length < 4) {
+    if (run.mines.length < 3) {
       run.mines.push({
         id: run.nextId++,
         pos: clampArena({ x: 3.5 + nextRand(run) * 11, y: 12 + nextRand(run) * 7 }),
-        vel: { x: (nextRand(run) - 0.5) * 2.2, y: 0 },
+        vel: { x: (nextRand(run) - 0.5) * 2.0, y: 0 },
         radius: 0.72,
         pulsePhase: 0,
       });
     }
-    b.abilityCd = enraged ? 1.4 : 1.85;
+    b.abilityCd = enraged ? 1.25 : 1.7;
   }
 }
 
@@ -2919,33 +2929,40 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
       if (b.cast.elapsed >= b.cast.duration) finishBossCast(run, b);
     } else {
       const d = dist(b.pos, orc.pos);
+      const hasArenaTelegraph = run.telegraphs.some(
+        (t) => t.team === 'enemy' && (t.kind === 'band' || t.kind === 'donut'),
+      );
       b.facing = Math.atan2(orc.pos.y - b.pos.y, orc.pos.x - b.pos.x);
       if (d > b.radius + orc.radius + 1.2) {
-        const step = (b.hp <= b.maxHp * 0.5 ? 2.8 : 2.2) * dt;
+        const step = (b.hp <= b.maxHp * 0.5 ? 2.6 : 2.1) * dt;
         b.pos.x += Math.cos(b.facing) * step;
         b.pos.y += Math.sin(b.facing) * step;
         b.walkCycle += step;
         b.pos = clampArena(b.pos);
       } else if (
+        !hasArenaTelegraph &&
         b.abilityCd > 0.35 &&
         !run.telegraphs.some((t) => t.team === 'enemy' && t.kind === 'circle')
       ) {
-        // Anti-Face-Camp Cleave Punish! Lingering on top of the Boss triggers a fast 0.78s stomp nova!
+        // Anti-Face-Camp Cleave Punish! Never fires inside a Donut/Band safe zone!
         run.telegraphs.push({
           id: run.nextId++,
           team: 'enemy',
           kind: 'circle',
           pos: { ...b.pos },
-          radius: b.radius + 2.3,
+          radius: b.radius + 2.2,
           damage: 1,
           color: '#ef4444',
           age: 0,
-          duration: 0.78,
+          duration: 0.85,
         });
-        b.abilityCd = Math.max(0.45, b.abilityCd - 0.85);
+        b.abilityCd = Math.max(0.55, b.abilityCd - 0.75);
       }
-      b.abilityCd -= dt;
-      if (b.abilityCd <= 0) triggerBossAbility(run, b);
+      // Pause next Boss ability while an arena-wide Band/Donut resolves so red telegraphs NEVER stack!
+      if (!hasArenaTelegraph) {
+        b.abilityCd -= dt;
+        if (b.abilityCd <= 0) triggerBossAbility(run, b);
+      }
     }
   }
   if (run.phase !== 'playing') return;

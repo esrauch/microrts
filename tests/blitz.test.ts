@@ -369,6 +369,19 @@ describe('CHOPPA BLITZ simulation', () => {
       expect(run.boss!.hp).toBeLessThan(fullHp);
       expect(run.boss!.hp).toBeGreaterThan(fullHp * 0.25);
 
+      // Boss 2 Phase-2 Magma Dance NEVER paints all 3 lanes red simultaneously, and pauses next cast!
+      run.boss!.hp = Math.floor(run.boss!.maxHp * 0.4);
+      run.boss!.scriptStep = 1; // next step (% 3 === 2) is Magma Safety Dance
+      run.boss!.abilityCd = 0.01;
+      run.boss!.cast = null;
+      run.telegraphs = [];
+      stepBlitz(run, 0.05, false);
+      const bands = run.telegraphs.filter((t) => t.team === 'enemy' && t.kind === 'band');
+      expect(bands.length).toBe(2); // Strictly 2 red lanes -> 1 full lane ALWAYS stays safe!
+      const cdWhileBandActive = run.boss!.abilityCd;
+      stepBlitz(run, 0.05, false);
+      expect(run.boss!.abilityCd).toBe(cdWhileBandActive); // Never stacks next telegraph on top!
+
       // Now finish Boss 2 at low HP with a deflected fireball to verify zero null crash!
       run.boss!.hp = 35;
       run.orc.swipeCd = 0;
