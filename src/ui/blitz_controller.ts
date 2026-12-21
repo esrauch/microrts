@@ -281,6 +281,7 @@ export function mountChoppaBlitz(
       cancelDrag();
     }
 
+    audio.setSlowMo(run.phase === 'playing' && run.timeScale < 0.55);
     audio.drain(run.audioEvents);
 
     const ui: BlitzRenderUi = {

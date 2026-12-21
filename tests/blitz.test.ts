@@ -127,6 +127,7 @@ describe('CHOPPA BLITZ simulation', () => {
     for (let i = 0; i < 7; i++) stepBlitz(run, 0.05, false);
     expect(warden.shieldFront).toBe(false);
     expect(warden.hp).toBeLessThan(200);
+    expect(run.audioEvents).toContain('shield_break');
   });
 
   it('repels melee swipes from Aegis Repulsor 360° dome and executes it by parrying its Plasma Orb back', () => {
@@ -426,6 +427,7 @@ describe('CHOPPA BLITZ simulation', () => {
     run.orc.pos = { x: grot.pos.x, y: grot.pos.y + 2.5 };
     executeSwipeCut(run, 0, -5);
     expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 10);
+    expect(run.audioEvents).toContain('grot_coin');
 
     // Run out the 5.5s Pinata timer -> automatically opens pre-Boss Mek-Shop!
     for (let i = 0; i < 180; i++) {
@@ -446,6 +448,7 @@ describe('CHOPPA BLITZ simulation', () => {
 
     expect(buyShopItem(run, 'shop_heal')).toBe(true);
     expect(run.orc.hp).toBe(5);
+    expect(run.audioEvents).toContain('shop_buy');
     expect(buyShopItem(run, 'shop_upgrade')).toBe(true);
     expect(run.boonLevels[upgradedBoonId]).toBe(lvBefore + 1);
     expect(buyShopItem(run, 'shop_maxhp')).toBe(false);
@@ -761,6 +764,7 @@ describe('CHOPPA BLITZ simulation', () => {
 
     expect(executeSwipeCut(run, 0, -5.0)).toBe(true);
     expect(run.orc.pos.y).toBeGreaterThan(12.8);
+    expect(run.audioEvents).toContain('pillar_bump');
 
     // Swiping AWAY (South) from a pillar while hugging it NEVER snags — dashes full distance!
     run.orc.pos = { x: 9.0, y: 11.75 };

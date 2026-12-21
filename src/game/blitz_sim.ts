@@ -211,6 +211,7 @@ function triggerChainLightning(
       break;
     }
   }
+  if (hitIds.size > 0) emitAudio(run, 'lightning');
   return kills;
 }
 
@@ -222,6 +223,7 @@ function triggerFireAoE(
   radius: number,
   ignoreEnemyId: number | null = null,
 ): number {
+  emitAudio(run, 'fire_burst');
   pushVfx(run, {
     kind: 'explosion',
     pos: { ...center },
@@ -973,7 +975,7 @@ export function buyShopItem(run: BlitzRunState, itemId: string): boolean {
   if (!item || run.teef < item.cost) return false;
   run.teef -= item.cost;
   item.purchased = true;
-  emitAudio(run, 'boon_pick');
+  emitAudio(run, 'shop_buy');
 
   if (item.kind === 'heal') {
     run.orc.hp = Math.min(run.orc.maxHp, run.orc.hp + 2);
@@ -1471,6 +1473,7 @@ function killEnemy(
     (enemy.isElite ? 450 : enemy.archetype === 'grot' ? 200 : 100) * (1 + run.orc.blitzTier);
   const teefGained = addTeef(run, enemy.isElite ? 18 : enemy.archetype === 'grot' ? 7 : 2);
   if (enemy.archetype === 'grot') {
+    emitAudio(run, 'grot_coin');
     pushFloatText(run, enemy.pos, `+${formatNum(teefGained)}`, '#facc15', false);
   } else if (enemy.isElite) {
     pushCallout(run, `ELITE KRUMPED! +${formatNum(teefGained)}`, '#e879f9', 1.45);
@@ -1996,10 +1999,10 @@ export function executeSwipeCut(run: BlitzRunState, dx: number, dy: number): boo
     }
   }
 
-  // Pillar Bump Bounce feedback (sparks + light clang so rebounding off stone feels crisp!)
+  // Pillar Bump Bounce feedback (sparks + heavy stone knock so rebounding off stone feels crisp!)
   if (preview.hitsPillar && !preview.hitsBarrier) {
     const hitPt = preview.impactPos ?? start;
-    emitAudio(run, 'shield_clang');
+    emitAudio(run, 'pillar_bump');
     pushShake(run, 4);
     spawnParticles(run, hitPt, 8, '#cbd5e1', '#facc15', 2.5, 8, 1.8, 3.2, 0.14, 0.34, true);
   }
@@ -2968,7 +2971,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
               e.repulsorBubble = false;
               run.hitstopTimer = Math.max(run.hitstopTimer, 0.065);
               pushShake(run, 12);
-              emitAudio(run, 'coil_boom');
+              emitAudio(run, 'shield_break');
               pushVfx(run, {
                 kind: 'ring_burst',
                 pos: { ...e.pos },
@@ -2983,7 +2986,7 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
               e.shieldFront = false;
               e.stunTimer = Math.max(e.stunTimer, 1.6);
               pushShake(run, 9);
-              emitAudio(run, 'deflect');
+              emitAudio(run, 'shield_break');
               pushVfx(run, {
                 kind: 'ring_burst',
                 pos: { ...e.pos },
