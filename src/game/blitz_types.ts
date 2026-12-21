@@ -8,8 +8,7 @@ export interface Vec2 {
   y: number;
 }
 
-export type BlitzPhase =
-  'title' | 'playing' | 'boon_draft' | 'door_choice' | 'shop' | 'painboy' | 'victory' | 'defeat';
+export type BlitzPhase = 'title' | 'playing' | 'boon_draft' | 'shop' | 'victory' | 'defeat';
 export type BlitzBiome = 'volcanic' | 'foundry' | 'void';
 export type DeathKind = 'bisect' | 'incinerate' | 'electrocute' | 'pancake' | 'gib';
 
@@ -85,17 +84,7 @@ export interface DraftOption {
 }
 
 export type DoorRewardKind =
-  'boon_aspect' | 'mek_shop' | 'painboy' | 'elite_room' | 'grot_pinata' | 'boss_gate';
-
-export interface DoorOption {
-  readonly id: string;
-  readonly kind: DoorRewardKind;
-  readonly aspect?: BoonAspect;
-  readonly title: string;
-  readonly subtitle: string;
-  readonly color: string;
-  readonly targetChamberIndex: number;
-}
+  'boon_aspect' | 'mek_shop' | 'elite_room' | 'grot_pinata' | 'boss_gate';
 
 export interface ShopItem {
   readonly id: string;
@@ -464,7 +453,6 @@ export interface BlitzRunState {
   boonRarities: Partial<Record<BoonId, BoonRarity>>;
   draftChoices: BoonId[];
   draftOptions: DraftOption[];
-  doorOptions: DoorOption[];
   shopItems: ShopItem[];
   pendingReward: DoorRewardKind;
   pendingAspect: BoonAspect | null;

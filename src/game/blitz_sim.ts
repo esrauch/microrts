@@ -4,7 +4,6 @@
  * Strictly zero Canvas/DOM/WebAudio dependencies so it stays 100% deterministic & testable.
  */
 import {
-  ASPECT_META,
   BLITZ_BOONS,
   BOON_MAP,
   computeStatsSnapshot,
@@ -22,11 +21,9 @@ import type {
   BlitzEnemy,
   BlitzProp,
   BlitzRunState,
-  BoonAspect,
   BoonId,
   BoonRarity,
   DeathKind,
-  DoorOption,
   EnemyArchetype,
   ShopItem,
   SwipePreview,
@@ -705,7 +702,6 @@ export function createBlitzRun(seed = 1981): BlitzRunState {
     boonRarities: {},
     draftChoices: [],
     draftOptions: [],
-    doorOptions: [],
     shopItems: [],
     pendingReward: 'boon_aspect',
     pendingAspect: null,
@@ -736,7 +732,6 @@ export function startBlitzRun(run: BlitzRunState, startChamber = 0): void {
   run.boonRarities = {};
   run.draftChoices = [];
   run.draftOptions = [];
-  run.doorOptions = [];
   run.shopItems = [];
   run.pendingReward = 'boon_aspect';
   run.pendingAspect = null;
@@ -868,118 +863,8 @@ function applyBoonGrant(
   }
 }
 
-function buildDoorOptions(run: BlitzRunState, targetChamberIndex: number): DoorOption[] {
-  const targetMeta = BLITZ_CHAMBERS[targetChamberIndex];
-  const allAspects: BoonAspect[] = ['gork_thunder', 'mork_kreep', 'pyro_waaagh', 'iron_crusher'];
-  const pickAspect = (exclude?: BoonAspect): BoonAspect => {
-    const pool = exclude ? allAspects.filter((a) => a !== exclude) : allAspects;
-    return pool[Math.floor(nextRand(run) * pool.length)] ?? 'gork_thunder';
-  };
-
-  // Pre-boss fork: Boss Gate vs Mek-Shop (or Painboy if injured!)
-  if (targetMeta?.isBoss) {
-    const needsHeal = run.orc.hp <= Math.max(2, Math.floor(run.orc.maxHp * 0.6));
-    return [
-      {
-        id: 'door_boss',
-        kind: 'boss_gate',
-        title: `BOSS: ${targetMeta.title}`,
-        subtitle: 'Boss fight',
-        color: '#ef4444',
-        targetChamberIndex,
-      },
-      needsHeal
-        ? {
-            id: 'door_painboy',
-            kind: 'painboy',
-            title: 'PAINBOY',
-            subtitle: '+3 ♥ or +2 Max ♥',
-            color: '#4ade80',
-            targetChamberIndex,
-          }
-        : {
-            id: 'door_shop',
-            kind: 'mek_shop',
-            title: 'MEK-SHOP',
-            subtitle: `🪙 ${formatNum(run.teef)} Teef`,
-            color: '#facc15',
-            targetChamberIndex,
-          },
-    ];
-  }
-
-  // Standard 2-Door Fork
-  const aspectA = pickAspect();
-  const metaA = ASPECT_META[aspectA];
-  const leftDoor: DoorOption = {
-    id: 'door_left',
-    kind: 'boon_aspect',
-    aspect: aspectA,
-    title: metaA.name,
-    subtitle: metaA.short,
-    color: metaA.color,
-    targetChamberIndex,
-  };
-
-  // Right door offers strategic risk/reward variety!
-  const r = nextRand(run);
-  let rightDoor: DoorOption;
-  if (run.orc.hp <= 2 && r < 0.55) {
-    rightDoor = {
-      id: 'door_right',
-      kind: 'painboy',
-      title: 'PAINBOY',
-      subtitle: '+3 ♥ or +2 Max ♥',
-      color: '#4ade80',
-      targetChamberIndex,
-    };
-  } else if (run.teef >= 60 && r < 0.4) {
-    rightDoor = {
-      id: 'door_right',
-      kind: 'mek_shop',
-      title: 'MEK-SHOP',
-      subtitle: `🪙 ${formatNum(run.teef)} Teef`,
-      color: '#facc15',
-      targetChamberIndex,
-    };
-  } else if (r < 0.65) {
-    rightDoor = {
-      id: 'door_right',
-      kind: 'elite_room',
-      title: '☠ ELITE',
-      subtitle: 'Epic/Duo Boon + Teef',
-      color: '#e879f9',
-      targetChamberIndex,
-    };
-  } else if (r < 0.85) {
-    rightDoor = {
-      id: 'door_right',
-      kind: 'grot_pinata',
-      title: '🪙 GROT PINATA',
-      subtitle: 'Bonus Teef round',
-      color: '#fbbf24',
-      targetChamberIndex,
-    };
-  } else {
-    const aspectB = pickAspect(aspectA);
-    const metaB = ASPECT_META[aspectB];
-    rightDoor = {
-      id: 'door_right',
-      kind: 'boon_aspect',
-      aspect: aspectB,
-      title: metaB.name,
-      subtitle: metaB.short,
-      color: metaB.color,
-      targetChamberIndex,
-    };
-  }
-
-  return [leftDoor, rightDoor];
-}
-
 function buildShopItems(run: BlitzRunState): ShopItem[] {
-  const targetIdx =
-    run.doorOptions[0]?.targetChamberIndex ?? Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
+  const targetIdx = Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
   const gScale = getChamberGoldScale(targetIdx);
   const price = (base: number): number => Math.max(25, Math.round((base * gScale) / 5) * 5);
 
@@ -1070,35 +955,16 @@ export function selectBoon(run: BlitzRunState, boonId: BoonId): boolean {
     return true;
   }
 
-  // Open Hades 2-Door Fork for the next chamber!
-  run.doorOptions = buildDoorOptions(run, nextIdx);
-  run.phase = 'door_choice';
-  return true;
-}
-
-export function chooseDoor(run: BlitzRunState, doorId: string): boolean {
-  if (run.phase !== 'door_choice') return false;
-  const door = run.doorOptions.find((d) => d.id === doorId);
-  if (!door) return false;
-  emitAudio(run, 'boon_pick');
-
-  if (door.kind === 'mek_shop') {
-    run.pendingReward = 'boon_aspect';
-    run.pendingAspect = null;
+  // Linear campaign: automatically stop at the Mek-Shop right before every Boss!
+  run.pendingReward = 'boon_aspect';
+  run.pendingAspect = null;
+  if (BLITZ_CHAMBERS[nextIdx]?.isBoss) {
     run.shopItems = buildShopItems(run);
     run.phase = 'shop';
     return true;
   }
-  if (door.kind === 'painboy') {
-    run.pendingReward = 'boon_aspect';
-    run.pendingAspect = null;
-    run.phase = 'painboy';
-    return true;
-  }
 
-  run.pendingReward = door.kind;
-  run.pendingAspect = door.aspect ?? null;
-  loadChamber(run, door.targetChamberIndex);
+  loadChamber(run, nextIdx);
   run.phase = 'playing';
   return true;
 }
@@ -1128,26 +994,7 @@ export function buyShopItem(run: BlitzRunState, itemId: string): boolean {
 
 export function leaveShop(run: BlitzRunState): boolean {
   if (run.phase !== 'shop') return false;
-  const targetIdx =
-    run.doorOptions[0]?.targetChamberIndex ?? Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
-  run.pendingReward = 'boon_aspect';
-  run.pendingAspect = null;
-  loadChamber(run, targetIdx);
-  run.phase = 'playing';
-  return true;
-}
-
-export function choosePainboy(run: BlitzRunState, choice: 'heal' | 'max_hp'): boolean {
-  if (run.phase !== 'painboy') return false;
-  emitAudio(run, 'boon_pick');
-  if (choice === 'heal') {
-    run.orc.hp = Math.min(run.orc.maxHp, run.orc.hp + 3);
-  } else if (!hasBoon(run, 'blood_drunk')) {
-    run.orc.maxHp += 2;
-    run.orc.hp = Math.min(run.orc.maxHp, run.orc.hp + 1);
-  }
-  const targetIdx =
-    run.doorOptions[0]?.targetChamberIndex ?? Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
+  const targetIdx = Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
   run.pendingReward = 'boon_aspect';
   run.pendingAspect = null;
   loadChamber(run, targetIdx);
@@ -2659,8 +2506,10 @@ export function stepBlitz(run: BlitzRunState, rawDtInput: number, aimingSlowMo =
         emitAudio(run, 'victory');
       } else if (run.pendingReward === 'grot_pinata') {
         const nextIdx = Math.min(TOTAL_CHAMBERS - 1, run.chamberIndex + 1);
-        run.doorOptions = buildDoorOptions(run, nextIdx);
-        run.phase = 'door_choice';
+        run.pendingReward = 'boon_aspect';
+        run.pendingAspect = null;
+        loadChamber(run, nextIdx);
+        run.phase = 'playing';
       } else {
         const opts = rollDraftOptions(run.boons, run.boonLevels, () => nextRand(run), {
           preferAspect: run.pendingAspect,

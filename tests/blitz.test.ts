@@ -4,8 +4,6 @@ import { ARENA_H, ARENA_W, BLITZ_CHAMBERS, TOTAL_CHAMBERS } from '../src/game/bl
 import {
   activateWaaagh,
   buyShopItem,
-  chooseDoor,
-  choosePainboy,
   computeOrcStats,
   createBlitzRun,
   executeSwipeCut,
@@ -318,11 +316,7 @@ describe('CHOPPA BLITZ simulation', () => {
     const pick = run.draftChoices[0]!;
     expect(selectBoon(run, pick)).toBe(true);
     expect(run.boons).toContain(pick);
-    // Phase 2 Hades 2-Door Fork opens after picking a Boon!
-    expect(run.phase).toBe('door_choice');
-    expect(run.doorOptions.length).toBe(2);
-    const aspectDoor = run.doorOptions[0]!;
-    expect(chooseDoor(run, aspectDoor.id)).toBe(true);
+    // Linear campaign: immediately enters the next chamber (1-2) with no level-picking screen!
     expect(run.phase).toBe('playing');
     expect(run.chamberIndex).toBe(1);
 
@@ -419,96 +413,43 @@ describe('CHOPPA BLITZ simulation', () => {
     expect(run.phase).toBe('victory');
   });
 
-  it('Phase 2: supports Mek-Shop purchases, Da Painboy Altar, Grot Pinata Teef blitz, Elite Mini-Bosses, and Cursed/New Boons', () => {
+  it('Linear Campaign: automatically opens pre-Boss Mek-Shop after 1-3 Boon, enforces shop trade-offs, and triggers Auto-WAAAGH!!', () => {
     const run = createBlitzRun(123);
-    startBlitzRun(run, 0);
-
-    // 1. Mek-Shop purchase & leaveShop flow (tightened geometric prices: 390 Teef buys 2 items, NEVER full shop!)
-    run.teef = 390;
+    startBlitzRun(run, 2); // Chamber 1-3 (right before Boss 1)
     run.orc.hp = 3;
     run.boons = ['storm_wake'];
     run.boonLevels = { storm_wake: 1 };
-    run.doorOptions = [
-      {
-        id: 'door_shop',
-        kind: 'mek_shop',
-        title: 'DA MEK-SHOP',
-        subtitle: 'Spend Teef',
-        color: '#facc15',
-        targetChamberIndex: 1,
-      },
-    ];
-    run.phase = 'door_choice';
-    expect(chooseDoor(run, 'door_shop')).toBe(true);
+
+    // 1. Clear Chamber 1-3 -> Boon Draft -> automatically opens pre-Boss Mek-Shop!
+    run.waveIndex = run.totalWaves - 1;
+    run.enemies = [];
+    for (let i = 0; i < 20; i++) stepBlitz(run, 0.05, false);
+    expect(run.phase).toBe('boon_draft');
+    const picked = run.draftChoices[0]!;
+    expect(selectBoon(run, picked)).toBe(true);
     expect(run.phase).toBe('shop');
     expect(run.shopItems.length).toBeGreaterThanOrEqual(3);
+
+    // Give exact Teef to afford Heal + Upgrade, NOT Max-HP (real shop trade-offs!)
+    const healItem = run.shopItems.find((x) => x.id === 'shop_heal')!;
+    const upItem = run.shopItems.find((x) => x.id === 'shop_upgrade')!;
+    const upgradedBoonId = upItem.boonId!;
+    const lvBefore = run.boonLevels[upgradedBoonId] ?? 1;
+    run.teef = healItem.cost + upItem.cost + 10;
+
     expect(buyShopItem(run, 'shop_heal')).toBe(true);
     expect(run.orc.hp).toBe(5);
     expect(buyShopItem(run, 'shop_upgrade')).toBe(true);
-    expect(run.boonLevels['storm_wake']).toBe(2);
-    // Cannot buy out the remaining items — real shop trade-offs!
+    expect(run.boonLevels[upgradedBoonId]).toBe(lvBefore + 1);
     expect(buyShopItem(run, 'shop_maxhp')).toBe(false);
+
+    // Leaving Mek-Shop launches straight into Boss 1 (Scrap-Colossus)!
     expect(leaveShop(run)).toBe(true);
     expect(run.phase).toBe('playing');
-    expect(run.chamberIndex).toBe(1);
+    expect(run.chamberIndex).toBe(3);
+    expect(run.boss?.bossId).toBe('scrap_colossus');
 
-    // 2. Da Painboy Altar (+2 Max Hearts)
-    run.doorOptions = [
-      {
-        id: 'door_pb',
-        kind: 'painboy',
-        title: 'DA PAINBOY',
-        subtitle: 'Free Heal',
-        color: '#4ade80',
-        targetChamberIndex: 2,
-      },
-    ];
-    run.phase = 'door_choice';
-    expect(chooseDoor(run, 'door_pb')).toBe(true);
-    expect(run.phase).toBe('painboy');
-    const maxBefore = run.orc.maxHp;
-    expect(choosePainboy(run, 'max_hp')).toBe(true);
-    expect(run.orc.maxHp).toBe(maxBefore + 2);
-    expect(run.phase).toBe('playing');
-    expect(run.chamberIndex).toBe(2);
-
-    // 3. Elite Skull Room spawns an Elite Mini-Boss
-    run.doorOptions = [
-      {
-        id: 'door_elite',
-        kind: 'elite_room',
-        title: 'ELITE',
-        subtitle: 'Mini-Boss',
-        color: '#e879f9',
-        targetChamberIndex: 1,
-      },
-    ];
-    run.phase = 'door_choice';
-    expect(chooseDoor(run, 'door_elite')).toBe(true);
-    expect(run.enemies.some((e) => e.isElite)).toBe(true);
-
-    // 4. Grot Pinata Bonus Room spawns fleeing Treasure Grots & awards +35 Teef per kill
-    run.doorOptions = [
-      {
-        id: 'door_pinata',
-        kind: 'grot_pinata',
-        title: 'GROT PINATA',
-        subtitle: 'Bonus Teef',
-        color: '#fbbf24',
-        targetChamberIndex: 2,
-      },
-    ];
-    run.phase = 'door_choice';
-    expect(chooseDoor(run, 'door_pinata')).toBe(true);
-    expect(run.pinataTimer).toBeGreaterThan(10);
-    expect(run.enemies.every((e) => e.archetype === 'grot')).toBe(true);
-    const teefBefore = run.teef;
-    const grot = run.enemies[0]!;
-    run.orc.pos = { x: grot.pos.x, y: grot.pos.y + 2.5 };
-    executeSwipeCut(run, 0, -5);
-    expect(run.teef).toBeGreaterThanOrEqual(teefBefore + 7);
-
-    // 5. Auto-WAAAGH!! Frenzy: hitting 100% Rage on kill auto-erupts WAAAGH!! & clears nearby Mines!
+    // 2. Auto-WAAAGH!! Frenzy: hitting 100% Rage on kill auto-erupts WAAAGH!! & clears nearby Mines!
     startBlitzRun(run, 0);
     run.orc.rage = 96;
     run.orc.waaaghTimer = 0;
@@ -647,6 +588,8 @@ describe('CHOPPA BLITZ simulation', () => {
     run.draftChoices = ['magma_trail'];
     run.draftOptions = [{ id: 'magma_trail', rarity: 'rare', isUpgrade: false, nextLevel: 1 }];
     expect(selectBoon(run, 'magma_trail')).toBe(true);
+    expect(run.chamberIndex).toBe(1);
+    run.chamberIndex = 0; // Compare pure boon delta at identical chamber index
     const afterFire1 = computeOrcStats(run);
     expect(afterFire1.fireDmg).toBe(firePrev.fireDmg);
     expect(afterFire1.fireRadius).toBe(firePrev.fireRadius);
@@ -665,6 +608,9 @@ describe('CHOPPA BLITZ simulation', () => {
 
     // Executing a swipe with Fire unlocked spawns blazing Fire Trail scaled to fireRadius!
     run.phase = 'playing';
+    run.enemies = [];
+    run.props = [];
+    run.mines = [];
     run.orc.pos = { x: 4, y: 14 };
     run.orc.dashPips = 3;
     run.orc.swipeCd = 0;

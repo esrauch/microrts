@@ -8,8 +8,6 @@
 import {
   activateWaaagh,
   buyShopItem,
-  chooseDoor,
-  choosePainboy,
   createBlitzRun,
   executeSwipeCut,
   leaveShop,
@@ -42,10 +40,8 @@ interface QaBlitzHandle {
   clearAim(): void;
   waaagh(): boolean;
   pickBoon(boonId: BoonId): boolean;
-  chooseDoor(doorId: string): boolean;
   buyShopItem(itemId: string): boolean;
   leaveShop(): boolean;
-  choosePainboy(choice: 'heal' | 'max_hp'): boolean;
   step(dt: number, slowMo?: boolean): void;
 }
 
@@ -112,11 +108,6 @@ export function mountChoppaBlitz(
       cancelDrag();
       selectBoon(run, boonId);
     },
-    chooseDoor(doorId: string): void {
-      audio.unlock();
-      cancelDrag();
-      chooseDoor(run, doorId);
-    },
     buyShopItem(itemId: string): void {
       audio.unlock();
       buyShopItem(run, itemId);
@@ -125,11 +116,6 @@ export function mountChoppaBlitz(
       audio.unlock();
       cancelDrag();
       leaveShop(run);
-    },
-    choosePainboy(choice: 'heal' | 'max_hp'): void {
-      audio.unlock();
-      cancelDrag();
-      choosePainboy(run, choice);
     },
     toggleMute(): boolean {
       muted = !muted;
@@ -246,10 +232,8 @@ export function mountChoppaBlitz(
     },
     waaagh: () => activateWaaagh(run),
     pickBoon: (boonId: BoonId) => selectBoon(run, boonId),
-    chooseDoor: (doorId: string) => chooseDoor(run, doorId),
     buyShopItem: (itemId: string) => buyShopItem(run, itemId),
     leaveShop: () => leaveShop(run),
-    choosePainboy: (choice: 'heal' | 'max_hp') => choosePainboy(run, choice),
     step: (dt: number, slowMo = false) => stepBlitz(run, dt, slowMo),
   };
 
